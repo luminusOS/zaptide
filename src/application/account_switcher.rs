@@ -3,6 +3,7 @@
 //! it says another account has unread chats.
 
 use crate::account::AccountId;
+use crate::i18n::gettext;
 use relm4::adw::prelude::*;
 use relm4::{adw, gtk};
 
@@ -27,8 +28,8 @@ pub(super) struct SwitcherRow {
 impl SwitcherRow {
     pub(super) fn subtitle(&self) -> String {
         match self.state {
-            RowState::SignedOut => "Signed out".into(),
-            RowState::Failed => "Couldn't start".into(),
+            RowState::SignedOut => gettext("Signed out"),
+            RowState::Failed => gettext("Couldn't start"),
             RowState::Ready => self.phone.clone().unwrap_or_default(),
         }
     }
@@ -40,7 +41,7 @@ impl SwitcherRow {
         [
             Some(subtitle).filter(|text| !text.is_empty()),
             unread,
-            active.then(|| "current account".to_owned()),
+            active.then(|| gettext("current account")),
         ]
         .into_iter()
         .flatten()
@@ -62,8 +63,8 @@ pub(super) struct SwitcherState {
 impl SwitcherState {
     /// The name stays fixed; who is signed in and unread chats elsewhere
     /// go in the description, so nothing is read twice.
-    pub(super) fn button_label(&self) -> &'static str {
-        "Switch Account"
+    pub(super) fn button_label(&self) -> String {
+        gettext("Switch Account")
     }
 
     fn active_name(&self) -> &str {
@@ -74,16 +75,23 @@ impl SwitcherState {
     }
 
     fn unread_elsewhere_text(&self) -> Option<String> {
-        crate::native_tray::unread_label(self.unread_elsewhere)
-            .map(|count| format!("{count} in other accounts"))
+        let count = self.unread_elsewhere;
+        (count > 0).then(|| {
+            crate::i18n::ngettext(
+                "{count} unread chat in other accounts",
+                "{count} unread chats in other accounts",
+                count,
+            )
+            .replace("{count}", &count.to_string())
+        })
     }
 
     pub(super) fn tooltip(&self) -> String {
         let name = self.active_name();
         let mut tooltip = if name.is_empty() {
-            "Switch Account".to_owned()
+            gettext("Switch Account")
         } else {
-            format!("Switch Account — {name}")
+            gettext("Switch Account — {name}").replace("{name}", name)
         };
         if let Some(unread) = self.unread_elsewhere_text() {
             tooltip.push('\n');
@@ -256,7 +264,7 @@ fn apply(widgets: &std::rc::Rc<Widgets>, state: &SwitcherState) {
     widgets.dot.set_visible(state.unread_elsewhere > 0);
     widgets.button.set_tooltip_text(Some(&state.tooltip()));
     widgets.button.update_property(&[
-        gtk::accessible::Property::Label(state.button_label()),
+        gtk::accessible::Property::Label(&state.button_label()),
         gtk::accessible::Property::Description(&state.spoken()),
     ]);
     while let Some(row) = widgets.list.first_child() {
@@ -269,7 +277,7 @@ fn apply(widgets: &std::rc::Rc<Widgets>, state: &SwitcherState) {
     }
     if state.can_add {
         let add = adw::ActionRow::builder()
-            .title("Add Account…")
+            .title(gettext("Add Account…"))
             .activatable(true)
             .css_classes(["zaptide-add-account"])
             .build();
@@ -333,11 +341,13 @@ fn row(widgets: &std::rc::Rc<Widgets>, account: &SwitcherRow, active: bool) -> a
     if account.state == RowState::Ready {
         let settings = gtk::Button::builder()
             .icon_name("emblem-system-symbolic")
-            .tooltip_text("Profile settings")
+            .tooltip_text(gettext("Profile settings"))
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
-        settings.update_property(&[gtk::accessible::Property::Label("Profile settings")]);
+        settings.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Profile settings",
+        ))]);
         let (weak, id) = (std::rc::Rc::downgrade(widgets), account.id);
         settings.connect_clicked(move |_| {
             if let Some(widgets) = weak.upgrade() {
@@ -372,6 +382,78 @@ fn row(widgets: &std::rc::Rc<Widgets>, account: &SwitcherRow, active: bool) -> a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "compile the catalogues with just locale first"]
+    fn unread_counts_follow_selected_language() {
+        const CHILD: &str = "ZAPTIDE_TEST_ACCOUNT_LANGUAGE";
+        const TEST: &str =
+            "application::account_switcher::tests::unread_counts_follow_selected_language";
+        let languages = [
+            (
+                "es",
+                crate::settings::Language::Spanish,
+                "1 chat sin leer",
+                "2 chats sin leer",
+                "1 chat sin leer en otras cuentas",
+                "2 chats sin leer en otras cuentas",
+            ),
+            (
+                "pt_BR",
+                crate::settings::Language::PortugueseBrazil,
+                "1 conversa não lida",
+                "2 conversas não lidas",
+                "1 conversa não lida em outras contas",
+                "2 conversas não lidas em outras contas",
+            ),
+            (
+                "tr_TR",
+                crate::settings::Language::Turkish,
+                "1 okunmamış sohbet",
+                "2 okunmamış sohbet",
+                "Diğer hesaplarda 1 okunmamış sohbet",
+                "Diğer hesaplarda 2 okunmamış sohbet",
+            ),
+        ];
+        if let Ok(selected) = std::env::var(CHILD) {
+            let (_, language, tray_one, tray_two, accounts_one, accounts_two) = languages
+                .into_iter()
+                .find(|(name, ..)| *name == selected)
+                .unwrap();
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+            crate::i18n::select_catalog_for_test(&dir, language);
+            assert_eq!(
+                crate::native_tray::unread_label(1).as_deref(),
+                Some(tray_one)
+            );
+            assert_eq!(
+                crate::native_tray::unread_label(2).as_deref(),
+                Some(tray_two)
+            );
+            let mut state = SwitcherState {
+                unread_elsewhere: 1,
+                ..Default::default()
+            };
+            assert_eq!(state.unread_elsewhere_text().as_deref(), Some(accounts_one));
+            state.unread_elsewhere = 2;
+            assert_eq!(state.unread_elsewhere_text().as_deref(), Some(accounts_two));
+            return;
+        }
+        for (language, ..) in languages {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", TEST, "--ignored"])
+                .env(CHILD, language)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        }
+    }
 
     #[test]
     fn accessible_label_mentions_unread_elsewhere_without_relying_on_colour() {

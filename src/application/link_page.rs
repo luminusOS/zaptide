@@ -3,6 +3,36 @@ use crate::i18n::gettext;
 use gtk::prelude::*;
 use relm4::prelude::*;
 
+fn entering_phone(state: &LinkPageState) -> bool {
+    state.phone_linking && state.pair_code().is_none()
+}
+
+fn page_title(state: &LinkPageState) -> String {
+    if entering_phone(state) {
+        gettext("Link with phone number")
+    } else {
+        state.title.clone()
+    }
+}
+
+fn page_status(state: &LinkPageState) -> String {
+    if entering_phone(state) && !state.pairing_requested() {
+        gettext(
+            "Choose your country and enter your phone number. WhatsApp will send a code to type on your phone.",
+        )
+    } else {
+        state.status.clone()
+    }
+}
+
+fn toggle_label(state: &LinkPageState) -> String {
+    if state.phone_linking || state.pairing_requested() || state.pair_code().is_some() {
+        gettext("Use QR Code Instead")
+    } else {
+        gettext("Link With Phone Number")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LinkPageState {
     pub(super) link: LinkStatus,
@@ -115,7 +145,7 @@ impl SimpleComponent for LinkPage {
                             set_wrap: true,
                             set_justify: gtk::Justification::Center,
                             #[watch]
-                            set_label: if model.state.phone_linking && model.state.pair_code().is_none() { "Link with phone number" } else { model.state.title.as_str() },
+                            set_label: &page_title(&model.state),
                         },
                         #[name = "status_label"]
                         append = &gtk::Label {
@@ -123,7 +153,7 @@ impl SimpleComponent for LinkPage {
                             set_wrap: true,
                             set_justify: gtk::Justification::Center,
                             #[watch]
-                            set_label: if model.state.phone_linking && model.state.pair_code().is_none() && !model.state.pairing_requested() { "Choose your country and enter your phone number. WhatsApp will send a code to type on your phone." } else { model.state.status.as_str() },
+                            set_label: &page_status(&model.state),
                         },
                         append = &gtk::Picture {
                             add_css_class: "zaptide-qr",
@@ -202,7 +232,7 @@ impl SimpleComponent for LinkPage {
                             #[watch]
                             set_visible: matches!(model.state.link, LinkStatus::Unlinked { .. }),
                             #[watch]
-                            set_label: if model.state.phone_linking || model.state.pairing_requested() || model.state.pair_code().is_some() { "Use QR Code Instead" } else { "Link With Phone Number" },
+                            set_label: &toggle_label(&model.state),
                             connect_clicked[sender] => move |_| sender.output(LinkPageOutput::TogglePhoneLinking).unwrap(),
                         },
                         append = &gtk::Button {
@@ -266,5 +296,57 @@ impl SimpleComponent for LinkPage {
                 self.state = state;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(
+        phone_linking: bool,
+        pairing_phone: Option<&str>,
+        pair_code: Option<&str>,
+    ) -> LinkPageState {
+        LinkPageState {
+            link: LinkStatus::Unlinked {
+                qr: None,
+                pair_code: pair_code.map(str::to_owned),
+                pairing_phone: pairing_phone.map(str::to_owned),
+            },
+            title: "Link this computer".into(),
+            status: "Waiting for WhatsApp to provide a QR code.".into(),
+            qr_texture: None,
+            phone_linking,
+            busy: false,
+            can_cancel: false,
+        }
+    }
+
+    #[test]
+    fn qr_page_keeps_the_link_status_text() {
+        let qr = state(false, None, None);
+        assert_eq!(page_title(&qr), "Link this computer");
+        assert_eq!(
+            page_status(&qr),
+            "Waiting for WhatsApp to provide a QR code."
+        );
+        assert_eq!(toggle_label(&qr), "Link With Phone Number");
+    }
+
+    #[test]
+    fn phone_form_replaces_the_text_until_a_code_arrives() {
+        let entering = state(true, None, None);
+        assert_eq!(page_title(&entering), "Link with phone number");
+        assert!(page_status(&entering).starts_with("Choose your country"));
+        assert_eq!(toggle_label(&entering), "Use QR Code Instead");
+
+        let requested = state(true, Some("5491123456789"), None);
+        assert_eq!(page_title(&requested), "Link with phone number");
+        assert_eq!(page_status(&requested), requested.status);
+
+        let code = state(true, Some("5491123456789"), Some("ABCD-EFGH"));
+        assert_eq!(page_title(&code), code.title);
+        assert_eq!(toggle_label(&code), "Use QR Code Instead");
     }
 }

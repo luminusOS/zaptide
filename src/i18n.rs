@@ -19,6 +19,13 @@ pub fn gettext(message: impl AsRef<str>) -> String {
     }
 }
 
+pub fn ngettext(singular: &str, plural: &str, count: usize) -> String {
+    match SELECTED.get() {
+        Some(catalog) => catalog.ngettext(singular, plural, count as u64).to_owned(),
+        None => gettextrs::ngettext(singular, plural, count.min(u32::MAX as usize) as u32),
+    }
+}
+
 const DOMAIN: &str = "zaptide";
 
 /// Binds the message catalogue. `ZAPTIDE_LOCALEDIR` overrides the install

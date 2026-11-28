@@ -27,8 +27,10 @@ pub struct TrayState {
 pub fn unread_label(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("1 unread chat".into()),
-        count => Some(format!("{count} unread chats")),
+        count => Some(
+            crate::i18n::ngettext("{count} unread chat", "{count} unread chats", count)
+                .replace("{count}", &count.to_string()),
+        ),
     }
 }
 
