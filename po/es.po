@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-11-26 22:30-0300\n"
+"POT-Creation-Date: 2026-11-27 15:04-0300\n"
 "PO-Revision-Date: 2026-11-20 12:00-0300\n"
 "Last-Translator: ZapTide contributors\n"
 "Language-Team: Spanish\n"
@@ -50,7 +50,7 @@ msgstr "Ir a los mensajes nuevos"
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dialogs.rs:518 src/application/dispatch.rs:602
-#: src/application/document_safety.rs:196 src/application/link_page.rs:85
+#: src/application/document_safety.rs:196 src/application/link_page.rs:115
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -178,7 +178,6 @@ msgid "Select"
 msgstr "Seleccionar"
 
 #: src/application.rs:2169
-#, rust-format
 msgid "Vote: {option}"
 msgstr "Votar por {option}"
 
@@ -216,6 +215,40 @@ msgstr "Se solicitó cerrar la aplicación"
 #: src/application.rs:2540 src/application/dispatch.rs:174
 msgid "Quit"
 msgstr "Salir"
+
+#: src/application/account_switcher.rs:31
+msgid "Signed out"
+msgstr "Sesión cerrada"
+
+#: src/application/account_switcher.rs:32
+msgid "Couldn't start"
+msgstr "No se pudo iniciar"
+
+#: src/application/account_switcher.rs:44
+msgid "current account"
+msgstr "cuenta actual"
+
+#: src/application/account_switcher.rs:67
+#: src/application/account_switcher.rs:85
+msgid "Switch Account"
+msgstr "Cambiar de cuenta"
+
+#: src/application/account_switcher.rs:79
+msgid "{count} in other accounts"
+msgstr "{count} en otras cuentas"
+
+#: src/application/account_switcher.rs:87
+msgid "Switch Account — {name}"
+msgstr "Cambiar de cuenta — {name}"
+
+#: src/application/account_switcher.rs:273
+msgid "Add Account…"
+msgstr "Añadir cuenta…"
+
+#: src/application/account_switcher.rs:337
+#: src/application/account_switcher.rs:342
+msgid "Profile settings"
+msgstr "Ajustes del perfil"
 
 #: src/application/accounts.rs:159
 msgid "Preferences saved"
@@ -455,7 +488,7 @@ msgstr "Iniciar video"
 msgid "Microphone muted"
 msgstr "Micrófono silenciado"
 
-#: src/application/calls/screen.rs:476
+#: src/application/calls/screen.rs:476 src/application/linking.rs:37
 msgid "Connected"
 msgstr "Conectado"
 
@@ -545,7 +578,7 @@ msgstr "Archivar"
 
 #: src/application/chats.rs:1070 src/application/dialogs.rs:89
 msgid "Clear"
-msgstr ""
+msgstr "Vaciar"
 
 #: src/application/chats.rs:1071 src/application/dialogs.rs:81
 #: src/application/dispatch.rs:603
@@ -796,6 +829,8 @@ msgid ""
 "This chat will be removed from the list here and on your other linked "
 "devices. It reappears if a new message arrives."
 msgstr ""
+"Este chat se quitará de la lista aquí y en tus otros dispositivos "
+"vinculados. Volverá a aparecer si llega un mensaje nuevo."
 
 #: src/application/dialogs.rs:85
 #, fuzzy
@@ -807,6 +842,8 @@ msgid ""
 "This chat's messages will be cleared here and on your other linked devices. "
 "Starred messages are kept."
 msgstr ""
+"Los mensajes de este chat se vaciarán aquí y en tus otros dispositivos "
+"vinculados. Los mensajes destacados se conservan."
 
 #: src/application/dialogs.rs:117 src/application/dialogs.rs:1201
 #: src/application/profile_dialog.rs:122
@@ -842,7 +879,6 @@ msgid "Create"
 msgstr "Crear"
 
 #: src/application/dialogs.rs:222
-#, rust-format
 msgid "Correct answer for option {number}"
 msgstr "Respuesta correcta para la opción {number}"
 
@@ -875,11 +911,11 @@ msgstr "Enviar un mensaje a un número de teléfono"
 msgid "New contact"
 msgstr "Nuevo contacto"
 
-#: src/application/dialogs.rs:494 src/application/helpers.rs:80
+#: src/application/dialogs.rs:494 src/application/helpers.rs:81
 msgid "Country"
 msgstr "País"
 
-#: src/application/dialogs.rs:495 src/application/link_page.rs:180
+#: src/application/dialogs.rs:495 src/application/link_page.rs:210
 msgid "Phone number"
 msgstr "Número de teléfono"
 
@@ -1197,7 +1233,6 @@ msgid "Open This File?"
 msgstr "¿Abrir este archivo?"
 
 #: src/application/document_safety.rs:191
-#, rust-format
 msgid ""
 "“{name}” may contain programs or active content. Open it only if you trust "
 "the sender."
@@ -1210,42 +1245,141 @@ msgstr ""
 msgid "Open"
 msgstr "Abrir"
 
-#: src/application/helpers.rs:290
+#: src/application/helpers.rs:305
 msgid "Connection failed. Check your network and try again."
 msgstr "Error de conexión. Comprueba la red e inténtalo de nuevo."
 
-#: src/application/helpers.rs:292
+#: src/application/helpers.rs:307
 msgid "Permission denied. Check access and try again."
 msgstr "Permiso denegado. Comprueba los permisos e inténtalo de nuevo."
 
-#: src/application/helpers.rs:294
+#: src/application/helpers.rs:309
 msgid "Storage operation failed. Check available disk space."
 msgstr "Error de almacenamiento. Comprueba el espacio disponible en el disco."
 
-#: src/application/helpers.rs:296
+#: src/application/helpers.rs:311
 msgid "Action failed. Check connection and try again."
 msgstr "La operación falló. Comprueba la conexión e inténtalo de nuevo."
 
-#: src/application/link_page.rs:92 src/application/sidebar.rs:122
+#: src/application/link_page.rs:12
+msgid "Link with phone number"
+msgstr "Vincular con el número de teléfono"
+
+#: src/application/link_page.rs:21
+msgid ""
+"Choose your country and enter your phone number. WhatsApp will send a code "
+"to type on your phone."
+msgstr ""
+"Elige tu país e introduce tu número de teléfono. WhatsApp enviará un código "
+"para que lo escribas en tu teléfono."
+
+#: src/application/link_page.rs:30
+msgid "Use QR Code Instead"
+msgstr "Usar código QR en su lugar"
+
+#: src/application/link_page.rs:32
+msgid "Link With Phone Number"
+msgstr "Vincular con el número de teléfono"
+
+#: src/application/link_page.rs:122 src/application/sidebar.rs:122
 #: src/application/sidebar.rs:123
 msgid "Main menu"
 msgstr "Menú principal"
 
-#: src/application/link_page.rs:133
+#: src/application/link_page.rs:163
 msgid "WhatsApp device-linking QR code"
 msgstr "Código QR de vinculación con WhatsApp"
 
-#: src/application/link_page.rs:155
+#: src/application/link_page.rs:185
 msgid "Copy Code"
 msgstr "Copiar código"
 
-#: src/application/link_page.rs:189
+#: src/application/link_page.rs:219
 msgid "Get Code"
 msgstr "Obtener código"
 
-#: src/application/link_page.rs:209
+#: src/application/link_page.rs:239
 msgid "Try Again"
 msgstr "Volver a intentar"
+
+#: src/application/linking.rs:9
+msgid "Starting ZapTide"
+msgstr "Iniciando ZapTide"
+
+#: src/application/linking.rs:10
+msgid "Preparing WhatsApp connection."
+msgstr "Preparando la conexión con WhatsApp."
+
+#: src/application/linking.rs:16
+msgid "Enter code on your phone"
+msgstr "Introduce el código en tu teléfono"
+
+#: src/application/linking.rs:18
+msgid ""
+"In WhatsApp on your phone, open Linked devices, tap Link a device, then Link "
+"with phone number instead, and enter this code."
+msgstr ""
+"En WhatsApp en tu teléfono, abre Dispositivos vinculados, toca Vincular un "
+"dispositivo, luego Vincular con el número de teléfono y introduce este "
+"código."
+
+#: src/application/linking.rs:22
+msgid "Requesting pairing code"
+msgstr "Solicitando el código de vinculación"
+
+#: src/application/linking.rs:23
+msgid "Waiting for WhatsApp to provide a pairing code."
+msgstr "Esperando a que WhatsApp proporcione un código de vinculación."
+
+#: src/application/linking.rs:26 src/application/linking.rs:30
+msgid "Link this computer"
+msgstr "Vincular este equipo"
+
+#: src/application/linking.rs:27
+msgid "Open WhatsApp, choose Linked devices, then scan the QR code."
+msgstr "Abre WhatsApp, elige Dispositivos vinculados y escanea el código QR."
+
+#: src/application/linking.rs:31
+msgid "Waiting for WhatsApp to provide a QR code."
+msgstr "Esperando a que WhatsApp proporcione un código QR."
+
+#: src/application/linking.rs:34
+msgid "Connecting"
+msgstr "Conectando"
+
+#: src/application/linking.rs:35
+msgid "Completing WhatsApp linking."
+msgstr "Completando la vinculación con WhatsApp."
+
+#: src/application/linking.rs:37
+msgid "Loading your chats."
+msgstr "Cargando tus chats."
+
+#: src/application/linking.rs:39
+msgid "Reconnecting"
+msgstr "Reconectando"
+
+#: src/application/linking.rs:40
+msgid "Connection lost. ZapTide is reconnecting automatically."
+msgstr "Se perdió la conexión. ZapTide se está reconectando automáticamente."
+
+#: src/application/linking.rs:43
+msgid "Phone unlinked this computer"
+msgstr "El teléfono desvinculó este equipo"
+
+#: src/application/linking.rs:44
+msgid "Requesting a new WhatsApp link code."
+msgstr "Solicitando un nuevo código de vinculación de WhatsApp."
+
+#: src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr "ZapTide necesita atención"
+
+#: src/application/linking.rs:48
+msgid "WhatsApp connection could not start. Check the desktop log for details."
+msgstr ""
+"No se pudo iniciar la conexión con WhatsApp. Consulta el registro del "
+"escritorio para más detalles."
 
 #: src/application/pins.rs:18 src/model/mod.rs:361
 msgid "24 hours"
@@ -1261,7 +1395,6 @@ msgid "30 days"
 msgstr "30 días"
 
 #: src/application/pins.rs:21 src/model/mod.rs:364
-#, rust-format
 msgid "{seconds} seconds"
 msgstr ""
 
@@ -1331,7 +1464,6 @@ msgid "Choose a Profile Photo"
 msgstr "Elegir foto de perfil"
 
 #: src/application/reaction_drawer.rs:471
-#, rust-format
 msgid "React with {emoji}"
 msgstr "Reaccionar con {emoji}"
 
@@ -1432,7 +1564,7 @@ msgstr "Enviar un mensaje a un número de teléfono"
 
 #: src/application/storage_preferences.rs:16
 msgid "Choose a Download Folder"
-msgstr ""
+msgstr "Elegir carpeta de descargas"
 
 #: src/application/storage_preferences.rs:37
 #, fuzzy
@@ -1621,7 +1753,7 @@ msgid "You pinned a message"
 msgstr "Mensaje de voz"
 
 #: src/model/mod.rs:383
-#, fuzzy, rust-format
+#, fuzzy
 msgid "{name} pinned a message"
 msgstr "Enviar mensaje"
 
@@ -1630,17 +1762,14 @@ msgid "You turned off disappearing messages"
 msgstr ""
 
 #: src/model/mod.rs:389
-#, rust-format
 msgid "{name} turned off disappearing messages"
 msgstr ""
 
 #: src/model/mod.rs:392
-#, rust-format
 msgid "You set disappearing messages to {duration}"
 msgstr ""
 
 #: src/model/mod.rs:396
-#, rust-format
 msgid "{name} set disappearing messages to {duration}"
 msgstr ""
 
@@ -1654,7 +1783,6 @@ msgid "Disappearing messages turned off"
 msgstr ""
 
 #: src/model/mod.rs:409
-#, rust-format
 msgid "Disappearing messages set to {duration}"
 msgstr ""
 
@@ -1679,12 +1807,10 @@ msgid "Audio"
 msgstr "Audio"
 
 #: src/model/mod.rs:564
-#, rust-format
 msgid "Document: {name}"
 msgstr "Documento: {name}"
 
 #: src/model/mod.rs:568
-#, rust-format
 msgid "Location: {name}"
 msgstr "Ubicación: {name}"
 
@@ -1693,12 +1819,10 @@ msgid "Location"
 msgstr "Ubicación"
 
 #: src/model/mod.rs:572
-#, rust-format
 msgid "Contact: {name}"
 msgstr "Contacto: {name}"
 
 #: src/model/mod.rs:575
-#, rust-format
 msgid "Poll: {question}"
 msgstr "Encuesta: {question}"
 
@@ -1707,7 +1831,6 @@ msgid "Buttons"
 msgstr "Botones"
 
 #: src/model/mod.rs:583
-#, rust-format
 msgid "List: {title}"
 msgstr "Lista: {title}"
 
@@ -1809,12 +1932,10 @@ msgid "Downloading"
 msgstr "Descargando"
 
 #: src/native_media_widgets/poll.rs:10
-#, rust-format
 msgid "{count} vote"
 msgstr "{count} voto"
 
 #: src/native_media_widgets/poll.rs:12
-#, rust-format
 msgid "{count} votes"
 msgstr "{count} votos"
 
@@ -1852,12 +1973,10 @@ msgid "Choose one answer"
 msgstr "Elige una respuesta"
 
 #: src/native_media_widgets/poll.rs:68
-#, rust-format
 msgid "Select up to {count} answers"
 msgstr "Selecciona hasta {count} respuestas"
 
 #: src/native_media_widgets/poll.rs:227
-#, rust-format
 msgid "Your answer: {answer}"
 msgstr "Tu respuesta: {answer}"
 
@@ -1866,17 +1985,14 @@ msgid "Results may be incomplete"
 msgstr "Los resultados pueden estar incompletos"
 
 #: src/native_media_widgets/viewer.rs:53
-#, rust-format
 msgid "{current} of {total}"
 msgstr "{current} de {total}"
 
 #: src/native_media_widgets/viewer.rs:85
-#, rust-format
 msgid "Photo from {name}"
 msgstr "Foto de {name}"
 
 #: src/native_media_widgets/viewer.rs:125
-#, rust-format
 msgid "Zoom level {percent} percent"
 msgstr "Nivel de zoom: {percent} por ciento"
 
@@ -1918,7 +2034,6 @@ msgid "Next Photo"
 msgstr "Foto siguiente"
 
 #: src/native_media_widgets/viewer/video.rs:11
-#, rust-format
 msgid "Video from {name}"
 msgstr "Video de {name}"
 
@@ -2215,6 +2330,8 @@ msgid ""
 "Turn off a category to keep its attachments from downloading until you open "
 "them"
 msgstr ""
+"Desactiva una categoría para que sus archivos adjuntos no se descarguen "
+"hasta que los abras"
 
 #: src/native_preferences.rs:910
 #, fuzzy
@@ -2233,11 +2350,11 @@ msgstr "Documento: {name}"
 
 #: src/native_preferences.rs:925
 msgid "Other files"
-msgstr ""
+msgstr "Otros archivos"
 
 #: src/native_preferences.rs:949
 msgid "Default location (application cache folder)"
-msgstr ""
+msgstr "Ubicación predeterminada (carpeta de caché de la aplicación)"
 
 #: src/native_preferences.rs:965
 #, fuzzy
@@ -2247,6 +2364,7 @@ msgstr "Descargar foto"
 #: src/native_preferences.rs:967
 msgid "Where ZapTide saves newly downloaded photos, videos, audio and files"
 msgstr ""
+"Dónde guarda ZapTide las fotos, videos, audio y archivos recién descargados"
 
 #: src/native_preferences.rs:972
 #, fuzzy
@@ -2302,7 +2420,6 @@ msgid "1 year"
 msgstr "1 año"
 
 #: src/native_preferences.rs:1061
-#, rust-format
 msgid "Custom ({} days)"
 msgstr "Personalizado ({} días)"
 
@@ -2353,7 +2470,6 @@ msgid "After 15 minutes"
 msgstr "Después de 15 minutos"
 
 #: src/native_preferences.rs:1150
-#, rust-format
 msgid "Custom ({seconds} s)"
 msgstr "Personalizado ({seconds} s)"
 

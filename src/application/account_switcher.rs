@@ -3,6 +3,7 @@
 //! it says another account has unread chats.
 
 use crate::account::AccountId;
+use crate::i18n::gettext;
 use relm4::adw::prelude::*;
 use relm4::{adw, gtk};
 
@@ -27,8 +28,8 @@ pub(super) struct SwitcherRow {
 impl SwitcherRow {
     pub(super) fn subtitle(&self) -> String {
         match self.state {
-            RowState::SignedOut => "Signed out".into(),
-            RowState::Failed => "Couldn't start".into(),
+            RowState::SignedOut => gettext("Signed out"),
+            RowState::Failed => gettext("Couldn't start"),
             RowState::Ready => self.phone.clone().unwrap_or_default(),
         }
     }
@@ -40,7 +41,7 @@ impl SwitcherRow {
         [
             Some(subtitle).filter(|text| !text.is_empty()),
             unread,
-            active.then(|| "current account".to_owned()),
+            active.then(|| gettext("current account")),
         ]
         .into_iter()
         .flatten()
@@ -62,8 +63,8 @@ pub(super) struct SwitcherState {
 impl SwitcherState {
     /// The name stays fixed; who is signed in and unread chats elsewhere
     /// go in the description, so nothing is read twice.
-    pub(super) fn button_label(&self) -> &'static str {
-        "Switch Account"
+    pub(super) fn button_label(&self) -> String {
+        gettext("Switch Account")
     }
 
     fn active_name(&self) -> &str {
@@ -75,15 +76,15 @@ impl SwitcherState {
 
     fn unread_elsewhere_text(&self) -> Option<String> {
         crate::native_tray::unread_label(self.unread_elsewhere)
-            .map(|count| format!("{count} in other accounts"))
+            .map(|count| gettext("{count} in other accounts").replace("{count}", &count))
     }
 
     pub(super) fn tooltip(&self) -> String {
         let name = self.active_name();
         let mut tooltip = if name.is_empty() {
-            "Switch Account".to_owned()
+            gettext("Switch Account")
         } else {
-            format!("Switch Account — {name}")
+            gettext("Switch Account — {name}").replace("{name}", name)
         };
         if let Some(unread) = self.unread_elsewhere_text() {
             tooltip.push('\n');
@@ -256,7 +257,7 @@ fn apply(widgets: &std::rc::Rc<Widgets>, state: &SwitcherState) {
     widgets.dot.set_visible(state.unread_elsewhere > 0);
     widgets.button.set_tooltip_text(Some(&state.tooltip()));
     widgets.button.update_property(&[
-        gtk::accessible::Property::Label(state.button_label()),
+        gtk::accessible::Property::Label(&state.button_label()),
         gtk::accessible::Property::Description(&state.spoken()),
     ]);
     while let Some(row) = widgets.list.first_child() {
@@ -269,7 +270,7 @@ fn apply(widgets: &std::rc::Rc<Widgets>, state: &SwitcherState) {
     }
     if state.can_add {
         let add = adw::ActionRow::builder()
-            .title("Add Account…")
+            .title(gettext("Add Account…"))
             .activatable(true)
             .css_classes(["zaptide-add-account"])
             .build();
@@ -333,11 +334,13 @@ fn row(widgets: &std::rc::Rc<Widgets>, account: &SwitcherRow, active: bool) -> a
     if account.state == RowState::Ready {
         let settings = gtk::Button::builder()
             .icon_name("emblem-system-symbolic")
-            .tooltip_text("Profile settings")
+            .tooltip_text(gettext("Profile settings"))
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
-        settings.update_property(&[gtk::accessible::Property::Label("Profile settings")]);
+        settings.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Profile settings",
+        ))]);
         let (weak, id) = (std::rc::Rc::downgrade(widgets), account.id);
         settings.connect_clicked(move |_| {
             if let Some(widgets) = weak.upgrade() {

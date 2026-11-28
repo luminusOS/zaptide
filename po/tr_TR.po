@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-11-26 22:30-0300\n"
+"POT-Creation-Date: 2026-11-27 15:04-0300\n"
 "PO-Revision-Date: 2026-11-21 02:16+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -50,7 +50,7 @@ msgstr "Yeni mesajlara git"
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dialogs.rs:518 src/application/dispatch.rs:602
-#: src/application/document_safety.rs:196 src/application/link_page.rs:85
+#: src/application/document_safety.rs:196 src/application/link_page.rs:115
 msgid "Cancel"
 msgstr "İptal"
 
@@ -216,6 +216,46 @@ msgstr "Kapatma isteği alındı"
 #: src/application.rs:2540 src/application/dispatch.rs:174
 msgid "Quit"
 msgstr "Çıkış"
+
+#: src/application/account_switcher.rs:31
+msgid "Signed out"
+msgstr ""
+
+#: src/application/account_switcher.rs:32
+#, fuzzy
+msgid "Couldn't start"
+msgstr "Ek kaydedilemedi"
+
+#: src/application/account_switcher.rs:44
+msgid "current account"
+msgstr ""
+
+#: src/application/account_switcher.rs:67
+#: src/application/account_switcher.rs:85
+#, fuzzy
+msgid "Switch Account"
+msgstr "Hesap"
+
+#: src/application/account_switcher.rs:79
+#, fuzzy, rust-format
+msgid "{count} in other accounts"
+msgstr "{count} oy"
+
+#: src/application/account_switcher.rs:87
+#, rust-format
+msgid "Switch Account — {name}"
+msgstr ""
+
+#: src/application/account_switcher.rs:273
+#, fuzzy
+msgid "Add Account…"
+msgstr "Hesabı _Kaldır…"
+
+#: src/application/account_switcher.rs:337
+#: src/application/account_switcher.rs:342
+#, fuzzy
+msgid "Profile settings"
+msgstr "Profil kaydedildi"
 
 #: src/application/accounts.rs:159
 msgid "Preferences saved"
@@ -455,7 +495,7 @@ msgstr "Görüntüyü başlat"
 msgid "Microphone muted"
 msgstr "Mikrofon kapalı"
 
-#: src/application/calls/screen.rs:476
+#: src/application/calls/screen.rs:476 src/application/linking.rs:37
 msgid "Connected"
 msgstr "Bağlandı"
 
@@ -873,11 +913,11 @@ msgstr "Bir telefon numarasına mesaj gönder"
 msgid "New contact"
 msgstr "Yeni kişi"
 
-#: src/application/dialogs.rs:494 src/application/helpers.rs:80
+#: src/application/dialogs.rs:494 src/application/helpers.rs:81
 msgid "Country"
 msgstr "Ülke"
 
-#: src/application/dialogs.rs:495 src/application/link_page.rs:180
+#: src/application/dialogs.rs:495 src/application/link_page.rs:210
 msgid "Phone number"
 msgstr "Telefon numarası"
 
@@ -1209,43 +1249,144 @@ msgstr ""
 msgid "Open"
 msgstr "Aç"
 
-#: src/application/helpers.rs:290
+#: src/application/helpers.rs:305
 msgid "Connection failed. Check your network and try again."
 msgstr "Bağlantı kurulamadı. Ağ bağlantınızı kontrol edip tekrar deneyin."
 
-#: src/application/helpers.rs:292
+#: src/application/helpers.rs:307
 msgid "Permission denied. Check access and try again."
 msgstr "İzin reddedildi. Erişim izinlerini kontrol edip tekrar deneyin."
 
-#: src/application/helpers.rs:294
+#: src/application/helpers.rs:309
 msgid "Storage operation failed. Check available disk space."
 msgstr ""
 "Depolama işlemi başarısız oldu. Kullanılabilir disk alanını kontrol edin."
 
-#: src/application/helpers.rs:296
+#: src/application/helpers.rs:311
 msgid "Action failed. Check connection and try again."
 msgstr "İşlem başarısız oldu. Bağlantınızı kontrol edip tekrar deneyin."
 
-#: src/application/link_page.rs:92 src/application/sidebar.rs:122
+#: src/application/link_page.rs:12
+#, fuzzy
+msgid "Link with phone number"
+msgstr "Telefon numarası yok"
+
+#: src/application/link_page.rs:21
+msgid ""
+"Choose your country and enter your phone number. WhatsApp will send a code "
+"to type on your phone."
+msgstr ""
+
+#: src/application/link_page.rs:30
+msgid "Use QR Code Instead"
+msgstr ""
+
+#: src/application/link_page.rs:32
+#, fuzzy
+msgid "Link With Phone Number"
+msgstr "Telefon numarası"
+
+#: src/application/link_page.rs:122 src/application/sidebar.rs:122
 #: src/application/sidebar.rs:123
 msgid "Main menu"
 msgstr "Ana menü"
 
-#: src/application/link_page.rs:133
+#: src/application/link_page.rs:163
 msgid "WhatsApp device-linking QR code"
 msgstr "WhatsApp cihaz bağlama QR kodu"
 
-#: src/application/link_page.rs:155
+#: src/application/link_page.rs:185
 msgid "Copy Code"
 msgstr "Kodu kopyala"
 
-#: src/application/link_page.rs:189
+#: src/application/link_page.rs:219
 msgid "Get Code"
 msgstr "Kod al"
 
-#: src/application/link_page.rs:209
+#: src/application/link_page.rs:239
 msgid "Try Again"
 msgstr "Tekrar dene"
+
+#: src/application/linking.rs:9
+#, fuzzy
+msgid "Starting ZapTide"
+msgstr "Arka uç başlatılıyor"
+
+#: src/application/linking.rs:10
+msgid "Preparing WhatsApp connection."
+msgstr ""
+
+#: src/application/linking.rs:16
+msgid "Enter code on your phone"
+msgstr ""
+
+#: src/application/linking.rs:18
+msgid ""
+"In WhatsApp on your phone, open Linked devices, tap Link a device, then Link "
+"with phone number instead, and enter this code."
+msgstr ""
+
+#: src/application/linking.rs:22
+#, fuzzy
+msgid "Requesting pairing code"
+msgstr "WhatsApp'tan eşleştirme kodu isteniyor"
+
+#: src/application/linking.rs:23
+msgid "Waiting for WhatsApp to provide a pairing code."
+msgstr ""
+
+#: src/application/linking.rs:26 src/application/linking.rs:30
+#, fuzzy
+msgid "Link this computer"
+msgstr "Bu bilgisayarın bağlantısı kaldırılıyor"
+
+#: src/application/linking.rs:27
+msgid "Open WhatsApp, choose Linked devices, then scan the QR code."
+msgstr ""
+
+#: src/application/linking.rs:31
+msgid "Waiting for WhatsApp to provide a QR code."
+msgstr ""
+
+#: src/application/linking.rs:34
+#, fuzzy
+msgid "Connecting"
+msgstr "Bağlanıyor…"
+
+#: src/application/linking.rs:35
+msgid "Completing WhatsApp linking."
+msgstr ""
+
+#: src/application/linking.rs:37
+msgid "Loading your chats."
+msgstr ""
+
+#: src/application/linking.rs:39
+#, fuzzy
+msgid "Reconnecting"
+msgstr "Bağlanıyor…"
+
+#: src/application/linking.rs:40
+msgid "Connection lost. ZapTide is reconnecting automatically."
+msgstr ""
+
+#: src/application/linking.rs:43
+#, fuzzy
+msgid "Phone unlinked this computer"
+msgstr "Bu bilgisayarın bağlantısı kaldırılıyor"
+
+#: src/application/linking.rs:44
+#, fuzzy
+msgid "Requesting a new WhatsApp link code."
+msgstr "WhatsApp'tan eşleştirme kodu isteniyor"
+
+#: src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr ""
+
+#: src/application/linking.rs:48
+msgid "WhatsApp connection could not start. Check the desktop log for details."
+msgstr ""
 
 #: src/application/pins.rs:18 src/model/mod.rs:361
 msgid "24 hours"
