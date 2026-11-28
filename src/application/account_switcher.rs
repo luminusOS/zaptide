@@ -75,8 +75,15 @@ impl SwitcherState {
     }
 
     fn unread_elsewhere_text(&self) -> Option<String> {
-        crate::native_tray::unread_label(self.unread_elsewhere)
-            .map(|count| gettext("{count} in other accounts").replace("{count}", &count))
+        let count = self.unread_elsewhere;
+        (count > 0).then(|| {
+            crate::i18n::ngettext(
+                "{count} unread chat in other accounts",
+                "{count} unread chats in other accounts",
+                count,
+            )
+            .replace("{count}", &count.to_string())
+        })
     }
 
     pub(super) fn tooltip(&self) -> String {
@@ -375,6 +382,78 @@ fn row(widgets: &std::rc::Rc<Widgets>, account: &SwitcherRow, active: bool) -> a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "compile the catalogues with just locale first"]
+    fn unread_counts_follow_selected_language() {
+        const CHILD: &str = "ZAPTIDE_TEST_ACCOUNT_LANGUAGE";
+        const TEST: &str =
+            "application::account_switcher::tests::unread_counts_follow_selected_language";
+        let languages = [
+            (
+                "es",
+                crate::settings::Language::Spanish,
+                "1 chat sin leer",
+                "2 chats sin leer",
+                "1 chat sin leer en otras cuentas",
+                "2 chats sin leer en otras cuentas",
+            ),
+            (
+                "pt_BR",
+                crate::settings::Language::PortugueseBrazil,
+                "1 conversa não lida",
+                "2 conversas não lidas",
+                "1 conversa não lida em outras contas",
+                "2 conversas não lidas em outras contas",
+            ),
+            (
+                "tr_TR",
+                crate::settings::Language::Turkish,
+                "1 okunmamış sohbet",
+                "2 okunmamış sohbet",
+                "Diğer hesaplarda 1 okunmamış sohbet",
+                "Diğer hesaplarda 2 okunmamış sohbet",
+            ),
+        ];
+        if let Ok(selected) = std::env::var(CHILD) {
+            let (_, language, tray_one, tray_two, accounts_one, accounts_two) = languages
+                .into_iter()
+                .find(|(name, ..)| *name == selected)
+                .unwrap();
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+            crate::i18n::select_catalog_for_test(&dir, language);
+            assert_eq!(
+                crate::native_tray::unread_label(1).as_deref(),
+                Some(tray_one)
+            );
+            assert_eq!(
+                crate::native_tray::unread_label(2).as_deref(),
+                Some(tray_two)
+            );
+            let mut state = SwitcherState {
+                unread_elsewhere: 1,
+                ..Default::default()
+            };
+            assert_eq!(state.unread_elsewhere_text().as_deref(), Some(accounts_one));
+            state.unread_elsewhere = 2;
+            assert_eq!(state.unread_elsewhere_text().as_deref(), Some(accounts_two));
+            return;
+        }
+        for (language, ..) in languages {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", TEST, "--ignored"])
+                .env(CHILD, language)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        }
+    }
 
     #[test]
     fn accessible_label_mentions_unread_elsewhere_without_relying_on_colour() {
