@@ -502,7 +502,11 @@ fn new_contact_dialog(
         .input_purpose(gtk::InputPurpose::Phone)
         .activates_default(true)
         .build();
-    let preview = gtk::Label::builder().xalign(0.0).wrap(true).build();
+    let preview = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .visible(false)
+        .build();
     let name = adw::EntryRow::builder()
         .title(gettext("Name (optional)"))
         .activates_default(true)
@@ -511,15 +515,12 @@ fn new_contact_dialog(
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let add = gtk::Button::with_label(&gettext("Open Chat"));
     add.add_css_class("suggested-action");
+    add.add_css_class("pill");
+    add.set_halign(gtk::Align::Center);
     add.set_sensitive(false);
     let header = adw::HeaderBar::new();
-    header.set_show_end_title_buttons(false);
-    header.set_show_start_title_buttons(false);
-    header.pack_start(&cancel);
-    header.pack_end(&add);
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     list.append(&country);
@@ -527,15 +528,10 @@ fn new_contact_dialog(
     list.append(&name);
     content.append(&list);
     content.append(&preview);
+    content.append(&add);
     toolbar.set_content(Some(&content));
     dialog.set_child(Some(&toolbar));
     dialog.set_default_widget(Some(&add));
-    let close = dialog.downgrade();
-    cancel.connect_clicked(move |_| {
-        if let Some(close) = close.upgrade() {
-            close.close();
-        }
-    });
     let current_number = |country: &adw::ComboRow, phone: &adw::EntryRow| {
         let region = crate::countries::COUNTRIES.get(country.selected() as usize)?;
         new_contact_phone(&phone.text(), region.iso)
@@ -554,11 +550,12 @@ fn new_contact_dialog(
             let number = current_number(&country, &phone);
             add.set_sensitive(number.is_some());
             let label = match number {
-                Some((_, formatted)) => formatted,
+                Some(_) => String::new(),
                 None if phone.text().trim().is_empty() => String::new(),
                 None => invalid_number.clone(),
             };
             preview.set_label(&label);
+            preview.set_visible(!label.is_empty());
             phone
                 .upcast_ref::<gtk::Widget>()
                 .update_property(&[gtk::accessible::Property::Description(&label)]);
@@ -1897,22 +1894,6 @@ fn glib_escape(text: &str) -> String {
 mod contact_dialog_tests {
     use super::*;
 
-    fn find_button(widget: &gtk::Widget, label: &str) -> Option<gtk::Button> {
-        if let Ok(button) = widget.clone().downcast::<gtk::Button>()
-            && button.label().as_deref() == Some(label)
-        {
-            return Some(button);
-        }
-        let mut child = widget.first_child();
-        while let Some(widget) = child {
-            if let Some(button) = find_button(&widget, label) {
-                return Some(button);
-            }
-            child = widget.next_sibling();
-        }
-        None
-    }
-
     fn capture(window: &adw::ApplicationWindow, name: &str) {
         let Some(directory) = std::env::var_os("ZAPTIDE_CONTACT_SHOTS") else {
             return;
@@ -2115,6 +2096,12 @@ x.XCloseDisplay(d)
         assert_eq!(picker.selected(), brazil as u32);
         assert!(picker.enables_search());
         assert!(!confirm.is_sensitive());
+        assert_eq!(confirm.halign(), gtk::Align::Center);
+        assert!(confirm.has_css_class("pill"));
+        assert_eq!(
+            confirm.parent().unwrap(),
+            content.clone().upcast::<gtk::Widget>()
+        );
         assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
         name.set_text("Alice Example");
         assert_eq!(confirm.label().as_deref(), Some("Add Contact"));
@@ -2122,18 +2109,17 @@ x.XCloseDisplay(d)
         assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
         phone.set_text("11 2345 abcd");
         assert_eq!(label.text(), gettext("Enter a valid phone number"));
+        assert!(label.is_visible());
         assert!(!confirm.is_sensitive());
         confirm.emit_clicked();
 
         phone.set_text("(11) 96123-4567");
-        assert!(label.text().ends_with(" · Brazil"));
+        assert!(!label.is_visible());
         assert!(confirm.is_sensitive());
-        let brazilian_preview = label.text();
         let argentina = contact_country_for_account("5491123456789").unwrap();
         picker.set_selected(argentina as u32);
-        assert_ne!(label.text(), brazilian_preview);
         phone.set_text("+55 (11) 96123-4567");
-        assert!(label.text().ends_with(" · Brazil"));
+        assert!(!label.is_visible());
         assert!(confirm.is_sensitive());
         assert!(submissions.borrow().is_empty());
         picker.set_selected(brazil as u32);
@@ -2166,9 +2152,7 @@ x.XCloseDisplay(d)
             .unwrap();
         reopened.present(Some(&parent));
         phone.set_text("(11) 2345-6789");
-        find_button(reopened.upcast_ref(), &gettext("Cancel"))
-            .unwrap()
-            .emit_clicked();
+        reopened.close();
         assert_eq!(&*submissions.borrow(), &["5511961234567"]);
 
         parent.present();
