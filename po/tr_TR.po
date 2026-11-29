@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
 "POT-Creation-Date: 2026-11-28 14:54-0300\n"
-"PO-Revision-Date: 2026-11-21 02:16+0300\n"
+"PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
 "Language: tr_TR\n"
@@ -15,6 +15,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Generator: Poedit 3.10\n"
 
 #: src/application.rs:984
 msgid "Chat"
@@ -41,9 +42,8 @@ msgid "Connection lost"
 msgstr "Bağlantı kesildi"
 
 #: src/application.rs:1061
-#, fuzzy
 msgid "Go to pinned message"
-msgstr "Yeni mesajlara git"
+msgstr "Sabitlenmiş mesaja git"
 
 #: src/application.rs:1134 src/application.rs:2539
 #: src/application/composer.rs:235 src/application/contact_sharing.rs:442
@@ -158,20 +158,19 @@ msgstr "Yıldız ekle"
 
 #: src/application.rs:2136
 msgid "Unkeep"
-msgstr ""
+msgstr "Saklamayı bırak"
 
 #: src/application.rs:2138
 msgid "Keep"
-msgstr ""
+msgstr "Sakla"
 
 #: src/application.rs:2144
 msgid "Unpin"
-msgstr ""
+msgstr "Sabitlemeyi kaldır"
 
 #: src/application.rs:2156
-#, fuzzy
 msgid "Pin"
-msgstr "Sabitlenmiş"
+msgstr "Sabitle"
 
 #: src/application.rs:2159
 msgid "Select"
@@ -351,9 +350,8 @@ msgid "Audio playback could not continue."
 msgstr "Ses oynatılmaya devam edilemedi."
 
 #: src/application/bubbles.rs:53 src/application/bubbles.rs:319
-#, fuzzy
 msgid "View once"
-msgstr "Açıklamayı görüntüle"
+msgstr "Bir kez görüntüle"
 
 #: src/application/bubbles.rs:119 src/application/bubbles.rs:122
 #: src/application/bubbles.rs:254 src/application/dialogs.rs:1249
@@ -362,7 +360,7 @@ msgstr "Yıldızlı"
 
 #: src/application/bubbles.rs:221 src/application/bubbles.rs:346
 msgid "Kept"
-msgstr ""
+msgstr "Saklandı"
 
 #: src/application/bubbles.rs:437 src/application/reaction_drawer.rs:469
 msgid "Remove reaction"
@@ -563,14 +561,12 @@ msgid "Copy _Transcript"
 msgstr "Sohbet _geçmişini kopyala"
 
 #: src/application/chats.rs:368 src/application/chats.rs:460
-#, fuzzy
 msgid "Clear Chat"
-msgstr "Sohbeti _kapat"
+msgstr "Sohbeti temizle"
 
 #: src/application/chats.rs:369 src/application/chats.rs:461
-#, fuzzy
 msgid "Delete Chat"
-msgstr "Sil"
+msgstr "Sohbeti sil"
 
 #: src/application/chats.rs:1027 src/application/dialogs.rs:1681
 #: src/application/dialogs.rs:1793 src/application/dialogs.rs:1862
@@ -583,7 +579,7 @@ msgstr "Arşivle"
 
 #: src/application/chats.rs:1070 src/application/dialogs.rs:89
 msgid "Clear"
-msgstr ""
+msgstr "Temizle"
 
 #: src/application/chats.rs:1071 src/application/dialogs.rs:81
 #: src/application/dispatch.rs:604
@@ -823,26 +819,28 @@ msgid "Archive Chat?"
 msgstr "Sohbet arşivlensin mi?"
 
 #: src/application/dialogs.rs:77
-#, fuzzy
 msgid "Delete chat?"
-msgstr "Mesaj silinsin mi?"
+msgstr "Sohbet silinsin mi?"
 
 #: src/application/dialogs.rs:79
 msgid ""
 "This chat will be removed from the list here and on your other linked "
 "devices. It reappears if a new message arrives."
 msgstr ""
+"Bu sohbet buradaki ve bağlantılı diğer cihazlarınızdaki sohbet listesinden "
+"kaldırılacak. Yeni bir mesaj geldiğinde tekrar görünecek."
 
 #: src/application/dialogs.rs:85
-#, fuzzy
 msgid "Clear chat?"
-msgstr "Sohbetleri filtrele"
+msgstr "Sohbet temizlensin mi?"
 
 #: src/application/dialogs.rs:87
 msgid ""
 "This chat's messages will be cleared here and on your other linked devices. "
 "Starred messages are kept."
 msgstr ""
+"Bu sohbetteki mesajlar buradan ve bağlantılı diğer cihazlarınızdan "
+"temizlenecek. Yıldızlı mesajlar korunacak."
 
 #: src/application/dialogs.rs:117 src/application/dialogs.rs:1201
 #: src/application/profile_dialog.rs:122
@@ -982,33 +980,28 @@ msgid "Star a sticker in a chat to keep it here."
 msgstr "Burada saklamak için bir sohbette çıkartmaya yıldız ekleyin."
 
 #: src/application/dialogs.rs:1370
-#, fuzzy
 msgid "Showing smaller picture"
-msgstr "Gönderenlerin fotoğraflarını göster"
+msgstr "Küçük resim gösteriliyor"
 
 #: src/application/dialogs.rs:1372
 msgid "No profile picture"
-msgstr ""
+msgstr "Profil fotoğrafı yok"
 
 #: src/application/dialogs.rs:1399
-#, fuzzy
 msgid "View larger picture"
-msgstr "Gönderenlerin fotoğraflarını göster"
+msgstr "Daha büyük resmi görüntüle"
 
 #: src/application/dialogs.rs:1420
-#, fuzzy
 msgid "Profile picture"
-msgstr "Profil kaydedildi"
+msgstr "Profil fotoğrafı"
 
 #: src/application/dialogs.rs:1436
-#, fuzzy
 msgid "Close"
-msgstr "Sohbeti _kapat"
+msgstr "Kapat"
 
 #: src/application/dialogs.rs:1480
-#, fuzzy
 msgid "Loading profile picture…"
-msgstr "Daha eski mesajlar yükleniyor…"
+msgstr "Profil fotoğrafı yükleniyor…"
 
 #: src/application/dialogs.rs:1564
 msgid "Phone"
@@ -1019,13 +1012,12 @@ msgid "Copy phone number"
 msgstr "Telefon numarasını kopyala"
 
 #: src/application/dialogs.rs:1646 src/application/dialogs.rs:1664
-#, fuzzy
 msgid "Disappearing messages"
-msgstr "Mesajlar güncelleniyor"
+msgstr "Kaybolan mesajlar"
 
 #: src/application/dialogs.rs:1648
 msgid "New messages in this chat disappear after this time"
-msgstr ""
+msgstr "Bu sohbetteki yeni mesajlar belirtilen sürenin sonunda kaybolur"
 
 #: src/application/dialogs.rs:1728
 msgid "Participants"
@@ -1385,12 +1377,11 @@ msgstr ""
 
 #: src/application/pins.rs:18 src/model/mod.rs:361
 msgid "24 hours"
-msgstr ""
+msgstr "24 Saat"
 
 #: src/application/pins.rs:19 src/model/mod.rs:362
-#, fuzzy
 msgid "7 days"
-msgstr "30 gün"
+msgstr "7 Gün"
 
 #: src/application/pins.rs:20 src/native_preferences.rs:1049
 msgid "30 days"
@@ -1399,12 +1390,11 @@ msgstr "30 gün"
 #: src/application/pins.rs:21 src/model/mod.rs:364
 #, rust-format
 msgid "{seconds} seconds"
-msgstr ""
+msgstr "{seconds} saniye"
 
 #: src/application/pins.rs:141
-#, fuzzy
 msgid "Loading pinned message"
-msgstr "Alıntılanan mesaj yükleniyor"
+msgstr "Sabitlenmiş mesaj yükleniyor"
 
 #: src/application/profile_dialog.rs:29
 msgid "Privacy"
@@ -1557,23 +1547,20 @@ msgid "Message starred"
 msgstr "Mesaja yıldız eklendi"
 
 #: src/application/stars.rs:130
-#, fuzzy
 msgid "Message kept"
-msgstr "Mesaj gönderildi"
+msgstr "Mesaj saklandı"
 
 #: src/application/stars.rs:132
-#, fuzzy
 msgid "Message no longer kept"
-msgstr "Bir telefon numarasına mesaj gönder"
+msgstr "Mesaj artık saklanmıyor"
 
 #: src/application/storage_preferences.rs:16
 msgid "Choose a Download Folder"
-msgstr ""
+msgstr "İndirme klasörü seç"
 
 #: src/application/storage_preferences.rs:37
-#, fuzzy
 msgid "Could not open the folder picker"
-msgstr "Temalar klasörü açılamadı"
+msgstr "Klasör seçici açılamadı"
 
 #: src/application/themes.rs:54
 msgid "Could not save theme preference"
@@ -1745,54 +1732,52 @@ msgstr "Gelen görüntülü arama"
 
 #: src/model/mod.rs:360
 msgid "Off"
-msgstr ""
+msgstr "Kapalı"
 
 #: src/model/mod.rs:363 src/native_preferences.rs:1051
 msgid "90 days"
 msgstr "90 gün"
 
 #: src/model/mod.rs:381
-#, fuzzy
 msgid "You pinned a message"
-msgstr "Sesli mesaj"
+msgstr "Bir mesajı sabitlediniz"
 
 #: src/model/mod.rs:383
-#, fuzzy, rust-format
+#, rust-format
 msgid "{name} pinned a message"
-msgstr "Mesaj gönder"
+msgstr "{name} bir mesajı sabitled"
 
 #: src/model/mod.rs:386
 msgid "You turned off disappearing messages"
-msgstr ""
+msgstr "Kaybolan mesajları kapattınız"
 
 #: src/model/mod.rs:389
 #, rust-format
 msgid "{name} turned off disappearing messages"
-msgstr ""
+msgstr "{name} kaybolan mesajları kapattı"
 
 #: src/model/mod.rs:392
 #, rust-format
 msgid "You set disappearing messages to {duration}"
-msgstr ""
+msgstr "Kaybolan mesajların süresini {duration} olarak ayarladınız."
 
 #: src/model/mod.rs:396
 #, rust-format
 msgid "{name} set disappearing messages to {duration}"
-msgstr ""
+msgstr "{name} kaybolan mesajların süresini {duration} olarak ayarladı."
 
 #: src/model/mod.rs:407
-#, fuzzy
 msgid "Pinned a message"
-msgstr "Mesaj gönder"
+msgstr "Bir mesaj sabitledi"
 
 #: src/model/mod.rs:408
 msgid "Disappearing messages turned off"
-msgstr ""
+msgstr "Kaybolan mesajlar kapatıldı"
 
 #: src/model/mod.rs:409
 #, rust-format
 msgid "Disappearing messages set to {duration}"
-msgstr ""
+msgstr "Kaybolan mesajların süresi {duration} olarak ayarlandı."
 
 #: src/model/mod.rs:539
 msgid "Photo"
@@ -1900,9 +1885,10 @@ msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "Bu mesaj bekleniyor. Telefonunuzda WhatsApp'ı açın"
 
 #: src/model/mod.rs:756
-#, fuzzy
 msgid "View once message is not available here. Open WhatsApp on your phone"
-msgstr "Bu mesaj bekleniyor. Telefonunuzda WhatsApp'ı açın"
+msgstr ""
+"Bir kez görüntülenen mesaj burada kullanılamıyor. WhatsApp'ı telefonunuzda "
+"açın"
 
 #: src/model/mod.rs:758
 msgid "Unsupported message"
@@ -2212,7 +2198,7 @@ msgid ""
 "background blur"
 msgstr ""
 "Sohbet listesinin arkasındaki masaüstünü bulanıklaştırır. Arka plan "
-"bulanıklaştırmayı destekleyen bir birleştirici gerektirir."
+"bulanıklaştırmayı destekleyen bir birleştirici gerektirir"
 
 #: src/native_preferences.rs:577
 msgid "Account"
@@ -2339,62 +2325,58 @@ msgid "Voice playback speed"
 msgstr "Sesli mesaj oynatma hızı"
 
 #: src/native_preferences.rs:896
-#, fuzzy
 msgid "Download automatically"
-msgstr "Sesli mesaj indiriliyor"
+msgstr "Otomatik indir"
 
 #: src/native_preferences.rs:898
 msgid ""
 "Turn off a category to keep its attachments from downloading until you open "
 "them"
 msgstr ""
+"Bir kategoriyi kapatarak, o kategorideki eklerin siz açana kadar "
+"indirilmesini engelleyebilirsiniz"
 
 #: src/native_preferences.rs:910
-#, fuzzy
 msgid "Videos"
-msgstr "Video"
+msgstr "Videolar"
 
 #: src/native_preferences.rs:915
-#, fuzzy
 msgid "Audio and voice messages"
-msgstr "Sesli mesaj gönder"
+msgstr "Ses ve sesli mesajlar"
 
 #: src/native_preferences.rs:920
-#, fuzzy
 msgid "Documents"
-msgstr "Belge: {name}"
+msgstr "Belgeler"
 
 #: src/native_preferences.rs:925
 msgid "Other files"
-msgstr ""
+msgstr "Diğer dosyalar"
 
 #: src/native_preferences.rs:949
 msgid "Default location (application cache folder)"
-msgstr ""
+msgstr "Varsayılan konum (uygulama önbellek klasörü)"
 
 #: src/native_preferences.rs:965
-#, fuzzy
 msgid "Download location"
-msgstr "Fotoğrafı indir"
+msgstr "İndirme konumu"
 
 #: src/native_preferences.rs:967
 msgid "Where ZapTide saves newly downloaded photos, videos, audio and files"
 msgstr ""
+"ZapTide'ın indirilen yeni fotoğrafları, videoları, sesleri ve dosyaları "
+"kaydettiği konum"
 
 #: src/native_preferences.rs:972
-#, fuzzy
 msgid "Folder"
-msgstr "Klasörde göster"
+msgstr "Klasör"
 
 #: src/native_preferences.rs:978
-#, fuzzy
 msgid "Choose a Folder"
-msgstr "Klasörde göster"
+msgstr "Bir klasör seç"
 
 #: src/native_preferences.rs:987
-#, fuzzy
 msgid "Restore Default Location"
-msgstr "Tepkiyi kaldır"
+msgstr "Varsayılan konumu geri yükle"
 
 #: src/native_preferences.rs:1007
 msgid "Free up space"
