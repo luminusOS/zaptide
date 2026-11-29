@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-11-28 14:54-0300\n"
+"POT-Creation-Date: 2026-11-28 16:34-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -48,7 +48,7 @@ msgstr "Ir para a mensagem fixada"
 #: src/application/composer.rs:235 src/application/contact_sharing.rs:442
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
-#: src/application/dialogs.rs:518 src/application/dispatch.rs:603
+#: src/application/dialogs.rs:514 src/application/dispatch.rs:603
 #: src/application/document_safety.rs:196 src/application/link_page.rs:115
 msgid "Cancel"
 msgstr "Cancelar"
@@ -57,7 +57,7 @@ msgstr "Cancelar"
 msgid "Forward selected messages"
 msgstr "Encaminhar mensagens selecionadas"
 
-#: src/application.rs:1151 src/application/dialogs.rs:812
+#: src/application.rs:1151 src/application/dialogs.rs:826
 msgid "Forward"
 msgstr "Encaminhar"
 
@@ -147,7 +147,7 @@ msgstr "Editar"
 msgid "Forward…"
 msgstr "Encaminhar…"
 
-#: src/application.rs:2129 src/application/dialogs.rs:1209
+#: src/application.rs:2129 src/application/dialogs.rs:1223
 msgid "Unstar"
 msgstr "Desfavoritar"
 
@@ -353,7 +353,7 @@ msgid "View once"
 msgstr "Visualização única"
 
 #: src/application/bubbles.rs:119 src/application/bubbles.rs:122
-#: src/application/bubbles.rs:254 src/application/dialogs.rs:1249
+#: src/application/bubbles.rs:254 src/application/dialogs.rs:1263
 msgid "Starred"
 msgstr "Favorita"
 
@@ -567,8 +567,8 @@ msgstr "Limpar conversa"
 msgid "Delete Chat"
 msgstr "Apagar conversa"
 
-#: src/application/chats.rs:1027 src/application/dialogs.rs:1681
-#: src/application/dialogs.rs:1793 src/application/dialogs.rs:1862
+#: src/application/chats.rs:1027 src/application/dialogs.rs:1695
+#: src/application/dialogs.rs:1807 src/application/dialogs.rs:1876
 msgid "Starred Messages"
 msgstr "Mensagens favoritas"
 
@@ -841,7 +841,7 @@ msgstr ""
 "As mensagens desta conversa serão apagadas aqui e nos seus outros aparelhos "
 "conectados. As mensagens favoritas serão preservadas."
 
-#: src/application/dialogs.rs:117 src/application/dialogs.rs:1201
+#: src/application/dialogs.rs:117 src/application/dialogs.rs:1215
 #: src/application/profile_dialog.rs:122
 msgid "Remove"
 msgstr "Remover"
@@ -908,11 +908,11 @@ msgstr "Enviar mensagem a um número"
 msgid "New contact"
 msgstr "Novo contato"
 
-#: src/application/dialogs.rs:494 src/application/helpers.rs:81
+#: src/application/dialogs.rs:489 src/application/helpers.rs:81
 msgid "Country"
 msgstr "País"
 
-#: src/application/dialogs.rs:495 src/application/link_page.rs:210
+#: src/application/dialogs.rs:501 src/application/link_page.rs:210
 msgid "Phone number"
 msgstr "Número de telefone"
 
@@ -920,114 +920,118 @@ msgstr "Número de telefone"
 msgid "Name (optional)"
 msgstr "Nome (opcional)"
 
-#: src/application/dialogs.rs:519
-msgid "Add contact"
-msgstr "Adicionar contato"
+#: src/application/dialogs.rs:515 src/application/dialogs.rs:566
+msgid "Open Chat"
+msgstr "Abrir conversa"
 
-#: src/application/dialogs.rs:540 src/application/dialogs.rs:1923
+#: src/application/dialogs.rs:541 src/application/dialogs.rs:1957
 msgid "Enter a valid phone number"
 msgstr "Digite um número de telefone válido"
 
-#: src/application/dialogs.rs:593
+#: src/application/dialogs.rs:567
+msgid "Add Contact"
+msgstr "Adicionar contato"
+
+#: src/application/dialogs.rs:607
 msgid "Mention"
 msgstr "Mencionar"
 
-#: src/application/dialogs.rs:598
+#: src/application/dialogs.rs:612
 msgid "Search participants"
 msgstr "Buscar participantes"
 
-#: src/application/dialogs.rs:614
+#: src/application/dialogs.rs:628
 msgid "No participants match this search."
 msgstr "Nenhum participante corresponde à busca."
 
-#: src/application/dialogs.rs:742
+#: src/application/dialogs.rs:756
 msgid "Forward To"
 msgstr "Encaminhar para"
 
-#: src/application/dialogs.rs:747 src/application/sidebar.rs:169
+#: src/application/dialogs.rs:761 src/application/sidebar.rs:169
 msgid "Search chats"
 msgstr "Buscar conversas"
 
-#: src/application/dialogs.rs:771
+#: src/application/dialogs.rs:785
 msgid "Forwarding"
 msgstr "Encaminhando"
 
-#: src/application/dialogs.rs:1233
+#: src/application/dialogs.rs:1247
 msgid "Your recently used stickers appear here."
 msgstr "As figurinhas usadas recentemente aparecem aqui."
 
-#: src/application/dialogs.rs:1234
+#: src/application/dialogs.rs:1248
 msgid "To add your own, copy .webp files into:"
 msgstr ""
 
-#: src/application/dialogs.rs:1238
+#: src/application/dialogs.rs:1252
 msgid "No Stickers Yet"
 msgstr "Nenhuma figurinha ainda"
 
-#: src/application/dialogs.rs:1240 src/application/sidebar.rs:206
+#: src/application/dialogs.rs:1254 src/application/sidebar.rs:206
 #: src/application/sidebar.rs:208
 msgid "All"
 msgstr "Todas"
 
-#: src/application/dialogs.rs:1245
+#: src/application/dialogs.rs:1259
 #, fuzzy
 msgid "No Starred Stickers"
 msgstr "Nenhuma mensagem favorita"
 
-#: src/application/dialogs.rs:1246
+#: src/application/dialogs.rs:1260
 #, fuzzy
 msgid "Star a sticker in a chat to keep it here."
 msgstr "Favorite uma mensagem pelo menu dela para encontrá-la aqui."
 
-#: src/application/dialogs.rs:1370
+#: src/application/dialogs.rs:1384
 msgid "Showing smaller picture"
 msgstr "Exibindo a foto em tamanho menor"
 
-#: src/application/dialogs.rs:1372
+#: src/application/dialogs.rs:1386
 msgid "No profile picture"
 msgstr "Sem foto de perfil"
 
-#: src/application/dialogs.rs:1399
+#: src/application/dialogs.rs:1413
 msgid "View larger picture"
 msgstr "Ampliar foto de perfil"
 
-#: src/application/dialogs.rs:1420
+#: src/application/dialogs.rs:1434
 msgid "Profile picture"
 msgstr "Foto de perfil"
 
-#: src/application/dialogs.rs:1436
+#: src/application/dialogs.rs:1450
 msgid "Close"
 msgstr "Fechar"
 
-#: src/application/dialogs.rs:1480
+#: src/application/dialogs.rs:1494
 msgid "Loading profile picture…"
 msgstr "Carregando foto de perfil…"
 
-#: src/application/dialogs.rs:1564
+#: src/application/dialogs.rs:1578
 msgid "Phone"
 msgstr "Telefone"
 
-#: src/application/dialogs.rs:1572 src/native_media_widgets/contacts.rs:65
+#: src/application/dialogs.rs:1586 src/native_media_widgets/contacts.rs:65
 msgid "Copy phone number"
 msgstr "Copiar número de telefone"
 
-#: src/application/dialogs.rs:1646 src/application/dialogs.rs:1664
+#: src/application/dialogs.rs:1660 src/application/dialogs.rs:1678
 msgid "Disappearing messages"
 msgstr "Mensagens temporárias"
 
-#: src/application/dialogs.rs:1648
+#: src/application/dialogs.rs:1662
 msgid "New messages in this chat disappear after this time"
 msgstr "As novas mensagens desta conversa desaparecem após esse tempo"
 
-#: src/application/dialogs.rs:1728
+#: src/application/dialogs.rs:1742
 msgid "Participants"
 msgstr "Participantes"
 
-#: src/application/dialogs.rs:1800
+#: src/application/dialogs.rs:1814
 msgid "No Starred Messages"
 msgstr "Nenhuma mensagem favorita"
 
-#: src/application/dialogs.rs:1801
+#: src/application/dialogs.rs:1815
 msgid "Star a message from its menu to find it here."
 msgstr "Favorite uma mensagem pelo menu dela para encontrá-la aqui."
 
