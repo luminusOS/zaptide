@@ -394,7 +394,7 @@ pub(super) fn show_new_chat_dialog(
     add.connect_activated(move |_| {
         if let (Some(close), Some(window)) = (close.upgrade(), window.upgrade()) {
             close.close();
-            new_contact_dialog(&window, &contact_action, contact_country).present();
+            new_contact_dialog(&window, &contact_action, contact_country).present(Some(&window));
         }
     });
     actions.append(&add);
@@ -468,16 +468,13 @@ pub(super) fn show_new_chat_dialog(
 }
 
 fn new_contact_dialog(
-    parent: &adw::ApplicationWindow,
+    _parent: &adw::ApplicationWindow,
     on_action: &DialogActionCallback,
     contact_country: Option<usize>,
-) -> gtk::Window {
-    let dialog = gtk::Window::builder()
+) -> adw::Dialog {
+    let dialog = adw::Dialog::builder()
         .title(gettext("New contact"))
-        .transient_for(parent)
-        .destroy_with_parent(true)
-        .modal(true)
-        .default_width(380)
+        .content_width(440)
         .build();
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -487,45 +484,51 @@ fn new_contact_dialog(
         .margin_start(18)
         .margin_end(18)
         .build();
-    let country = country_picker();
-    if let Some(position) = contact_country {
-        country.set_selected(position as u32);
-    }
-    country.update_property(&[gtk::accessible::Property::Label(&gettext("Country"))]);
-    let phone_title = gettext("Phone number");
-    let phone = gtk::Entry::builder()
-        .placeholder_text(&phone_title)
+    let picker = country_picker();
+    let country = adw::ComboRow::builder()
+        .title(gettext("Country"))
+        .model(&picker.model().unwrap())
+        .expression(gtk::PropertyExpression::new(
+            gtk::StringObject::static_type(),
+            None::<gtk::Expression>,
+            "string",
+        ))
+        .enable_search(true)
+        .search_match_mode(gtk::StringFilterMatchMode::Substring)
+        .selected(contact_country.map_or(picker.selected(), |position| position as u32))
+        .build();
+    let phone = adw::EntryRow::builder()
+        .title(gettext("Phone number"))
         .input_purpose(gtk::InputPurpose::Phone)
         .activates_default(true)
-        .hexpand(true)
         .build();
-    phone.update_property(&[gtk::accessible::Property::Label(&phone_title)]);
-    let number_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    number_row.append(&country);
-    number_row.append(&phone);
     let preview = gtk::Label::builder().xalign(0.0).wrap(true).build();
-    let name_title = gettext("Name (optional)");
-    let name = gtk::Entry::builder()
-        .placeholder_text(&name_title)
+    let name = adw::EntryRow::builder()
+        .title(gettext("Name (optional)"))
         .activates_default(true)
         .build();
-    name.update_property(&[gtk::accessible::Property::Label(&name_title)]);
-    let buttons = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .halign(gtk::Align::End)
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
         .build();
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
-    let add = gtk::Button::with_label(&gettext("Add contact"));
+    let add = gtk::Button::with_label(&gettext("Open Chat"));
     add.add_css_class("suggested-action");
     add.set_sensitive(false);
-    buttons.append(&cancel);
-    buttons.append(&add);
-    content.append(&number_row);
+    let header = adw::HeaderBar::new();
+    header.set_show_end_title_buttons(false);
+    header.set_show_start_title_buttons(false);
+    header.pack_start(&cancel);
+    header.pack_end(&add);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    list.append(&country);
+    list.append(&phone);
+    list.append(&name);
+    content.append(&list);
     content.append(&preview);
-    content.append(&name);
-    content.append(&buttons);
-    dialog.set_child(Some(&content));
+    toolbar.set_content(Some(&content));
+    dialog.set_child(Some(&toolbar));
     dialog.set_default_widget(Some(&add));
     let close = dialog.downgrade();
     cancel.connect_clicked(move |_| {
@@ -533,7 +536,7 @@ fn new_contact_dialog(
             close.close();
         }
     });
-    let current_number = |country: &gtk::DropDown, phone: &gtk::Entry| {
+    let current_number = |country: &adw::ComboRow, phone: &adw::EntryRow| {
         let region = crate::countries::COUNTRIES.get(country.selected() as usize)?;
         new_contact_phone(&phone.text(), region.iso)
     };
@@ -556,12 +559,27 @@ fn new_contact_dialog(
                 None => invalid_number.clone(),
             };
             preview.set_label(&label);
-            phone.update_property(&[gtk::accessible::Property::Description(&label)]);
+            phone
+                .upcast_ref::<gtk::Widget>()
+                .update_property(&[gtk::accessible::Property::Description(&label)]);
         }
     );
     let refresh_country = refresh.clone();
     country.connect_selected_notify(move |_| refresh_country());
     phone.connect_changed(move |_| refresh());
+    let open_chat_label = gettext("Open Chat");
+    let add_contact_label = gettext("Add Contact");
+    name.connect_changed(glib::clone!(
+        #[weak]
+        add,
+        move |name| {
+            add.set_label(if name.text().trim().is_empty() {
+                &open_chat_label
+            } else {
+                &add_contact_label
+            });
+        }
+    ));
     let close = dialog.downgrade();
     let on_action = on_action.clone();
     let phone_input = phone.clone();
@@ -1879,11 +1897,174 @@ fn glib_escape(text: &str) -> String {
 mod contact_dialog_tests {
     use super::*;
 
+    fn find_button(widget: &gtk::Widget, label: &str) -> Option<gtk::Button> {
+        if let Ok(button) = widget.clone().downcast::<gtk::Button>()
+            && button.label().as_deref() == Some(label)
+        {
+            return Some(button);
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(button) = find_button(&widget, label) {
+                return Some(button);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+
+    fn capture(window: &adw::ApplicationWindow, name: &str) {
+        let Some(directory) = std::env::var_os("ZAPTIDE_CONTACT_SHOTS") else {
+            return;
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
+        while std::time::Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let paintable = gtk::WidgetPaintable::new(Some(window));
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(
+            snapshot.upcast_ref::<gtk::gdk::Snapshot>(),
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        let texture = window
+            .native()
+            .unwrap()
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None);
+        texture
+            .save_to_png(std::path::Path::new(&directory).join(name))
+            .unwrap();
+    }
+
+    fn settle() {
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn press_key(keysym: u32) {
+        let status = std::process::Command::new("python3")
+            .args(["-c", r#"
+import ctypes as c
+import sys
+x = c.CDLL('libX11.so.6')
+xt = c.CDLL('libXtst.so.6')
+D, W = c.c_void_p, c.c_ulong
+x.XOpenDisplay.argtypes = [c.c_char_p]
+x.XOpenDisplay.restype = D
+x.XDefaultRootWindow.argtypes = [D]
+x.XDefaultRootWindow.restype = W
+x.XQueryTree.argtypes = [D, W, c.POINTER(W), c.POINTER(W), c.POINTER(c.POINTER(W)), c.POINTER(c.c_uint)]
+x.XFetchName.argtypes = [D, W, c.POINTER(c.c_char_p)]
+x.XFree.argtypes = [c.c_void_p]
+x.XSetInputFocus.argtypes = [D, W, c.c_int, W]
+x.XKeysymToKeycode.argtypes = [D, W]
+x.XKeysymToKeycode.restype = c.c_uint
+xt.XTestFakeKeyEvent.argtypes = [D, c.c_uint, c.c_int, W]
+x.XSync.argtypes = [D, c.c_int]
+x.XCloseDisplay.argtypes = [D]
+d = x.XOpenDisplay(None)
+assert d
+root = x.XDefaultRootWindow(d)
+r, parent, children, count = W(), W(), c.POINTER(W)(), c.c_uint()
+assert x.XQueryTree(d, root, c.byref(r), c.byref(parent), c.byref(children), c.byref(count))
+found = None
+names = []
+for child in children[:count.value]:
+    name = c.c_char_p()
+    if x.XFetchName(d, child, c.byref(name)):
+        names.append(name.value)
+        if name.value in (b'ZapTide contact keyboard fixture', b'New contact'):
+            found = child
+        x.XFree(name)
+x.XFree(children)
+assert found is not None, names
+x.XSetInputFocus(d, found, 2, 0)
+key = x.XKeysymToKeycode(d, int(sys.argv[1]))
+assert key
+assert xt.XTestFakeKeyEvent(d, key, 1, 0)
+assert xt.XTestFakeKeyEvent(d, key, 0, 0)
+x.XSync(d, 0)
+x.XCloseDisplay(d)
+"#])
+            .arg(keysym.to_string())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        settle();
+    }
+
+    #[test]
+    #[ignore = "needs private Xvfb, Python, X11 and XTest"]
+    fn new_contact_escape_cancels_and_return_submits_only_valid_numbers() {
+        adw::init().unwrap();
+        let parent = adw::ApplicationWindow::builder()
+            .title("ZapTide contact keyboard fixture")
+            .default_width(800)
+            .default_height(600)
+            .build();
+        let submissions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = submissions.clone();
+        let action: DialogActionCallback = std::rc::Rc::new(move |action| {
+            if let DialogAction::NewContact { phone, .. } = action {
+                observed.borrow_mut().push(phone);
+            }
+        });
+        let brazil = contact_country_for_account("5511961234567").unwrap();
+        parent.present();
+        let dialog = new_contact_dialog(&parent, &action, Some(brazil));
+        dialog.present(Some(&parent));
+        settle();
+        press_key(0xff0d);
+        assert!(submissions.borrow().is_empty());
+        let content = dialog
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap()
+            .content()
+            .unwrap();
+        let phone = content
+            .first_child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        phone.set_text("(11) 96123-4567");
+        press_key(0xff0d);
+        assert_eq!(&*submissions.borrow(), &["5511961234567"]);
+
+        let dialog = new_contact_dialog(&parent, &action, Some(brazil));
+        let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let observed_closed = closed.clone();
+        dialog.connect_closed(move |_| observed_closed.set(true));
+        dialog.present(Some(&parent));
+        settle();
+        press_key(0xff1b);
+        assert!(closed.get());
+        assert_eq!(submissions.borrow().len(), 1);
+        parent.destroy();
+    }
+
     #[test]
     #[ignore = "needs a display"]
     fn new_contact_only_submits_the_previewed_number_on_confirmation() {
         adw::init().unwrap();
-        let parent = adw::ApplicationWindow::builder().build();
+        let parent = adw::ApplicationWindow::builder()
+            .default_width(800)
+            .default_height(600)
+            .build();
         let submissions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let observed = submissions.clone();
         let action: DialogActionCallback = std::rc::Rc::new(move |action| {
@@ -1893,19 +2074,33 @@ mod contact_dialog_tests {
         });
         let brazil = contact_country_for_account("5511961234567").unwrap();
         let dialog = new_contact_dialog(&parent, &action, Some(brazil));
-        let content = dialog.child().unwrap().downcast::<gtk::Box>().unwrap();
-        let row = content
+        let toolbar = dialog
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap();
+        let content = toolbar.content().unwrap().downcast::<gtk::Box>().unwrap();
+        let list = content
             .first_child()
             .unwrap()
-            .downcast::<gtk::Box>()
+            .downcast::<gtk::ListBox>()
             .unwrap();
-        let picker = row
+        let picker = list
             .first_child()
             .unwrap()
-            .downcast::<gtk::DropDown>()
+            .downcast::<adw::ComboRow>()
             .unwrap();
-        let phone = row.last_child().unwrap().downcast::<gtk::Entry>().unwrap();
-        let label = row
+        let phone = picker
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        let name = phone
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        let label = list
             .next_sibling()
             .unwrap()
             .downcast::<gtk::Label>()
@@ -1915,10 +2110,16 @@ mod contact_dialog_tests {
             .unwrap()
             .downcast::<gtk::Button>()
             .unwrap();
-        dialog.present();
+        parent.present();
+        dialog.present(Some(&parent));
         assert_eq!(picker.selected(), brazil as u32);
         assert!(picker.enables_search());
         assert!(!confirm.is_sensitive());
+        assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
+        name.set_text("Alice Example");
+        assert_eq!(confirm.label().as_deref(), Some("Add Contact"));
+        name.set_text("");
+        assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
         phone.set_text("11 2345 abcd");
         assert_eq!(label.text(), gettext("Enter a valid phone number"));
         assert!(!confirm.is_sensitive());
@@ -1935,28 +2136,44 @@ mod contact_dialog_tests {
         assert!(label.text().ends_with(" · Brazil"));
         assert!(confirm.is_sensitive());
         assert!(submissions.borrow().is_empty());
+        picker.set_selected(brazil as u32);
+        capture(&parent, "new-contact-open-chat.png");
+        name.set_text("Alice Example");
+        capture(&parent, "new-contact-add-contact.png");
+        if std::env::var_os("ZAPTIDE_CONTACT_SHOTS").is_some() {
+            parent.set_default_size(360, 600);
+            capture(&parent, "new-contact-narrow.png");
+            parent.set_default_size(800, 600);
+        }
+        name.set_text("");
         confirm.emit_clicked();
         assert_eq!(&*submissions.borrow(), &["5511961234567"]);
 
         let reopened = new_contact_dialog(&parent, &action, Some(brazil));
-        let content = reopened.child().unwrap();
-        let row = content.first_child().unwrap();
-        let phone = row.last_child().unwrap().downcast::<gtk::Entry>().unwrap();
-        let buttons = content.last_child().unwrap();
-        let cancel = buttons
+        let toolbar = reopened
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap();
+        let content = toolbar.content().unwrap();
+        let list = content.first_child().unwrap();
+        let phone = list
             .first_child()
             .unwrap()
-            .downcast::<gtk::Button>()
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
             .unwrap();
-        reopened.present();
+        reopened.present(Some(&parent));
         phone.set_text("(11) 2345-6789");
-        cancel.emit_clicked();
-        assert!(!reopened.is_visible());
+        find_button(reopened.upcast_ref(), &gettext("Cancel"))
+            .unwrap()
+            .emit_clicked();
         assert_eq!(&*submissions.borrow(), &["5511961234567"]);
 
         parent.present();
         let child = new_contact_dialog(&parent, &action, Some(brazil));
-        child.present();
+        child.present(Some(&parent));
         let weak_child = child.downgrade();
         drop(child);
         parent.destroy();
