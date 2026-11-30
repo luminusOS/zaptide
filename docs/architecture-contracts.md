@@ -181,6 +181,9 @@ catalogue untouched, and `Event::CustomLists(None)` means no baseline is
 known, which is not an empty catalogue. The sidebar shows no placeholder for
 `None` and the "No custom lists" note only for a confirmed empty catalogue.
 
+The chat menu does not offer an add action. The worker rejects
+`AddChatToList` with `CustomListWriteUnavailable` before accessing the SDK.
+
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
 account identity. `refresh_custom_lists` compares that identity with the

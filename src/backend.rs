@@ -672,6 +672,11 @@ pub enum Command {
     },
     SetArchived(ChatId, bool),
     SetPinned(ChatId, bool),
+    /// Rejected locally while custom lists are read-only.
+    AddChatToList {
+        chat: ChatId,
+        list: String,
+    },
     PairWithPhone(String),
     /// Drops a phone-number pairing so the QR code links instead.
     CancelPhonePairing,
@@ -793,6 +798,11 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// `None` means the account's list baseline is unknown.
     CustomLists(Option<Vec<crate::model::CustomChatList>>),
+    /// The worker rejected an add request without changing list membership.
+    CustomListWriteUnavailable {
+        chat: ChatId,
+        list: String,
+    },
     ChatIdentity {
         alias: ChatId,
         canonical: ChatId,

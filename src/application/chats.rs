@@ -848,6 +848,93 @@ mod account_selection_tests {
 
     #[test]
     #[ignore = "requires an isolated graphical process"]
+    fn board03_blocked_production_menu_has_no_list_action() {
+        use crate::model::CustomChatList;
+        use relm4::ComponentController;
+        use std::sync::Arc;
+
+        fn settle() {
+            let context = gtk::glib::MainContext::default();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+            while std::time::Instant::now() < deadline {
+                context.iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+
+        let data = tempfile::tempdir().unwrap();
+        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AddToListFixture");
+        relm4::main_application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        let (mut backend, events) = Backend::detached();
+        let mut commands = backend.capture_commands();
+        TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+        let app = NativeApplication::builder().launch(Init {
+            dirs: AppDirs::under(data.path()),
+        });
+        let window = app.widget();
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        window.set_default_size(1100, 760);
+        window.present();
+        settle();
+        let chat = "15550000002@s.whatsapp.net";
+        let list = |id: &str, name: &str, members: &[&str]| CustomChatList {
+            id: id.into(),
+            name: Some(name.into()),
+            members: Arc::new(members.iter().map(|id| (*id).to_owned()).collect()),
+        };
+        events.send(Event::Link(LinkStatus::Connected)).unwrap();
+        events
+            .send(Event::Chats(vec![crate::model::Chat::new(
+                chat.into(),
+                "Synthetic B".into(),
+            )]))
+            .unwrap();
+        events
+            .send(Event::CustomLists(Some(vec![
+                list("free", "Saturday", &[]),
+                list("in", "Sunday", &[chat]),
+            ])))
+            .unwrap();
+        crate::backend::Wake::wake(&app.model().notifier);
+        let account = app.model().active_account;
+        settle();
+        app.emit(Input::ChatRowMenu {
+            target: ChatTarget::new(account, chat),
+            x: 40.0,
+            y: 40.0,
+        });
+        settle();
+        let menu = app.model().chat_row_menu.upgrade().expect("menu");
+        let model = menu.menu_model().unwrap();
+        assert!(
+            !(0..model.n_items()).any(|i| {
+                model.item_link(i, "section").is_some_and(|section| {
+                    (0..section.n_items()).any(|j| section.item_link(j, "submenu").is_some())
+                })
+            }),
+            "the production chat menu exposes a list submenu"
+        );
+        let parameter = (account.0, chat, "free").to_variant();
+        assert!(
+            gtk::prelude::WidgetExt::activate_action(window, "chatrow.addtolist", Some(&parameter))
+                .is_err()
+        );
+        settle();
+        let mut requests = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let crate::backend::Command::AddChatToList { chat, list } = command {
+                requests.push((chat, list));
+            }
+        }
+        assert!(requests.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires an isolated graphical process"]
     fn sidebar_menu_actions_keep_the_target_chat_and_account() {
         use relm4::ComponentController;
 

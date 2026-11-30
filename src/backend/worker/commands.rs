@@ -637,6 +637,9 @@ impl Worker {
                     .map_err(|error| error.to_string())
                 });
             }
+            Command::AddChatToList { chat, list } => {
+                self.emit(Event::CustomListWriteUnavailable { chat, list });
+            }
             Command::SetMuted(chat, until) => {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);

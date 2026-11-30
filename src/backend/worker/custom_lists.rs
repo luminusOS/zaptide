@@ -764,4 +764,42 @@ mod tests {
             "a tick published the catalogue of another account"
         );
     }
+
+    #[tokio::test]
+    async fn board03_blocked_command_rejects_an_eligible_request_without_mutating() {
+        let mut fixture = Fixture::new(ARCHIVE_ACCOUNT, Some(&[MEMBER])).await;
+        fixture.connect().await;
+        assert!(matches!(fixture.worker.status, LinkStatus::Connected));
+        let before = fixture.published();
+        let catalogue = before.last().unwrap().as_ref().unwrap();
+        let list = catalogue.iter().find(|list| list.id == LIST).unwrap();
+        let chat = "15550000002@s.whatsapp.net";
+        assert!(list.members.contains(MEMBER));
+        assert!(!list.members.contains(chat));
+
+        fixture
+            .worker
+            .handle_command(Command::AddChatToList {
+                chat: chat.into(),
+                list: LIST.into(),
+            })
+            .await;
+        let events: Vec<_> = fixture.events.try_iter().collect();
+        assert!(
+            matches!(events.as_slice(), [Event::CustomListWriteUnavailable {
+            chat: rejected_chat,
+            list: rejected_list,
+        }] if rejected_chat == chat && rejected_list == LIST)
+        );
+
+        fixture.turns(2 * REREAD_TICKS).await;
+        assert!(fixture.published().is_empty());
+        let projection = fixture.client.labels().view().await.unwrap();
+        assert!(projection.is_synced());
+        let members: Vec<_> = projection
+            .chats_for_label(LIST)
+            .map(|id| id.to_non_ad_string())
+            .collect();
+        assert_eq!(members, [MEMBER]);
+    }
 }
