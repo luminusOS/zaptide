@@ -34,7 +34,7 @@ use whatsapp_rust::wacore::download::Downloadable;
 use whatsapp_rust::wacore::history_sync::{HistorySyncStream, MAX_DECOMPRESSED};
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore_binary::jid::JidExt;
-use whatsapp_rust::waproto::buffa::Message as _;
+use whatsapp_rust::waproto::protobuf::Message as _;
 use whatsapp_rust::{MediaRetryResult, MediaReuploadRequest};
 
 mod answers;
@@ -42,6 +42,7 @@ mod avatars;
 mod calls;
 mod commands;
 mod contacts;
+mod custom_lists;
 mod device_store;
 mod downloads;
 mod events;
@@ -809,6 +810,95 @@ pub async fn run(
     let _ = worker.stop_bot().await;
 }
 
+/// Delivers SDK events to a fixture worker as `whatsapp-rust` would after it
+/// commits an app-state batch.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct SdkEvents(mpsc::UnboundedSender<RuntimeEvent>);
+
+#[cfg(test)]
+impl SdkEvents {
+    pub(crate) fn dispatch(&self, event: wa_events::Event) {
+        let _ = self.0.send(RuntimeEvent::WhatsApp(Arc::new(event)));
+    }
+}
+
+#[cfg(test)]
+pub(super) struct ListFixture {
+    store: whatsapp_rust::store::SqliteStore,
+    chats: Vec<Chat>,
+    sdk_events: mpsc::UnboundedReceiver<RuntimeEvent>,
+    sdk_sender: mpsc::UnboundedSender<RuntimeEvent>,
+}
+
+#[cfg(test)]
+impl ListFixture {
+    pub(super) fn new(
+        store: whatsapp_rust::store::SqliteStore,
+        chats: Vec<Chat>,
+    ) -> (Self, SdkEvents) {
+        let (sdk_sender, sdk_events) = mpsc::unbounded_channel();
+        let events = SdkEvents(sdk_sender.clone());
+        (
+            Self {
+                store,
+                chats,
+                sdk_events,
+                sdk_sender,
+            },
+            events,
+        )
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn run_list_fixture(
+    dirs: AppDirs,
+    events: std::sync::mpsc::Sender<Event>,
+    commands: mpsc::UnboundedSender<Command>,
+    mut inbox: mpsc::UnboundedReceiver<Command>,
+    waker: Arc<dyn Wake>,
+    fixture: ListFixture,
+) {
+    let ListFixture {
+        store,
+        chats,
+        sdk_events,
+        sdk_sender,
+    } = fixture;
+    let archive = Archive::in_memory().unwrap();
+    let (wa_sender, wa_events) = (sdk_sender, sdk_events);
+    let client = Bot::builder()
+        .with_backend(store)
+        .with_transport_factory(transport::WebSocketTransportFactory::new())
+        .build()
+        .await
+        .unwrap()
+        .client();
+    let mut worker = Worker::new(WorkerParts {
+        dirs,
+        events,
+        commands,
+        waker,
+        archive,
+        wa_sender,
+        wa_events,
+    });
+    worker.privacy.privacy_ready = true;
+    worker.privacy.privacy_confirmed = true;
+    worker.offline_fixture = true;
+    worker.set_status(LinkStatus::Connected);
+    worker.emit(Event::Chats(chats));
+    worker.identity.me_pn = client.pn().map(|jid| jid.to_non_ad_string());
+    worker.custom_lists.client = Some(client);
+    worker.refresh_custom_lists().await;
+    let mut tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(60),
+        Duration::from_secs(60),
+    );
+    while worker.turn(&mut inbox, &mut tick).await {}
+}
+
 /// Startup archive upkeep, run a step at a time between events: whatsapp-rust
 /// acknowledges a message once it is queued for this worker, so a long pass
 /// before the event loop would leave acknowledged messages only in memory.
@@ -985,6 +1075,9 @@ struct Worker {
     archive: Archive,
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
+    custom_lists: custom_lists::CustomLists,
+    #[cfg(test)]
+    offline_fixture: bool,
     wa_sender: mpsc::UnboundedSender<RuntimeEvent>,
     wa_events: mpsc::UnboundedReceiver<RuntimeEvent>,
     identity: Identity,
@@ -1191,6 +1284,9 @@ impl Worker {
             archive,
             client: None,
             handle: None,
+            custom_lists: Default::default(),
+            #[cfg(test)]
+            offline_fixture: false,
             wa_sender,
             wa_events,
             status: LinkStatus::Starting,
@@ -1289,6 +1385,7 @@ impl Worker {
                 self.retry_deferred_incoming();
                 self.retry_deferred_downloads(Instant::now()).await;
                 self.reveal_unconfirmed_after_grace();
+                self.reread_custom_lists_on_tick().await;
                 self.refresh_legacy_preferences();
                 self.expire_older_requests();
                 self.retry_avatars();
@@ -1999,7 +2096,7 @@ fn with_link_preview(
 
 /// Wire message answering a quick-reply button.
 fn buttons_response(button_id: &str, label: &str, context: Option<wa::ContextInfo>) -> wa::Message {
-    use wa::__buffa::oneof::message::buttons_response_message::Response;
+    use wa::message::buttons_response_message::Response;
     use whatsapp_rust::prelude::MessageField;
     from_default!(wa::Message {
         buttons_response_message: MessageField::some(from_default!(

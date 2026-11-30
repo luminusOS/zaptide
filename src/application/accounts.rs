@@ -21,6 +21,7 @@ pub(super) struct AccountSession {
     pub(super) account_known: bool,
     pub(super) syncing: bool,
     pub(super) chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
+    pub(super) custom_lists: Option<Vec<crate::model::CustomChatList>>,
     pub(super) contacts: std::collections::HashMap<String, crate::model::Contact>,
     pub(super) avatars: std::collections::HashMap<String, std::path::PathBuf>,
     pub(super) avatar_requests: std::collections::HashSet<String>,
@@ -55,6 +56,7 @@ impl AccountSession {
             drain,
             syncing: false,
             chat_snapshots: Vec::new(),
+            custom_lists: None,
             contacts: Default::default(),
             avatars: Default::default(),
             avatar_requests: Default::default(),
@@ -579,6 +581,7 @@ impl NativeApplication {
         std::mem::swap(&mut self.account_known, &mut session.account_known);
         std::mem::swap(&mut self.syncing, &mut session.syncing);
         std::mem::swap(&mut self.chat_snapshots, &mut session.chat_snapshots);
+        std::mem::swap(&mut self.custom_lists, &mut session.custom_lists);
         std::mem::swap(&mut self.contacts, &mut session.contacts);
         std::mem::swap(&mut self.avatars, &mut session.avatars);
         std::mem::swap(&mut self.avatar_requests, &mut session.avatar_requests);
@@ -861,6 +864,7 @@ pub(super) fn apply_hidden_event(
             if matches!(link, LinkStatus::LoggedOut) {
                 session.account_known = false;
                 session.chat_snapshots.clear();
+                session.custom_lists = None;
                 session.contacts.clear();
                 session.avatars.clear();
                 session.avatar_requests.clear();
@@ -879,6 +883,7 @@ pub(super) fn apply_hidden_event(
         Event::Chats(chats) => {
             session.chat_snapshots = chats.into_iter().map(std::rc::Rc::new).collect()
         }
+        Event::CustomLists(lists) => session.custom_lists = lists,
         Event::ChatIdentity { alias, canonical } => {
             session.contacts.remove(&alias);
             if let Some(draft) = session.drafts.remove(&alias) {

@@ -635,6 +635,6 @@ impl Worker {
 /// The server time of an offer, which only mid-call rekeys omit.
 fn offer_time(call: &IncomingCall) -> i64 {
     call.timestamp
-        .unwrap_or_else(whatsapp_rust::chrono::Utc::now)
-        .timestamp()
+        .unwrap_or_else(whatsapp_rust::wacore::time::now_utc)
+        .as_secs()
 }

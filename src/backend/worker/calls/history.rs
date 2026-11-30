@@ -138,7 +138,7 @@ impl Worker {
             return;
         }
         self.ensure_chat(&chat, None);
-        let timestamp = missed.timestamp.timestamp();
+        let timestamp = missed.timestamp.as_secs();
         let mut session = CallSession::new(
             missed.call_id.clone(),
             chat,
@@ -217,7 +217,7 @@ impl Worker {
         let started_at = record
             .start_time
             .filter(|time| *time > 0)
-            .unwrap_or_else(|| sync.timestamp.timestamp());
+            .unwrap_or_else(|| sync.timestamp.as_secs());
         let mut session = CallSession::new(
             sync.call_id.clone(),
             chat,

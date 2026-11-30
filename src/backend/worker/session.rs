@@ -2,6 +2,10 @@ use super::*;
 
 impl Worker {
     pub(super) async fn start_bot(&mut self) {
+        #[cfg(test)]
+        if self.offline_fixture {
+            return;
+        }
         let path = self.dirs.session_db();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -36,7 +40,9 @@ impl Worker {
                 let handle = bot.spawn();
                 self.spawn_presence(handle.client());
                 self.client = Some(handle.client());
+                self.custom_lists.client = self.client.clone();
                 self.handle = Some(handle);
+                self.refresh_custom_lists().await;
                 self.set_status(LinkStatus::Connecting);
             }
             Err(error) => self.set_status(LinkStatus::Failed(format!(
@@ -47,6 +53,7 @@ impl Worker {
 
     pub(super) async fn stop_bot(&mut self) -> bool {
         self.client = None;
+        self.clear_custom_lists();
         let Some(handle) = self.handle.take() else {
             return true;
         };
@@ -63,6 +70,7 @@ impl Worker {
     /// Content is hidden again and lock state must be read from the next
     /// account: used whenever a link ends, however it ends.
     pub(super) async fn on_logged_out(&mut self) {
+        self.clear_custom_lists();
         self.deferred_incoming.clear();
         self.read_elsewhere = Default::default();
         self.remote_delete = Default::default();

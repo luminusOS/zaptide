@@ -1513,7 +1513,7 @@ fn classification_reads_quick_reply_buttons_and_lists() {
 
 #[test]
 fn business_templates_show_their_text_and_web_buttons() {
-    use wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+    use wa::hydrated_template_button::HydratedButton;
     let url_button = |label: &str, url: &str| {
         from_default!(wa::HydratedTemplateButton {
             hydrated_button: Some(HydratedButton::UrlButton(Box::new(from_default!(
@@ -1547,31 +1547,31 @@ fn business_templates_show_their_text_and_web_buttons() {
 
     use wa::message::interactive_message as flow;
     let native = from_default!(wa::Message {
-            interactive_message: MessageField::some(from_default!(wa::message::InteractiveMessage {
-                body: MessageField::some(from_default!(flow::Body {
-                    text: Some("Track it".into()),
-                })),
-                interactive_message: Some(
-                wa::__buffa::oneof::message::interactive_message::InteractiveMessage::NativeFlowMessage(
-                    Box::new(from_default!(flow::NativeFlowMessage {
-                            buttons: vec![
+        interactive_message: MessageField::some(from_default!(wa::message::InteractiveMessage {
+            body: MessageField::some(from_default!(flow::Body {
+                text: Some("Track it".into()),
+            })),
+            interactive_message: Some(
+                wa::message::interactive_message::InteractiveMessage::NativeFlowMessage(Box::new(
+                    from_default!(flow::NativeFlowMessage {
+                        buttons: vec![
                             from_default!(flow::native_flow_message::NativeFlowButton {
-                                    name: Some("cta_url".into()),
-                                    button_params_json: Some(
+                                name: Some("cta_url".into()),
+                                button_params_json: Some(
                                     r#"{"display_text":"Open","url":"https://example.com/t"}"#
                                         .into(),
                                 ),
-                                }),
+                            }),
                             from_default!(flow::native_flow_message::NativeFlowButton {
-                                    name: Some("cta_copy".into()),
-                                    button_params_json: Some(r#"{"display_text":"Copy"}"#.into()),
-                                }),
+                                name: Some("cta_copy".into()),
+                                button_params_json: Some(r#"{"display_text":"Copy"}"#.into()),
+                            }),
                         ],
-                        })),
-                ),
+                    })
+                ),),
             ),
-            })),
-        });
+        })),
+    });
     let Some(Content::Template { text, links, .. }) = classify(&native) else {
         panic!("a native-flow message is shown");
     };
@@ -1581,7 +1581,7 @@ fn business_templates_show_their_text_and_web_buttons() {
 
 #[test]
 fn button_answers_carry_the_id_label_and_quote() {
-    use wa::__buffa::oneof::message::buttons_response_message::Response;
+    use wa::message::buttons_response_message::Response;
     let context = from_default!(wa::ContextInfo {
         stanza_id: Some("ORIGINAL".into()),
     });
@@ -5623,10 +5623,7 @@ pub(super) mod receipt_tests {
                 .expect("sync creates the chat");
             assert_eq!(before.muted_until, enabled.then_some(0));
             assert_eq!(before.pinned, enabled);
-            assert_eq!(
-                before.pinned_at,
-                if enabled { time.timestamp_millis() } else { 0 }
-            );
+            assert_eq!(before.pinned_at, if enabled { time.as_millis() } else { 0 });
 
             let mut stale = history(0);
             stale.chats[0].pinned_at = Some(if enabled { 0 } else { 123_000 });
@@ -6286,9 +6283,7 @@ mod stars {
             .chat_jid(PEER.parse().unwrap())
             .message_id("STAR".to_owned())
             .from_me(false)
-            .timestamp(
-                whatsapp_rust::wacore::chrono::DateTime::from_timestamp_millis(millis).unwrap(),
-            )
+            .timestamp(whatsapp_rust::wacore::time::from_millis(millis).unwrap())
             .from_full_sync(true)
             .action(Box::new(from_default!(wa::sync_action_value::StarAction {
                 starred: Some(starred),

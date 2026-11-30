@@ -126,7 +126,11 @@ jobs:
             grep -Fx "application::sidebar_runtime_tests::${name}" "$RUNNER_TEMP/ignored-test-names.log" > /dev/null
           done
           while IFS= read -r test; do
-            timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
+            a11y="$GTK_A11Y"
+            if [[ "$test" == 'application::sidebar_runtime_tests::custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list' ]]; then
+              a11y=test
+            fi
+            GTK_A11Y="$a11y" timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/sidebar-test-output.log"
           done < "$RUNNER_TEMP/sidebar-tests.log"
       - name: Transcript scroll regressions

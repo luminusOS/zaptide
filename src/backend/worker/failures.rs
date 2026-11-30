@@ -116,27 +116,37 @@ mod tests {
 
     #[test]
     fn client_download_errors_keep_their_status_and_plain_text() {
-        use whatsapp_rust::download::ClientDownloadError;
+        use whatsapp_rust::download::{ClientDownloadError, DownloadCause};
+        use whatsapp_rust::wacore::error::BoxedErrorSource;
         let client = |error: ClientDownloadError| anyhow::Error::new(error);
+        let status = |status: u16| {
+            BoxedErrorSource::new(DownloadCause::Status {
+                context: format!("Download failed with status: {status}"),
+                status: HttpStatusError { status },
+            })
+        };
 
-        let rejected = client(ClientDownloadError::ReferenceRejected(refused(410)));
+        let rejected = client(ClientDownloadError::ReferenceRejected(status(410)));
         assert!(needs_reupload(&rejected));
         assert_eq!(
             download_failure(&rejected),
             DownloadFailure::Other("Download failed with status: 410".into())
         );
-        let unreachable = client(ClientDownloadError::HostsUnreachable(refused(500)));
+        let unreachable = client(ClientDownloadError::HostsUnreachable(status(500)));
         assert!(!needs_reupload(&unreachable));
         assert_eq!(
             download_failure(&unreachable),
             DownloadFailure::Other("Download failed with status: 500".into())
         );
-        let gone = client(ClientDownloadError::ReferenceRejected(refused(404)));
+        let gone = client(ClientDownloadError::ReferenceRejected(status(404)));
         assert!(needs_reupload(&gone));
         assert_eq!(download_failure(&gone), DownloadFailure::Expired);
-        let timeout = client(ClientDownloadError::HostsUnreachable(anyhow::anyhow!(
-            "connection timed out"
-        )));
+        let timeout = client(ClientDownloadError::HostsUnreachable(
+            BoxedErrorSource::new(DownloadCause::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "connection timed out",
+            ))),
+        ));
         assert_eq!(
             download_failure(&timeout),
             DownloadFailure::Other("connection timed out".into())
@@ -168,7 +178,7 @@ mod tests {
             "forbidden characters in item-not-found".into()
         )));
         assert!(!group_lookup_is_final(&GroupError::Internal(
-            anyhow::anyhow!("not-authorized to resolve the lid")
+            anyhow::anyhow!("not-authorized to resolve the lid").into()
         )));
     }
 }

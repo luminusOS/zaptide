@@ -175,15 +175,39 @@ impl NativeApplication {
             loading_older: self.loading_older,
             recent_messages_pending: self.recent_messages_pending,
         };
-        if !self.transcript_view.model().is_synced(&state) {
+        let view = self.transcript_view.model();
+        if !view.is_synced(&state) {
             self.transcript_view.emit(TranscriptViewInput::Sync(state));
         }
+        let list_name = self
+            .selected_custom_list
+            .as_ref()
+            .filter(|_| !state.active)
+            .and_then(|id| {
+                self.custom_lists
+                    .as_ref()?
+                    .iter()
+                    .find(|list| &list.id == id)
+            })
+            .map(|list| sidebar::list_display_name(list.name.as_deref()));
+        view.set_empty_list_name(list_name.as_deref());
     }
 
     fn sync_sidebar(&self) {
         let state = SidebarState {
             search_resets: self.search_resets,
             filters: self.chat_filters,
+            list_account: Some(self.active_account),
+            custom_lists: self.custom_lists.as_ref().map(|lists| {
+                let mut choices: Vec<_> = lists
+                    .iter()
+                    .map(|list| (list.id.clone(), list.name.clone()))
+                    .collect();
+                choices.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+                choices
+            }),
+            selected_list: self.selected_custom_list.clone(),
+            selected_list_empty: self.chat_projection.list_filter_is_empty(),
             archived: self.showing_archived(),
             archived_unread: self.archived_unread_count(),
             calls: self.calls.tab,

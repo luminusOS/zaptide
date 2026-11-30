@@ -1,12 +1,22 @@
 use crate::i18n::gettext;
 use gtk::prelude::*;
+use libadwaita::prelude::ComboRowExt;
 use relm4::prelude::*;
+
+pub(super) fn list_display_name(name: Option<&str>) -> String {
+    name.filter(|name| !name.trim().is_empty())
+        .map_or_else(|| gettext("Unnamed list"), str::to_owned)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SidebarState {
     /// Changes when search is cleared from outside the entry.
     pub(super) search_resets: u64,
     pub(super) filters: crate::native_chat_list::ChatListFilters,
+    pub(super) list_account: Option<crate::account::AccountId>,
+    pub(super) custom_lists: Option<Vec<(String, Option<String>)>>,
+    pub(super) selected_list: Option<String>,
+    pub(super) selected_list_empty: bool,
     pub(super) archived: bool,
     pub(super) archived_unread: usize,
     pub(super) calls: bool,
@@ -15,8 +25,8 @@ pub(super) struct SidebarState {
     pub(super) live_call: bool,
     pub(super) refreshing: bool,
     pub(super) empty: bool,
-    pub(super) empty_title: &'static str,
-    pub(super) empty_description: &'static str,
+    pub(super) empty_title: String,
+    pub(super) empty_description: String,
 }
 
 impl Default for SidebarState {
@@ -24,6 +34,10 @@ impl Default for SidebarState {
         Self {
             search_resets: 0,
             filters: Default::default(),
+            list_account: None,
+            custom_lists: None,
+            selected_list: None,
+            selected_list_empty: false,
             archived: false,
             archived_unread: 0,
             calls: false,
@@ -32,8 +46,8 @@ impl Default for SidebarState {
             live_call: false,
             refreshing: false,
             empty: true,
-            empty_title: "No Chats Yet",
-            empty_description: "Conversations appear here as WhatsApp syncs.",
+            empty_title: gettext("No Chats Yet"),
+            empty_description: gettext("Conversations appear here as WhatsApp syncs."),
         }
     }
 }
@@ -50,7 +64,13 @@ pub(super) struct SidebarInit {
 pub(super) struct Sidebar {
     state: SidebarState,
     search_entry: Option<gtk::SearchEntry>,
+    list_filter: adw::ComboRow,
+    list_selection_handler: gtk::glib::SignalHandlerId,
+    list_choices: ListChoices,
 }
+
+type ListChoices =
+    std::rc::Rc<std::cell::RefCell<Option<(crate::account::AccountId, Vec<Option<String>>)>>>;
 
 #[derive(Debug)]
 pub(super) enum SidebarInput {
@@ -65,6 +85,7 @@ pub(super) enum SidebarOutput {
     SetChatKindFilter(crate::native_chat_list::ChatKindFilter),
     SetArchivedFilter(bool),
     SetMutedFilter(bool),
+    SetCustomList(crate::account::AccountId, Option<String>),
     ShowCalls(bool),
     SelectChat(crate::account::AccountId, String),
     /// A popup for the pointed or focused row, in chat list coordinates.
@@ -155,6 +176,20 @@ impl SimpleComponent for Sidebar {
                     #[watch]
                     set_visible: model.state.live_call,
                     connect_clicked[sender] => move |_| sender.output(SidebarOutput::ShowLiveCall).unwrap(),
+                },
+                append = &gtk::Label {
+                    set_halign: gtk::Align::Start,
+                    set_margin_start: 12,
+                    set_margin_end: 12,
+                    set_margin_bottom: 6,
+                    set_ellipsize: gtk::pango::EllipsizeMode::End,
+                    add_css_class: "caption-heading",
+                    #[watch]
+                    set_visible: !model.state.calls && model.state.active_list_name().is_some(),
+                    #[watch]
+                    set_label: &model.state.active_list_label(),
+                    #[watch]
+                    update_property: &[gtk::accessible::Property::Label(&model.state.active_list_label())],
                 },
                 append = &gtk::Box {
                     add_css_class: "linked",
@@ -292,6 +327,22 @@ impl SimpleComponent for Sidebar {
                                         connect_toggled[sender] => move |button| sender.output(SidebarOutput::SetMutedFilter(button.is_active())).unwrap(),
                                     },
                                 },
+                                append = &gtk::ListBox {
+                                    add_css_class: "boxed-list",
+                                    set_selection_mode: gtk::SelectionMode::None,
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.as_ref().is_some_and(|lists| !lists.is_empty()),
+                                    #[local_ref]
+                                    list_filter -> adw::ComboRow {},
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("No custom lists"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.as_ref().is_some_and(Vec::is_empty),
+                                },
                             },
                         },
                     },
@@ -384,9 +435,17 @@ impl SimpleComponent for Sidebar {
                     #[watch]
                     set_visible: model.state.empty && !model.state.calls,
                     #[watch]
-                    set_title: model.state.empty_title,
+                    set_title: &if model.state.selected_list_empty {
+                        gettext("No Chats in This List")
+                    } else {
+                        model.state.empty_title.clone()
+                    },
                     #[watch]
-                    set_description: Some(model.state.empty_description),
+                    set_description: if model.state.selected_list_empty {
+                        None
+                    } else {
+                        Some(model.state.empty_description.as_str())
+                    },
                 },
                 append = &gtk::ScrolledWindow {
                     set_vexpand: true,
@@ -414,10 +473,29 @@ impl SimpleComponent for Sidebar {
         _root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        let list_filter = adw::ComboRow::builder()
+            .title(gettext("Custom List"))
+            .enable_search(true)
+            .build();
+        let list_choices = ListChoices::default();
+        let choices = list_choices.clone();
+        let list_sender = sender.clone();
+        let list_selection_handler = list_filter.connect_selected_notify(move |row| {
+            if let Some((account, choices)) = choices.borrow().as_ref()
+                && let Some(id) = choices.get(row.selected() as usize)
+            {
+                let _ = list_sender.output(SidebarOutput::SetCustomList(*account, id.clone()));
+            }
+        });
         let mut model = Self {
             state: init.state,
             search_entry: None,
+            list_filter: list_filter.clone(),
+            list_choices,
+            list_selection_handler,
         };
+        model.sync_list_filter(&model.state, true);
+        let list_filter = &list_filter;
         let chat_view = &init.chat_view;
         let chat_targets = init.chat_targets.clone();
         chat_view.add_css_class("navigation-sidebar");
@@ -504,6 +582,11 @@ impl SimpleComponent for Sidebar {
                 {
                     entry.set_text("");
                 }
+                let choices_changed = state.list_account != self.state.list_account
+                    || state.custom_lists != self.state.custom_lists;
+                if choices_changed || state.selected_list != self.state.selected_list {
+                    self.sync_list_filter(&state, choices_changed);
+                }
                 self.state = state;
             }
         }
@@ -511,9 +594,26 @@ impl SimpleComponent for Sidebar {
 }
 
 impl SidebarState {
+    fn active_list_name(&self) -> Option<String> {
+        let id = self.selected_list.as_ref()?;
+        let (_, name) = self
+            .custom_lists
+            .as_ref()?
+            .iter()
+            .find(|(candidate, _)| candidate == id)?;
+        Some(list_display_name(name.as_deref()))
+    }
+
+    fn active_list_label(&self) -> String {
+        self.active_list_name().map_or_else(String::new, |name| {
+            gettext("Showing list: {list}").replace("{list}", &name)
+        })
+    }
+
     fn filters_active(&self) -> bool {
         let filters = self.filters;
         filters.unread_only
+            || self.selected_list.is_some()
             || filters.pinned_only
             || filters.private_only
             || filters.groups_only
@@ -522,6 +622,35 @@ impl SidebarState {
 }
 
 impl Sidebar {
+    #[cfg(test)]
+    pub(super) fn list_filter_widget(&self) -> adw::ComboRow {
+        self.list_filter.clone()
+    }
+
+    fn sync_list_filter(&self, state: &SidebarState, choices_changed: bool) {
+        let lists = state.custom_lists.as_deref().unwrap_or_default();
+        self.list_filter.block_signal(&self.list_selection_handler);
+        if choices_changed {
+            let labels = gtk::StringList::new(&[&gettext("Any list")]);
+            let mut choices = vec![None];
+            for (id, name) in lists {
+                labels.append(&list_display_name(name.as_deref()));
+                choices.push(Some(id.clone()));
+            }
+            self.list_choices
+                .replace(state.list_account.map(|account| (account, choices)));
+            self.list_filter.set_model(Some(&labels));
+        }
+        let selected = state
+            .selected_list
+            .as_ref()
+            .and_then(|id| lists.iter().position(|(candidate, _)| candidate == id));
+        self.list_filter
+            .set_selected(selected.map_or(0, |position| position as u32 + 1));
+        self.list_filter
+            .unblock_signal(&self.list_selection_handler);
+    }
+
     pub(super) fn is_synced(&self, state: &SidebarState) -> bool {
         self.state == *state
     }

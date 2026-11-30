@@ -29,6 +29,7 @@ pub(super) struct TranscriptViewInit {
 
 pub(super) struct TranscriptView {
     state: TranscriptState,
+    empty_page: libadwaita::StatusPage,
     /// Scrolled far enough from the newest message to offer a way back.
     away_from_end: bool,
     history_headers: std::rc::Rc<std::cell::RefCell<Vec<gtk::glib::WeakRef<gtk::ListHeader>>>>,
@@ -57,6 +58,21 @@ impl TranscriptView {
     pub(super) fn is_synced(&self, state: &TranscriptState) -> bool {
         self.state == *state
     }
+
+    pub(super) fn set_empty_list_name(&self, list_name: Option<&str>) {
+        self.empty_page
+            .set_description(Some(&empty_description(list_name)));
+    }
+}
+
+fn empty_description(list_name: Option<&str>) -> gtk::glib::GString {
+    let text = list_name.map_or_else(
+        || gettext("Choose a chat from the list to start messaging."),
+        |name| {
+            gettext("Choose a conversation from {list} to start messaging.").replace("{list}", name)
+        },
+    );
+    gtk::glib::markup_escape_text(&text)
 }
 
 fn sync_history_header(header: &gtk::ListHeader, state: TranscriptState) {
@@ -82,10 +98,11 @@ impl SimpleComponent for TranscriptView {
         gtk::Stack {
             set_vexpand: true,
 
-            add_named[Some("empty")] = &adw::StatusPage {
+            #[local_ref]
+            add_named[Some("empty")] = empty_page -> adw::StatusPage {
                 set_icon_name: Some("chat-message-new-symbolic"),
                 set_title: &gettext("No Conversation Selected"),
-                set_description: Some("Choose a chat from the list to start messaging."),
+                set_description: Some(&empty_description(None)),
             },
 
             add_named[Some("conversation")] = &gtk::Overlay {
@@ -156,11 +173,13 @@ impl SimpleComponent for TranscriptView {
     ) -> ComponentParts<Self> {
         let model = Self {
             state: init.state,
+            empty_page: adw::StatusPage::new(),
             away_from_end: false,
             history_headers: Default::default(),
             header_state: std::rc::Rc::new(std::cell::Cell::new(init.state)),
         };
         let message_view = &init.message_view;
+        let empty_page = &model.empty_page;
         let widgets = view_output!();
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup({

@@ -1,7 +1,9 @@
 //! Toolkit-neutral chat-list search, filtering, and stable selection.
 
 use crate::model::{Chat, ChatId};
+use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How archived chats participate in a projection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,6 +66,7 @@ pub struct ChatListProjection {
     chats: Vec<Rc<Chat>>,
     query: String,
     filters: ChatListFilters,
+    list_members: Option<Arc<HashSet<ChatId>>>,
     selected_id: Option<ChatId>,
 }
 
@@ -111,6 +114,20 @@ impl ChatListProjection {
         self.filters = filters;
     }
 
+    pub fn set_list_members(&mut self, members: Option<Arc<HashSet<ChatId>>>) {
+        self.list_members = members;
+    }
+
+    pub fn has_list_filter(&self) -> bool {
+        self.list_members.is_some()
+    }
+
+    pub fn list_filter_is_empty(&self) -> bool {
+        self.list_members
+            .as_ref()
+            .is_some_and(|members| members.is_empty())
+    }
+
     /// Iterates visible chats in snapshot order. Locked chats are always
     /// excluded from this normal chat-list projection.
     pub fn visible(&self) -> impl Iterator<Item = &Chat> {
@@ -122,6 +139,10 @@ impl ChatListProjection {
         let now = crate::util::now();
         self.chats.iter().map(Rc::as_ref).filter(move |chat| {
             !chat.locked
+                && self
+                    .list_members
+                    .as_ref()
+                    .is_none_or(|members| members.contains(&chat.id))
                 && terms_match(chat, &terms)
                 && (!self.filters.unread_only || chat.unread > 0)
                 && (!self.filters.pinned_only || chat.pinned)
@@ -206,6 +227,35 @@ mod tests {
 
     fn ids(projection: &ChatListProjection) -> Vec<&str> {
         projection.visible().map(|chat| chat.id.as_str()).collect()
+    }
+
+    #[test]
+    fn custom_list_membership_intersects_existing_filters() {
+        let mut unread = chat("one@s.whatsapp.net", "One");
+        unread.unread = 1;
+        let mut archived = chat("two@s.whatsapp.net", "Two");
+        archived.unread = 1;
+        archived.archived = true;
+        let mut projection = projection([unread, archived, chat("three@s.whatsapp.net", "Three")]);
+        projection.set_filters(ChatListFilters {
+            unread_only: true,
+            ..Default::default()
+        });
+        projection.set_list_members(Some(Arc::new(
+            [
+                "one@s.whatsapp.net",
+                "two@s.whatsapp.net",
+                "three@s.whatsapp.net",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        )));
+        assert_eq!(ids(&projection), ["one@s.whatsapp.net"]);
+        projection.set_list_members(Some(Default::default()));
+        assert!(ids(&projection).is_empty());
+        projection.set_list_members(None);
+        assert_eq!(ids(&projection), ["one@s.whatsapp.net"]);
     }
 
     #[test]

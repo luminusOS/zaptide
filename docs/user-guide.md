@@ -235,6 +235,13 @@ message can disappear immediately.
 ## Other limitations
 
 Status posts, communities and group administration are not supported.
+Custom lists made on the phone label chats and filter the chat list, but
+ZapTide cannot create, edit or reorder them. The filter shows them by name,
+not in the phone's order, with unnamed lists first. It appears only once
+ZapTide holds a complete copy of the lists, and the active list's name stays
+visible above the chat list. A list created or emptied on the phone can take
+up to about 30 seconds to show up. ZapTide never asks WhatsApp to rebuild the
+lists, so an account whose lists never finish syncing keeps the filter hidden.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.

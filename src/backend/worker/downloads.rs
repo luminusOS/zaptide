@@ -247,7 +247,7 @@ impl Worker {
                     };
                     let request = MediaReuploadRequest { target, media_key };
                     match client.media_reupload().request(&request).await {
-                        Ok(MediaRetryResult::Success { direct_path }) => Some(direct_path),
+                        Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
                         Ok(_) => None,
                         Err(_error) => {
                             log::info!("media re-upload was not granted");

@@ -996,6 +996,18 @@ impl NativeApplication {
                 self.chat_projection.set_filters(self.chat_filters);
                 self.sync_chat_projection();
             }
+            Input::FilterCustomList(account, id) => {
+                if account == self.active_account
+                    && id.as_ref().is_none_or(|id| {
+                        self.custom_lists
+                            .as_ref()
+                            .is_some_and(|lists| lists.iter().any(|list| &list.id == id))
+                    })
+                {
+                    self.set_custom_list_filter(id);
+                    self.sync_chat_projection();
+                }
+            }
             Input::ShowCalls(on) => self.show_calls_tab(on),
             Input::SelectCall(index) => self.select_call(index),
             Input::OpenCallChat => {
