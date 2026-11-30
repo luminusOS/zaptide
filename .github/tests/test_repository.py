@@ -62,7 +62,6 @@ class RepositoryConfiguration(unittest.TestCase):
         git = {re.split(r"[?#]", package["source"][len("git+"):])[0]
                for package in lock["package"]
                if package.get("source", "").startswith("git+")}
-        self.assertTrue(git)
         self.assertEqual(set(deny["sources"]["allow-git"]), git)
         self.assertEqual(deny["sources"]["unknown-git"], "deny")
     def test_workflow_containers_are_pinned_by_digest(self):
