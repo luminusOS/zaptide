@@ -63,13 +63,12 @@ relm4 = { version = "0.11", default-features = false, features = ["macros", "lib
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 rasterlottie = { version = "0.3", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# WhatsApp Web protocol: pairing, encryption, history sync, and media. Version
-# 0.7.0 on crates.io enables `simd`, which needs nightly Rust; this upstream
-# main commit builds on stable. Selected features provide Tokio transport, ureq
-# media downloads, and the SQLite device store. The window handles shutdown
-# instead of `signal`. Device-store compatibility retains the legacy created_at
-# column.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "90fd737c9022e8bd85b5d8ca17d2bcbdc6768c86", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
+# WhatsApp Web protocol: pairing, encryption, history sync, and media. Selected
+# features provide Tokio transport, ureq media downloads, and the SQLite device
+# store. The default `sqlite-storage-bundled` is left out so the device store
+# shares the vendored SQLCipher below, and the window handles shutdown instead
+# of `signal`. Device-store compatibility retains the legacy created_at column.
+whatsapp-rust = { version = "=0.8.0", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
 async-trait = "0.1"
 http = "1"
