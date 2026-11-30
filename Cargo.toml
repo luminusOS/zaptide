@@ -69,7 +69,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 # media downloads, and the SQLite device store. The window handles shutdown
 # instead of `signal`. Device-store compatibility retains the legacy created_at
 # column.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f1e70748733f783670f1e43707fe645d1ea10737", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "90fd737c9022e8bd85b5d8ca17d2bcbdc6768c86", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
 async-trait = "0.1"
 http = "1"

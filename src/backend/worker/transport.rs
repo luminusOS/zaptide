@@ -98,11 +98,19 @@ where
     }
 }
 
+type OpenedTransport = (Arc<dyn Transport>, async_channel::Receiver<TransportEvent>);
+
 #[async_trait]
 impl TransportFactory for WebSocketTransportFactory {
     async fn create_transport(
         &self,
-    ) -> anyhow::Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>)> {
+    ) -> Result<OpenedTransport, whatsapp_rust::transport::TransportError> {
+        self.open().await.map_err(Into::into)
+    }
+}
+
+impl WebSocketTransportFactory {
+    async fn open(&self) -> anyhow::Result<OpenedTransport> {
         let host = self
             .uri
             .host()

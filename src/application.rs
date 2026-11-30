@@ -113,6 +113,7 @@ struct ChatRow {
     last_activity: i64,
     name: String,
     preview: String,
+    list_labels: Vec<String>,
     unread: Option<String>,
     avatar: Option<std::path::PathBuf>,
     pinned: bool,
@@ -551,6 +552,8 @@ pub struct NativeApplication {
     chats: TypedListView<ChatRow, gtk::SingleSelection>,
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
+    custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
     chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
@@ -721,6 +724,7 @@ pub enum Input {
     LoadOlder(u64),
     SearchChats(String),
     Filter(ChatFilterInput),
+    FilterCustomList(crate::account::AccountId, Option<String>),
     ShowCalls(bool),
     SelectCall(usize),
     OpenCallChat,
@@ -1469,6 +1473,9 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::SetMutedFilter(active) => {
                     Input::Filter(ChatFilterInput::Muted(active))
                 }
+                SidebarOutput::SetCustomList(account, list) => {
+                    Input::FilterCustomList(account, list)
+                }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
                 SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
@@ -1542,6 +1549,8 @@ impl SimpleComponent for NativeApplication {
             chats,
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
+            custom_lists: None,
+            selected_custom_list: None,
             chat_ids: Vec::new(),
             chat_targets,
             chat_snapshots: Vec::new(),

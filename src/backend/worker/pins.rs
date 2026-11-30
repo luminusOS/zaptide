@@ -173,7 +173,7 @@ impl Worker {
 
     /// A pin or unpin that arrived live from another member or device.
     pub(super) fn apply_pin(&mut self, info: &MessageInfo, chat: &str, message: &wa::Message) {
-        let Some(change) = pin_change(message, info.timestamp.timestamp_millis()) else {
+        let Some(change) = pin_change(message, info.timestamp.as_millis()) else {
             return;
         };
         let from_me = info.source.is_from_me;
@@ -207,7 +207,7 @@ impl Worker {
                 by,
                 name,
                 from_me,
-                info.timestamp.timestamp(),
+                info.timestamp.as_secs(),
                 SystemEvent::Pinned,
             );
         }

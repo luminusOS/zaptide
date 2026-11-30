@@ -172,6 +172,48 @@ are stored like messages so they keep their place, but they skip unread
 counts, receipts and notifications. They do not advance chat activity or
 bound archive and deletion requests sent to the phone.
 
+## Custom lists
+
+Custom lists are read-only. The worker reads `client.labels().view()`, the
+SDK's persisted projection, and never writes a label. Only a `Synced` view
+replaces the catalogue: `Uninitialized` and `Partial` leave the previous
+catalogue untouched, and `Event::CustomLists(None)` means no baseline is
+known, which is not an empty catalogue. The sidebar shows no placeholder for
+`None` and the "No custom lists" note only for a confirmed empty catalogue.
+
+The projection lives in the device store, which can belong to another account
+than the archive. Both `PairSuccess` and `Connected` can record the worker's
+account identity. `refresh_custom_lists` compares that identity with the
+device store's phone number (PN) and LID. A field is comparable only if both
+sides know it. The worker reads the projection only if at least one
+comparable field matches and no comparable field differs.
+
+The SDK has no post-commit notification for the projection. The worker
+rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
+`AppStateSyncFailed`, `OfflineSyncCompleted` and `Connected`. A commit that
+carries no label mutation, such as a snapshot that removes every list, raises
+none of these, so a connected session also rereads the local store on every
+sixth worker tick (nominally 30 seconds, not a delivery deadline). The
+reread is one local SQLite snapshot query and uses no network traffic. It
+runs only while the status is `Connected` and a client is set, and
+`clear_custom_lists` ends it on logout or account change. Serializing
+rereads in the worker does not guarantee the order in which they observe
+SDK commits.
+
+ZapTide does not call `labels().rebuild()` automatically. The SDK resets
+the local `regular` collection (deleting its version and MACs) before
+requesting a snapshot. The public API cannot make that reset conditional
+on the baseline still being absent. A store that stays `Uninitialized` or
+`Partial` therefore keeps the filter hidden until the SDK's own sync
+completes it. This is a known limitation, not a recovery path.
+
+The sidebar lists custom lists by name, then by id, with unnamed lists first.
+That is not the phone's order, which the SDK exposes as `order_index`.
+
+The catalogue and the selected list belong to one account. Clear both on
+logout. A selected list that disappears from the catalogue is dropped
+together with the row selection it filtered.
+
 ## Sidebar scrolling
 
 The scrolled window owns the proxy adjustment; the list owns the real

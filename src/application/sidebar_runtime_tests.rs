@@ -67,6 +67,708 @@ fn row_ids(model: &NativeApplication) -> Vec<String> {
         .collect()
 }
 
+#[test]
+#[ignore = "requires private Xvfb, Python, X11 and XTest"]
+fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
+    use std::sync::{Arc, OnceLock};
+    use whatsapp_rust::TokioRuntime;
+    use whatsapp_rust::appstate_sync::AppStateProcessor;
+    use whatsapp_rust::store::{AppStateSyncKey, AppSyncStore, SqliteDatabase, SqliteStore};
+    use whatsapp_rust::types::events as wa_events;
+    use whatsapp_rust::waproto::whatsapp as wa;
+
+    struct AttachNotifier(Arc<OnceLock<EventNotifier>>);
+
+    impl crate::backend::Wake for AttachNotifier {
+        fn wake(&self) {
+            crate::backend::Wake::wake(self.0.get().expect("fixture notifier attached"));
+        }
+    }
+
+    async fn save_list(
+        processor: &AppStateProcessor,
+        signals: Option<&crate::backend::SdkEvents>,
+        version: u64,
+        name: Option<&str>,
+        members: &[&str],
+    ) {
+        fn record(index: String, value: wa::SyncActionValue) -> wa::SyncdPlainTextRecord {
+            let mut action = wa::SyncActionData::default();
+            action.index = Some(index.into_bytes());
+            action.value = value.into();
+            let mut record = wa::SyncdPlainTextRecord::default();
+            record.key_id = Some(b"synthetic-key".to_vec());
+            record.mac = Some(vec![42; 32]);
+            record.value = action.into();
+            record
+        }
+        let mut records = Vec::new();
+        if let Some(name) = name {
+            let mut value = wa::SyncActionValue::default();
+            let edit = value.label_edit_action.get_or_insert_default();
+            edit.name = Some(name.into());
+            edit.r#type = Some(wa::sync_action_value::label_edit_action::ListType::CUSTOM);
+            records.push(record(r#"["label_edit","shared"]"#.into(), value));
+        }
+        for member in members {
+            let mut value = wa::SyncActionValue::default();
+            value
+                .label_association_action
+                .get_or_insert_default()
+                .labeled = Some(true);
+            records.push(record(
+                format!(r#"["label_jid","shared","{member}"]"#),
+                value,
+            ));
+        }
+        let mut snapshot_version = wa::SyncdVersion::default();
+        snapshot_version.version = Some(version);
+        let mut recovery = wa::SyncdSnapshotRecovery::default();
+        recovery.collection_name = Some("regular".into());
+        recovery.collection_lthash = Some(vec![0; 128]);
+        recovery.version = snapshot_version.into();
+        recovery.mutation_records = records;
+        processor
+            .apply_snapshot_recovery(recovery, "regular", &|| true)
+            .await
+            .unwrap();
+        let Some(signals) = signals else {
+            return;
+        };
+        let mut edit = wa::sync_action_value::LabelEditAction::default();
+        edit.name = name.map(str::to_owned);
+        signals.dispatch(wa_events::Event::LabelEditUpdate(
+            wa_events::LabelEditUpdate::builder()
+                .label_id("shared".into())
+                .timestamp(whatsapp_rust::wacore::time::now_utc())
+                .action(Box::new(edit))
+                .from_full_sync(false)
+                .build(),
+        ));
+    }
+
+    async fn provision(db: &SqliteDatabase, device: Option<i32>, account: &str) -> SqliteStore {
+        use whatsapp_rust::store::DeviceStore;
+        let store = match device {
+            Some(id) => db.provision_device(id).await.unwrap(),
+            None => db.create_device().await.unwrap(),
+        };
+        let mut identity = store.load().await.unwrap().expect("provisioned device");
+        identity.pn = Some(account.parse().unwrap());
+        store.save(&identity).await.unwrap();
+        store
+            .set_sync_key(
+                b"synthetic-key",
+                AppStateSyncKey {
+                    key_data: vec![17; 32],
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        store
+    }
+
+    fn mapped_text(widget: &gtk::Widget, text: &str) -> bool {
+        if widget.is_mapped()
+            && widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == text)
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if mapped_text(&widget, text) {
+                return true;
+            }
+            child = widget.next_sibling();
+        }
+        false
+    }
+
+    fn capture(window: &impl IsA<gtk::Widget>, name: &str) {
+        let Some(folder) = std::env::var_os("ZAPTIDE_LIST_FIXTURE_SCREENSHOTS") else {
+            return;
+        };
+        let root = window.as_ref();
+        let native = root.native().unwrap();
+        let renderer = native.renderer().unwrap();
+        let paintable = gtk::WidgetPaintable::new(Some(root));
+        let frame = gtk::Snapshot::new();
+        paintable.snapshot(&frame, f64::from(root.width()), f64::from(root.height()));
+        renderer
+            .render_texture(frame.to_node().unwrap(), None)
+            .save_to_png(std::path::PathBuf::from(folder).join(name))
+            .unwrap();
+    }
+
+    const MEMBER: &str = "15550000001@s.whatsapp.net";
+    const OTHER: &str = "15550000002@s.whatsapp.net";
+    const LIST: &str = "Saturday, 8h";
+    let mut chats = Vec::new();
+    for (id, name, unread, archived) in [
+        (MEMBER, "Class 3A", 2, false),
+        (OTHER, "Class 4B", 3, false),
+        ("15550000003@s.whatsapp.net", "Class 5C", 0, false),
+        ("15550000004@s.whatsapp.net", "Project", 1, false),
+        ("15550000005@s.whatsapp.net", "Class archived", 1, true),
+    ] {
+        let mut chat = crate::model::Chat::new(id.into(), name.into());
+        chat.unread = unread;
+        chat.archived = archived;
+        chat.last_activity = 10 - chats.len() as i64;
+        chats.push(chat);
+    }
+    let data = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (db, store, other_store, processor, other_processor) = runtime.block_on(async {
+        let db = SqliteDatabase::open(
+            data.path().join("sdk-fixture.db").to_str().unwrap(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let store = provision(&db, Some(1), "15550003001@s.whatsapp.net").await;
+        let other_store = provision(&db, None, "15550003002@s.whatsapp.net").await;
+        let processor = AppStateProcessor::new(Arc::new(store.clone()), Arc::new(TokioRuntime));
+        let other_processor =
+            AppStateProcessor::new(Arc::new(other_store.clone()), Arc::new(TokioRuntime));
+        save_list(
+            &other_processor,
+            None,
+            1,
+            Some("Second account list"),
+            &[MEMBER],
+        )
+        .await;
+        (db, store, other_store, processor, other_processor)
+    });
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListWorkerTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let dirs = AppDirs::under(&data.path().join("first"));
+    dirs.ensure().unwrap();
+    let notifier_slot = Arc::new(OnceLock::new());
+    let (backend, signals) = Backend::spawn_list_fixture(
+        dirs.clone(),
+        AttachNotifier(notifier_slot.clone()),
+        store.clone(),
+        chats.clone(),
+    );
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init { dirs });
+    assert!(notifier_slot.set(app.model().notifier.clone()).is_ok());
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.set_title(Some("ZapTide Custom Lists Worker Fixture"));
+    window.present();
+    wait_until("worker connects with fixture chats", || {
+        app.model().link.is_connected() && app.model().chats.len() == 4
+    });
+    wait_until("wide layout maps the transcript and sidebar", || {
+        app.model().transcript_view.widget().is_mapped() && app.model().chats.view.is_mapped()
+    });
+    assert!(app.model().custom_lists.is_none());
+
+    runtime.block_on(save_list(
+        &processor,
+        Some(&signals),
+        1,
+        Some(LIST),
+        &[MEMBER, "15550000003@s.whatsapp.net"],
+    ));
+    let combo = app.model().sidebar.model().list_filter_widget();
+    wait_until("watch delivers SQLite list to dropdown", || {
+        combo.model().is_some_and(|model| model.n_items() == 2)
+    });
+    let list_view = app.model().chats.view.clone();
+    wait_until("the committed list appears on the member row", || {
+        row_wrapper(&list_view, MEMBER).is_some_and(|row| mapped_text(&row, LIST))
+    });
+    wait_for_frames(&window, 2);
+    capture(&window, "gtk-01-list-chips.png");
+
+    app.emit(Input::Filter(ChatFilterInput::Unread(true)));
+    app.emit(Input::SearchChats("class".into()));
+    wait_until("unread search", || row_ids(&app.model()) == [MEMBER, OTHER]);
+    combo.set_selected(1);
+    wait_until("list intersects unread, search and archive filters", || {
+        row_ids(&app.model()) == [MEMBER]
+    });
+    wait_for_frames(&window, 2);
+    let list_empty_description = mapped_text(
+        window.upcast_ref(),
+        "Choose a conversation from Saturday, 8h to start messaging.",
+    );
+    assert!(!mapped_text(
+        &row_wrapper(&list_view, MEMBER).unwrap(),
+        LIST
+    ));
+    capture(&window, "gtk-02-filtered-list.png");
+
+    assert!(list_view.grab_focus());
+    wait_for_frames(&window, 2);
+    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Down");
+    wait_until("keyboard highlights the member without opening it", || {
+        app.model().chat_projection.selected_id() == Some(MEMBER)
+            && app.model().open_chat.active_chat.is_none()
+    });
+    runtime.block_on(save_list(&processor, None, 2, None, &[]));
+    signals.dispatch(wa_events::Event::AppStateSyncFailed(
+        wa_events::AppStateSyncFailed::builder()
+            .fatal(Vec::new())
+            .retryable(vec!["regular_low".into()])
+            .skipped(Vec::new())
+            .connected(true)
+            .build(),
+    ));
+    wait_until(
+        "snapshot removal without label event restores filtered rows",
+        || row_ids(&app.model()) == [MEMBER, OTHER] && combo.selected() == 0,
+    );
+    assert!(app.model().selected_custom_list.is_none());
+    assert!(app.model().open_chat.active_chat.is_none());
+    assert!(app.model().chat_projection.selected_id().is_none());
+    assert_eq!(
+        app.model().chats.selection_model.selected(),
+        gtk::INVALID_LIST_POSITION
+    );
+    wait_for_frames(&window, 2);
+    assert!(!mapped_text(
+        &row_wrapper(&list_view, MEMBER).unwrap(),
+        LIST
+    ));
+    assert!(!mapped_text(
+        window.upcast_ref(),
+        "Choose a conversation from Saturday, 8h to start messaging."
+    ));
+    assert!(
+        gtk::prelude::GtkWindowExt::focus(&window).is_some_and(|widget| {
+            widget == *list_view.upcast_ref::<gtk::Widget>() || widget.is_ancestor(&list_view)
+        }),
+        "replacing the filtered rows must leave keyboard focus in the chat list"
+    );
+    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Up");
+    wait_until("keyboard highlights the last restored row", || {
+        app.model().chat_projection.selected_id() == Some(OTHER)
+    });
+    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Return");
+    wait_until("keyboard opens restored row", || {
+        app.model().open_chat.active_chat.as_deref() == Some(OTHER)
+    });
+
+    runtime.block_on(save_list(
+        &processor,
+        Some(&signals),
+        3,
+        Some(LIST),
+        &[MEMBER],
+    ));
+    wait_until("first account list returns", || {
+        combo.model().is_some_and(|model| model.n_items() == 2)
+    });
+    combo.set_selected(1);
+    wait_until("reselected first account filter", || {
+        app.model().selected_custom_list.as_deref() == Some("shared")
+    });
+    let first = app.model().active_account;
+    let second = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        model.registry.entry_mut(id).unwrap().linked = true;
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        let (notifier, drain) = EventNotifier::new();
+        let (mut backend, _) =
+            Backend::spawn_list_fixture(session.dirs.clone(), notifier.clone(), other_store, chats);
+        let sender = app.sender().clone();
+        session.drain = Some(GlibEventDrain::install(
+            &notifier,
+            drain,
+            gtk::glib::MainContext::default(),
+            move || {
+                let _ = sender.send(Input::BackendReady(id));
+            },
+        ));
+        session.notifier = notifier;
+        backend.take_startup().unwrap().send(()).unwrap();
+        session.backend = Some(backend);
+        model.accounts.insert(id, session);
+        id
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("second SQLite list appears unselected", || {
+        app.model().active_account == second
+            && combo.selected() == 0
+            && combo
+                .model()
+                .and_downcast::<gtk::StringList>()
+                .and_then(|model| model.string(1))
+                .as_deref()
+                == Some("Second account list")
+    });
+    app.emit(Input::FilterCustomList(first, Some("shared".into())));
+    wait_for_frames(&window, 2);
+    assert!(app.model().selected_custom_list.is_none());
+    combo.set_selected(1);
+    wait_until("second catalogue selected", || {
+        app.model().selected_custom_list.as_deref() == Some("shared")
+    });
+    app.model()
+        .backend
+        .as_ref()
+        .unwrap()
+        .send(crate::backend::Command::Unlink);
+    wait_until("worker logout clears catalogue, filter and rows", || {
+        let model = app.model();
+        matches!(model.link, LinkStatus::LoggedOut)
+            && model.custom_lists.is_none()
+            && model.selected_custom_list.is_none()
+            && model.chats.is_empty()
+            && model.open_chat.active_chat.is_none()
+    });
+    {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        model.backend.as_mut().unwrap().shutdown();
+        model
+            .accounts
+            .get_mut(&first)
+            .unwrap()
+            .backend
+            .as_mut()
+            .unwrap()
+            .shutdown();
+    }
+    drop((db, other_processor));
+    window.destroy();
+    assert!(
+        list_empty_description,
+        "the empty transcript must name the active list"
+    );
+}
+
+#[test]
+#[ignore = "requires a display and a dedicated test process"]
+fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
+    use crate::model::CustomChatList;
+    use std::sync::Arc;
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListFilterTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
+    let member = chats[0].id.clone();
+    send_event(&events, &notifier, Event::Chats(chats));
+    wait_until("initial unfiltered chats", || app.model().chats.len() == 2);
+    assert!(app.model().custom_lists.is_none());
+
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "synthetic-list".into(),
+            name: Some("Synthetic List".into()),
+            members: Arc::new([member.clone()].into()),
+        }])),
+    );
+    let combo = app.model().sidebar.model().list_filter_widget();
+    wait_until("list choice", || {
+        combo.model().is_some_and(|model| model.n_items() == 2)
+    });
+    combo.set_selected(1);
+    wait_until("list filters the sidebar", || {
+        row_ids(&app.model()) == [member.clone()]
+    });
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "synthetic-list".into(),
+            name: Some("Synthetic List".into()),
+            members: Arc::default(),
+        }])),
+    );
+    wait_until("known list without members shows no chats", || {
+        app.model().chats.is_empty()
+    });
+    assert_eq!(combo.selected(), 1);
+    send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
+    wait_until("known empty catalogue removes the list filter", || {
+        app.model().custom_lists == Some(vec![])
+            && combo.model().is_some_and(|model| model.n_items() == 1)
+            && app.model().chats.len() == 2
+    });
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "synthetic-list".into(),
+            name: Some("Synthetic List".into()),
+            members: Arc::default(),
+        }])),
+    );
+    wait_until("first account list is available again", || {
+        combo.model().is_some_and(|model| model.n_items() == 2)
+    });
+    let first = app.model().active_account;
+    let second = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        session.custom_lists = Some(vec![CustomChatList {
+            id: "synthetic-list".into(),
+            name: Some("Second Account List".into()),
+            members: Arc::default(),
+        }]);
+        model.accounts.insert(id, session);
+        id
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("second account filter state", || {
+        app.model().active_account == second
+            && combo
+                .model()
+                .and_downcast::<gtk::StringList>()
+                .is_some_and(|model| model.string(1).as_deref() == Some("Second Account List"))
+    });
+    app.emit(Input::FilterCustomList(
+        first,
+        Some("synthetic-list".into()),
+    ));
+    wait_for_frames(&window, 2);
+    assert!(app.model().selected_custom_list.is_none());
+    app.emit(Input::SwitchAccount(first));
+    wait_until("first account list returns without stale selection", || {
+        app.model().active_account == first
+            && combo.selected() == 0
+            && combo
+                .model()
+                .and_downcast::<gtk::StringList>()
+                .is_some_and(|model| model.string(1).as_deref() == Some("Synthetic List"))
+            && app.model().chats.len() == 2
+    });
+    send_event(&events, &notifier, Event::Link(LinkStatus::LoggedOut));
+    wait_until("logout forgets the catalogue", || {
+        matches!(app.model().link, LinkStatus::LoggedOut) && app.model().custom_lists.is_none()
+    });
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires a display and a dedicated test process; localized runs require just locale"]
+fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() {
+    use crate::{model::CustomChatList, settings::Language};
+    use std::sync::Arc;
+
+    fn find_mapped(
+        widget: &gtk::Widget,
+        matches: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        if !widget.is_mapped() {
+            return None;
+        }
+        if matches(widget) {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find_mapped(&current, matches) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let language = match std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").as_deref() {
+        Ok("en") | Err(std::env::VarError::NotPresent) => Language::English,
+        Ok("pt_BR") => Language::PortugueseBrazil,
+        Ok("es") => Language::Spanish,
+        Ok("tr_TR") => Language::Turkish,
+        other => panic!("unsupported custom-list fixture language: {other:?}"),
+    };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&dir, language);
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListSidebarTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
+    let member = chats[0].id.clone();
+    send_event(&events, &notifier, Event::Chats(chats));
+    let sidebar = app.model().sidebar.widget().clone();
+    wait_until("unfiltered sidebar with no catalogue", || {
+        sidebar.is_mapped() && app.model().custom_lists.is_none() && app.model().chats.len() == 2
+    });
+    let filter = find_mapped(sidebar.upcast_ref(), &|widget| {
+        widget
+            .downcast_ref::<gtk::MenuButton>()
+            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+    })
+    .and_downcast::<gtk::MenuButton>()
+    .expect("sidebar filter button");
+    let popover = filter.popover().expect("sidebar filters popover");
+    let contains_label = |root: &gtk::Widget, text: &str| {
+        find_mapped(root, &|widget| {
+            widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == text)
+        })
+        .is_some()
+    };
+    let mut failures = Vec::new();
+    const FORBIDDEN_PLACEHOLDER: &str = "Custom lists are not available yet.";
+    const CONFIRMED_EMPTY: &str = "No custom lists";
+    let unknown = FORBIDDEN_PLACEHOLDER.to_owned();
+    let confirmed_empty = gettext(CONFIRMED_EMPTY);
+    filter.popup();
+    wait_until("open filters popover", || popover.is_mapped());
+    if contains_label(sidebar.upcast_ref(), &unknown)
+        || contains_label(popover.upcast_ref(), &unknown)
+        || contains_label(sidebar.upcast_ref(), &confirmed_empty)
+        || contains_label(popover.upcast_ref(), &confirmed_empty)
+    {
+        failures.push("an unknown catalogue is displayed as a placeholder or as confirmed empty");
+    }
+
+    send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
+    wait_until("confirmed empty catalogue", || {
+        app.model().custom_lists.as_ref().is_some_and(Vec::is_empty)
+    });
+    wait_for_frames(&window, 2);
+    if !contains_label(sidebar.upcast_ref(), &confirmed_empty)
+        && !contains_label(popover.upcast_ref(), &confirmed_empty)
+    {
+        failures.push("the confirmed empty catalogue has no distinct visible empty state");
+    }
+    filter.popdown();
+    wait_until("closed filters popover", || !popover.is_mapped());
+
+    const LIST_NAME: &str = "Synthetic Saturday";
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "synthetic-list".into(),
+            name: Some(LIST_NAME.into()),
+            members: Arc::new([member.clone()].into()),
+        }])),
+    );
+    let combo = app.model().sidebar.model().list_filter_widget();
+    wait_until("custom list is selectable", || {
+        combo.model().is_some_and(|model| model.n_items() == 2)
+    });
+    combo.set_selected(1);
+    wait_until("custom list filters the sidebar", || {
+        row_ids(&app.model()) == [member.clone()]
+    });
+
+    app.emit(Input::SearchChats("no matching fixture chat".into()));
+    wait_until("no matching chats", || app.model().chats.is_empty());
+    wait_for_frames(&window, 2);
+    let title = "No Results";
+    let description = "No chats match this search or filter.";
+    let translated_title = gettext(title);
+    let translated_description = gettext(description);
+    if language != Language::English {
+        if translated_title == title {
+            failures.push("the locale catalogue has no translation for No Results");
+        }
+        if translated_description == description {
+            failures.push("the locale catalogue has no translation for the No Results description");
+        }
+    }
+    let status = find_mapped(sidebar.upcast_ref(), &|widget| {
+        widget.is::<adw::StatusPage>()
+    })
+    .and_downcast::<adw::StatusPage>()
+    .expect("sidebar status page for a search with no matching chats");
+    if status.title() != translated_title {
+        failures.push("the sidebar does not render the localized No Results title");
+    }
+    if status.description().as_deref() != Some(translated_description.as_str()) {
+        failures.push("the sidebar does not render the localized No Results description");
+    }
+
+    app.emit(Input::SearchChats(String::new()));
+    wait_until("list member returns after clearing search", || {
+        row_ids(&app.model()) == [member.clone()]
+    });
+    let list_view = app.model().chats.view.clone();
+    list_view.emit_by_name::<()>("activate", &[&0u32]);
+    wait_until(
+        "conversation open while the custom list remains selected",
+        || {
+            let model = app.model();
+            let transcript = model.transcript_view.widget();
+            model.open_chat.active_chat.as_deref() == Some(member.as_str())
+                && model.selected_custom_list.as_deref() == Some("synthetic-list")
+                && transcript.is_mapped()
+                && transcript.visible_child_name().as_deref() == Some("conversation")
+        },
+    );
+    wait_for_frames(&window, 2);
+    let active_label = find_mapped(window.upcast_ref(), &|widget| {
+        widget.width() > 0
+            && widget.height() > 0
+            && !widget.is_ancestor(&list_view)
+            && widget.ancestor(gtk::Popover::static_type()).is_none()
+            && widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text().contains(LIST_NAME))
+            && !matches!(
+                widget.accessible_role(),
+                gtk::AccessibleRole::None | gtk::AccessibleRole::Presentation
+            )
+            && widget.accessible_parent().is_some()
+            && gtk::test_accessible_has_property(widget, gtk::AccessibleProperty::Label)
+    });
+    if active_label.is_none() {
+        failures.push("the active list name is not visible and accessible outside the rows and popover while a conversation is open");
+    }
+    window.destroy();
+    assert!(
+        failures.is_empty(),
+        "{language:?}:\n{}",
+        failures.join("\n")
+    );
+}
+
 fn row_wrapper(list: &gtk::ListView, id: &str) -> Option<gtk::Widget> {
     fn find(widget: &gtk::Widget, id: &str) -> Option<gtk::Widget> {
         if widget.widget_name() == id && widget.has_css_class("zaptide-chat-item") {
@@ -151,6 +853,7 @@ fn copy_control_rows(
             last_activity: row.last_activity,
             name: row.name.clone(),
             preview: row.preview.clone(),
+            list_labels: row.list_labels.clone(),
             unread: row.unread.clone(),
             avatar: row.avatar.clone(),
             pinned: row.pinned,

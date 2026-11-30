@@ -65,6 +65,7 @@ pub(super) fn handle_backend_ready(
                     clear_avatar_textures();
                     app.notifications.clear_account(account);
                     app.chat_snapshots.clear();
+                    app.custom_lists = None;
                     app.contacts.clear();
                     app.avatars.clear();
                     app.drafts.clear();
@@ -99,6 +100,18 @@ pub(super) fn handle_backend_ready(
             Event::Syncing(syncing) => app.syncing = syncing,
             Event::Chats(chats) => {
                 app.apply_chat_changes(vec![ChatChange::Snapshot(chats)]);
+            }
+            Event::CustomLists(lists) => {
+                let had_selected_list = app.selected_custom_list.is_some();
+                app.custom_lists = lists;
+                app.set_custom_list_filter(app.selected_custom_list.clone());
+                if had_selected_list && app.selected_custom_list.is_none() {
+                    app.chat_projection.clear_selection();
+                    app.chats
+                        .selection_model
+                        .set_selected(gtk::INVALID_LIST_POSITION);
+                }
+                app.chats_dirty = true;
             }
             Event::ChatIdentity { alias, canonical } => {
                 app.contacts.remove(&alias);

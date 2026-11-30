@@ -12,6 +12,14 @@ pub use call::CallOutcome;
 
 use crate::i18n::gettext;
 
+/// Read-only list membership from the account's committed app state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomChatList {
+    pub id: String,
+    pub name: Option<String>,
+    pub members: std::sync::Arc<std::collections::HashSet<ChatId>>,
+}
+
 /// Labels kept in `Content::Unsupported`. Archives written by earlier
 /// versions already hold these exact strings, so they stay stable and the
 /// text people read is derived from them in `Content::summary`.

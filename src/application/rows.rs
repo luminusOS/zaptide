@@ -6,6 +6,7 @@ mod bubble_frame;
 pub(super) struct ChatRowWidgets {
     name: gtk::Label,
     preview: gtk::Label,
+    list_labels: adw::WrapBox,
     status: gtk::DrawingArea,
     status_icon: gtk::Image,
     unread: gtk::Label,
@@ -81,6 +82,12 @@ impl RelmListItem for ChatRow {
         preview_row.append(&status_icon);
         preview_row.append(&preview);
         details.append(&preview_row);
+        let list_labels = adw::WrapBox::builder()
+            .child_spacing(4)
+            .line_spacing(3)
+            .visible(false)
+            .build();
+        details.append(&list_labels);
         root.append(&avatar);
         root.append(&details);
         (
@@ -88,6 +95,7 @@ impl RelmListItem for ChatRow {
             ChatRowWidgets {
                 name,
                 preview,
+                list_labels,
                 status,
                 status_icon,
                 unread,
@@ -109,6 +117,22 @@ impl RelmListItem for ChatRow {
         }
         widgets.name.set_label(&self.name);
         widgets.preview.set_label(&self.preview);
+        while let Some(child) = widgets.list_labels.first_child() {
+            widgets.list_labels.remove(&child);
+        }
+        for name in &self.list_labels {
+            let label = gtk::Label::builder()
+                .label(name)
+                .tooltip_text(name)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .max_width_chars(28)
+                .css_classes(["zaptide-list-chip"])
+                .build();
+            widgets.list_labels.append(&label);
+        }
+        widgets
+            .list_labels
+            .set_visible(!self.list_labels.is_empty());
         let (glyph, icon, read) = delivery_mark(self.delivery);
         set_delivery_ticks(&widgets.status, glyph);
         if read {

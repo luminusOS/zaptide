@@ -35,7 +35,12 @@ impl ChatTargets {
     }
 }
 
-fn chat_row(chat: &crate::model::Chat, avatar: Option<std::path::PathBuf>, open: bool) -> ChatRow {
+fn chat_row(
+    chat: &crate::model::Chat,
+    avatar: Option<std::path::PathBuf>,
+    open: bool,
+    list_labels: Vec<String>,
+) -> ChatRow {
     let unread = (chat.unread != 0).then(|| chat.unread.to_string());
     let muted = chat.muted(crate::util::now());
     let delivery = chat
@@ -53,6 +58,7 @@ fn chat_row(chat: &crate::model::Chat, avatar: Option<std::path::PathBuf>, open:
         last_activity: chat.last_activity,
         name: chat.name.clone(),
         preview,
+        list_labels,
         unread,
         avatar,
         pinned: chat.pinned,
@@ -275,6 +281,19 @@ impl NativeApplication {
         self.chat_projection.set_query("");
         self.search_resets += 1;
         self.chat_projection.set_filters(self.chat_filters);
+        self.set_custom_list_filter(None);
+    }
+
+    pub(super) fn set_custom_list_filter(&mut self, id: Option<String>) {
+        let selected = id.and_then(|id| {
+            self.custom_lists
+                .as_ref()?
+                .iter()
+                .find(|list| list.id == id)
+        });
+        self.selected_custom_list = selected.map(|list| list.id.clone());
+        self.chat_projection
+            .set_list_members(selected.map(|list| list.members.clone()));
     }
 
     /// Unread chats in the accounts that are not on screen.
@@ -604,6 +623,7 @@ impl NativeApplication {
     fn chat_list_narrowed(&self) -> bool {
         let filters = self.chat_filters;
         !self.chat_projection.query().is_empty()
+            || self.chat_projection.has_list_filter()
             || filters.unread_only
             || filters.pinned_only
             || filters.private_only
@@ -611,19 +631,19 @@ impl NativeApplication {
             || filters.muted == crate::native_chat_list::MutedFilter::Only
     }
 
-    pub(super) fn chat_list_empty_title(&self) -> &'static str {
+    pub(super) fn chat_list_empty_title(&self) -> String {
         match (!self.chat_list_narrowed(), self.showing_archived()) {
-            (false, _) => "No Results",
-            (true, true) => "No Archived Chats",
-            (true, false) => "No Chats Yet",
+            (false, _) => gettext("No Results"),
+            (true, true) => gettext("No Archived Chats"),
+            (true, false) => gettext("No Chats Yet"),
         }
     }
 
-    pub(super) fn chat_list_empty_description(&self) -> &'static str {
+    pub(super) fn chat_list_empty_description(&self) -> String {
         match (!self.chat_list_narrowed(), self.showing_archived()) {
-            (false, _) => "No chats match this search or filter.",
-            (true, true) => "Archived conversations appear here.",
-            (true, false) => "Conversations appear here as WhatsApp syncs.",
+            (false, _) => gettext("No chats match this search or filter."),
+            (true, true) => gettext("Archived conversations appear here."),
+            (true, false) => gettext("Conversations appear here as WhatsApp syncs."),
         }
     }
 
@@ -785,12 +805,35 @@ impl NativeApplication {
             self.chat_projection.set_filters(self.chat_filters);
         }
         let selected = self.chat_projection.selected_id().map(str::to_owned);
+        let mut list_labels: Vec<_> = self
+            .custom_lists
+            .iter()
+            .flatten()
+            .filter(|list| self.selected_custom_list.as_ref() != Some(&list.id))
+            .map(|list| {
+                (
+                    sidebar::list_display_name(list.name.as_deref()),
+                    &list.members,
+                )
+            })
+            .collect();
+        list_labels.sort_by(|(left, _), (right, _)| left.cmp(right));
         self.chat_ids.clear();
         let mut rows = Vec::new();
         for chat in self.chat_projection.visible() {
             self.chat_ids.push(chat.id.clone());
             let open = self.open_chat.active_chat.as_deref() == Some(chat.id.as_str());
-            rows.push(chat_row(chat, self.avatars.get(&chat.id).cloned(), open));
+            let labels = list_labels
+                .iter()
+                .filter(|(_, members)| members.contains(&chat.id))
+                .map(|(label, _)| label.clone())
+                .collect();
+            rows.push(chat_row(
+                chat,
+                self.avatars.get(&chat.id).cloned(),
+                open,
+                labels,
+            ));
         }
         self.chat_targets
             .borrow_mut()
@@ -1187,6 +1230,7 @@ mod account_selection_tests {
             last_activity: index as i64,
             name: format!("Chat {index}"),
             preview: "Synthetic preview".into(),
+            list_labels: Vec::new(),
             unread: None,
             avatar: None,
             pinned: false,

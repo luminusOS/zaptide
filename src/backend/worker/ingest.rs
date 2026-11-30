@@ -72,9 +72,7 @@ impl Worker {
         let push_name = (!info.push_name.is_empty()).then(|| info.push_name.clone());
         let base = base_message(message);
         if base.keep_in_chat_message.is_set() {
-            if let Some(change) =
-                super::expiry::keep_change(base, info.timestamp.timestamp_millis())
-            {
+            if let Some(change) = super::expiry::keep_change(base, info.timestamp.as_millis()) {
                 self.apply_live_keep(&chat, change, false);
             }
             return;
@@ -102,7 +100,7 @@ impl Worker {
                 if let Some(expiration) = protocol.ephemeral_expiration {
                     let timestamp = protocol
                         .ephemeral_setting_timestamp
-                        .unwrap_or_else(|| info.timestamp.timestamp());
+                        .unwrap_or_else(|| info.timestamp.as_secs());
                     let used_fallback = protocol.ephemeral_setting_timestamp.is_none();
                     self.ensure_chat(&chat, push_name.as_deref());
                     let accepted = self
@@ -128,7 +126,7 @@ impl Worker {
                                 sender,
                                 push_name.as_ref().map(ToString::to_string),
                                 from_me,
-                                info.timestamp.timestamp(),
+                                info.timestamp.as_secs(),
                                 crate::model::SystemEvent::Timer {
                                     seconds: expiration,
                                 },
@@ -188,7 +186,7 @@ impl Worker {
                 &info.id,
                 &info.source.sender.to_non_ad_string(),
                 from_me,
-                info.timestamp.timestamp(),
+                info.timestamp.as_secs(),
                 update,
             );
             return;
@@ -208,7 +206,7 @@ impl Worker {
                 push_name.as_ref().map(ToString::to_string)
             },
             from_me,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content,
             status: if from_me {
                 Delivery::Sent
@@ -268,7 +266,7 @@ impl Worker {
             sender: self.canonical(&info.source.sender),
             sender_name: push_name.as_ref().map(ToString::to_string),
             from_me: false,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content: Content::Unsupported {
                 what: what.to_owned(),
             },

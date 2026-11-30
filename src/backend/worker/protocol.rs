@@ -236,7 +236,7 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
         return list_content(list).or_else(|| unsupported(label::LIST));
     }
     if let Some(response) = base.buttons_response_message.as_option() {
-        use wa::__buffa::oneof::message::buttons_response_message::Response;
+        use wa::message::buttons_response_message::Response;
         return Some(Content::text(match &response.response {
             Some(Response::SelectedDisplayText(text)) if !text.is_empty() => text.clone(),
             _ => "Button reply".to_owned(),
@@ -333,8 +333,7 @@ fn buttons_content(message: &wa::message::ButtonsMessage) -> Option<Content> {
     use wa::message::buttons_message::button::Type;
     let mut text = interactive_text(&message.content_text);
     if text.is_none()
-        && let Some(wa::__buffa::oneof::message::buttons_message::Header::Text(header)) =
-            &message.header
+        && let Some(wa::message::buttons_message::Header::Text(header)) = &message.header
     {
         text = interactive_text(&Some(header.clone()));
     }
@@ -368,7 +367,7 @@ fn buttons_content(message: &wa::message::ButtonsMessage) -> Option<Content> {
 /// Body text and web-address buttons of a business template or native-flow
 /// message. Other button kinds cannot be answered from here and are dropped.
 fn template_content(base: &wa::Message) -> Option<Content> {
-    use wa::__buffa::oneof::message::template_message::Format;
+    use wa::message::template_message::Format;
     let Some(template) = base.template_message.as_option() else {
         return base.interactive_message.as_option().and_then(flow_content);
     };
@@ -410,7 +409,7 @@ fn template(
 fn hydrated_content(
     message: &wa::message::template_message::HydratedFourRowTemplate,
 ) -> Option<Content> {
-    use wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+    use wa::hydrated_template_button::HydratedButton;
     let links = message
         .hydrated_buttons
         .iter()
@@ -431,7 +430,7 @@ fn hydrated_content(
 }
 
 fn flow_content(message: &wa::message::InteractiveMessage) -> Option<Content> {
-    use wa::__buffa::oneof::message::interactive_message::InteractiveMessage as Kind;
+    use wa::message::interactive_message::InteractiveMessage as Kind;
     let links = match &message.interactive_message {
         Some(Kind::NativeFlowMessage(flow)) => flow
             .buttons

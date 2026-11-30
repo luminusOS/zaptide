@@ -15,6 +15,8 @@ use crate::paths::AppDirs;
 
 mod read_sync;
 mod worker;
+#[cfg(test)]
+pub(crate) use worker::SdkEvents;
 
 /// Maximum backend events applied in one native main-context turn.
 pub const EVENT_BATCH_LIMIT: usize = 256;
@@ -789,6 +791,8 @@ pub enum Event {
     Link(LinkStatus),
     /// Full chat list, newest first.
     Chats(Vec<Chat>),
+    /// `None` means the account's list baseline is unknown.
+    CustomLists(Option<Vec<crate::model::CustomChatList>>),
     ChatIdentity {
         alias: ChatId,
         canonical: ChatId,
@@ -977,6 +981,23 @@ impl Backend {
 
     /// Starts the backend runtime without panicking on process-resource failure.
     pub fn try_spawn(dirs: AppDirs, waker: impl Wake + 'static) -> anyhow::Result<Self> {
+        Self::spawn_with(move |events, commands, inbox| {
+            worker::run(dirs, events, commands, inbox, Arc::new(waker))
+        })
+    }
+
+    fn spawn_with<F>(
+        run: impl FnOnce(
+            std::sync::mpsc::Sender<Event>,
+            mpsc::UnboundedSender<Command>,
+            mpsc::UnboundedReceiver<Command>,
+        ) -> F
+        + Send
+        + 'static,
+    ) -> anyhow::Result<Self>
+    where
+        F: std::future::Future<Output = ()>,
+    {
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -991,8 +1012,7 @@ impl Backend {
             .spawn(move || {
                 runtime.block_on(async move {
                     if started.await.is_ok() {
-                        worker::run(dirs, event_tx, worker_commands, command_rx, Arc::new(waker))
-                            .await;
+                        run(event_tx, worker_commands, command_rx).await;
                     }
                 });
                 runtime.shutdown_timeout(Duration::from_secs(3));
@@ -1004,6 +1024,21 @@ impl Backend {
             events: event_rx,
             thread: Some(thread),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn spawn_list_fixture(
+        dirs: AppDirs,
+        waker: impl Wake + 'static,
+        store: whatsapp_rust::store::SqliteStore,
+        chats: Vec<Chat>,
+    ) -> (Self, worker::SdkEvents) {
+        let (fixture, signals) = worker::ListFixture::new(store, chats);
+        let backend = Self::spawn_with(move |events, commands, inbox| {
+            worker::run_list_fixture(dirs, events, commands, inbox, Arc::new(waker), fixture)
+        })
+        .expect("spawn list fixture");
+        (backend, signals)
     }
 
     /// Creates a disconnected backend and event sender for tests and demos.
