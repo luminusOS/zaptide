@@ -109,6 +109,26 @@ pub(super) fn install_chat_row_actions(
         });
         group.add_action(&action);
     }
+    let add = gtk::gio::SimpleAction::new(
+        "addtolist",
+        Some(&<(u32, String, String)>::static_variant_type()),
+    );
+    let add_sender = sender.clone();
+    add.connect_activate(move |_, parameter| {
+        if let Some((account, chat, list)) =
+            parameter.and_then(gtk::glib::Variant::get::<(u32, String, String)>)
+        {
+            let target = ChatTarget::new(crate::account::AccountId(account), chat);
+            add_sender.input(Input::AddChatToList(target, list));
+        }
+    });
+    group.add_action(&add);
+    let member = gtk::gio::SimpleAction::new_stateful("inlist", None, &true.to_variant());
+    member.set_enabled(false);
+    group.add_action(&member);
+    let waiting = gtk::gio::SimpleAction::new_stateful("listpending", None, &false.to_variant());
+    waiting.set_enabled(false);
+    group.add_action(&waiting);
     window.insert_action_group("chatrow", Some(&group));
 }
 

@@ -1366,6 +1366,7 @@ impl NativeApplication {
             Input::ShowFullAvatar(id, preview) => self.request_full_avatar(id, preview),
             Input::ChatRowMenu { target, x, y } => self.show_chat_row_menu(&target, x, y),
             Input::ChatRowAction(target, action) => self.chat_row_action(target, action, sender),
+            Input::AddChatToList(target, list) => self.add_chat_to_list(target, list),
             Input::PinSelected(seconds) => self.pin_selected(seconds),
             Input::UnpinSelected => self.unpin_selected(),
             Input::JumpToPinned => self.jump_to_pinned(),

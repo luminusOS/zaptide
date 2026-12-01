@@ -12,12 +12,27 @@ pub use call::CallOutcome;
 
 use crate::i18n::gettext;
 
-/// Read-only list membership from the account's committed app state.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// List membership from the account's committed app state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CustomChatList {
     pub id: String,
     pub name: Option<String>,
     pub members: std::sync::Arc<std::collections::HashSet<ChatId>>,
+    /// The phone lets this list be changed.
+    pub editable: bool,
+    /// Chats sent to this list that the committed app state does not show yet.
+    pub pending: std::sync::Arc<std::collections::HashSet<ChatId>>,
+}
+
+/// How a request to add a chat to a list ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListAddition {
+    /// The committed app state of the same session shows the chat in the list.
+    Confirmed,
+    /// WhatsApp refused the change or the request could not be sent.
+    Rejected,
+    /// The request was not sent: no connected session with a synced, editable list.
+    Unavailable,
 }
 
 /// Labels kept in `Content::Unsupported`. Archives written by earlier

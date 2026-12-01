@@ -22,6 +22,7 @@ mod helpers;
 mod icons;
 mod link_page;
 mod linking;
+mod lists;
 mod motion;
 mod pins;
 mod presence;
@@ -553,6 +554,7 @@ pub struct NativeApplication {
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    list_addition_toast: Option<adw::Toast>,
     selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
@@ -819,6 +821,8 @@ pub enum Input {
     },
     /// An entry of that menu, for the chat it was opened on.
     ChatRowAction(ChatTarget, ChatRowAction),
+    /// The "Add to list" entry of that menu, with the id of the chosen list.
+    AddChatToList(ChatTarget, String),
     /// Pins the selected message for this many seconds.
     PinSelected(u32),
     UnpinSelected,
@@ -1550,6 +1554,7 @@ impl SimpleComponent for NativeApplication {
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
+            list_addition_toast: None,
             selected_custom_list: None,
             chat_ids: Vec::new(),
             chat_targets,
@@ -2576,7 +2581,7 @@ fn show_toast(window: &adw::ApplicationWindow, text: &str) {
 }
 
 fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
-    if let Some(child) = gtk::prelude::GtkWindowExt::child(window)
+    if let Some(child) = window.content()
         && let Ok(overlay) = child.downcast::<adw::ToastOverlay>()
     {
         overlay.add_toast(toast);

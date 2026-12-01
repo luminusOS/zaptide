@@ -20,6 +20,7 @@ src/application/document_safety.rs
 src/application/helpers.rs
 src/application/link_page.rs
 src/application/linking.rs
+src/application/lists.rs
 src/application/pins.rs
 src/application/poll_runtime_tests.rs
 src/application/profile_dialog.rs

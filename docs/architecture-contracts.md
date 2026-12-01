@@ -174,15 +174,11 @@ bound archive and deletion requests sent to the phone.
 
 ## Custom lists
 
-Custom lists are read-only. The worker reads `client.labels().view()`, the
-SDK's persisted projection, and never writes a label. Only a `Synced` view
-replaces the catalogue: `Uninitialized` and `Partial` leave the previous
-catalogue untouched, and `Event::CustomLists(None)` means no baseline is
+The worker reads `client.labels().view()`, the SDK's persisted projection.
+Only a `Synced` view replaces the catalogue: `Uninitialized` and `Partial`
+leave the previous catalogue untouched. `Event::CustomLists(None)` means no baseline is
 known, which is not an empty catalogue. The sidebar shows no placeholder for
 `None` and the "No custom lists" note only for a confirmed empty catalogue.
-
-The chat menu does not offer an add action. The worker rejects
-`AddChatToList` with `CustomListWriteUnavailable` before accessing the SDK.
 
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
@@ -190,6 +186,22 @@ account identity. `refresh_custom_lists` compares that identity with the
 device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
+
+Adding a chat requires a connected worker, a fresh `Synced` read bracketed
+by account checks, and an editable custom destination in that read. After
+resolving chat aliases, the worker checks for the chat in that account's
+archive before calling `add_chat_label`. Missing rows and archive read
+errors reject the request without sending.
+
+Pending pairs are separate from committed membership. The SDK reply alone
+never confirms a request: a `Synced` reread must show the same chat in the
+same list. Account switches and link status changes discard pending pairs.
+The worker checks the session generation and request ID before applying
+each completion. These checks do not undo a patch already sent.
+
+The SDK does not bind the write to the connection that validated it.
+A reconnect can start the write on the new connection of the same client.
+This limitation is tracked in [whatsapp-rust#2167](https://github.com/oxidezap/whatsapp-rust/issues/2167).
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
