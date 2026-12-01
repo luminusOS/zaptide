@@ -115,10 +115,11 @@ pub(super) fn handle_backend_ready(
             }
             Event::CustomListAddition {
                 chat,
-                list,
+                list_name,
                 outcome,
+                ..
             } => {
-                app.show_list_addition_toast(&chat, &list, outcome);
+                app.show_list_addition_toast(&chat, list_name.as_deref(), outcome);
             }
             Event::ChatIdentity { alias, canonical } => {
                 app.contacts.remove(&alias);

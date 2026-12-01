@@ -27,6 +27,7 @@ pub(super) type ListAdder = Arc<
 struct PendingAddition {
     request: u64,
     list: String,
+    list_name: Option<String>,
     chat: String,
 }
 
@@ -113,21 +114,21 @@ impl Worker {
     /// the local store holds it.
     pub(super) async fn add_chat_to_list(&mut self, chat: String, list: String) {
         let Some(client) = self.custom_lists.client.clone() else {
-            return self.list_addition_ended(chat, list, ListAddition::Unavailable);
+            return self.list_addition_unavailable(chat, list);
         };
         // The destination is judged on the projection as it is now, not on the
         // catalogue last shown: a partial or foreign store never qualifies.
         if !matches!(self.status, LinkStatus::Connected) || !self.refresh_custom_lists().await {
-            return self.list_addition_ended(chat, list, ListAddition::Unavailable);
+            return self.list_addition_unavailable(chat, list);
         }
         let Some(jid) = Self::jid_of(&chat).filter(|jid| {
             jid.to_non_ad_string() == chat && (jid.is_group() || jid.is_pn() || jid.is_lid())
         }) else {
-            return self.list_addition_ended(chat, list, ListAddition::Unavailable);
+            return self.list_addition_unavailable(chat, list);
         };
         let chat = self.canonical(&jid);
         if !matches!(self.archive.chat(&chat), Ok(Some(_))) {
-            return self.list_addition_ended(chat, list, ListAddition::Unavailable);
+            return self.list_addition_unavailable(chat, list);
         }
         let Some(destination) = self
             .custom_lists
@@ -136,7 +137,7 @@ impl Worker {
             .and_then(|lists| lists.iter().find(|stored| stored.id == list))
             .filter(|stored| stored.editable)
         else {
-            return self.list_addition_ended(chat, list, ListAddition::Unavailable);
+            return self.list_addition_unavailable(chat, list);
         };
         let is_member = destination
             .chats
@@ -155,6 +156,7 @@ impl Worker {
         self.custom_lists.pending.push(PendingAddition {
             request,
             list: list.clone(),
+            list_name: destination.name.clone(),
             chat,
         });
         self.emit_custom_lists();
@@ -194,22 +196,45 @@ impl Worker {
             return;
         }
         log::warn!("a chat could not be added to a list");
-        let PendingAddition { chat, list, .. } = self.custom_lists.pending.remove(position);
+        let pending = self.custom_lists.pending.remove(position);
         self.emit_custom_lists();
-        self.list_addition_ended(chat, list, ListAddition::Rejected);
+        self.list_addition_ended(
+            pending.chat,
+            pending.list,
+            pending.list_name,
+            ListAddition::Rejected,
+        );
     }
 
-    fn list_addition_ended(&self, chat: String, list: String, outcome: ListAddition) {
+    fn list_addition_unavailable(&self, chat: String, list: String) {
+        let list_name = self
+            .custom_lists
+            .stored
+            .iter()
+            .flatten()
+            .find(|stored| stored.id == list)
+            .and_then(|stored| stored.name.clone());
+        self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
+    }
+
+    fn list_addition_ended(
+        &self,
+        chat: String,
+        list: String,
+        list_name: Option<String>,
+        outcome: ListAddition,
+    ) {
         self.emit(Event::CustomListAddition {
-            chat,
+            chat: self.canonical_str(&chat),
             list,
+            list_name,
             outcome,
         });
     }
 
     /// Settles the requests the committed lists now answer: the chat is in the
     /// list, or the list is gone or no longer editable.
-    fn settle_list_additions(&mut self) -> Vec<(String, String, ListAddition)> {
+    fn settle_list_additions(&mut self) -> Vec<(PendingAddition, ListAddition)> {
         let Some(stored) = &self.custom_lists.stored else {
             return Vec::new();
         };
@@ -229,7 +254,7 @@ impl Worker {
                 Some(_) => None,
             };
             match outcome {
-                Some(outcome) => settled.push((pending.chat, pending.list, outcome)),
+                Some(outcome) => settled.push((pending, outcome)),
                 None => waiting.push(pending),
             }
         }
@@ -273,18 +298,29 @@ impl Worker {
         if changed || !settled.is_empty() {
             self.emit_custom_lists();
         }
-        for (chat, list, outcome) in settled {
-            self.list_addition_ended(chat, list, outcome);
+        for (pending, outcome) in settled {
+            self.list_addition_ended(pending.chat, pending.list, pending.list_name, outcome);
         }
         true
     }
 
     pub(super) fn refresh_custom_list_alias(&self, lid: &str) {
-        if self.custom_lists.stored.as_ref().is_some_and(|lists| {
-            lists.iter().flat_map(|list| &list.chats).any(|chat| {
-                Self::jid_of(chat).is_some_and(|jid| jid.is_lid() && jid.user_base() == lid)
-            })
-        }) {
+        let matches_lid = |chat: &str| {
+            Self::jid_of(chat).is_some_and(|jid| jid.is_lid() && jid.user_base() == lid)
+        };
+        if self
+            .custom_lists
+            .stored
+            .iter()
+            .flatten()
+            .flat_map(|list| &list.chats)
+            .any(|chat| matches_lid(chat))
+            || self
+                .custom_lists
+                .pending
+                .iter()
+                .any(|pending| matches_lid(&pending.chat))
+        {
             self.emit_custom_lists();
         }
     }
@@ -1074,7 +1110,7 @@ mod tests {
     #[derive(Debug, PartialEq)]
     enum Told {
         Catalog(Option<Vec<ListSummary>>),
-        Addition(String, String, ListAddition),
+        Addition(String, String, Option<String>, ListAddition),
     }
 
     fn told(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Told> {
@@ -1096,8 +1132,9 @@ mod tests {
                 Event::CustomListAddition {
                     chat,
                     list,
+                    list_name,
                     outcome,
-                } => Some(Told::Addition(chat, list, outcome)),
+                } => Some(Told::Addition(chat, list, list_name, outcome)),
                 _ => None,
             })
             .collect()
@@ -1106,7 +1143,7 @@ mod tests {
     fn additions(told: &[Told]) -> Vec<(&str, &str, ListAddition)> {
         told.iter()
             .filter_map(|event| match event {
-                Told::Addition(chat, list, outcome) => Some((&**chat, &**list, *outcome)),
+                Told::Addition(chat, list, _, outcome) => Some((&**chat, &**list, *outcome)),
                 Told::Catalog(_) => None,
             })
             .collect()
@@ -1274,6 +1311,82 @@ mod tests {
             1,
             "an accepted but unconfirmed pair was resent"
         );
+    }
+
+    #[tokio::test]
+    async fn learning_a_pending_chats_alias_republishes_it_without_resending() {
+        const ALIAS: &str = "12345@lid";
+        let fake = FakeAdder::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[ALIAS]).await;
+        fixture.add(ALIAS, LIST).await;
+        fixture
+            .turns_until("the LID request is sent", |_| !fake.calls().is_empty())
+            .await;
+        assert_eq!(last_catalog(&told(&fixture.events)).unwrap()[0].2, [ALIAS]);
+
+        fixture.worker.learn_lid("12345", "15550000002");
+        assert!(fixture.worker.archive.chat(NEW_CHAT).unwrap().is_some());
+        fixture.add(NEW_CHAT, LIST).await;
+        fixture.turns(REREAD_TICKS).await;
+        let events = told(&fixture.events);
+        assert_eq!(fake.calls(), [(LIST.into(), ALIAS.into())]);
+        assert!(additions(&events).is_empty());
+        let catalog = last_catalog(&events).expect("alias learning must republish pending lists");
+        assert_eq!(
+            catalog,
+            &[(
+                LIST.into(),
+                vec![MEMBER.into()],
+                vec![NEW_CHAT.into()],
+                true
+            )]
+        );
+        fake.release();
+    }
+
+    #[tokio::test]
+    async fn removing_a_pending_destination_reports_its_original_name_once() {
+        let fake = FakeAdder::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        fixture.add(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the request is in flight", |_| !fake.calls().is_empty())
+            .await;
+        told(&fixture.events);
+
+        fixture
+            .commit_catalog(
+                2,
+                &[&ListSpec {
+                    name: "Renamed",
+                    ..SATURDAY
+                }],
+            )
+            .await;
+        assert!(fixture.worker.refresh_custom_lists().await);
+        let after_rename = told(&fixture.events);
+        assert!(additions(&after_rename).is_empty());
+        assert_eq!(last_catalog(&after_rename).unwrap()[0].2, [NEW_CHAT]);
+
+        fixture.commit_catalog(3, &[]).await;
+        assert!(fixture.worker.refresh_custom_lists().await);
+        assert_eq!(
+            told(&fixture.events),
+            [
+                Told::Catalog(Some(vec![])),
+                Told::Addition(
+                    NEW_CHAT.into(),
+                    LIST.into(),
+                    Some(SATURDAY.name.into()),
+                    ListAddition::Unavailable,
+                ),
+            ],
+        );
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        fake.release();
+        fixture.turns(3 * REREAD_TICKS).await;
+        assert!(additions(&told(&fixture.events)).is_empty());
+        assert_eq!(fake.calls(), [(LIST.into(), NEW_CHAT.into())]);
     }
 
     #[tokio::test]

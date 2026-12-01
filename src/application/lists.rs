@@ -67,7 +67,7 @@ impl NativeApplication {
     pub(super) fn show_list_addition_toast(
         &mut self,
         chat: &str,
-        list: &str,
+        list_name: Option<&str>,
         outcome: ListAddition,
     ) {
         let chat = self
@@ -75,13 +75,7 @@ impl NativeApplication {
             .iter()
             .find(|known| known.id == chat)
             .map(|known| known.name.as_str());
-        let list = self
-            .custom_lists
-            .iter()
-            .flatten()
-            .find(|known| known.id == list)
-            .and_then(|known| known.name.as_deref());
-        let title = addition_toast(outcome, chat, list);
+        let title = addition_toast(outcome, chat, list_name);
         self.dismiss_list_addition_toast();
         let toast = adw::Toast::builder().title(title).use_markup(false).build();
         self.add_toast(toast.clone());

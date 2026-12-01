@@ -809,6 +809,7 @@ pub enum Event {
     CustomListAddition {
         chat: ChatId,
         list: String,
+        list_name: Option<String>,
         outcome: crate::model::ListAddition,
     },
     ChatIdentity {

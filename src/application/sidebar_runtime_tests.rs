@@ -600,6 +600,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
             Event::CustomListAddition {
                 chat: chat.into(),
                 list: "saturday".into(),
+                list_name: Some("Saturday".into()),
                 outcome,
             },
         );
@@ -618,6 +619,35 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     capture("confirmed-group");
     assert_eq!(gtk::prelude::RootExt::focus(&window), Some(row));
 
+    let Event::CustomLists(Some(mut pending)) = catalogs(&[group]) else {
+        unreachable!()
+    };
+    pending[0].pending = std::sync::Arc::new([person.into()].into_iter().collect());
+    send_event(&events, &notifier, Event::CustomLists(Some(pending)));
+    wait_until("person pending in Saturday", || {
+        app.model().custom_lists.as_ref().unwrap()[0]
+            .pending
+            .contains(person)
+    });
+    send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
+    result(person, ListAddition::Unavailable);
+    settle_toast_animation();
+    let unavailable = match code.as_str() {
+        "en" => "Could not add “Synthetic Person”: “Saturday” is unavailable",
+        "pt_BR" => {
+            "Não foi possível adicionar “Synthetic Person”: a lista “Saturday” está indisponível"
+        }
+        "es" => "No se pudo añadir «Synthetic Person»: «Saturday» no está disponible",
+        "tr_TR" => "“Synthetic Person” sohbeti eklenemedi: “Saturday” listesi kullanılamıyor",
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        shown_toasts(),
+        [unavailable],
+        "removed list keeps its request name"
+    );
+    capture("unavailable-removed-list");
+
     let first = app.model().active_account;
     let second = {
         let mut state = app.state().get_mut();
@@ -635,9 +665,12 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
         app.model().active_account == second
     });
     result(person, ListAddition::Rejected);
-    send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
+    send_event(&events, &notifier, catalogs(&[group]));
     wait_until("late events were drained for the hidden account", || {
-        app.model().accounts[&first].custom_lists == Some(vec![])
+        app.model().accounts[&first]
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| !lists.is_empty())
     });
     settle_toast_animation();
     let after_switch = shown_toasts();
@@ -2763,6 +2796,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
                 Event::CustomListAddition {
                     chat: chat.into(),
                     list: "saturday".into(),
+                    list_name: Some("Saturday".into()),
                     outcome: ListAddition::Rejected,
                 },
             );
@@ -2780,6 +2814,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             Event::CustomListAddition {
                 chat: chat.into(),
                 list: "saturday".into(),
+                list_name: Some("Saturday".into()),
                 outcome: ListAddition::Confirmed,
             },
         );
@@ -2838,6 +2873,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         Event::CustomListAddition {
             chat: person.into(),
             list: "saturday".into(),
+            list_name: Some("Saturday".into()),
             outcome: ListAddition::Confirmed,
         },
     );

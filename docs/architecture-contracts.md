@@ -193,9 +193,14 @@ resolving chat aliases, the worker checks for the chat in that account's
 archive before calling `add_chat_label`. Missing rows and archive read
 errors reject the request without sending.
 
-Pending pairs are separate from committed membership. The SDK reply alone
-never confirms a request: a `Synced` reread must show the same chat in the
-same list. Account switches and link status changes discard pending pairs.
+Pending pairs are separate from committed membership. Learning an alias
+republishes the catalogue when it changes a member or pending chat's
+canonical ID; the same canonical pair cannot be sent twice while pending.
+The SDK reply alone never confirms a request: a `Synced` reread must show
+the same chat in the same list. Each pending request keeps the destination
+name observed at dispatch, so removal can be reported after the new
+catalogue no longer contains the list. Account switches and link status
+changes discard pending pairs and their names.
 The worker checks the session generation and request ID before applying
 each completion. These checks do not undo a patch already sent.
 
