@@ -112,23 +112,24 @@ impl Worker {
     /// The request counts as done only when a later read of that projection
     /// lists the chat: the SDK's answer says WhatsApp took the change, not that
     /// the local store holds it.
-    pub(super) async fn add_chat_to_list(&mut self, chat: String, list: String) {
+    pub(super) async fn add_chat_to_list(&mut self, chat: String, list: String, list_name: String) {
+        let list_name = Some(list_name);
         let Some(client) = self.custom_lists.client.clone() else {
-            return self.list_addition_unavailable(chat, list);
+            return self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
         };
         // The destination is judged on the projection as it is now, not on the
         // catalogue last shown: a partial or foreign store never qualifies.
         if !matches!(self.status, LinkStatus::Connected) || !self.refresh_custom_lists().await {
-            return self.list_addition_unavailable(chat, list);
+            return self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
         }
         let Some(jid) = Self::jid_of(&chat).filter(|jid| {
             jid.to_non_ad_string() == chat && (jid.is_group() || jid.is_pn() || jid.is_lid())
         }) else {
-            return self.list_addition_unavailable(chat, list);
+            return self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
         };
         let chat = self.canonical(&jid);
         if !matches!(self.archive.chat(&chat), Ok(Some(_))) {
-            return self.list_addition_unavailable(chat, list);
+            return self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
         }
         let Some(destination) = self
             .custom_lists
@@ -137,7 +138,7 @@ impl Worker {
             .and_then(|lists| lists.iter().find(|stored| stored.id == list))
             .filter(|stored| stored.editable)
         else {
-            return self.list_addition_unavailable(chat, list);
+            return self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
         };
         let is_member = destination
             .chats
@@ -156,7 +157,7 @@ impl Worker {
         self.custom_lists.pending.push(PendingAddition {
             request,
             list: list.clone(),
-            list_name: destination.name.clone(),
+            list_name,
             chat,
         });
         self.emit_custom_lists();
@@ -204,17 +205,6 @@ impl Worker {
             pending.list_name,
             ListAddition::Rejected,
         );
-    }
-
-    fn list_addition_unavailable(&self, chat: String, list: String) {
-        let list_name = self
-            .custom_lists
-            .stored
-            .iter()
-            .flatten()
-            .find(|stored| stored.id == list)
-            .and_then(|stored| stored.name.clone());
-        self.list_addition_ended(chat, list, list_name, ListAddition::Unavailable);
     }
 
     fn list_addition_ended(
@@ -1190,10 +1180,24 @@ mod tests {
         }
 
         async fn add(&mut self, chat: &str, list: &str) {
+            let name = self
+                .worker
+                .custom_lists
+                .stored
+                .iter()
+                .flatten()
+                .find(|stored| stored.id == list)
+                .and_then(|stored| stored.name.clone())
+                .unwrap_or_default();
+            self.add_from_menu(chat, list, &name).await;
+        }
+
+        async fn add_from_menu(&mut self, chat: &str, list: &str, name: &str) {
             self.worker
                 .handle_command(Command::AddChatToList {
                     chat: chat.into(),
                     list: list.into(),
+                    list_name: name.into(),
                 })
                 .await;
         }
@@ -1342,6 +1346,42 @@ mod tests {
             )]
         );
         fake.release();
+    }
+
+    #[tokio::test]
+    async fn removing_a_shown_destination_before_activation_keeps_its_name() {
+        let fake = FakeAdder::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+
+        fixture.worker.emit_custom_lists();
+        let Some(Event::CustomLists(Some(shown))) = fixture.events.try_recv().ok() else {
+            panic!("expected the catalogue shown in the menu");
+        };
+        let shown = &shown[0];
+        assert!(shown.editable);
+        assert_eq!(shown.name.as_deref(), Some("Saturday"));
+        assert!(shown.pending.is_empty());
+
+        fixture.commit_catalog(2, &[]).await;
+        fixture
+            .add_from_menu(NEW_CHAT, &shown.id, shown.name.as_deref().unwrap())
+            .await;
+        fixture.turns(REREAD_TICKS).await;
+        assert!(fake.calls().is_empty());
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        assert_eq!(
+            told(&fixture.events),
+            [
+                Told::Catalog(Some(vec![])),
+                Told::Addition(
+                    NEW_CHAT.into(),
+                    shown.id.clone(),
+                    shown.name.clone(),
+                    ListAddition::Unavailable,
+                ),
+            ],
+            "stale menu activation must keep the displayed destination name"
+        );
     }
 
     #[tokio::test]

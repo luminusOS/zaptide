@@ -822,7 +822,11 @@ pub enum Input {
     /// An entry of that menu, for the chat it was opened on.
     ChatRowAction(ChatTarget, ChatRowAction),
     /// The "Add to list" entry of that menu, with the id of the chosen list.
-    AddChatToList(ChatTarget, String),
+    AddChatToList {
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    },
     /// Pins the selected message for this many seconds.
     PinSelected(u32),
     UnpinSelected,

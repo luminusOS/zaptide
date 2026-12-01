@@ -677,11 +677,12 @@ pub enum Command {
     },
     SetArchived(ChatId, bool),
     SetPinned(ChatId, bool),
-    /// Adds one chat to one existing, editable custom list. The result arrives
-    /// as `Event::CustomListAddition` once the committed lists confirm it.
+    /// Adds one chat to one existing, editable custom list.
+    /// The displayed name is for feedback, not destination validation.
     AddChatToList {
         chat: ChatId,
         list: String,
+        list_name: String,
     },
     /// Detaches pending UI feedback when this account leaves the screen.
     ForgetPendingListAdditions,

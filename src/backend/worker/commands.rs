@@ -637,7 +637,11 @@ impl Worker {
                     .map_err(|error| error.to_string())
                 });
             }
-            Command::AddChatToList { chat, list } => self.add_chat_to_list(chat, list).await,
+            Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } => self.add_chat_to_list(chat, list, list_name).await,
             Command::ForgetPendingListAdditions => self.invalidate_list_additions(),
             Command::Completed(Completion {
                 done: Done::ListAdditionFinished { request, accepted },

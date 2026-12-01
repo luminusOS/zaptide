@@ -477,7 +477,12 @@ impl NativeApplication {
                         item.set_action_and_target_value(
                             Some("chatrow.addtolist"),
                             Some(
-                                &(target.account.0, target.chat.as_str(), choice.id.as_str())
+                                &(
+                                    target.account.0,
+                                    target.chat.as_str(),
+                                    choice.id.as_str(),
+                                    choice.label.as_str(),
+                                )
                                     .to_variant(),
                             ),
                         );
@@ -576,7 +581,7 @@ impl NativeApplication {
     }
 
     /// The result is shown only once the committed lists confirm it.
-    pub(super) fn add_chat_to_list(&self, target: ChatTarget, list: String) {
+    pub(super) fn add_chat_to_list(&self, target: ChatTarget, list: String, list_name: String) {
         if self.targeted_chat(&target).is_none() {
             return;
         }
@@ -584,6 +589,7 @@ impl NativeApplication {
             backend.send(crate::backend::Command::AddChatToList {
                 chat: target.chat,
                 list,
+                list_name,
             });
         }
     }
@@ -1001,16 +1007,28 @@ mod account_selection_tests {
         );
         let target = submenu.item_attribute_value(0, "target", None).unwrap();
         menu.popdown();
+        events.send(Event::CustomLists(Some(vec![]))).unwrap();
+        crate::backend::Wake::wake(&app.model().notifier);
+        settle();
+        assert_eq!(app.model().custom_lists, Some(vec![]));
         gtk::prelude::WidgetExt::activate_action(window, "chatrow.addtolist", Some(&target))
             .unwrap();
         settle();
         let mut requests = Vec::new();
         while let Ok(command) = commands.try_recv() {
-            if let crate::backend::Command::AddChatToList { chat, list } = command {
-                requests.push((chat, list));
+            if let crate::backend::Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } = command
+            {
+                requests.push((chat, list, list_name));
             }
         }
-        assert_eq!(requests, [(chat.to_owned(), "free".to_owned())]);
+        assert_eq!(
+            requests,
+            [(chat.to_owned(), "free".to_owned(), "Saturday".to_owned())]
+        );
     }
 
     #[test]

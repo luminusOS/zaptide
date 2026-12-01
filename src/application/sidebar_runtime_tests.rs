@@ -2622,8 +2622,13 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         let commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command> = commands;
         let mut sent = Vec::new();
         while let Ok(command) = commands.try_recv() {
-            if let crate::backend::Command::AddChatToList { chat, list } = command {
-                sent.push((chat, list));
+            if let crate::backend::Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } = command
+            {
+                sent.push((chat, list, list_name));
             }
         }
         sent
@@ -2759,7 +2764,11 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         wait_for_frames(&window, 3);
         assert_eq!(
             drain(&mut commands),
-            [(chat.to_owned(), expected_list.to_owned())]
+            [(
+                chat.to_owned(),
+                expected_list.to_owned(),
+                "Saturday".to_owned()
+            )]
         );
         assert_eq!(
             gtk::prelude::RootExt::focus(&window).as_ref(),
@@ -2862,10 +2871,10 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     wait_until("second account closes stale menu", || {
         app.model().active_account == second && menu.parent().is_none()
     });
-    app.emit(Input::AddChatToList(
-        ChatTarget::new(first, person),
-        "saturday".into(),
-    ));
+    let stale_target =
+        gtk::glib::variant::ToVariant::to_variant(&(first.0, person, "saturday", "Saturday"));
+    gtk::prelude::WidgetExt::activate_action(&window, "chatrow.addtolist", Some(&stale_target))
+        .unwrap();
     send_event(&events, &notifier, catalog(&[group, person], &[]));
     send_event(
         &events,
@@ -2879,10 +2888,16 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     );
     wait_for_frames(&window, 3);
     assert!(drain(&mut second_commands).is_empty());
+    let old_commands: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
     assert!(
-        std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
-            matches!(command, crate::backend::Command::ForgetPendingListAdditions)
-        })
+        old_commands
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListAdditions))
+    );
+    assert!(
+        !old_commands
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::AddChatToList { .. }))
     );
     let state = app.model();
     let second_list = &state.custom_lists.as_ref().unwrap()[0];

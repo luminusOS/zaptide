@@ -111,15 +111,19 @@ pub(super) fn install_chat_row_actions(
     }
     let add = gtk::gio::SimpleAction::new(
         "addtolist",
-        Some(&<(u32, String, String)>::static_variant_type()),
+        Some(&<(u32, String, String, String)>::static_variant_type()),
     );
     let add_sender = sender.clone();
     add.connect_activate(move |_, parameter| {
-        if let Some((account, chat, list)) =
-            parameter.and_then(gtk::glib::Variant::get::<(u32, String, String)>)
+        if let Some((account, chat, list, list_name)) =
+            parameter.and_then(gtk::glib::Variant::get::<(u32, String, String, String)>)
         {
             let target = ChatTarget::new(crate::account::AccountId(account), chat);
-            add_sender.input(Input::AddChatToList(target, list));
+            add_sender.input(Input::AddChatToList {
+                target,
+                list,
+                list_name,
+            });
         }
     });
     group.add_action(&add);
