@@ -19,10 +19,13 @@ pub enum ListNameAction {
 /// names of the other lists, which the application keeps current.
 struct NameForm {
     entry: adw::EntryRow,
+    editable: gtk::Accessible,
     create: gtk::Button,
     counter: gtk::Label,
     message: gtk::Label,
+    hint: Option<gtk::Label>,
     existing: RefCell<Vec<String>>,
+    unavailable: RefCell<Option<String>>,
 }
 
 impl NameForm {
@@ -30,9 +33,15 @@ impl NameForm {
         let text = self.entry.text();
         let name = list_name::normalized(&text);
         let problem = list_name::problem(&text, self.existing.borrow().iter().map(String::as_str));
+        let count = name.chars().count();
         self.counter
-            .set_label(&format!("{}/{}", name.chars().count(), LIST_NAME_LIMIT));
-        let message = match problem {
+            .set_label(&format!("{count}/{LIST_NAME_LIMIT}"));
+        let spoken_count = gettext("{count} of {max} characters")
+            .replace("{count}", &count.to_string())
+            .replace("{max}", &LIST_NAME_LIMIT.to_string());
+        self.counter
+            .update_property(&[gtk::accessible::Property::Label(&spoken_count)]);
+        let name_message = match problem {
             Some(ListNameProblem::Taken) => {
                 Some(gettext("A list named “{list}” already exists.").replace("{list}", name))
             }
@@ -42,21 +51,31 @@ impl NameForm {
             ),
             Some(ListNameProblem::Empty) | None => None,
         };
-        let changed = self.message.label() != message.as_deref().unwrap_or("");
-        self.message.set_label(message.as_deref().unwrap_or(""));
+        let unavailable = self.unavailable.borrow();
+        let message = unavailable.as_deref().or(name_message.as_deref());
+        let changed = self.message.label() != message.unwrap_or("");
+        self.message.set_label(message.unwrap_or(""));
         self.message.set_visible(message.is_some());
-        if message.is_some() {
+        if unavailable.is_none() && name_message.is_some() {
             self.entry.add_css_class("error");
-            if changed {
-                self.message.announce(
-                    &self.message.label(),
-                    gtk::AccessibleAnnouncementPriority::Low,
-                );
-            }
         } else {
             self.entry.remove_css_class("error");
         }
-        self.create.set_sensitive(problem.is_none());
+        if let Some(message) = message.filter(|_| changed) {
+            self.message
+                .announce(message, gtk::AccessibleAnnouncementPriority::Low);
+        }
+        let mut described_by = vec![self.counter.upcast_ref()];
+        if message.is_some() {
+            described_by.push(self.message.upcast_ref());
+        }
+        if let Some(hint) = &self.hint {
+            described_by.push(hint.upcast_ref());
+        }
+        self.editable
+            .update_relation(&[gtk::accessible::Relation::DescribedBy(&described_by)]);
+        self.create
+            .set_sensitive(problem.is_none() && unavailable.is_none());
     }
 }
 
@@ -93,9 +112,6 @@ impl ListNameDialog {
             .visible(false)
             .build();
         message.add_css_class("caption");
-        entry.upcast_ref::<gtk::Widget>().update_relation(&[
-            gtk::accessible::Relation::DescribedBy(&[message.upcast_ref()]),
-        ]);
         let create = gtk::Button::with_label(&gettext("Create"));
         create.add_css_class("suggested-action");
         create.set_sensitive(false);
@@ -117,9 +133,12 @@ impl ListNameDialog {
         fields.append(&entry);
         content.append(&fields);
         content.append(&message);
-        if let Some(name) = chat_name {
+        let hint = chat_name.map(|name| {
             let hint = gtk::Label::builder()
-                .label(gettext("“{chat}” will be added to the new list.").replace("{chat}", name))
+                .label(
+                    gettext("ZapTide will try to add “{chat}” after creating the list.")
+                        .replace("{chat}", name),
+                )
                 .halign(gtk::Align::Start)
                 .wrap(true)
                 .xalign(0.0)
@@ -129,10 +148,8 @@ impl ListNameDialog {
             hint.add_css_class("caption");
             hint.add_css_class("dim-label");
             content.append(&hint);
-            entry.upcast_ref::<gtk::Widget>().update_relation(&[
-                gtk::accessible::Relation::DescribedBy(&[message.upcast_ref(), hint.upcast_ref()]),
-            ]);
-        }
+            hint
+        });
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
@@ -146,14 +163,25 @@ impl ListNameDialog {
 
         let form = Rc::new(NameForm {
             entry: entry.clone(),
+            editable: entry
+                .delegate()
+                .and_downcast::<gtk::Text>()
+                .expect("EntryRow editable")
+                .upcast(),
             create: create.clone(),
             counter,
             message,
+            hint,
             existing: RefCell::new(existing),
+            unavailable: RefCell::new(None),
         });
         form.refresh();
-        let changed = form.clone();
-        entry.connect_changed(move |_| changed.refresh());
+        let changed = Rc::downgrade(&form);
+        entry.connect_changed(move |_| {
+            if let Some(form) = changed.upgrade() {
+                form.refresh();
+            }
+        });
 
         let cancelled = dialog.downgrade();
         cancel.connect_clicked(move |_| {
@@ -186,8 +214,9 @@ impl ListNameDialog {
         }
     }
 
-    fn set_existing(&self, existing: Vec<String>) {
+    fn update(&self, existing: Vec<String>, unavailable: Option<String>) {
         *self.form.existing.borrow_mut() = existing;
+        *self.form.unavailable.borrow_mut() = unavailable;
         self.form.refresh();
     }
 }
@@ -214,6 +243,22 @@ impl NativeApplication {
 
     pub(super) fn can_create_list(&self) -> bool {
         self.link.is_connected() && self.custom_lists.is_some() && self.list_creating.is_none()
+    }
+
+    fn list_creation_unavailable(&self, chat: Option<&ChatTarget>) -> Option<String> {
+        if !self.link.is_connected() {
+            Some(gettext("Connect to WhatsApp to create a list."))
+        } else if self.custom_lists.is_none() {
+            Some(gettext(
+                "Wait for your lists to sync before creating a list.",
+            ))
+        } else if self.list_creating.is_some() {
+            Some(gettext("Wait for the current list to finish creating."))
+        } else if chat.is_some_and(|target| self.targeted_chat(target).is_none()) {
+            Some(gettext("This chat is no longer available."))
+        } else {
+            None
+        }
     }
 
     /// Opens the dialog for the name of a new list. `chat` is added to the
@@ -246,7 +291,10 @@ impl NativeApplication {
 
     pub(super) fn sync_list_name_dialog(&self) {
         if let Some(dialog) = &self.list_name_dialog {
-            dialog.set_existing(self.taken_list_names());
+            dialog.update(
+                self.taken_list_names(),
+                self.list_creation_unavailable(dialog.chat.as_ref()),
+            );
         }
     }
 
@@ -269,12 +317,10 @@ impl NativeApplication {
                 let name = list_name::normalized(&name).to_owned();
                 let chat = open.chat.clone();
                 let taken = self.taken_list_names();
-                if !self.can_create_list()
+                if self.list_creation_unavailable(chat.as_ref()).is_some()
                     || list_name::problem(&name, taken.iter().map(String::as_str)).is_some()
-                    || chat
-                        .as_ref()
-                        .is_some_and(|target| self.targeted_chat(target).is_none())
                 {
+                    self.sync_list_name_dialog();
                     return;
                 }
                 let Some(backend) = &self.backend else {
@@ -324,7 +370,9 @@ pub(super) fn creation_message(
     let list = list_display_name(Some(list_name));
     let template = match (outcome, chat, added) {
         (Confirmed, Some(_), Some(Confirmed)) => gettext("Created “{list}” and added “{chat}”"),
-        (Confirmed, Some(_), _) => gettext("Created “{list}”, but couldn’t add “{chat}”"),
+        (Confirmed, Some(_), _) => {
+            gettext("Created “{list}”, but adding “{chat}” wasn’t confirmed.")
+        }
         (Confirmed, None, _) => gettext("Created “{list}”"),
         (NameTaken, ..) => gettext("A list named “{list}” already exists."),
         (Conflict, ..) => gettext(
@@ -338,6 +386,17 @@ pub(super) fn creation_message(
         .map(|part| part.replace("{list}", &list))
         .collect::<Vec<_>>()
         .join(chat)
+}
+
+pub(super) fn creation_toast(message: &str) -> adw::Toast {
+    let title = gtk::Label::builder()
+        .label(message)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .max_width_chars(42)
+        .build();
+    adw::Toast::builder().custom_title(&title).build()
 }
 
 #[cfg(test)]
@@ -376,7 +435,7 @@ mod tests {
         for added in [Rejected, Unavailable, Conflict] {
             assert_eq!(
                 creation_message("Sunday", Confirmed, Some("Ana"), Some(added)),
-                "Created “Sunday”, but couldn’t add “Ana”"
+                "Created “Sunday”, but adding “Ana” wasn’t confirmed."
             );
         }
         assert_eq!(

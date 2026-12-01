@@ -478,6 +478,138 @@ async fn a_chat_is_added_only_after_the_new_list_is_confirmed_and_one_event_repo
 }
 
 #[tokio::test]
+async fn continuation_never_writes_after_reconnect_before_disconnected() {
+    assert_continuation_stops_after_confirmation(true).await;
+}
+
+#[tokio::test]
+async fn continuation_never_writes_to_a_replaced_definition() {
+    assert_continuation_stops_after_confirmation(false).await;
+}
+
+#[test]
+fn definition_identity_ignores_only_the_action_timestamp() {
+    let mut confirmed = ChatLabel::custom("100", SUNDAY);
+    confirmed.color = Some(1);
+    confirmed.order_index = Some(3);
+    let mut observed = confirmed.clone();
+    observed.action_timestamp_ms = Some(99);
+    assert!(same_definition(&confirmed, &observed));
+    observed.order_index = Some(4);
+    assert!(!same_definition(&confirmed, &observed));
+    observed.order_index = confirmed.order_index;
+    observed.color = Some(2);
+    assert!(!same_definition(&confirmed, &observed));
+}
+
+async fn assert_continuation_stops_after_confirmation(reconnect: bool) {
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+    fixture.create(SUNDAY, Some(NEW_CHAT)).await;
+    let label = sent_once(&fake, &mut fixture).await;
+    let created = Fixture::committed_as_sent(&label);
+    fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+    let client = fixture.worker.custom_lists.client.clone().unwrap();
+    assert!(
+        fixture
+            .worker
+            .update_custom_lists(&client, client.labels().view().await.unwrap())
+            .await
+    );
+    assert_eq!(fixture.worker.custom_lists.follow_ups.len(), 1);
+    assert!(creations(&told(&fixture.events)).is_empty());
+
+    let replacement_scope = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+    if reconnect {
+        fake.scope_withdrawal.notify();
+        fixture.worker.custom_lists.withdrawal = Some(replacement_scope.subscribe());
+    } else {
+        fixture
+            .commit_catalog(
+                3,
+                &[
+                    &SATURDAY,
+                    &ListSpec {
+                        name: "Replacement",
+                        ..created
+                    },
+                ],
+            )
+            .await;
+    }
+    assert!(fixture.worker.status.is_connected());
+    fixture.worker.start_follow_ups().await;
+    if !fixture.worker.custom_lists.pending.is_empty() {
+        fixture
+            .turns_until("the unsafe dispatch or the partial result", |fixture| {
+                !fake.calls().is_empty() || fixture.worker.custom_lists.pending.is_empty()
+            })
+            .await;
+    }
+
+    let reported = told(&fixture.events);
+    assert!(
+        fake.calls().is_empty(),
+        "an unsafe second patch was sent: {:?}",
+        fake.calls()
+    );
+    assert_eq!(
+        creations(&reported),
+        [(
+            SUNDAY,
+            ListChangeOutcome::Confirmed,
+            Some(NEW_CHAT),
+            Some(ListChangeOutcome::Unavailable)
+        )],
+        "the second step must end as partial success without dispatch"
+    );
+    assert!(fake.deletions.lock().unwrap().is_empty());
+    assert_eq!(fake.labels.lock().unwrap().len(), 1);
+    assert!(fixture.worker.custom_lists.pending.is_empty());
+}
+
+#[tokio::test]
+async fn continuation_cannot_confirm_membership_through_a_replacement_guard() {
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+    fixture.create(SUNDAY, Some(NEW_CHAT)).await;
+    let label = sent_once(&fake, &mut fixture).await;
+    let created = Fixture::committed_as_sent(&label);
+    fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+    fixture
+        .turns_until("the association is in flight", |_| !fake.calls().is_empty())
+        .await;
+    fake.scope_withdrawal.notify();
+    let replacement = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+    fixture.worker.custom_lists.withdrawal = Some(replacement.subscribe());
+    fixture
+        .commit_catalog(
+            3,
+            &[
+                &SATURDAY,
+                &ListSpec {
+                    members: &[NEW_CHAT],
+                    ..created
+                },
+            ],
+        )
+        .await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+
+    assert_eq!(
+        creations(&told(&fixture.events)),
+        [(
+            SUNDAY,
+            ListChangeOutcome::Confirmed,
+            Some(NEW_CHAT),
+            Some(ListChangeOutcome::Unavailable)
+        )]
+    );
+    assert_eq!(fake.calls(), [(label.id, NEW_CHAT.into())]);
+    assert!(fake.deletions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_creation_that_fails_never_adds_the_chat() {
     let fake = FakeWriter::rejecting();
     let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;

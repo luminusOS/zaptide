@@ -242,8 +242,11 @@ change as done only after its synced copy of the lists shows it.
 
 Open **Filters**, then **Manage lists** to see, create and delete editable
 custom lists. **New list** asks for a name of up to 25 characters that no
-other list uses, ignoring case and surrounding spaces. In a chat's context
-menu, **Add to List**, then **New List…** creates the list and adds that chat.
+other list uses, ignoring case and surrounding spaces. If the connection or
+the lists are temporarily unavailable, the dialog keeps the name you typed.
+In a chat's context menu, **Add to List**, then **New List…** creates the
+list and tries to add the chat after the list syncs. If ZapTide cannot
+confirm the addition, it reports that separately and does not retry.
 ZapTide gives the list a colour of its own and places it last, and shows
 it only after its synced copy of the lists includes it. The list can take a
 moment to appear. If another device used the same list identifier at the same

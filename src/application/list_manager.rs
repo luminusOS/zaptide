@@ -586,17 +586,17 @@ impl NativeApplication {
     /// In the Lists dialog when it is open, where a toast stays with the list
     /// it is about; in the window otherwise.
     pub(super) fn show_list_creation_message(&mut self, message: String) {
+        let toast = super::list_name_dialog::creation_toast(&message);
         let Some(manager) = self.list_manager.as_mut() else {
-            self.present_list_change_toast(message);
+            self.present_list_toast(toast);
+            if let Some(content) = self.window.content() {
+                content.announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            }
             return;
         };
         if let Some(previous) = manager.toast.take() {
             previous.dismiss();
         }
-        let toast = adw::Toast::builder()
-            .title(&message)
-            .use_markup(false)
-            .build();
         manager.toasts.add_toast(toast.clone());
         manager.toast = Some(toast);
         manager

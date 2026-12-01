@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-01 16:14-0300\n"
+"POT-Creation-Date: 2026-12-01 17:19-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 #: src/application/accounts.rs:158 src/application/accounts.rs:159
-#: src/application/dispatch/backend_events.rs:514
+#: src/application/dispatch/backend_events.rs:517
 #: src/application/dispatch.rs:233 src/application/dispatch.rs:234
 #: src/application/dispatch.rs:371 src/application.rs:2549
 msgid "Could not save preferences"
@@ -266,7 +266,7 @@ msgstr "Verifique sua conexão e tente novamente."
 msgid "Couldn't connect the call"
 msgstr "Não foi possível conectar a chamada"
 
-#: src/application/calls/screen.rs:374 src/application/list_manager.rs:267
+#: src/application/calls/screen.rs:374 src/application/list_manager.rs:269
 msgid "Try again"
 msgstr "Tentar novamente"
 
@@ -465,8 +465,8 @@ msgstr "Enviar mensagem de voz"
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
-#: src/application/link_page.rs:115 src/application/list_manager.rs:527
-#: src/application/list_name_dialog.rs:107 src/application.rs:1172
+#: src/application/link_page.rs:115 src/application/list_manager.rs:529
+#: src/application/list_name_dialog.rs:118 src/application.rs:1172
 #: src/application.rs:2589
 msgid "Cancel"
 msgstr "Cancelar"
@@ -735,7 +735,7 @@ msgstr "Quiz"
 msgid "Choose the correct answer"
 msgstr "Escolha a resposta correta"
 
-#: src/application/dialogs.rs:161 src/application/list_name_dialog.rs:104
+#: src/application/dialogs.rs:161 src/application/list_name_dialog.rs:115
 msgid "Create"
 msgstr "Criar"
 
@@ -928,7 +928,7 @@ msgstr ""
 "A enquete foi enviada, mas não foi possível salvar sua chave de votação."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:592
+#: src/application/dispatch/backend_events.rs:595
 msgid "Poll creation could not be completed."
 msgstr "Não foi possível concluir a criação da enquete."
 
@@ -937,20 +937,20 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Seu voto foi enviado, mas não foi possível salvá-lo localmente."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:596
+#: src/application/dispatch/backend_events.rs:599
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Não foi possível enviar seu voto."
 
-#: src/application/dispatch/backend_events.rs:282
+#: src/application/dispatch/backend_events.rs:285
 msgid "No older messages available"
 msgstr "Não há mensagens mais antigas"
 
-#: src/application/dispatch/backend_events.rs:508
+#: src/application/dispatch/backend_events.rs:511
 msgid "Profile saved"
 msgstr "Perfil salvo"
 
-#: src/application/dispatch/backend_events.rs:539
+#: src/application/dispatch/backend_events.rs:542
 msgid "Contact is on WhatsApp"
 msgstr "O contato está no WhatsApp"
 
@@ -1267,18 +1267,20 @@ msgstr "Nenhuma lista personalizada"
 #: src/application/list_manager.rs:249
 msgid ""
 "Create a list to organize your chats. Lists from your phone appear here too."
-msgstr "Crie uma lista para organizar suas conversas. As listas do seu celular também aparecem aqui."
+msgstr ""
+"Crie uma lista para organizar suas conversas. As listas do seu celular "
+"também aparecem aqui."
 
-#: src/application/list_manager.rs:251 src/application/list_manager.rs:391
-#: src/application/list_name_dialog.rs:146
+#: src/application/list_manager.rs:251 src/application/list_manager.rs:393
+#: src/application/list_name_dialog.rs:157
 msgid "New list"
 msgstr "Nova lista"
 
-#: src/application/list_manager.rs:263
+#: src/application/list_manager.rs:265
 msgid "Lists unavailable"
 msgstr "Listas indisponíveis"
 
-#: src/application/list_manager.rs:265
+#: src/application/list_manager.rs:267
 msgid ""
 "ZapTide couldn’t read lists from this account. Lists on your phone are not "
 "changed."
@@ -1286,52 +1288,52 @@ msgstr ""
 "O ZapTide não conseguiu ler as listas desta conta. As listas no seu celular "
 "não foram alteradas."
 
-#: src/application/list_manager.rs:305
+#: src/application/list_manager.rs:307
 msgid "Lists from your phone stay in sync."
 msgstr "As listas do seu celular ficam sincronizadas."
 
-#: src/application/list_manager.rs:317
+#: src/application/list_manager.rs:319
 #, rust-format
 msgid "{count} chat"
 msgid_plural "{count} chats"
 msgstr[0] "{count} conversa"
 msgstr[1] "{count} conversas"
 
-#: src/application/list_manager.rs:320
+#: src/application/list_manager.rs:322
 msgid "Waiting for deletion to sync…"
 msgstr "Aguardando a sincronização da exclusão…"
 
-#: src/application/list_manager.rs:322
+#: src/application/list_manager.rs:324
 msgid "Waiting for list changes to sync…"
 msgstr "Aguardando a sincronização das alterações na lista…"
 
-#: src/application/list_manager.rs:352
+#: src/application/list_manager.rs:354
 #, rust-format
 msgid "Delete “{list}”"
 msgstr "Excluir “{list}”"
 
-#: src/application/list_manager.rs:378
+#: src/application/list_manager.rs:380
 msgid "Creating…"
 msgstr "Criando…"
 
-#: src/application/list_manager.rs:413
+#: src/application/list_manager.rs:415
 msgid "Checking lists on this device…"
 msgstr "Verificando as listas neste dispositivo…"
 
-#: src/application/list_manager.rs:414
+#: src/application/list_manager.rs:416
 msgid "Checked lists on this device"
 msgstr "Listas verificadas neste dispositivo"
 
-#: src/application/list_manager.rs:415
+#: src/application/list_manager.rs:417
 msgid "Could not check lists on this device"
 msgstr "Não foi possível verificar as listas neste dispositivo"
 
-#: src/application/list_manager.rs:521
+#: src/application/list_manager.rs:523
 #, rust-format
 msgid "Delete “{list}”?"
 msgstr "Excluir “{list}”?"
 
-#: src/application/list_manager.rs:523
+#: src/application/list_manager.rs:525
 msgid ""
 "The list is removed from all your devices. Your chats and groups are not "
 "deleted."
@@ -1339,66 +1341,95 @@ msgstr ""
 "A lista será excluída de todos os seus dispositivos. Suas conversas e grupos "
 "não serão apagados."
 
-#: src/application/list_manager.rs:528
+#: src/application/list_manager.rs:530
 msgctxt "custom-list-delete"
 msgid "Delete"
 msgstr "Excluir"
 
-#: src/application/list_manager.rs:612
+#: src/application/list_manager.rs:613
 #, rust-format
 msgid "“{list}” is no longer in your lists"
 msgstr "“{list}” não está mais nas suas listas"
 
-#: src/application/list_manager.rs:615
+#: src/application/list_manager.rs:616
 #, rust-format
 msgid "Could not delete “{list}”"
 msgstr "Não foi possível excluir “{list}”"
 
-#: src/application/list_manager.rs:617
+#: src/application/list_manager.rs:618
 #, rust-format
 msgid "Could not delete “{list}”: the list is unavailable"
 msgstr "Não foi possível excluir “{list}”: a lista está indisponível"
 
-#: src/application/list_name_dialog.rs:43
-#: src/application/list_name_dialog.rs:335
+#: src/application/list_name_dialog.rs:39
+msgid "{count} of {max} characters"
+msgstr "{count} de {max} caracteres"
+
+#: src/application/list_name_dialog.rs:46
+#: src/application/list_name_dialog.rs:377
+#, rust-format
 msgid "A list named “{list}” already exists."
 msgstr "Já existe uma lista chamada “{list}”."
 
-#: src/application/list_name_dialog.rs:46
+#: src/application/list_name_dialog.rs:49
+#, rust-format
 msgid "Use {max} characters or fewer."
 msgstr "Use no máximo {max} caracteres."
 
-#: src/application/list_name_dialog.rs:83 src/application/profile_dialog.rs:133
+#: src/application/list_name_dialog.rs:98 src/application/profile_dialog.rs:133
 msgid "Name"
 msgstr "Nome"
 
-#: src/application/list_name_dialog.rs:127
-msgid "“{chat}” will be added to the new list."
-msgstr "A nova lista incluirá “{chat}”."
+#: src/application/list_name_dialog.rs:139
+#, rust-format
+msgid "ZapTide will try to add “{chat}” after creating the list."
+msgstr "Após criar a lista, o ZapTide tentará adicionar “{chat}”."
 
-#: src/application/list_name_dialog.rs:315 src/application/lists.rs:68
+#: src/application/list_name_dialog.rs:250
+msgid "Connect to WhatsApp to create a list."
+msgstr "Conecte-se ao WhatsApp para criar uma lista."
+
+#: src/application/list_name_dialog.rs:253
+msgid "Wait for your lists to sync before creating a list."
+msgstr "Aguarde a sincronização das suas listas antes de criar uma lista."
+
+#: src/application/list_name_dialog.rs:256
+msgid "Wait for the current list to finish creating."
+msgstr "Aguarde a criação da lista atual terminar."
+
+#: src/application/list_name_dialog.rs:258 src/application.rs:2504
+msgid "This chat is no longer available."
+msgstr "Esta conversa não está mais disponível."
+
+#: src/application/list_name_dialog.rs:355 src/application/lists.rs:68
 msgid "Unknown chat"
 msgstr "Conversa desconhecida"
 
-#: src/application/list_name_dialog.rs:332
+#: src/application/list_name_dialog.rs:372
+#, rust-format
 msgid "Created “{list}” and added “{chat}”"
 msgstr "Lista “{list}” criada com “{chat}”"
 
-#: src/application/list_name_dialog.rs:333
-msgid "Created “{list}”, but couldn’t add “{chat}”"
-msgstr "Lista “{list}” criada, mas não foi possível adicionar “{chat}”"
+#: src/application/list_name_dialog.rs:374
+msgid "Created “{list}”, but adding “{chat}” wasn’t confirmed."
+msgstr "A lista “{list}” foi criada, mas não houve confirmação de que “{chat}” foi adicionada."
 
-#: src/application/list_name_dialog.rs:334
+#: src/application/list_name_dialog.rs:376
+#, rust-format
 msgid "Created “{list}”"
 msgstr "Lista “{list}” criada"
 
-#: src/application/list_name_dialog.rs:337
+#: src/application/list_name_dialog.rs:379
+#, rust-format
 msgid ""
 "Couldn’t create “{list}” because another device changed your lists. Try "
 "again."
-msgstr "Não foi possível criar “{list}” porque outro dispositivo alterou suas listas. Tente novamente."
+msgstr ""
+"Não foi possível criar “{list}” porque outro dispositivo alterou suas "
+"listas. Tente novamente."
 
-#: src/application/list_name_dialog.rs:339
+#: src/application/list_name_dialog.rs:381
+#, rust-format
 msgid "Couldn’t create “{list}”. Try again."
 msgstr "Não foi possível criar “{list}”. Tente novamente."
 
@@ -1407,7 +1438,7 @@ msgstr "Não foi possível criar “{list}”. Tente novamente."
 msgid "Added “{chat}” to “{list}”"
 msgstr "Conversa “{chat}” adicionada à lista “{list}”"
 
-#: src/application/lists.rs:78
+#: src/application/lists.rs:79
 #, rust-format
 msgid "Could not add “{chat}” to “{list}”"
 msgstr "Não foi possível adicionar “{chat}” à lista “{list}”"
@@ -1423,7 +1454,7 @@ msgstr ""
 msgid "Removed “{chat}” from “{list}”"
 msgstr "Conversa “{chat}” removida da lista “{list}”"
 
-#: src/application/lists.rs:90
+#: src/application/lists.rs:91
 #, rust-format
 msgid "Could not remove “{chat}” from “{list}”"
 msgstr "Não foi possível remover “{chat}” da lista “{list}”"
@@ -1681,10 +1712,6 @@ msgstr "Criando enquete"
 #: src/application.rs:2497
 msgid "Message deleted"
 msgstr "Mensagem apagada"
-
-#: src/application.rs:2504
-msgid "This chat is no longer available."
-msgstr "Esta conversa não está mais disponível."
 
 #: src/application.rs:2551
 msgid "Shutdown requested"
@@ -2755,6 +2782,9 @@ msgid "Playing faster needs the GStreamer scaletempo plugin (gst-plugins-good)"
 msgstr ""
 "Reproduzir mais rápido requer o plugin scaletempo do GStreamer (gst-plugins-"
 "good)"
+
+#~ msgid "“{chat}” will be added to the new list."
+#~ msgstr "A nova lista incluirá “{chat}”."
 
 #~ msgid "Lists you create in WhatsApp on your phone will show up here."
 #~ msgstr ""

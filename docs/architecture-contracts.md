@@ -278,11 +278,15 @@ means another device used it; nothing is sent again. The SDK reply, a stale
 result and a timeout confirm nothing and never resend. The worker does not
 see a newly written ID until the projection commits it, so the list never
 enters the filter or the "Add to list" menu before that. To create a list
-for a chat, the worker waits for that confirmation, then sends a normal
-addition through a fresh guard and reports both results in one event. An
-account switch, a link change or a failed confirmation drops the addition. A
-list that was created but could not receive the chat is reported as created
-empty.
+for a chat, the worker waits for that confirmation and keeps the original
+guard for the addition and its confirmation. Before sending, it verifies
+the confirmed definition again (ignoring the action timestamp), checks
+that the chat is still eligible in the account archive, and reads the
+associations again. The SDK does not offer an atomic compare-and-write on
+the definition. If the guard is withdrawn or the definition changes, the
+worker does not start or retry the addition. Once the list is confirmed,
+it reports any unconfirmed addition as a partial result. It does not
+delete the list or reverse a write.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
@@ -315,9 +319,12 @@ the projection but does not delete chats from the archive.
 The Lists dialog is reachable only from the filter popover and closes
 when leaving its account. Its New list button and the chat menu's
 New List entry open one name dialog, which also closes with its account. The
-dialog closes when the request is sent; a creation in flight shows as a busy
-row in the Lists dialog and disables further creation. The catalogue and selected list belong to one
-account. Clear both on logout. A selected list that disappears from the
+name stays in the dialog while the connection or catalogue is unavailable.
+Create stays disabled until both return and the name is valid in that
+catalogue. The dialog closes when the request is sent; a creation in flight
+shows as a busy row in the Lists dialog and disables further creation. The
+catalogue and selected list belong to one account. Clear both on logout.
+A selected list that disappears from the
 catalogue is dropped together with the row selection it filtered.
 
 ## Sidebar scrolling

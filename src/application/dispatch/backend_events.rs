@@ -103,6 +103,7 @@ pub(super) fn handle_backend_ready(
             Event::Syncing(syncing) => app.syncing = syncing,
             Event::Chats(chats) => {
                 app.apply_chat_changes(vec![ChatChange::Snapshot(chats)]);
+                app.sync_list_name_dialog();
             }
             Event::CustomLists(lists) => {
                 let had_selected_list = app.selected_custom_list.is_some();
@@ -212,10 +213,12 @@ pub(super) fn handle_backend_ready(
             }
             Event::ChatUpdated(chat) => {
                 app.apply_chat_changes(vec![ChatChange::Update(*chat)]);
+                app.sync_list_name_dialog();
                 app.read_open_chat();
             }
             Event::ChatDeleted(chat) => {
                 app.apply_chat_changes(vec![ChatChange::Remove(chat)]);
+                app.sync_list_name_dialog();
             }
 
             Event::RefreshTranscript => {

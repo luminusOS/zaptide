@@ -117,8 +117,12 @@ impl NativeApplication {
     }
 
     pub(super) fn present_list_change_toast(&mut self, title: String) {
-        self.dismiss_list_change_toast();
         let toast = adw::Toast::builder().title(title).use_markup(false).build();
+        self.present_list_toast(toast);
+    }
+
+    pub(super) fn present_list_toast(&mut self, toast: adw::Toast) {
+        self.dismiss_list_change_toast();
         self.add_toast(toast.clone());
         self.list_change_toast = Some(toast);
     }

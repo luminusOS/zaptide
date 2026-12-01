@@ -1374,8 +1374,12 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
             "Creating…",
             "Use {max} characters or fewer.",
             "A list named “{list}” already exists.",
-            "“{chat}” will be added to the new list.",
+            "{count} of {max} characters",
+            "Connect to WhatsApp to create a list.",
+            "Wait for your lists to sync before creating a list.",
+            "ZapTide will try to add “{chat}” after creating the list.",
             "Couldn’t create “{list}”. Try again.",
+            "Created “{list}”, but adding “{chat}” wasn’t confirmed.",
             "Created “{list}” and added “{chat}”",
             "Create a list to organize your chats. Lists from your phone appear here too.",
         ] {
@@ -1518,6 +1522,26 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
             .collect::<Vec<(String, Option<String>)>>()
     };
 
+    let label = |text: &str| {
+        lookup(&|w| {
+            w.downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == text)
+        })
+        .and_downcast::<gtk::Label>()
+    };
+    let type_name = |name: &str| {
+        for letter in name.chars() {
+            let keysym = match letter {
+                ' ' => "space".into(),
+                ',' => "comma".into(),
+                'A'..='Z' => format!("Shift+{}", letter.to_ascii_lowercase()),
+                _ => letter.to_string(),
+            };
+            native_x11_input_on(window.upcast_ref(), window.upcast_ref(), &keysym);
+        }
+        wait_for_frames(&window, 2);
+    };
+
     open_manager();
     assert!(sees(&translated("No custom lists")));
     assert!(sees(&translated(
@@ -1546,11 +1570,76 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     ));
     capture("name-empty");
 
-    entry.set_text("Monday, 9h");
+    let long_name = "Weekend soccer team plans";
+    type_name(long_name);
+    assert_eq!(entry.text(), long_name);
     wait_until("a valid name enables Create", || {
         create_button().is_sensitive()
     });
-    assert!(sees("10/25"));
+    let counter = label("25/25").expect("character counter");
+    let mut regressions = Vec::new();
+    if !editable_described_by(&entry, &counter, None) {
+        regressions.push("the editable is not described by the counter");
+    }
+    let count = translated("{count} of {max} characters")
+        .replace("{count}", "25")
+        .replace("{max}", "25");
+    if !accessible_label_is(&counter, &count) {
+        regressions.push("the counter has no localized accessible label");
+    }
+
+    let disconnected = translated("Connect to WhatsApp to create a list.");
+    let unavailable = translated("Wait for your lists to sync before creating a list.");
+    deliver(Event::Link(LinkStatus::Disconnected {
+        reason: "synthetic".into(),
+    }));
+    wait_until("link is down", || !app.model().link.is_connected());
+    if create_button().is_sensitive() || !sees(&disconnected) {
+        regressions.push("connection loss did not disable and explain Create");
+    }
+    capture("name-disconnected");
+    key("Return");
+    wait_for_frames(&window, 2);
+    assert!(
+        created(&mut commands).is_empty(),
+        "Enter while disconnected sent a request"
+    );
+    deliver(Event::CustomLists(None));
+    deliver(Event::Link(LinkStatus::Connected));
+    wait_until("link returns without a catalogue", || {
+        app.model().link.is_connected() && app.model().custom_lists.is_none()
+    });
+    if create_button().is_sensitive() || !sees(&unavailable) {
+        regressions.push("missing catalogue did not disable and explain Create");
+    }
+    key("Return");
+    wait_for_frames(&window, 2);
+    assert!(
+        created(&mut commands).is_empty(),
+        "Enter without a catalogue sent a request"
+    );
+    assert_eq!(
+        entry.text(),
+        long_name,
+        "temporary unavailability discarded the draft"
+    );
+    deliver(Event::CustomLists(Some(vec![CustomChatList {
+        id: "while-offline".into(),
+        name: Some(long_name.to_owned()),
+        editable: true,
+        ..Default::default()
+    }])));
+    let taken_after_sync =
+        translated("A list named “{list}” already exists.").replace("{list}", long_name);
+    wait_until("new catalogue makes the draft a duplicate", || {
+        sees(&taken_after_sync)
+    });
+    assert!(!create_button().is_sensitive());
+    deliver(Event::CustomLists(Some(vec![])));
+    wait_until("the unchanged draft can be sent again", || {
+        create_button().is_sensitive()
+    });
+    assert_eq!(entry.text(), long_name);
     assert!(!entry.has_css_class("error"));
     capture("name-valid");
     key("Return");
@@ -1558,39 +1647,45 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         "the dialog closes on Enter and the creation is sent",
         || name_entry().is_none(),
     );
-    assert_eq!(created(&mut commands), [("Monday, 9h".into(), None)]);
+    assert_eq!(created(&mut commands), [(long_name.into(), None)]);
     wait_until("the manager shows the list being created", || {
-        sees("Monday, 9h") && sees(&translated("Creating…"))
+        sees(long_name) && sees(&translated("Creating…"))
     });
     let busy = new_list_control().expect("New list stays in place while busy");
     assert!(
         !busy.is_sensitive(),
         "a second creation cannot start while one is pending"
     );
-    assert!(
-        window
-            .visible_dialog()
-            .is_some_and(|dialog| gtk::prelude::RootExt::focus(&window)
-                .is_some_and(|focus| focus.is_ancestor(&dialog))),
-        "focus stays in the Lists dialog: {}",
-        describe_focus(&window)
-    );
+    wait_for_frames(&window, 3);
+    if !window.visible_dialog().is_some_and(|dialog| {
+        gtk::prelude::RootExt::focus(&window).is_some_and(|focus| focus.is_ancestor(&dialog))
+    }) {
+        regressions.push("focus did not return to the Lists dialog after submitting");
+    }
     capture("pending");
 
     deliver(Event::CustomListCreation {
         list: "100".into(),
-        list_name: "Monday, 9h".into(),
+        list_name: long_name.into(),
         outcome: ListChangeOutcome::Rejected,
         chat: None,
         added: None,
     });
-    let failure =
-        translated("Couldn’t create “{list}”. Try again.").replace("{list}", "Monday, 9h");
+    let failure = translated("Couldn’t create “{list}”. Try again.").replace("{list}", long_name);
     wait_until(
         "the failure is shown and New list is available again",
         || sees(&failure) && new_list_control().is_some_and(|button| button.is_sensitive()),
     );
     assert!(!sees(&translated("Creating…")));
+    let failure_label = label(&failure).expect("creation failure text");
+    wait_for_frames(&window, 2);
+    if !failure_label.wraps()
+        || failure_label.ellipsize() != gtk::pango::EllipsizeMode::None
+        || failure_label.layout().is_ellipsized()
+        || failure_label.layout().pixel_size().1 > failure_label.height()
+    {
+        regressions.push("the full write failure and next action can be ellipsized");
+    }
     capture("write-error");
 
     let existing = CustomChatList {
@@ -1616,10 +1711,13 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         "the field carries the error outline"
     );
     assert!(!create_button().is_sensitive());
-    assert!(gtk::test_accessible_has_relation(
-        entry.upcast_ref::<gtk::Widget>(),
-        gtk::AccessibleRelation::DescribedBy
-    ));
+    if !editable_described_by(
+        &entry,
+        &label("12/25").expect("trimmed count"),
+        label(&taken).as_ref(),
+    ) {
+        regressions.push("the duplicate error is not in the editable's description");
+    }
     capture("name-taken");
     key("Return");
     wait_for_frames(&window, 2);
@@ -1666,28 +1764,66 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     wait_until("the Lists dialog closes", || {
         window.visible_dialog().is_none()
     });
-
-    let account = app.model().active_account;
-    app.emit(Input::ChatRowMenu {
-        target: ChatTarget::new(account, ana),
-        x: 40.0,
-        y: 40.0,
-    });
-    wait_until("the chat menu opens", || {
-        app.model().chat_row_menu.upgrade().is_some()
-    });
-    let target = (account.0, ana).to_variant();
-    gtk::prelude::WidgetExt::activate_action(&window, "chatrow.newlist", Some(&target)).unwrap();
-    app.model().chat_row_menu.upgrade().unwrap().popdown();
-    wait_until("the name dialog opens from the chat menu", || {
-        name_entry().is_some()
-    });
+    assert!(regressions.is_empty(), "{}", regressions.join("\n"));
     wait_for_frames(&window, 3);
-    let hint = translated("“{chat}” will be added to the new list.").replace("{chat}", "Ana");
-    assert!(sees(&hint), "the dialog says which chat will be added");
+
+    let list = app.model().chats.view.clone();
+    let row = row_wrapper(&list, ana).expect("Ana's row");
+    assert!(row.grab_focus());
+    let open_from_chat = || {
+        let press = |keysym| {
+            native_x11_input_on(window.upcast_ref(), &row, keysym);
+            wait_for_frames(&window, 3);
+            std::thread::sleep(Duration::from_millis(150));
+            gtk::glib::MainContext::default().iteration(false);
+        };
+        let navigate = |expected: &str| {
+            for _ in 0..12 {
+                if describe_focus(&window).replace('_', "").contains(expected) {
+                    press("Return");
+                    return;
+                }
+                press("Down");
+            }
+            panic!(
+                "keyboard cannot reach {expected}: {}",
+                describe_focus(&window)
+            );
+        };
+        press("Shift+F10");
+        wait_until("the chat menu opens from the focused row", || {
+            app.model().chat_row_menu.upgrade().is_some()
+        });
+        navigate(&translated("Add to _List").replace('_', ""));
+        navigate(&translated("_New List…").replace('_', ""));
+        wait_until("the name dialog opens from the chat menu", || {
+            name_entry().is_some()
+        });
+        wait_for_frames(&window, 3);
+    };
+    open_from_chat();
+    let hint = translated("ZapTide will try to add “{chat}” after creating the list.")
+        .replace("{chat}", "Ana");
+    if !sees(&hint) {
+        regressions.push("the hint promises the association instead of describing the attempt");
+    }
+    if !editable_described_by(
+        &name_entry().unwrap(),
+        &label("0/25").unwrap(),
+        label(&hint).as_ref(),
+    ) {
+        regressions.push("the chat hint is not in the editable's description");
+    }
     capture("from-chat-menu");
+    key("Escape");
+    wait_until("Escape returns focus to Ana's row", || {
+        name_entry().is_none() && focus_is(&row)
+    });
+    assert!(created(&mut commands).is_empty(), "Escape must not send");
+    open_from_chat();
     let entry = name_entry().unwrap();
-    entry.set_text("Monday, 9h");
+    type_name("Monday, 9h");
+    assert_eq!(entry.text(), "Monday, 9h");
     wait_until("the name is valid", || create_button().is_sensitive());
     wait_for_frames(&window, 5);
     key("Return");
@@ -1701,13 +1837,14 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         list_name: "Monday, 9h".into(),
         outcome: ListChangeOutcome::Confirmed,
         chat: Some(ana.into()),
-        added: Some(ListChangeOutcome::Confirmed),
+        added: Some(ListChangeOutcome::Unavailable),
     });
-    let done = translated("Created “{list}” and added “{chat}”")
+    let done = translated("Created “{list}”, but adding “{chat}” wasn’t confirmed.")
         .replace("{list}", "Monday, 9h")
         .replace("{chat}", "Ana");
     wait_until("one toast reports both steps", || sees(&done));
-    capture("created-and-added");
+    capture("created-partial");
+    assert!(regressions.is_empty(), "{}", regressions.join("\n"));
 
     open_manager();
     let control = new_list_control().expect("New list");
@@ -1735,6 +1872,65 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     });
     assert!(created(&mut commands).is_empty());
     window.destroy();
+}
+
+fn editable_described_by(
+    entry: &libadwaita::EntryRow,
+    counter: &gtk::Label,
+    detail: Option<&gtk::Label>,
+) -> bool {
+    use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+
+    let editable = entry
+        .delegate()
+        .unwrap()
+        .dynamic_cast::<gtk::Accessible>()
+        .unwrap();
+    let relation = gtk::AccessibleRelation::DescribedBy;
+    if !gtk::test_accessible_has_relation(&editable, relation) {
+        return false;
+    }
+    let counter: *mut gtk::ffi::GtkAccessible =
+        counter.upcast_ref::<gtk::Accessible>().to_glib_none().0;
+    let end: *mut gtk::ffi::GtkAccessible = std::ptr::null_mut();
+    // The reference list in GTK's test API is terminated by a null pointer.
+    let mismatch: Option<gtk::glib::GString> = unsafe {
+        from_glib_full(match detail {
+            Some(detail) => {
+                let detail: *mut gtk::ffi::GtkAccessible =
+                    detail.upcast_ref::<gtk::Accessible>().to_glib_none().0;
+                gtk::ffi::gtk_test_accessible_check_relation(
+                    editable.to_glib_none().0,
+                    relation.into_glib(),
+                    counter,
+                    detail,
+                    end,
+                )
+            }
+            None => gtk::ffi::gtk_test_accessible_check_relation(
+                editable.to_glib_none().0,
+                relation.into_glib(),
+                counter,
+                end,
+            ),
+        })
+    };
+    mismatch.is_none()
+}
+
+fn accessible_label_is(label: &gtk::Label, expected: &str) -> bool {
+    use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+
+    let expected = std::ffi::CString::new(expected).unwrap();
+    // GTK takes a nul-terminated string for the Label property.
+    let mismatch: Option<gtk::glib::GString> = unsafe {
+        from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+            label.upcast_ref::<gtk::Accessible>().to_glib_none().0,
+            gtk::AccessibleProperty::Label.into_glib(),
+            expected.as_ptr(),
+        ))
+    };
+    mismatch.is_none()
 }
 
 #[test]
