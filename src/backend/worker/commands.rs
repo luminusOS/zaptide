@@ -642,21 +642,49 @@ impl Worker {
                 list,
                 list_name,
             } => {
-                self.change_chat_list(crate::model::ListChangeKind::AddChat, chat, list, list_name)
-                    .await
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::AddChat,
+                        id: chat,
+                    },
+                    list,
+                    list_name,
+                )
+                .await
             }
             Command::RemoveChatFromList {
                 chat,
                 list,
                 list_name,
             } => {
-                self.change_chat_list(
-                    crate::model::ListChangeKind::RemoveChat,
-                    chat,
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::RemoveChat,
+                        id: chat,
+                    },
                     list,
                     list_name,
                 )
                 .await
+            }
+            Command::DeleteList {
+                list,
+                list_name,
+                confirmed_name,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Delete { confirmed_name },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::RefreshCustomLists { reply } => {
+                let synced = self.status.is_connected()
+                    && tokio::time::timeout(Duration::from_secs(4), self.refresh_custom_lists())
+                        .await
+                        .unwrap_or(false);
+                let _ = reply.try_send(synced);
             }
             Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {

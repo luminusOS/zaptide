@@ -26,6 +26,13 @@ pub fn ngettext(singular: &str, plural: &str, count: usize) -> String {
     }
 }
 
+pub(crate) fn pgettext(context: &str, message: &str) -> String {
+    match SELECTED.get() {
+        Some(catalog) => catalog.pgettext(context, message).to_owned(),
+        None => gettextrs::pgettext(context, message),
+    }
+}
+
 const DOMAIN: &str = "zaptide";
 
 /// Binds the message catalogue. `ZAPTIDE_LOCALEDIR` overrides the install

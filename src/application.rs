@@ -22,6 +22,7 @@ mod helpers;
 mod icons;
 mod link_page;
 mod linking;
+mod list_manager;
 mod lists;
 mod motion;
 mod pins;
@@ -554,6 +555,7 @@ pub struct NativeApplication {
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    list_manager: Option<list_manager::ListManager>,
     list_change_toast: Option<adw::Toast>,
     selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
@@ -833,6 +835,14 @@ pub enum Input {
         list: String,
         list_name: String,
     },
+    OpenListManager(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::MenuButton>,
+    ),
+    ListManagerAction(
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        list_manager::ListManagerAction,
+    ),
     /// Pins the selected message for this many seconds.
     PinSelected(u32),
     UnpinSelected,
@@ -1490,6 +1500,9 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::SetCustomList(account, list) => {
                     Input::FilterCustomList(account, list)
                 }
+                SidebarOutput::ManageLists(account, button) => {
+                    Input::OpenListManager(account, button.downgrade().into())
+                }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
                 SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
@@ -1564,6 +1577,7 @@ impl SimpleComponent for NativeApplication {
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
+            list_manager: None,
             list_change_toast: None,
             selected_custom_list: None,
             chat_ids: Vec::new(),

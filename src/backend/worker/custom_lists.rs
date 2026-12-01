@@ -18,7 +18,7 @@ pub(super) struct CustomLists {
     withdrawal: Option<whatsapp_rust::wacore::runtime::ShutdownSignal>,
 }
 
-/// One change of a list's chats, as the SDK sends it.
+/// One change to a list, as the SDK sends it.
 pub(super) enum ListWrite {
     AddChat {
         list: String,
@@ -28,6 +28,9 @@ pub(super) enum ListWrite {
     RemoveChat {
         list: String,
         jids: Vec<Jid>,
+    },
+    DeleteList {
+        list: String,
     },
 }
 
@@ -44,11 +47,24 @@ pub(super) type ListWriter = Arc<
 
 struct PendingListChange {
     request: u64,
-    kind: ListChangeKind,
+    target: ListChangeTarget,
     list: String,
     list_name: Option<String>,
-    chat: String,
     scoped_reads: mpsc::Sender<ScopedListRead>,
+}
+
+pub(super) enum ListChangeTarget {
+    Chat { kind: ListChangeKind, id: String },
+    Delete { confirmed_name: Option<String> },
+}
+
+impl ListChangeTarget {
+    fn chat(&self) -> Option<&str> {
+        match self {
+            Self::Chat { id, .. } => Some(id),
+            Self::Delete { .. } => None,
+        }
+    }
 }
 
 type ScopedListRead = oneshot::Sender<Result<ChatLabelsView, AppStateError>>;
@@ -125,6 +141,7 @@ impl ListWrite {
                     guard.apply_chat_labels(&changes).await
                 }
             },
+            Self::DeleteList { list } => guard.delete_label(&list).await,
         }
     }
 }
@@ -213,37 +230,22 @@ impl Worker {
         self.refresh_custom_lists().await;
     }
 
-    /// Sends one change of a list's chats, for a list the committed projection
-    /// shows as editable. The request counts as done only when a later read of
-    /// that projection shows the change: the SDK's answer says WhatsApp took
-    /// it, not that the local store holds it.
-    pub(super) async fn change_chat_list(
+    /// Sends a change to an editable list. Only a later committed read may
+    /// confirm it, regardless of the SDK reply.
+    pub(super) async fn change_list(
         &mut self,
-        kind: ListChangeKind,
-        chat: String,
+        mut target: ListChangeTarget,
         list: String,
         list_name: String,
     ) {
         let list_name = Some(list_name);
         let Some(client) = self.custom_lists.client.clone() else {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+            return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         };
         if !matches!(self.status, LinkStatus::Connected)
             || !self.custom_list_account_proven(&client)
         {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+            return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         }
         let commands = self.commands.clone();
         let generation = self.session_generation;
@@ -295,79 +297,104 @@ impl Worker {
             }
         });
         let projection_ok = match view_rx.await {
-            Ok(view) => self.update_custom_lists(&client, view).await,
+            Ok(view) => {
+                self.update_custom_lists(&client, view).await
+                    && self.custom_list_account_proven(&client)
+            }
             Err(_) => false,
         };
         if !projection_ok {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+            return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         }
-        let Some(jid) = Self::jid_of(&chat).filter(|jid| {
-            jid.to_non_ad_string() == chat && (jid.is_group() || jid.is_pn() || jid.is_lid())
-        }) else {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+        let write = match self.validate_list_write(&mut target, &list) {
+            Ok(Some(write)) => write,
+            Ok(None) => return,
+            Err(outcome) => return self.list_change_ended(target, list, list_name, outcome),
         };
-        let chat = self.canonical(&jid);
-        if !matches!(self.archive.chat(&chat), Ok(Some(_))) {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+        self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
+        let request = self.custom_lists.last_request;
+        if validated_tx
+            .send(ValidatedChange { request, write })
+            .is_err()
+        {
+            return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         }
-        let Some(destination) = self
+        self.custom_lists.pending.push(PendingListChange {
+            request,
+            target,
+            list,
+            list_name,
+            scoped_reads,
+        });
+        self.emit_custom_lists();
+    }
+
+    fn validate_list_write(
+        &self,
+        target: &mut ListChangeTarget,
+        list: &str,
+    ) -> Result<Option<ListWrite>, ListChangeOutcome> {
+        let unavailable = ListChangeOutcome::Unavailable;
+        let destination = self
             .custom_lists
             .stored
             .as_ref()
             .and_then(|lists| lists.iter().find(|stored| stored.id == list))
             .filter(|stored| stored.editable)
-        else {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
+            .ok_or(unavailable)?;
+        let pending = || {
+            self.custom_lists
+                .pending
+                .iter()
+                .filter(|pending| pending.list == list)
         };
-        let members: Vec<&Jid> = destination
+        if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete { .. })) {
+            return Ok(None);
+        }
+        let (kind, id) = match target {
+            ListChangeTarget::Chat { kind, id } => (kind, id),
+            ListChangeTarget::Delete { confirmed_name } => {
+                if pending().next().is_some() || *confirmed_name != destination.name {
+                    return Err(unavailable);
+                }
+                return Ok(Some(ListWrite::DeleteList { list: list.into() }));
+            }
+        };
+        let jid = Self::jid_of(id)
+            .filter(|jid| {
+                jid.to_non_ad_string() == *id && (jid.is_group() || jid.is_pn() || jid.is_lid())
+            })
+            .ok_or(unavailable)?;
+        *id = self.canonical(&jid);
+        if !matches!(self.archive.chat(id), Ok(Some(_))) {
+            return Err(unavailable);
+        }
+        let members: Vec<_> = destination
             .chats
             .iter()
-            .filter(|member| self.canonical(member) == chat)
+            .filter(|member| self.canonical(member) == *id)
             .collect();
         let is_member = !members.is_empty();
-        let is_pending = self
-            .custom_lists
-            .pending
-            .iter()
-            .any(|pending| pending.list == list && self.canonical_str(&pending.chat) == chat);
+        let is_pending = pending().any(|pending| {
+            pending
+                .target
+                .chat()
+                .is_some_and(|chat| self.canonical_str(chat) == *id)
+        });
         let wanted = match kind {
             ListChangeKind::AddChat => !is_member,
             ListChangeKind::RemoveChat => is_member,
         };
         if !wanted || is_pending {
-            return;
+            return Ok(None);
         }
         let write = match kind {
             ListChangeKind::AddChat => ListWrite::AddChat {
-                list: list.clone(),
+                list: list.into(),
                 jid,
             },
             ListChangeKind::RemoveChat => ListWrite::RemoveChat {
-                list: list.clone(),
+                list: list.into(),
                 jids: members
                     .into_iter()
                     .map(|member| (member.to_string(), member.clone()))
@@ -376,29 +403,7 @@ impl Worker {
                     .collect(),
             },
         };
-        self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
-        let request = self.custom_lists.last_request;
-        if validated_tx
-            .send(ValidatedChange { request, write })
-            .is_err()
-        {
-            return self.list_change_ended(
-                kind,
-                chat,
-                list,
-                list_name,
-                ListChangeOutcome::Unavailable,
-            );
-        }
-        self.custom_lists.pending.push(PendingListChange {
-            request,
-            kind,
-            list,
-            list_name,
-            chat,
-            scoped_reads,
-        });
-        self.emit_custom_lists();
+        Ok(Some(write))
     }
 
     pub(super) async fn list_change_finished(&mut self, request: u64, reconcile: bool) {
@@ -421,8 +426,7 @@ impl Worker {
         let pending = self.custom_lists.pending.remove(position);
         self.emit_custom_lists();
         self.list_change_ended(
-            pending.kind,
-            pending.chat,
+            pending.target,
             pending.list,
             pending.list_name,
             ListChangeOutcome::Rejected,
@@ -431,33 +435,45 @@ impl Worker {
 
     fn list_change_ended(
         &self,
-        kind: ListChangeKind,
-        chat: String,
+        target: ListChangeTarget,
         list: String,
         list_name: Option<String>,
         outcome: ListChangeOutcome,
     ) {
-        self.emit(Event::CustomListChange {
-            kind,
-            chat: self.canonical_str(&chat),
-            list,
-            list_name,
-            outcome,
+        self.emit(match target {
+            ListChangeTarget::Chat { kind, id } => Event::CustomListChange {
+                kind,
+                chat: self.canonical_str(&id),
+                list,
+                list_name,
+                outcome,
+            },
+            ListChangeTarget::Delete { .. } => Event::CustomListDeletion {
+                list,
+                list_name,
+                outcome,
+            },
         });
     }
 
     fn projected_list_change<'a>(
         &self,
         pending: &PendingListChange,
-        editable: bool,
+        editable: Option<bool>,
         mut members: impl Iterator<Item = &'a Jid>,
     ) -> Option<ListChangeOutcome> {
-        if !editable {
+        if editable.is_none() && matches!(pending.target, ListChangeTarget::Delete { .. }) {
+            return Some(ListChangeOutcome::Confirmed);
+        }
+        if editable != Some(true) {
             return Some(ListChangeOutcome::Unavailable);
         }
-        let chat = self.canonical_str(&pending.chat);
+        let ListChangeTarget::Chat { kind, id } = &pending.target else {
+            return None;
+        };
+        let chat = self.canonical_str(id);
         let present = members.any(|member| self.canonical(member) == chat);
-        match pending.kind {
+        match kind {
             ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
             ListChangeKind::RemoveChat if !present => Some(ListChangeOutcome::Confirmed),
             ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
@@ -479,7 +495,7 @@ impl Worker {
             let pending_is_visible = list.is_some();
             let candidate = self.projected_list_change(
                 pending,
-                list.is_some_and(|list| list.editable),
+                list.map(|list| list.editable),
                 list.into_iter().flat_map(|list| &list.chats),
             );
             if let Some(outcome) = candidate
@@ -490,11 +506,10 @@ impl Worker {
                 && self.custom_list_account_proven(client)
                 && self.projected_list_change(
                     pending,
-                    view.labels.iter().any(|label| {
-                        label.id == pending.list
-                            && label.is_custom()
-                            && label.is_immutable != Some(true)
-                    }),
+                    view.labels
+                        .iter()
+                        .find(|label| label.id == pending.list)
+                        .map(|label| label.is_custom() && label.is_immutable != Some(true)),
                     view.chats_for_label(&pending.list),
                 ) == Some(outcome)
             {
@@ -502,13 +517,7 @@ impl Worker {
                 if pending_is_visible {
                     self.emit_custom_lists();
                 }
-                self.list_change_ended(
-                    pending.kind,
-                    pending.chat,
-                    pending.list,
-                    pending.list_name,
-                    outcome,
-                );
+                self.list_change_ended(pending.target, pending.list, pending.list_name, outcome);
             } else {
                 position += 1;
             }
@@ -558,7 +567,10 @@ impl Worker {
             .flat_map(|list| &list.chats)
             .any(matches_lid)
             || self.custom_lists.pending.iter().any(|pending| {
-                Self::jid_of(&pending.chat)
+                pending
+                    .target
+                    .chat()
+                    .and_then(Self::jid_of)
                     .as_ref()
                     .is_some_and(matches_lid)
             })
@@ -581,6 +593,10 @@ impl Worker {
                         editable: list.editable,
                         pending: self.pending_chats(&list.id, ListChangeKind::AddChat),
                         pending_removal: self.pending_chats(&list.id, ListChangeKind::RemoveChat),
+                        pending_delete: self.custom_lists.pending.iter().any(|pending| {
+                            pending.list == list.id
+                                && matches!(pending.target, ListChangeTarget::Delete { .. })
+                        }),
                     })
                     .collect()
             },
@@ -596,8 +612,14 @@ impl Worker {
             self.custom_lists
                 .pending
                 .iter()
-                .filter(|pending| pending.list == list && pending.kind == kind)
-                .map(|pending| self.canonical_str(&pending.chat))
+                .filter(|pending| pending.list == list)
+                .filter_map(|pending| match &pending.target {
+                    ListChangeTarget::Chat {
+                        kind: pending_kind,
+                        id,
+                    } if *pending_kind == kind => Some(self.canonical_str(id)),
+                    _ => None,
+                })
                 .collect(),
         )
     }
@@ -1312,6 +1334,7 @@ mod tests {
     struct FakeWriter {
         calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
         writes: Arc<std::sync::Mutex<Vec<RecordedWrite>>>,
+        deletions: Arc<std::sync::Mutex<Vec<String>>>,
         result: Arc<std::sync::Mutex<fn() -> LabelWriteResult>>,
         gate: Option<Arc<tokio::sync::Notify>>,
         scope_withdrawal: Arc<whatsapp_rust::wacore::runtime::ShutdownNotifier>,
@@ -1322,6 +1345,7 @@ mod tests {
             Self {
                 calls: Default::default(),
                 writes: Default::default(),
+                deletions: Default::default(),
                 result: Arc::new(std::sync::Mutex::new(|| Ok(LabelWriteOutcome::Synced))),
                 gate: None,
                 scope_withdrawal: Default::default(),
@@ -1361,21 +1385,27 @@ mod tests {
             Arc::new(move |_client, write| {
                 let fake = fake.clone();
                 Box::pin(async move {
-                    let (kind, list, mut jids) = match write {
+                    let membership = match write {
                         ListWrite::AddChat { list, jid } => {
-                            (ListChangeKind::AddChat, list, vec![jid.to_string()])
+                            Some((ListChangeKind::AddChat, list, vec![jid.to_string()]))
                         }
-                        ListWrite::RemoveChat { list, jids } => (
+                        ListWrite::RemoveChat { list, jids } => Some((
                             ListChangeKind::RemoveChat,
                             list,
                             jids.iter().map(Jid::to_string).collect(),
-                        ),
+                        )),
+                        ListWrite::DeleteList { list } => {
+                            fake.deletions.lock().unwrap().push(list);
+                            None
+                        }
                     };
-                    jids.sort();
-                    for jid in &jids {
-                        fake.calls.lock().unwrap().push((list.clone(), jid.clone()));
+                    if let Some((kind, list, mut jids)) = membership {
+                        jids.sort();
+                        for jid in &jids {
+                            fake.calls.lock().unwrap().push((list.clone(), jid.clone()));
+                        }
+                        fake.writes.lock().unwrap().push((kind, list, jids));
                     }
-                    fake.writes.lock().unwrap().push((kind, list, jids));
                     if let Some(gate) = &fake.gate {
                         gate.notified().await;
                     }
@@ -1586,6 +1616,387 @@ mod tests {
             .await
             .expect("the list change did not complete");
         }
+    }
+
+    impl Fixture {
+        async fn delete(&mut self, list: &str) {
+            self.worker
+                .handle_command(Command::DeleteList {
+                    list: list.into(),
+                    list_name: "Displayed list".into(),
+                    confirmed_name: Some(SATURDAY.name.into()),
+                })
+                .await;
+        }
+    }
+
+    fn deletion_results(fixture: &Fixture) -> Vec<(String, Option<String>, ListChangeOutcome)> {
+        fixture
+            .events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::CustomListDeletion {
+                    list,
+                    list_name,
+                    outcome,
+                } => Some((list, list_name, outcome)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn delete_list_requires_reconfirmation_after_store_rename() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        let renamed = ListSpec {
+            name: "Renamed in store",
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&renamed]).await;
+        assert_eq!(
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
+                .name
+                .as_deref(),
+            Some(SATURDAY.name)
+        );
+        fixture
+            .worker
+            .handle_command(Command::DeleteList {
+                list: LIST.into(),
+                list_name: SATURDAY.name.into(),
+                confirmed_name: Some(SATURDAY.name.into()),
+            })
+            .await;
+        assert!(
+            fixture.worker.custom_lists.pending.is_empty(),
+            "a rename in the guarded store must block the stale confirmation"
+        );
+        assert_eq!(
+            deletion_results(&fixture),
+            [(
+                LIST.into(),
+                Some(SATURDAY.name.into()),
+                ListChangeOutcome::Unavailable
+            )]
+        );
+        assert_eq!(
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
+                .name
+                .as_deref(),
+            Some(renamed.name)
+        );
+        assert!(fake.deletions.lock().unwrap().is_empty());
+        fixture
+            .worker
+            .handle_command(Command::DeleteList {
+                list: LIST.into(),
+                list_name: renamed.name.into(),
+                confirmed_name: Some(renamed.name.into()),
+            })
+            .await;
+        fixture.handle_list_change_completion().await;
+        assert_eq!(*fake.deletions.lock().unwrap(), [LIST]);
+    }
+
+    #[tokio::test]
+    async fn explicit_list_refresh_replies_without_a_catalogue_change() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        let (reply, mut result) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(result.try_recv(), Ok(true));
+        assert!(fixture.events.try_iter().next().is_none());
+        fixture.worker.identity.me_pn = Some("15550009999@s.whatsapp.net".into());
+        let (reply, mut result) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(result.try_recv(), Ok(false));
+        assert!(fixture.events.try_iter().next().is_none());
+        assert!(fake.deletions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_delete_before_disconnected() {
+        for complete_first in [true, false] {
+            let fake = FakeWriter::held();
+            let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+            fixture.delete(LIST).await;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while fake.deletions.lock().unwrap().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the delete must be in flight");
+            lists(&fixture.events);
+            fake.scope_withdrawal.notify();
+            let replacement = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+            fixture.worker.custom_lists.withdrawal = Some(replacement.subscribe());
+            fixture.commit_catalog(2, &[]).await;
+            if complete_first {
+                fake.release();
+                fixture.handle_list_change_completion().await;
+            } else {
+                assert!(fixture.worker.refresh_custom_lists().await);
+            }
+            assert!(fixture.worker.status.is_connected());
+            let observed: Vec<_> = fixture.events.try_iter().collect();
+            assert!(observed.iter().any(|event| matches!(
+                event, Event::CustomLists(Some(lists)) if lists.is_empty()
+            )));
+            assert!(
+                !observed
+                    .iter()
+                    .any(|event| matches!(event, Event::CustomListDeletion { .. })),
+                "the catalogue can update but a withdrawn guard cannot settle a deletion"
+            );
+            assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+            if !complete_first {
+                fake.release();
+                fixture.handle_list_change_completion().await;
+                assert!(deletion_results(&fixture).is_empty());
+            }
+            fixture.worker.set_status(LinkStatus::Disconnected {
+                reason: "synthetic".into(),
+            });
+            assert!(fixture.worker.custom_lists.pending.is_empty());
+            assert_eq!(*fake.deletions.lock().unwrap(), [LIST]);
+        }
+    }
+
+    #[tokio::test]
+    async fn delete_list_confirms_only_from_synced_absence_and_never_resends() {
+        let outcomes: [fn() -> LabelWriteResult; 4] = [
+            || Ok(LabelWriteOutcome::Synced),
+            || Ok(LabelWriteOutcome::SyncPending),
+            || Err(AppStateError::StaleConnection),
+            iq_timeout_after_send,
+        ];
+        for result in outcomes {
+            let fake = FakeWriter::accepting();
+            *fake.result.lock().unwrap() = result;
+            let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, MEMBER]).await;
+            fixture.delete(LIST).await;
+            let updates = lists(&fixture.events);
+            assert!(
+                updates
+                    .last()
+                    .and_then(Option::as_ref)
+                    .is_some_and(|lists| lists[0].pending_delete),
+                "deletion must publish a pending list before the SDK replies"
+            );
+            fixture.handle_list_change_completion().await;
+            assert!(deletion_results(&fixture).is_empty());
+            assert!(!fixture.worker.apply_custom_list_view(view(
+                ChatLabelsSyncState::Partial { version: 2 },
+                &[],
+                &[],
+            )));
+            assert!(deletion_results(&fixture).is_empty());
+            fixture.delete(LIST).await;
+            fixture.add(NEW_CHAT, LIST).await;
+            fixture.remove(MEMBER, LIST).await;
+            fixture.commit_catalog(2, &[]).await;
+            assert!(fixture.worker.refresh_custom_lists().await);
+            assert_eq!(
+                deletion_results(&fixture),
+                [(
+                    LIST.into(),
+                    Some("Displayed list".into()),
+                    ListChangeOutcome::Confirmed
+                )]
+            );
+            assert_eq!(*fake.deletions.lock().unwrap(), [LIST]);
+            assert!(fake.writes().is_empty(), "no overlapping membership writes");
+        }
+    }
+
+    #[tokio::test]
+    async fn delete_list_missing_destination_is_unavailable_without_a_write() {
+        let fake = FakeWriter::accepting();
+        let locked = ListSpec {
+            id: "locked",
+            immutable: true,
+            ..SATURDAY
+        };
+        let built_in = ListSpec {
+            id: "built-in",
+            custom: false,
+            ..SATURDAY
+        };
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY, &locked, &built_in], &fake, &[]).await;
+        for id in ["missing", "locked", "built-in"] {
+            fixture.delete(id).await;
+            assert_eq!(
+                deletion_results(&fixture),
+                [(
+                    id.into(),
+                    Some("Displayed list".into()),
+                    ListChangeOutcome::Unavailable
+                )]
+            );
+        }
+        assert!(fake.deletions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_list_rejection_unblocks_the_row() {
+        let fake = FakeWriter::rejecting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        fixture.delete(LIST).await;
+        assert!(
+            !lists(&fixture.events).is_empty(),
+            "the delete should be pending"
+        );
+        fixture.handle_list_change_completion().await;
+        let events: Vec<_> = fixture.events.try_iter().collect();
+        assert!(matches!(
+            events.as_slice(),
+            [Event::CustomLists(Some(lists)), Event::CustomListDeletion { outcome: ListChangeOutcome::Rejected, .. }]
+                if !lists[0].pending_delete
+        ));
+    }
+
+    #[tokio::test]
+    async fn delete_list_is_blocked_by_an_inflight_membership_change() {
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[MEMBER]).await;
+        fixture.remove(MEMBER, LIST).await;
+        fixture.delete(LIST).await;
+        assert_eq!(
+            deletion_results(&fixture),
+            [(
+                LIST.into(),
+                Some("Displayed list".into()),
+                ListChangeOutcome::Unavailable
+            )]
+        );
+        fake.release();
+        fixture.handle_list_change_completion().await;
+        assert!(fake.deletions.lock().unwrap().is_empty());
+        assert_eq!(fake.writes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn delete_list_discards_the_old_accounts_completion() {
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        fixture.delete(LIST).await;
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        fixture
+            .worker
+            .handle_command(Command::ForgetPendingListChanges)
+            .await;
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        fixture.commit_catalog(2, &[]).await;
+        fake.release();
+        fixture.handle_list_change_completion().await;
+        assert!(deletion_results(&fixture).is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_list_patch_removes_memberships_without_removing_chats() {
+        use whatsapp_rust::{
+            wacore::appstate::{encode_record, expand_app_state_keys, schemas::LABEL_EDIT},
+            waproto::codec::syncd_patch_decode,
+        };
+
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[MEMBER]).await;
+        let path = fixture.dir.path().join("session.db");
+        let db = SqliteDatabase::open(path.to_str().unwrap(), Default::default())
+            .await
+            .unwrap();
+        let store = db.store(1);
+        assert_eq!(
+            store
+                .read_chat_labels()
+                .await
+                .unwrap()
+                .chats_for_label(LIST)
+                .next(),
+            Some(&MEMBER.parse::<Jid>().unwrap())
+        );
+        fixture.delete(LIST).await;
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        fixture.handle_list_change_completion().await;
+        assert!(deletion_results(&fixture).is_empty());
+
+        let mut value = wa::SyncActionValue::default();
+        value.label_edit_action.get_or_insert_default().deleted = Some(true);
+        value.timestamp = Some(1_800_000_000_000);
+        let index = format!(r#"["label_edit","{LIST}"]"#);
+        let (mutation, _) = encode_record(
+            wa::syncd_mutation::SyncdOperation::Set,
+            index.as_bytes(),
+            &value,
+            &expand_app_state_keys(&[17; 32]),
+            b"synthetic-key",
+            &[1; 16],
+            LABEL_EDIT.version as i32,
+        );
+        let (bytes, base_version) = fixture
+            .processor
+            .build_patch("regular", vec![mutation])
+            .await
+            .unwrap();
+        let mut patch = syncd_patch_decode(&bytes).unwrap();
+        let mut version = wa::SyncdVersion::default();
+        version.version = Some(base_version + 1);
+        patch.version = version.into();
+        let (decoded, state, _) = fixture
+            .processor
+            .process_patch_list(
+                PatchList {
+                    name: WAPatchName::Regular,
+                    has_more_patches: false,
+                    patches: vec![patch],
+                    snapshot: None,
+                    snapshot_ref: None,
+                    error: None,
+                },
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].index, ["label_edit", LIST]);
+        assert_eq!(state.version, 2);
+        assert!(fixture.worker.refresh_custom_lists().await);
+        assert_eq!(
+            deletion_results(&fixture),
+            [(
+                LIST.into(),
+                Some("Displayed list".into()),
+                ListChangeOutcome::Confirmed
+            )]
+        );
+        let persisted = store.read_chat_labels().await.unwrap();
+        assert!(persisted.is_synced());
+        assert!(persisted.labels.is_empty() && persisted.memberships.is_empty());
+        let raw = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let rows: i64 = raw
+            .query_row(
+                "SELECT COUNT(*) FROM chat_label_entries WHERE device_id = 1 AND label_id = ?1",
+                [LIST],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            rows, 0,
+            "an empty view must not hide leftover association rows"
+        );
+        assert!(fixture.worker.archive.chat(MEMBER).unwrap().is_some());
     }
 
     async fn add_and_confirm(chat: &str) {
@@ -2567,7 +2978,14 @@ mod tests {
         let mut fixture = Fixture::with_catalog(&[&before], &fake, &[MEMBER]).await;
         fixture
             .worker
-            .change_chat_list(kind, MEMBER.into(), LIST.into(), SATURDAY.name.into())
+            .change_list(
+                ListChangeTarget::Chat {
+                    kind,
+                    id: MEMBER.into(),
+                },
+                LIST.into(),
+                SATURDAY.name.into(),
+            )
             .await;
         fixture
             .turns_until("the original request is in flight", |_| {

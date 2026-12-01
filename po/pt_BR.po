@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-01 12:37-0300\n"
+"POT-Creation-Date: 2026-12-01 15:29-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -16,202 +16,202 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: src/application.rs:1002
+#: src/application.rs:1012
 msgid "Chat"
 msgstr "Conversa"
 
-#: src/application.rs:1015
+#: src/application.rs:1025
 msgid "Chat details"
 msgstr "Detalhes da conversa"
 
-#: src/application.rs:1032
+#: src/application.rs:1042
 msgid "Chat menu"
 msgstr "Menu da conversa"
 
-#: src/application.rs:1039 src/application.rs:1040
+#: src/application.rs:1049 src/application.rs:1050
 msgid "Start video call"
 msgstr "Iniciar chamada de vídeo"
 
-#: src/application.rs:1049 src/application.rs:1050
+#: src/application.rs:1059 src/application.rs:1060
 msgid "Start voice call"
 msgstr "Iniciar chamada de voz"
 
-#: src/application.rs:1059
+#: src/application.rs:1069
 msgid "Connection lost"
 msgstr "Conexão perdida"
 
-#: src/application.rs:1079
+#: src/application.rs:1089
 msgid "Go to pinned message"
 msgstr "Ir para a mensagem fixada"
 
-#: src/application.rs:1152 src/application.rs:2563
+#: src/application.rs:1162 src/application.rs:2577
 #: src/application/composer.rs:235 src/application/contact_sharing.rs:442
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
-#: src/application/link_page.rs:115
+#: src/application/link_page.rs:115 src/application/list_manager.rs:456
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/application.rs:1165
+#: src/application.rs:1175
 msgid "Forward selected messages"
 msgstr "Encaminhar mensagens selecionadas"
 
-#: src/application.rs:1169 src/application/dialogs.rs:827
+#: src/application.rs:1179 src/application/dialogs.rs:827
 msgid "Forward"
 msgstr "Encaminhar"
 
-#: src/application.rs:1195
+#: src/application.rs:1205
 msgid "Drop Files to Attach"
 msgstr "Solte arquivos para anexar"
 
-#: src/application.rs:1405 src/application.rs:1441
+#: src/application.rs:1415 src/application.rs:1451
 msgid "_Remove Account…"
 msgstr "_Remover conta…"
 
-#: src/application.rs:1406 src/application.rs:1444
+#: src/application.rs:1416 src/application.rs:1454
 msgid "_Preferences"
 msgstr "_Preferências"
 
-#: src/application.rs:1407 src/application.rs:1446
+#: src/application.rs:1417 src/application.rs:1456
 msgid "_About ZapTide"
 msgstr "_Sobre o ZapTide"
 
-#: src/application.rs:1408 src/application.rs:1447
+#: src/application.rs:1418 src/application.rs:1457
 msgid "_Quit"
 msgstr "_Sair"
 
-#: src/application.rs:1440
+#: src/application.rs:1450
 msgid "_New Chat"
 msgstr "_Nova conversa"
 
-#: src/application.rs:1445
+#: src/application.rs:1455
 msgid "_Keyboard Shortcuts"
 msgstr "Atalhos do _teclado"
 
-#: src/application.rs:1876 src/application.rs:1901
+#: src/application.rs:1890 src/application.rs:1915
 msgid "Load older messages"
 msgstr "Carregar mensagens mais antigas"
 
-#: src/application.rs:1899 src/application/transcript_view.rs:825
+#: src/application.rs:1913 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr "Carregando mensagens mais antigas…"
 
-#: src/application.rs:2098 src/application.rs:2204
+#: src/application.rs:2112 src/application.rs:2218
 msgid "Delete for Me"
 msgstr "Apagar para mim"
 
-#: src/application.rs:2110
+#: src/application.rs:2124
 msgid "Open Attachment"
 msgstr "Abrir anexo"
 
-#: src/application.rs:2112
+#: src/application.rs:2126
 msgid "Download Attachment"
 msgstr "Baixar anexo"
 
-#: src/application.rs:2117 src/native_media_widgets/photo.rs:446
+#: src/application.rs:2131 src/native_media_widgets/photo.rs:446
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr "Mostrar na pasta"
 
-#: src/application.rs:2118
+#: src/application.rs:2132
 msgid "Save Attachment…"
 msgstr "Salvar anexo…"
 
-#: src/application.rs:2128
+#: src/application.rs:2142
 msgid "Open Link"
 msgstr "Abrir link"
 
-#: src/application.rs:2132
+#: src/application.rs:2146
 msgid "Go to Quoted Message"
 msgstr "Ir para a mensagem citada"
 
-#: src/application.rs:2142 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2156 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr "Copiar imagem"
 
-#: src/application.rs:2145
+#: src/application.rs:2159
 msgid "Copy Text"
 msgstr "Copiar texto"
 
-#: src/application.rs:2147
+#: src/application.rs:2161
 msgid "Reply"
 msgstr "Responder"
 
-#: src/application.rs:2149
+#: src/application.rs:2163
 msgid "Edit"
 msgstr "Editar"
 
-#: src/application.rs:2151
+#: src/application.rs:2165
 msgid "Forward…"
 msgstr "Encaminhar…"
 
-#: src/application.rs:2153 src/application/dialogs.rs:1224
+#: src/application.rs:2167 src/application/dialogs.rs:1224
 msgid "Unstar"
 msgstr "Desfavoritar"
 
-#: src/application.rs:2155
+#: src/application.rs:2169
 msgid "Star"
 msgstr "Favoritar"
 
-#: src/application.rs:2160
+#: src/application.rs:2174
 msgid "Unkeep"
 msgstr "Deixar de manter"
 
-#: src/application.rs:2162
+#: src/application.rs:2176
 msgid "Keep"
 msgstr "Manter na conversa"
 
-#: src/application.rs:2168
+#: src/application.rs:2182
 msgid "Unpin"
 msgstr "Desafixar"
 
-#: src/application.rs:2180
+#: src/application.rs:2194
 msgid "Pin"
 msgstr "Fixar"
 
-#: src/application.rs:2183
+#: src/application.rs:2197
 msgid "Select"
 msgstr "Selecionar"
 
-#: src/application.rs:2193
+#: src/application.rs:2207
 #, rust-format
 msgid "Vote: {option}"
 msgstr "Votar em {option}"
 
-#: src/application.rs:2207
+#: src/application.rs:2221
 msgid "Delete for Everyone"
 msgstr "Apagar para todos"
 
-#: src/application.rs:2277
+#: src/application.rs:2291
 msgid "Enter a question and two different poll options"
 msgstr "Informe uma pergunta e duas opções diferentes"
 
-#: src/application.rs:2285
+#: src/application.rs:2299
 msgid "Creating poll"
 msgstr "Criando enquete"
 
-#: src/application.rs:2471
+#: src/application.rs:2485
 msgid "Message deleted"
 msgstr "Mensagem apagada"
 
-#: src/application.rs:2478
+#: src/application.rs:2492
 msgid "This chat is no longer available."
 msgstr "Esta conversa não está mais disponível."
 
-#: src/application.rs:2523 src/application/accounts.rs:158
+#: src/application.rs:2537 src/application/accounts.rs:158
 #: src/application/accounts.rs:159 src/application/dispatch.rs:233
 #: src/application/dispatch.rs:234 src/application/dispatch.rs:371
-#: src/application/dispatch/backend_events.rs:494
+#: src/application/dispatch/backend_events.rs:501
 msgid "Could not save preferences"
 msgstr "Não foi possível salvar as preferências"
 
-#: src/application.rs:2525
+#: src/application.rs:2539
 msgid "Shutdown requested"
 msgstr "Encerramento solicitado"
 
-#: src/application.rs:2564 src/application/dispatch.rs:174
+#: src/application.rs:2578 src/application/dispatch.rs:174
 msgid "Quit"
 msgstr "Sair"
 
@@ -458,7 +458,7 @@ msgstr "Verifique sua conexão e tente novamente."
 msgid "Couldn't connect the call"
 msgstr "Não foi possível conectar a chamada"
 
-#: src/application/calls/screen.rs:374
+#: src/application/calls/screen.rs:374 src/application/list_manager.rs:227
 msgid "Try again"
 msgstr "Tentar novamente"
 
@@ -551,79 +551,84 @@ msgstr "_Desarquivar conversa"
 msgid "_Archive Chat"
 msgstr "_Arquivar conversa"
 
-#: src/application/chats.rs:378 src/application/chats.rs:549
+#: src/application/chats.rs:378 src/application/chats.rs:559
 msgid "_Close Chat"
 msgstr "_Fechar conversa"
 
-#: src/application/chats.rs:382 src/application/chats.rs:553
+#: src/application/chats.rs:382 src/application/chats.rs:563
 msgid "Copy _Transcript"
 msgstr "Copiar _transcrição"
 
-#: src/application/chats.rs:387 src/application/chats.rs:560
+#: src/application/chats.rs:387 src/application/chats.rs:570
 msgid "Clear Chat"
 msgstr "Limpar conversa"
 
-#: src/application/chats.rs:388 src/application/chats.rs:561
+#: src/application/chats.rs:388 src/application/chats.rs:571
 msgid "Delete Chat"
 msgstr "Apagar conversa"
 
-#: src/application/chats.rs:526
+#: src/application/chats.rs:520
 #, rust-format
 msgid "{list} (removing…)"
 msgstr "{list} (removendo…)"
 
-#: src/application/chats.rs:533
+#: src/application/chats.rs:527
+#, rust-format
+msgid "{list} (deleting…)"
+msgstr "{list} (excluindo…)"
+
+#: src/application/chats.rs:543
 #, rust-format
 msgid "{list} (adding…)"
 msgstr "{list} (adicionando…)"
 
-#: src/application/chats.rs:542
+#: src/application/chats.rs:552
 msgid "Add to _List"
 msgstr "Adicionar à _lista"
 
-#: src/application/chats.rs:751
+#: src/application/chats.rs:768
 msgid "No Results"
 msgstr "Nenhum resultado"
 
-#: src/application/chats.rs:752
+#: src/application/chats.rs:769
 msgid "No Archived Chats"
 msgstr "Nenhuma conversa arquivada"
 
-#: src/application/chats.rs:753 src/application/sidebar.rs:49
+#: src/application/chats.rs:770 src/application/sidebar.rs:49
 msgid "No Chats Yet"
 msgstr "Ainda não há conversas"
 
-#: src/application/chats.rs:759
+#: src/application/chats.rs:776
 msgid "No chats match this search or filter."
 msgstr "Nenhuma conversa corresponde a esta busca ou filtro."
 
-#: src/application/chats.rs:760
+#: src/application/chats.rs:777
 msgid "Archived conversations appear here."
 msgstr "As conversas arquivadas aparecem aqui."
 
-#: src/application/chats.rs:761 src/application/sidebar.rs:50
+#: src/application/chats.rs:778 src/application/sidebar.rs:50
 msgid "Conversations appear here as WhatsApp syncs."
 msgstr "As conversas aparecem aqui conforme o WhatsApp sincroniza."
 
-#: src/application/chats.rs:1321 src/application/dialogs.rs:1696
+#: src/application/chats.rs:1338 src/application/dialogs.rs:1696
 #: src/application/dialogs.rs:1808 src/application/dialogs.rs:1877
 msgid "Starred Messages"
 msgstr "Mensagens favoritas"
 
-#: src/application/chats.rs:1351 src/application/dialogs.rs:57
+#: src/application/chats.rs:1368 src/application/dialogs.rs:57
 msgid "Archive"
 msgstr "Arquivar"
 
-#: src/application/chats.rs:1364 src/application/dialogs.rs:89
+#: src/application/chats.rs:1381 src/application/dialogs.rs:89
 msgid "Clear"
 msgstr "Limpar"
 
-#: src/application/chats.rs:1365 src/application/dialogs.rs:81
+#: src/application/chats.rs:1382 src/application/dialogs.rs:81
 #: src/application/dispatch.rs:604
 msgid "Delete"
 msgstr "Apagar"
 
-#: src/application/chats.rs:1415 src/application/conversation.rs:850
+#: src/application/chats.rs:1432 src/application/conversation.rs:850
 msgid "Transcript copied"
 msgstr "Transcrição copiada"
 
@@ -671,7 +676,7 @@ msgstr "Compartilhar um contato"
 msgid "Emoji"
 msgstr "Emoji"
 
-#: src/application/composer.rs:387 src/model/mod.rs:598
+#: src/application/composer.rs:387 src/model/mod.rs:600
 #: src/native_media_widgets/sticker.rs:12
 #: src/native_media_widgets/sticker.rs:21
 #: src/native_media_widgets/sticker.rs:23
@@ -986,7 +991,7 @@ msgstr "Nenhum participante corresponde à busca."
 msgid "Forward To"
 msgstr "Encaminhar para"
 
-#: src/application/dialogs.rs:762 src/application/sidebar.rs:204
+#: src/application/dialogs.rs:762 src/application/sidebar.rs:205
 msgid "Search chats"
 msgstr "Buscar conversas"
 
@@ -1006,8 +1011,8 @@ msgstr ""
 msgid "No Stickers Yet"
 msgstr "Nenhuma figurinha ainda"
 
-#: src/application/dialogs.rs:1255 src/application/sidebar.rs:241
-#: src/application/sidebar.rs:243
+#: src/application/dialogs.rs:1255 src/application/sidebar.rs:243
+#: src/application/sidebar.rs:245
 msgid "All"
 msgstr "Todas"
 
@@ -1037,7 +1042,7 @@ msgstr "Ampliar foto de perfil"
 msgid "Profile picture"
 msgstr "Foto de perfil"
 
-#: src/application/dialogs.rs:1451
+#: src/application/dialogs.rs:1451 src/application/list_manager.rs:88
 msgid "Close"
 msgstr "Fechar"
 
@@ -1214,7 +1219,7 @@ msgstr "A área de transferência ou o portal falhou"
 msgid "Copied"
 msgstr "Copiado"
 
-#: src/application/dispatch.rs:1433
+#: src/application/dispatch.rs:1443
 msgid "Shutdown complete"
 msgstr "Encerramento concluído"
 
@@ -1238,7 +1243,7 @@ msgstr ""
 "A enquete foi enviada, mas não foi possível salvar sua chave de votação."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:572
+#: src/application/dispatch/backend_events.rs:579
 msgid "Poll creation could not be completed."
 msgstr "Não foi possível concluir a criação da enquete."
 
@@ -1247,20 +1252,20 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Seu voto foi enviado, mas não foi possível salvá-lo localmente."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:576
+#: src/application/dispatch/backend_events.rs:583
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Não foi possível enviar seu voto."
 
-#: src/application/dispatch/backend_events.rs:262
+#: src/application/dispatch/backend_events.rs:269
 msgid "No older messages available"
 msgstr "Não há mensagens mais antigas"
 
-#: src/application/dispatch/backend_events.rs:488
+#: src/application/dispatch/backend_events.rs:495
 msgid "Profile saved"
 msgstr "Perfil salvo"
 
-#: src/application/dispatch/backend_events.rs:519
+#: src/application/dispatch/backend_events.rs:526
 msgid "Contact is on WhatsApp"
 msgstr "O contato está no WhatsApp"
 
@@ -1318,8 +1323,8 @@ msgstr "Usar código QR"
 msgid "Link With Phone Number"
 msgstr "Vincular com número de telefone"
 
-#: src/application/link_page.rs:122 src/application/sidebar.rs:143
-#: src/application/sidebar.rs:144
+#: src/application/link_page.rs:122 src/application/sidebar.rs:144
+#: src/application/sidebar.rs:145
 msgid "Main menu"
 msgstr "Menu principal"
 
@@ -1417,46 +1422,139 @@ msgstr ""
 "Não foi possível iniciar a conexão com o WhatsApp. Consulte o registro do "
 "sistema para mais detalhes."
 
-#: src/application/lists.rs:61
+#: src/application/list_manager.rs:95 src/application/sidebar.rs:333
+msgid "Lists"
+msgstr "Listas"
+
+#: src/application/list_manager.rs:217 src/application/sidebar.rs:349
+msgid "No custom lists"
+msgstr "Nenhuma lista personalizada"
+
+#: src/application/list_manager.rs:219
+msgid "Lists you create in WhatsApp on your phone will show up here."
+msgstr "As listas que você criar no WhatsApp do seu celular aparecerão aqui."
+
+#: src/application/list_manager.rs:223
+msgid "Lists unavailable"
+msgstr "Listas indisponíveis"
+
+#: src/application/list_manager.rs:225
+msgid ""
+"ZapTide couldn’t read lists from this account. Lists on your phone are not "
+"changed."
+msgstr ""
+"O ZapTide não conseguiu ler as listas desta conta. As listas no seu celular "
+"não foram alteradas."
+
+#: src/application/list_manager.rs:263
+msgid "Lists from your phone stay in sync."
+msgstr "As listas do seu celular ficam sincronizadas."
+
+#: src/application/list_manager.rs:275
+#, rust-format
+msgid "{count} chat"
+msgid_plural "{count} chats"
+msgstr[0] "{count} conversa"
+msgstr[1] "{count} conversas"
+
+#: src/application/list_manager.rs:278
+msgid "Waiting for deletion to sync…"
+msgstr "Aguardando a sincronização da exclusão…"
+
+#: src/application/list_manager.rs:280
+msgid "Waiting for list changes to sync…"
+msgstr "Aguardando a sincronização das alterações na lista…"
+
+#: src/application/list_manager.rs:310
+#, rust-format
+msgid "Delete “{list}”"
+msgstr "Excluir “{list}”"
+
+#: src/application/list_manager.rs:344
+msgid "Checking lists on this device…"
+msgstr "Verificando as listas neste dispositivo…"
+
+#: src/application/list_manager.rs:345
+msgid "Checked lists on this device"
+msgstr "Listas verificadas neste dispositivo"
+
+#: src/application/list_manager.rs:346
+msgid "Could not check lists on this device"
+msgstr "Não foi possível verificar as listas neste dispositivo"
+
+#: src/application/list_manager.rs:450
+#, rust-format
+msgid "Delete “{list}”?"
+msgstr "Excluir “{list}”?"
+
+#: src/application/list_manager.rs:452
+msgid ""
+"The list is removed from all your devices. Your chats and groups are not "
+"deleted."
+msgstr ""
+"A lista será excluída de todos os seus dispositivos. Suas conversas e grupos "
+"não serão apagados."
+
+#: src/application/list_manager.rs:457
+msgctxt "custom-list-delete"
+msgid "Delete"
+msgstr "Excluir"
+
+#: src/application/list_manager.rs:519
+#, rust-format
+msgid "“{list}” is no longer in your lists"
+msgstr "“{list}” não está mais nas suas listas"
+
+#: src/application/list_manager.rs:520
+#, rust-format
+msgid "Could not delete “{list}”"
+msgstr "Não foi possível excluir “{list}”"
+
+#: src/application/list_manager.rs:522
+#, rust-format
+msgid "Could not delete “{list}”: the list is unavailable"
+msgstr "Não foi possível excluir “{list}”: a lista está indisponível"
+
+#: src/application/lists.rs:68
 msgid "Unknown chat"
 msgstr "Conversa desconhecida"
 
-#: src/application/lists.rs:65
+#: src/application/lists.rs:72
 #, rust-format
 msgid "Added “{chat}” to “{list}”"
 msgstr "Conversa “{chat}” adicionada à lista “{list}”"
 
-#: src/application/lists.rs:68
+#: src/application/lists.rs:75
 #, rust-format
 msgid "Could not add “{chat}” to “{list}”"
 msgstr "Não foi possível adicionar “{chat}” à lista “{list}”"
 
-#: src/application/lists.rs:71
+#: src/application/lists.rs:78
 #, rust-format
 msgid "Could not add “{chat}”: “{list}” is unavailable"
 msgstr ""
 "Não foi possível adicionar “{chat}”: a lista “{list}” está indisponível"
 
-#: src/application/lists.rs:74
+#: src/application/lists.rs:81
 #, rust-format
 msgid "Removed “{chat}” from “{list}”"
 msgstr "Conversa “{chat}” removida da lista “{list}”"
 
-#: src/application/lists.rs:77
+#: src/application/lists.rs:84
 #, rust-format
 msgid "Could not remove “{chat}” from “{list}”"
 msgstr "Não foi possível remover “{chat}” da lista “{list}”"
 
-#: src/application/lists.rs:80
+#: src/application/lists.rs:87
 #, rust-format
 msgid "Could not remove “{chat}”: “{list}” is unavailable"
 msgstr "Não foi possível remover “{chat}”: a lista “{list}” está indisponível"
 
-#: src/application/pins.rs:18 src/model/mod.rs:393
+#: src/application/pins.rs:18 src/model/mod.rs:395
 msgid "24 hours"
 msgstr "24 horas"
 
-#: src/application/pins.rs:19 src/model/mod.rs:394
+#: src/application/pins.rs:19 src/model/mod.rs:396
 msgid "7 days"
 msgstr "7 dias"
 
@@ -1464,7 +1562,7 @@ msgstr "7 dias"
 msgid "30 days"
 msgstr "30 dias"
 
-#: src/application/pins.rs:21 src/model/mod.rs:396
+#: src/application/pins.rs:21 src/model/mod.rs:398
 #, rust-format
 msgid "{seconds} seconds"
 msgstr "{seconds} segundos"
@@ -1558,89 +1656,89 @@ msgstr "Apagando mensagem"
 msgid "Unnamed list"
 msgstr "Lista sem nome"
 
-#: src/application/sidebar.rs:137
+#: src/application/sidebar.rs:138
 msgid "Updating messages"
 msgstr "Atualizando mensagens"
 
-#: src/application/sidebar.rs:150 src/application/sidebar.rs:151
+#: src/application/sidebar.rs:151 src/application/sidebar.rs:152
 msgid "New chat"
 msgstr "Nova conversa"
 
-#: src/application/sidebar.rs:159 src/application/sidebar.rs:160
-#: src/application/sidebar.rs:173
+#: src/application/sidebar.rs:160 src/application/sidebar.rs:161
+#: src/application/sidebar.rs:174
 msgid "Return to call"
 msgstr "Voltar à chamada"
 
-#: src/application/sidebar.rs:211
+#: src/application/sidebar.rs:213
 msgid "Filters"
 msgstr "Filtros"
 
-#: src/application/sidebar.rs:212
+#: src/application/sidebar.rs:214
 msgid "Filter chats"
 msgstr "Filtrar conversas"
 
-#: src/application/sidebar.rs:226
+#: src/application/sidebar.rs:228
 msgid "Chat Type"
 msgstr "Tipo de conversa"
 
-#: src/application/sidebar.rs:254 src/application/sidebar.rs:256
+#: src/application/sidebar.rs:256 src/application/sidebar.rs:258
 msgid "Private"
 msgstr "Privadas"
 
-#: src/application/sidebar.rs:268 src/application/sidebar.rs:270
+#: src/application/sidebar.rs:270 src/application/sidebar.rs:272
 msgid "Groups"
 msgstr "Grupos"
 
-#: src/application/sidebar.rs:280
+#: src/application/sidebar.rs:282
 msgid "Show Only"
 msgstr "Mostrar apenas"
 
-#: src/application/sidebar.rs:294 src/application/sidebar.rs:296
+#: src/application/sidebar.rs:296 src/application/sidebar.rs:298
 msgid "Unread"
 msgstr "Não lidas"
 
-#: src/application/sidebar.rs:307 src/application/sidebar.rs:309
+#: src/application/sidebar.rs:309 src/application/sidebar.rs:311
 msgid "Pinned"
 msgstr "Fixadas"
 
-#: src/application/sidebar.rs:320 src/application/sidebar.rs:322
+#: src/application/sidebar.rs:322 src/application/sidebar.rs:324
 msgid "Muted"
 msgstr "Silenciadas"
 
-#: src/application/sidebar.rs:342
-msgid "No custom lists"
-msgstr "Nenhuma lista personalizada"
+#: src/application/sidebar.rs:355 src/application/sidebar.rs:360
+msgid "Manage lists"
+msgstr "Gerenciar listas"
 
-#: src/application/sidebar.rs:367
+#: src/application/sidebar.rs:391
 msgid "Archived"
 msgstr "Arquivadas"
 
-#: src/application/sidebar.rs:390
+#: src/application/sidebar.rs:414
 msgid "Calls"
 msgstr "Chamadas"
 
-#: src/application/sidebar.rs:439
+#: src/application/sidebar.rs:463
 msgid "No Chats in This List"
 msgstr "Nenhuma conversa nesta lista"
 
-#: src/application/sidebar.rs:462
+#: src/application/sidebar.rs:486
 msgid "No Calls Yet"
 msgstr "Nenhuma chamada ainda"
 
-#: src/application/sidebar.rs:463
+#: src/application/sidebar.rs:487
 msgid "Voice and video calls appear here"
 msgstr "As chamadas de voz e de vídeo aparecem aqui"
 
-#: src/application/sidebar.rs:477
+#: src/application/sidebar.rs:501
 msgid "Custom List"
 msgstr "Lista personalizada"
 
-#: src/application/sidebar.rs:609
+#: src/application/sidebar.rs:641
 #, rust-format
 msgid "Showing list: {list}"
 msgstr "Exibindo a lista: {list}"
 
-#: src/application/sidebar.rs:634
+#: src/application/sidebar.rs:666
 msgid "Any list"
 msgstr "Qualquer lista"
 
@@ -1841,167 +1939,167 @@ msgstr "Chamada de voz recebida"
 msgid "Incoming video call"
 msgstr "Chamada de vídeo recebida"
 
-#: src/model/mod.rs:392
+#: src/model/mod.rs:394
 msgid "Off"
 msgstr "Desativado"
 
-#: src/model/mod.rs:395 src/native_preferences.rs:1051
+#: src/model/mod.rs:397 src/native_preferences.rs:1051
 msgid "90 days"
 msgstr "90 dias"
 
-#: src/model/mod.rs:413
+#: src/model/mod.rs:415
 msgid "You pinned a message"
 msgstr "Você fixou uma mensagem"
 
-#: src/model/mod.rs:415
+#: src/model/mod.rs:417
 #, rust-format
 msgid "{name} pinned a message"
 msgstr "{name} fixou uma mensagem"
 
-#: src/model/mod.rs:418
+#: src/model/mod.rs:420
 msgid "You turned off disappearing messages"
 msgstr "Você desativou as mensagens temporárias"
 
-#: src/model/mod.rs:421
+#: src/model/mod.rs:423
 #, rust-format
 msgid "{name} turned off disappearing messages"
 msgstr "{name} desativou as mensagens temporárias"
 
-#: src/model/mod.rs:424
+#: src/model/mod.rs:426
 #, rust-format
 msgid "You set disappearing messages to {duration}"
 msgstr "Você definiu as mensagens temporárias para {duration}"
 
-#: src/model/mod.rs:428
+#: src/model/mod.rs:430
 #, rust-format
 msgid "{name} set disappearing messages to {duration}"
 msgstr "{name} definiu as mensagens temporárias para {duration}"
 
-#: src/model/mod.rs:439
+#: src/model/mod.rs:441
 msgid "Pinned a message"
 msgstr "Fixou uma mensagem"
 
-#: src/model/mod.rs:440
+#: src/model/mod.rs:442
 msgid "Disappearing messages turned off"
 msgstr "Mensagens temporárias desativadas"
 
-#: src/model/mod.rs:441
+#: src/model/mod.rs:443
 #, rust-format
 msgid "Disappearing messages set to {duration}"
 msgstr "Mensagens temporárias definidas para {duration}"
 
-#: src/model/mod.rs:571
+#: src/model/mod.rs:573
 msgid "Photo"
 msgstr "Foto"
 
-#: src/model/mod.rs:574
+#: src/model/mod.rs:576
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model/mod.rs:576
+#: src/model/mod.rs:578
 msgid "Video"
 msgstr "Vídeo"
 
-#: src/model/mod.rs:586
+#: src/model/mod.rs:588
 msgid "Voice message"
 msgstr "Mensagem de voz"
 
-#: src/model/mod.rs:588
+#: src/model/mod.rs:590
 msgid "Audio"
 msgstr "Áudio"
 
-#: src/model/mod.rs:596
+#: src/model/mod.rs:598
 #, rust-format
 msgid "Document: {name}"
 msgstr "Documento: {name}"
 
-#: src/model/mod.rs:600
+#: src/model/mod.rs:602
 #, rust-format
 msgid "Location: {name}"
 msgstr "Localização: {name}"
 
-#: src/model/mod.rs:601
+#: src/model/mod.rs:603
 msgid "Location"
 msgstr "Localização"
 
-#: src/model/mod.rs:604
+#: src/model/mod.rs:606
 #, rust-format
 msgid "Contact: {name}"
 msgstr "Contato: {name}"
 
-#: src/model/mod.rs:607
+#: src/model/mod.rs:609
 #, rust-format
 msgid "Poll: {question}"
 msgstr "Enquete: {question}"
 
-#: src/model/mod.rs:611
+#: src/model/mod.rs:613
 msgid "Buttons"
 msgstr "Botões"
 
-#: src/model/mod.rs:615
+#: src/model/mod.rs:617
 #, rust-format
 msgid "List: {title}"
 msgstr "Lista: {title}"
 
-#: src/model/mod.rs:616
+#: src/model/mod.rs:618
 msgid "List"
 msgstr "Lista"
 
-#: src/model/mod.rs:627
+#: src/model/mod.rs:629
 msgid "This message was deleted"
 msgstr "Esta mensagem foi apagada"
 
-#: src/model/mod.rs:636
+#: src/model/mod.rs:638
 msgid "Message"
 msgstr "Mensagem"
 
-#: src/model/mod.rs:775
+#: src/model/mod.rs:777
 msgid "Animated sticker"
 msgstr "Figurinha animada"
 
-#: src/model/mod.rs:776
+#: src/model/mod.rs:778
 msgid "Call"
 msgstr "Chamada"
 
-#: src/model/mod.rs:777
+#: src/model/mod.rs:779
 msgid "Event"
 msgstr "Evento"
 
-#: src/model/mod.rs:778
+#: src/model/mod.rs:780
 msgid "Group invitation"
 msgstr "Convite de grupo"
 
-#: src/model/mod.rs:779
+#: src/model/mod.rs:781
 msgid "Interactive message"
 msgstr "Mensagem interativa"
 
-#: src/model/mod.rs:780
+#: src/model/mod.rs:782
 msgid "List message"
 msgstr "Mensagem de lista"
 
-#: src/model/mod.rs:781
+#: src/model/mod.rs:783
 msgid "Payment"
 msgstr "Pagamento"
 
-#: src/model/mod.rs:782
+#: src/model/mod.rs:784
 msgid "Product"
 msgstr "Produto"
 
-#: src/model/mod.rs:783
+#: src/model/mod.rs:785
 msgid "Sticker pack"
 msgstr "Pacote de figurinhas"
 
-#: src/model/mod.rs:785
+#: src/model/mod.rs:787
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "Aguardando esta mensagem. Abra o WhatsApp no celular"
 
-#: src/model/mod.rs:788
+#: src/model/mod.rs:790
 msgid "View once message is not available here. Open WhatsApp on your phone"
 msgstr ""
 "A mensagem de visualização única não está disponível aqui. Abra o WhatsApp "
 "no seu celular"
 
-#: src/model/mod.rs:790
+#: src/model/mod.rs:792
 msgid "Unsupported message"
 msgstr "Mensagem não compatível"
 
@@ -2607,6 +2705,10 @@ msgid "Playing faster needs the GStreamer scaletempo plugin (gst-plugins-good)"
 msgstr ""
 "Reproduzir mais rápido requer o plugin scaletempo do GStreamer (gst-plugins-"
 "good)"
+
+#, fuzzy
+#~ msgid "New list"
+#~ msgstr "Nova linha"
 
 #, rust-format
 #~ msgid "{list} (already in list)"

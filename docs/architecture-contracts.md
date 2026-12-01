@@ -187,10 +187,10 @@ device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
 
-A list write is either adding a chat to a list or removing it. It requires
+A list write adds or removes a chat, or deletes the list. It requires
 a connected worker, a fresh `Synced` read bracketed by account checks, and an
-editable custom destination in that read. After resolving chat aliases, the
-worker checks for the chat in that account's archive before sending. Missing
+editable custom destination in that read. For membership changes, the worker
+resolves chat aliases and checks the account's archive before sending. Missing
 rows and archive read errors reject the request without sending. Adding a
 chat the list already holds, or removing one it does not hold, sends nothing.
 The list can store one chat under several IDs, including PN, LID and device
@@ -201,20 +201,25 @@ ID used for comparison and display.
 Pending requests are separate from committed membership and carry their
 kind. Learning an alias republishes the catalogue when it changes a member or
 pending chat's canonical ID. While a request is pending, the same canonical
-pair accepts no second request of either kind. The SDK reply alone never
-confirms a request: a `Synced` read through the request's original SDK guard
-must show the change in the same list. An account-verified read can still
-publish the catalogue without that guard, but cannot settle the request.
-An addition is confirmed by the chat's presence, a removal by its absence. A
-removal can therefore be confirmed by another device that removed the chat
-first; the notice says what the list now shows, not who changed it. Absence
-never starts or repeats a removal. The account-scoped menu action carries its
+pair accepts no second membership request. A pending deletion excludes all
+writes to its list, and a deletion cannot start while a membership change
+for that list is pending. The SDK reply alone never confirms a request.
+A `Synced` read through that request's original SDK guard must show the chat
+present for an addition, the chat absent for a removal, or the list absent
+for a deletion. An account-verified read without that guard can still update
+the visible catalogue, but cannot settle the request. The notice
+describes the resulting state, which another device can produce. Absence
+never starts or repeats a write. The account-scoped action carries its
 displayed destination name for feedback, including rejections before a
-request becomes pending. The worker validates the destination ID, not the
-name, and keeps the name with any pending request. A list that disappears or
-stops being editable ends its pending requests as unavailable, with the name
-preserved. Account switches and link status changes discard pending requests
-and their names. The worker checks the session generation and request ID
+request becomes pending. Deletion also carries the raw name from the
+confirmed row. The worker compares it with the guarded persisted definition
+before sending; a mismatch requires a new confirmation. This check is local,
+not a conditional server write. The SDK's conflict handling does not repeat
+the name comparison after the write has been handed off. When a list disappears,
+its pending membership requests end as unavailable. A list that stops being
+editable ends any requests for that list as unavailable. Account switches and
+link status changes discard pending requests and their names. The worker
+checks the session generation and request ID
 before applying each completion. These checks do not undo a patch already
 sent.
 
@@ -230,7 +235,7 @@ and its conflict recovery to the captured connection. Only
 the pinned guarded write paths, is treated as a rejection. Other outcomes
 trigger a local reread without resending. A stale result or an IQ timeout
 can follow a send on the captured connection; `Internal` does not prove
-that the write failed. An unresolved pair remains pending and cannot be
+that the write failed. An unresolved request remains pending and cannot be
 submitted again within the same pending lifecycle. If the link status
 changes, its pending UI is discarded and the next connection refreshes
 the catalogue. This does not deduplicate across reconnects or restarts.
@@ -255,16 +260,21 @@ the local `regular` collection (deleting its version and MACs) before
 requesting a snapshot. The public API cannot make that reset conditional
 on the baseline still being absent. A store that stays `Uninitialized` or
 `Partial` therefore keeps the filter hidden until the SDK's own sync
-completes it. This is a known limitation, not a recovery path.
+completes it. **Try again** in the Lists dialog rereads the local projection,
+without downloading or rebuilding the collection. The dialog reports the
+start and result of that bounded read even if the catalogue does not change.
+Closing the dialog or switching accounts discards its feedback.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
 That is not the phone's order, which the SDK exposes as `order_index`. ZapTide
-does not write `order_index` and has no reordering. Creating, renaming and
-deleting lists are also not implemented.
+does not write `order_index` and has no reordering. Creating and renaming
+lists are not implemented. Deleting a list removes its associations from
+the projection but does not delete chats from the archive.
 
-The catalogue and the selected list belong to one account. Clear both on
-logout. A selected list that disappears from the catalogue is dropped
-together with the row selection it filtered.
+The Lists dialog is reachable only from the filter popover and closes
+when leaving its account. The catalogue and selected list belong to one
+account. Clear both on logout. A selected list that disappears from the
+catalogue is dropped together with the row selection it filtered.
 
 ## Sidebar scrolling
 

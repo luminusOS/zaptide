@@ -86,6 +86,7 @@ pub(super) enum SidebarOutput {
     SetArchivedFilter(bool),
     SetMutedFilter(bool),
     SetCustomList(crate::account::AccountId, Option<String>),
+    ManageLists(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     SelectChat(crate::account::AccountId, String),
     /// A popup for the pointed or focused row, in chat list coordinates.
@@ -206,6 +207,7 @@ impl SimpleComponent for Sidebar {
                             sender.output(SidebarOutput::SearchChats(entry.text().to_string())).unwrap();
                         },
                     },
+                    #[name = "filters_button"]
                     append = &gtk::MenuButton {
                         set_icon_name: "zaptide-filter-symbolic",
                         set_tooltip_text: Some(&gettext("Filters")),
@@ -327,6 +329,11 @@ impl SimpleComponent for Sidebar {
                                         connect_toggled[sender] => move |button| sender.output(SidebarOutput::SetMutedFilter(button.is_active())).unwrap(),
                                     },
                                 },
+                                append = &gtk::Label {
+                                    set_label: &gettext("Lists"),
+                                    set_halign: gtk::Align::Start,
+                                    add_css_class: "heading",
+                                },
                                 append = &gtk::ListBox {
                                     add_css_class: "boxed-list",
                                     set_selection_mode: gtk::SelectionMode::None,
@@ -342,6 +349,23 @@ impl SimpleComponent for Sidebar {
                                     set_label: &gettext("No custom lists"),
                                     #[watch]
                                     set_visible: model.state.custom_lists.as_ref().is_some_and(Vec::is_empty),
+                                },
+                                #[name = "manage_lists"]
+                                append = &gtk::Button {
+                                    update_property: &[gtk::accessible::Property::Label(&gettext("Manage lists"))],
+                                    #[wrap(Some)]
+                                    set_child = &gtk::Box {
+                                        set_spacing: 12,
+                                        append = &gtk::Label {
+                                            set_label: &gettext("Manage lists"),
+                                            set_hexpand: true,
+                                            set_halign: gtk::Align::Start,
+                                        },
+                                        append = &gtk::Image {
+                                            set_icon_name: Some("go-next-symbolic"),
+                                            add_css_class: "dim-label",
+                                        },
+                                    },
                                 },
                             },
                         },
@@ -567,6 +591,14 @@ impl SimpleComponent for Sidebar {
         let chat_coordinates = super::sidebar_coordinates::SidebarCoordinates::new(chat_view);
         let calls_view = &init.calls_view;
         let widgets = view_output!();
+        let filters = widgets.filters_button.downgrade();
+        let choices = model.list_choices.clone();
+        widgets.manage_lists.connect_clicked(move |_| {
+            let account = choices.borrow().as_ref().map(|(account, _)| *account);
+            if let (Some(account), Some(button)) = (account, filters.upgrade()) {
+                let _ = sender.output(SidebarOutput::ManageLists(account, button));
+            }
+        });
         model.search_entry = Some(widgets.search_entry.clone());
         ComponentParts { model, widgets }
     }
