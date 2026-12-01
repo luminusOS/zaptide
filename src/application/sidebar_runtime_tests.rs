@@ -2876,6 +2876,9 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         assert!(drain(&mut commands).is_empty());
     }
 
+    wait_until("Sunday label on the person row before removal", || {
+        shows_label(&row_of(person), "Sunday")
+    });
     let removal_row = row_of(person);
     let menu = open_lists(&removal_row, None);
     let mut in_submenu = describe_focus(&window);
@@ -2961,9 +2964,15 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             outcome: ListChangeOutcome::Confirmed,
         },
     );
-    wait_until("localized removal toast", || {
-        shows_label(window.upcast_ref(), removed_label)
-    });
+    wait_until(
+        "localized removal toast and Sunday label gone from the person row",
+        || {
+            let row = row_of(person);
+            shows_label(window.upcast_ref(), removed_label)
+                && row.is_mapped()
+                && !shows_label(&row, "Sunday")
+        },
+    );
     wait_for_frames(&window, 2);
     capture("removed-person");
     send_event(

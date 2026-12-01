@@ -1,8 +1,9 @@
 use super::*;
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
-use tokio::sync::oneshot;
+use std::collections::BTreeMap;
+use tokio::sync::{mpsc, oneshot};
 use whatsapp_rust::wacore::types::labels::ChatLabelsView;
-use whatsapp_rust::{AppStateError, ChatLabelChange, LabelWriteOutcome};
+use whatsapp_rust::{AppStateError, ChatLabelChange, GuardedLabels, LabelWriteOutcome};
 
 #[derive(Default)]
 pub(super) struct CustomLists {
@@ -11,7 +12,10 @@ pub(super) struct CustomLists {
     ticks_since_read: u32,
     last_request: u64,
     pending: Vec<PendingListChange>,
+    #[cfg(test)]
     writer: Option<ListWriter>,
+    #[cfg(test)]
+    withdrawal: Option<whatsapp_rust::wacore::runtime::ShutdownSignal>,
 }
 
 /// One change of a list's chats, as the SDK sends it.
@@ -28,6 +32,7 @@ pub(super) enum ListWrite {
 }
 
 /// Sends one list write through the SDK. Tests replace it.
+#[cfg(test)]
 pub(super) type ListWriter = Arc<
     dyn Fn(
             Arc<Client>,
@@ -43,17 +48,68 @@ struct PendingListChange {
     list: String,
     list_name: Option<String>,
     chat: String,
+    scoped_reads: mpsc::Sender<ScopedListRead>,
 }
 
+type ScopedListRead = oneshot::Sender<Result<ChatLabelsView, AppStateError>>;
 type LabelWriteResult = Result<LabelWriteOutcome, AppStateError>;
+
+impl PendingListChange {
+    async fn read_in_scope(&self) -> Option<ChatLabelsView> {
+        let (reply, view) = oneshot::channel();
+        self.scoped_reads.send(reply).await.ok()?;
+        view.await.ok()?.ok()
+    }
+}
 
 struct ValidatedChange {
     request: u64,
     write: ListWrite,
 }
 
+enum ListScope<'a> {
+    Sdk(GuardedLabels<'a>),
+    #[cfg(test)]
+    Fake {
+        client: &'a Arc<Client>,
+        writer: ListWriter,
+        withdrawal: Option<whatsapp_rust::wacore::runtime::ShutdownSignal>,
+    },
+}
+
+impl ListScope<'_> {
+    async fn view(&self) -> Result<ChatLabelsView, AppStateError> {
+        match self {
+            Self::Sdk(guard) => guard.view().await,
+            #[cfg(test)]
+            Self::Fake {
+                client, withdrawal, ..
+            } => {
+                let withdrawn = || withdrawal.as_ref().is_some_and(|signal| signal.is_fired());
+                if withdrawn() {
+                    return Err(AppStateError::StaleConnection);
+                }
+                let view = client.labels().view().await;
+                if withdrawn() {
+                    Err(AppStateError::StaleConnection)
+                } else {
+                    view
+                }
+            }
+        }
+    }
+
+    async fn send(&self, write: ListWrite) -> LabelWriteResult {
+        match self {
+            Self::Sdk(guard) => write.send(guard).await,
+            #[cfg(test)]
+            Self::Fake { client, writer, .. } => writer((*client).clone(), write).await,
+        }
+    }
+}
+
 impl ListWrite {
-    async fn send(self, guard: &whatsapp_rust::GuardedLabels<'_>) -> LabelWriteResult {
+    async fn send(self, guard: &GuardedLabels<'_>) -> LabelWriteResult {
         match self {
             Self::AddChat { list, jid } => guard.add_chat_label(&list, &jid).await,
             Self::RemoveChat { list, jids } => match jids.as_slice() {
@@ -98,7 +154,7 @@ const REREAD_EVERY_TICKS: u32 = 6;
 struct StoredList {
     id: String,
     name: Option<String>,
-    chats: Vec<String>,
+    chats: Vec<Jid>,
     editable: bool,
 }
 
@@ -113,9 +169,7 @@ impl Worker {
             return false;
         }
         match client.labels().view().await {
-            Ok(view) => {
-                self.custom_list_account_proven(&client) && self.apply_custom_list_view(view)
-            }
+            Ok(view) => self.update_custom_lists(&client, view).await,
             Err(_) => {
                 log::warn!("could not read the persisted custom lists");
                 false
@@ -193,41 +247,56 @@ impl Worker {
         }
         let commands = self.commands.clone();
         let generation = self.session_generation;
+        #[cfg(test)]
         let writer = self.custom_lists.writer.clone();
+        #[cfg(test)]
+        let withdrawal = self.custom_lists.withdrawal.clone();
         let (validated_tx, validated_rx) = oneshot::channel::<ValidatedChange>();
-        let projection_ok = if let Some(writer) = writer {
-            tokio::spawn(async move {
-                if let Ok(ValidatedChange { request, write }) = validated_rx.await {
-                    let result = writer(client, write).await;
-                    complete_change(&commands, generation, request, result);
-                }
+        let (view_tx, view_rx) = oneshot::channel();
+        let (scoped_reads, mut reads) = mpsc::channel::<ScopedListRead>(1);
+        let guarded_client = client.clone();
+        // The SDK guard borrows the client. Keep it in this task for both the
+        // write and settlement reads, which can arrive before the write returns.
+        tokio::spawn(async move {
+            #[cfg(test)]
+            let fake = writer.map(|writer| ListScope::Fake {
+                client: &guarded_client,
+                writer,
+                withdrawal,
             });
-            self.refresh_custom_lists().await
-        } else {
-            let (view_tx, view_rx) = oneshot::channel();
-            let guarded_client = client.clone();
-            // The guard borrows the client. Keep both in one task across the
-            // validation handoff; dropping the request sender cancels the write.
-            tokio::spawn(async move {
-                let Ok(guard) = guarded_client.labels().guard() else {
-                    return;
-                };
-                let Ok(view) = guard.view().await else {
-                    return;
-                };
-                if view_tx.send(view).is_ok()
-                    && let Ok(ValidatedChange { request, write }) = validated_rx.await
-                {
-                    let result = write.send(&guard).await;
+            #[cfg(not(test))]
+            let fake: Option<ListScope<'_>> = None;
+            let Some(scope) =
+                fake.or_else(|| guarded_client.labels().guard().ok().map(ListScope::Sdk))
+            else {
+                return;
+            };
+            let Ok(view) = scope.view().await else {
+                return;
+            };
+            if view_tx.send(view).is_ok()
+                && let Ok(ValidatedChange { request, write }) = validated_rx.await
+            {
+                let sending = async {
+                    let result = scope.send(write).await;
                     complete_change(&commands, generation, request, result);
-                }
-            });
-            match view_rx.await {
-                Ok(view) => {
-                    self.custom_list_account_proven(&client) && self.apply_custom_list_view(view)
-                }
-                Err(_) => false,
+                };
+                let reading = async {
+                    while let Some(reply) = reads.recv().await {
+                        let result = scope.view().await;
+                        let stale = matches!(result, Err(AppStateError::StaleConnection));
+                        let _ = reply.send(result);
+                        if stale {
+                            break;
+                        }
+                    }
+                };
+                tokio::join!(sending, reading);
             }
+        });
+        let projection_ok = match view_rx.await {
+            Ok(view) => self.update_custom_lists(&client, view).await,
+            Err(_) => false,
         };
         if !projection_ok {
             return self.list_change_ended(
@@ -274,11 +343,10 @@ impl Worker {
                 ListChangeOutcome::Unavailable,
             );
         };
-        let members: Vec<String> = destination
+        let members: Vec<&Jid> = destination
             .chats
             .iter()
-            .filter(|member| self.canonical_str(member) == chat)
-            .cloned()
+            .filter(|member| self.canonical(member) == chat)
             .collect();
         let is_member = !members.is_empty();
         let is_pending = self
@@ -298,27 +366,15 @@ impl Worker {
                 list: list.clone(),
                 jid,
             },
-            ListChangeKind::RemoveChat => {
-                let mut jids = Vec::with_capacity(members.len());
-                for member in &members {
-                    match Self::jid_of(member) {
-                        Some(member) => jids.push(member),
-                        None => {
-                            return self.list_change_ended(
-                                kind,
-                                chat,
-                                list,
-                                list_name,
-                                ListChangeOutcome::Unavailable,
-                            );
-                        }
-                    }
-                }
-                ListWrite::RemoveChat {
-                    list: list.clone(),
-                    jids,
-                }
-            }
+            ListChangeKind::RemoveChat => ListWrite::RemoveChat {
+                list: list.clone(),
+                jids: members
+                    .into_iter()
+                    .map(|member| (member.to_string(), member.clone()))
+                    .collect::<BTreeMap<_, _>>()
+                    .into_values()
+                    .collect(),
+            },
         };
         self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
         let request = self.custom_lists.last_request;
@@ -340,6 +396,7 @@ impl Worker {
             list,
             list_name,
             chat,
+            scoped_reads,
         });
         self.emit_custom_lists();
     }
@@ -389,38 +446,74 @@ impl Worker {
         });
     }
 
-    /// Settles the requests the committed lists now answer: the list shows the
-    /// requested change, or is gone or no longer editable.
-    fn settle_list_changes(&mut self) -> Vec<(PendingListChange, ListChangeOutcome)> {
-        let Some(stored) = &self.custom_lists.stored else {
-            return Vec::new();
-        };
-        let mut settled = Vec::new();
-        let mut waiting = Vec::new();
-        for pending in std::mem::take(&mut self.custom_lists.pending) {
-            let outcome = match stored.iter().find(|list| list.id == pending.list) {
-                Some(list) if !list.editable => Some(ListChangeOutcome::Unavailable),
-                None => Some(ListChangeOutcome::Unavailable),
-                Some(list) => {
-                    let present = list.chats.iter().any(|member| {
-                        self.canonical_str(member) == self.canonical_str(&pending.chat)
-                    });
-                    match pending.kind {
-                        ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
-                        ListChangeKind::RemoveChat if !present => {
-                            Some(ListChangeOutcome::Confirmed)
-                        }
-                        ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
-                    }
+    fn projected_list_change<'a>(
+        &self,
+        pending: &PendingListChange,
+        editable: bool,
+        mut members: impl Iterator<Item = &'a Jid>,
+    ) -> Option<ListChangeOutcome> {
+        if !editable {
+            return Some(ListChangeOutcome::Unavailable);
+        }
+        let chat = self.canonical_str(&pending.chat);
+        let present = members.any(|member| self.canonical(member) == chat);
+        match pending.kind {
+            ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
+            ListChangeKind::RemoveChat if !present => Some(ListChangeOutcome::Confirmed),
+            ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
+        }
+    }
+
+    async fn update_custom_lists(&mut self, client: &Client, view: ChatLabelsView) -> bool {
+        if !self.custom_list_account_proven(client) || !self.apply_custom_list_view(view) {
+            return false;
+        }
+        let mut position = 0;
+        while let Some(pending) = self.custom_lists.pending.get(position) {
+            let list = self
+                .custom_lists
+                .stored
+                .iter()
+                .flatten()
+                .find(|list| list.id == pending.list);
+            let pending_is_visible = list.is_some();
+            let candidate = self.projected_list_change(
+                pending,
+                list.is_some_and(|list| list.editable),
+                list.into_iter().flat_map(|list| &list.chats),
+            );
+            if let Some(outcome) = candidate
+                && let Some(view) = pending
+                    .read_in_scope()
+                    .await
+                    .filter(ChatLabelsView::is_synced)
+                && self.custom_list_account_proven(client)
+                && self.projected_list_change(
+                    pending,
+                    view.labels.iter().any(|label| {
+                        label.id == pending.list
+                            && label.is_custom()
+                            && label.is_immutable != Some(true)
+                    }),
+                    view.chats_for_label(&pending.list),
+                ) == Some(outcome)
+            {
+                let pending = self.custom_lists.pending.remove(position);
+                if pending_is_visible {
+                    self.emit_custom_lists();
                 }
-            };
-            match outcome {
-                Some(outcome) => settled.push((pending, outcome)),
-                None => waiting.push(pending),
+                self.list_change_ended(
+                    pending.kind,
+                    pending.chat,
+                    pending.list,
+                    pending.list_name,
+                    outcome,
+                );
+            } else {
+                position += 1;
             }
         }
-        self.custom_lists.pending = waiting;
-        settled
+        true
     }
 
     /// Requests of an earlier session or connection are forgotten, and their
@@ -444,49 +537,31 @@ impl Worker {
             .map(|label| StoredList {
                 id: label.id.clone(),
                 name: Some(label.name.clone()).filter(|name| !name.is_empty()),
-                chats: view
-                    .chats_for_label(&label.id)
-                    .map(|jid| jid.to_non_ad_string())
-                    .collect(),
+                chats: view.chats_for_label(&label.id).cloned().collect(),
                 editable: label.is_custom() && label.is_immutable != Some(true),
             })
             .collect();
-        let changed = self.custom_lists.stored.as_ref() != Some(&lists);
-        if changed {
+        if self.custom_lists.stored.as_ref() != Some(&lists) {
             self.custom_lists.stored = Some(lists);
-        }
-        let settled = self.settle_list_changes();
-        if changed || !settled.is_empty() {
             self.emit_custom_lists();
-        }
-        for (pending, outcome) in settled {
-            self.list_change_ended(
-                pending.kind,
-                pending.chat,
-                pending.list,
-                pending.list_name,
-                outcome,
-            );
         }
         true
     }
 
     pub(super) fn refresh_custom_list_alias(&self, lid: &str) {
-        let matches_lid = |chat: &str| {
-            Self::jid_of(chat).is_some_and(|jid| jid.is_lid() && jid.user_base() == lid)
-        };
+        let matches_lid = |jid: &Jid| jid.is_lid() && jid.user_base() == lid;
         if self
             .custom_lists
             .stored
             .iter()
             .flatten()
             .flat_map(|list| &list.chats)
-            .any(|chat| matches_lid(chat))
-            || self
-                .custom_lists
-                .pending
-                .iter()
-                .any(|pending| matches_lid(&pending.chat))
+            .any(matches_lid)
+            || self.custom_lists.pending.iter().any(|pending| {
+                Self::jid_of(&pending.chat)
+                    .as_ref()
+                    .is_some_and(matches_lid)
+            })
         {
             self.emit_custom_lists();
         }
@@ -501,7 +576,7 @@ impl Worker {
                         id: list.id.clone(),
                         name: list.name.clone(),
                         members: Arc::new(
-                            list.chats.iter().map(|id| self.canonical_str(id)).collect(),
+                            list.chats.iter().map(|jid| self.canonical(jid)).collect(),
                         ),
                         editable: list.editable,
                         pending: self.pending_chats(&list.id, ListChangeKind::AddChat),
@@ -530,7 +605,11 @@ impl Worker {
     pub(super) fn clear_custom_lists(&mut self) {
         let previous = std::mem::take(&mut self.custom_lists);
         self.custom_lists.last_request = previous.last_request;
-        self.custom_lists.writer = previous.writer;
+        #[cfg(test)]
+        {
+            self.custom_lists.writer = previous.writer;
+            self.custom_lists.withdrawal = previous.withdrawal;
+        }
         if previous.stored.is_some() {
             self.emit_custom_lists();
         }
@@ -1235,6 +1314,7 @@ mod tests {
         writes: Arc<std::sync::Mutex<Vec<RecordedWrite>>>,
         result: Arc<std::sync::Mutex<fn() -> LabelWriteResult>>,
         gate: Option<Arc<tokio::sync::Notify>>,
+        scope_withdrawal: Arc<whatsapp_rust::wacore::runtime::ShutdownNotifier>,
     }
 
     impl FakeWriter {
@@ -1244,6 +1324,7 @@ mod tests {
                 writes: Default::default(),
                 result: Arc::new(std::sync::Mutex::new(|| Ok(LabelWriteOutcome::Synced))),
                 gate: None,
+                scope_withdrawal: Default::default(),
             }
         }
 
@@ -1297,6 +1378,9 @@ mod tests {
                     fake.writes.lock().unwrap().push((kind, list, jids));
                     if let Some(gate) = &fake.gate {
                         gate.notified().await;
+                    }
+                    if fake.scope_withdrawal.subscribe().is_fired() {
+                        return Err(AppStateError::StaleConnection);
                     }
                     let result = *fake.result.lock().unwrap();
                     result()
@@ -1406,6 +1490,7 @@ mod tests {
                     .unwrap();
             }
             fixture.worker.custom_lists.writer = Some(fake.sender());
+            fixture.worker.custom_lists.withdrawal = Some(fake.scope_withdrawal.subscribe());
             fixture.connect().await;
             assert!(matches!(fixture.worker.status, LinkStatus::Connected));
             told(&fixture.events);
@@ -2445,6 +2530,105 @@ mod tests {
             [(MEMBER, LIST, ListChangeOutcome::Confirmed)]
         );
         assert_eq!(fake.writes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn removal_uses_exact_sqlite_association_indexes() {
+        const PN_DEVICE: &str = "15550000001:7@s.whatsapp.net";
+        const LID: &str = "101@lid";
+        const LID_DEVICE: &str = "101:9@lid";
+        let fake = FakeWriter::accepting();
+        let stored = with_members(&[MEMBER, PN_DEVICE, LID, LID_DEVICE, PN_DEVICE]);
+        let mut fixture = Fixture::with_catalog(&[&stored], &fake, &[MEMBER]).await;
+        fixture.worker.learn_lid("101", "15550000001");
+        let view = fixture.client.labels().view().await.unwrap();
+        let mut indexes: Vec<_> = view
+            .chats_for_label(LIST)
+            .map(ToString::to_string)
+            .collect();
+        indexes.sort();
+        assert_eq!(indexes, [LID_DEVICE, LID, PN_DEVICE, MEMBER]);
+
+        fixture.remove(MEMBER, LIST).await;
+        fixture.handle_list_change_completion().await;
+        assert_eq!(
+            fake.writes(),
+            [(ListChangeKind::RemoveChat, LIST.into(), indexes)],
+            "the write must preserve each SQLite association index exactly once"
+        );
+    }
+
+    async fn check_withdrawn_scope(kind: ListChangeKind, complete_first: bool) {
+        let fake = FakeWriter::held();
+        let before = with_members(match kind {
+            ListChangeKind::AddChat => &[],
+            ListChangeKind::RemoveChat => &[MEMBER],
+        });
+        let mut fixture = Fixture::with_catalog(&[&before], &fake, &[MEMBER]).await;
+        fixture
+            .worker
+            .change_chat_list(kind, MEMBER.into(), LIST.into(), SATURDAY.name.into())
+            .await;
+        fixture
+            .turns_until("the original request is in flight", |_| {
+                !fake.writes().is_empty()
+            })
+            .await;
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        told(&fixture.events);
+        fake.scope_withdrawal.notify();
+        let replacement_scope = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+        fixture.worker.custom_lists.withdrawal = Some(replacement_scope.subscribe());
+        let after = with_members(match kind {
+            ListChangeKind::AddChat => &[MEMBER],
+            ListChangeKind::RemoveChat => &[],
+        });
+        fixture.commit_catalog(2, &[&after]).await;
+        if complete_first {
+            fake.release();
+            fixture.handle_list_change_completion().await;
+        } else {
+            assert!(fixture.worker.refresh_custom_lists().await);
+        }
+        assert!(matches!(fixture.worker.status, LinkStatus::Connected));
+        let observed = told(&fixture.events);
+        assert!(
+            additions(&observed).is_empty() && removals(&observed).is_empty(),
+            "stale {kind:?} was confirmed before Disconnected: {observed:?}"
+        );
+        let catalog = last_catalog(&observed).expect("the read-only catalog still updates");
+        assert_eq!(catalog[0].1, after.members);
+        if !complete_first {
+            fake.release();
+            fixture.handle_list_change_completion().await;
+            let observed = told(&fixture.events);
+            assert!(additions(&observed).is_empty() && removals(&observed).is_empty());
+        }
+        fixture.worker.set_status(LinkStatus::Disconnected {
+            reason: "synthetic".into(),
+        });
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        assert_eq!(fake.writes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_add_on_completion() {
+        check_withdrawn_scope(ListChangeKind::AddChat, true).await;
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_removal_on_completion() {
+        check_withdrawn_scope(ListChangeKind::RemoveChat, true).await;
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_add_on_catalog_refresh() {
+        check_withdrawn_scope(ListChangeKind::AddChat, false).await;
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_removal_on_catalog_refresh() {
+        check_withdrawn_scope(ListChangeKind::RemoveChat, false).await;
     }
 
     #[tokio::test]

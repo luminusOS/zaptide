@@ -193,15 +193,18 @@ editable custom destination in that read. After resolving chat aliases, the
 worker checks for the chat in that account's archive before sending. Missing
 rows and archive read errors reject the request without sending. Adding a
 chat the list already holds, or removing one it does not hold, sends nothing.
-The list can store one chat under several IDs, such as a LID and a PN, and
-each ID is a separate association. A removal therefore names every stored
-ID that resolves to the chat, not the ID the sidebar happens to use.
+The list can store one chat under several IDs, including PN, LID and device
+forms. A removal names every matching stored association, deduplicating only
+identical SDK patch indexes. It does not rewrite those IDs to the canonical
+ID used for comparison and display.
 
 Pending requests are separate from committed membership and carry their
 kind. Learning an alias republishes the catalogue when it changes a member or
 pending chat's canonical ID. While a request is pending, the same canonical
 pair accepts no second request of either kind. The SDK reply alone never
-confirms a request: a `Synced` reread must show the change in the same list.
+confirms a request: a `Synced` read through the request's original SDK guard
+must show the change in the same list. An account-verified read can still
+publish the catalogue without that guard, but cannot settle the request.
 An addition is confirmed by the chat's presence, a removal by its absence. A
 removal can therefore be confirmed by another device that removed the chat
 first; the notice says what the list now shows, not who changed it. Absence
@@ -218,9 +221,12 @@ sent.
 ZapTide pins `whatsapp-rust` at `1aa9c8addc4874349795dcc233d12f4a61338c24`
 for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
 The worker captures the guard before reading the destination view and
-hands the validated request back to the task that owns that guard. No guard
-means no write. The SDK binds the write and its conflict recovery to the
-captured connection. Only `InvalidRequest`, produced before dispatch by
+hands the validated request back to the task that owns that guard. The
+task keeps the guard for settlement reads even after the write returns.
+No guard means no write. No guarded read means no confirmation, even if
+the worker has not yet received `Disconnected`. The SDK binds the write
+and its conflict recovery to the captured connection. Only
+`InvalidRequest`, produced before dispatch by
 the pinned guarded write paths, is treated as a rejection. Other outcomes
 trigger a local reread without resending. A stale result or an IQ timeout
 can follow a send on the captured connection; `Internal` does not prove
@@ -229,7 +235,8 @@ submitted again within the same pending lifecycle. If the link status
 changes, its pending UI is discarded and the next connection refreshes
 the catalogue. This does not deduplicate across reconnects or restarts.
 Neither a synced SDK reply nor a connection guard alone proves server
-acceptance or fresh membership.
+acceptance or fresh membership. The SDK checks the guard around the local
+read; it does not make that read and the worker's event emission atomic.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
