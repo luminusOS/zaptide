@@ -205,9 +205,17 @@ status changes discard pending pairs and their names.
 The worker checks the session generation and request ID before applying
 each completion. These checks do not undo a patch already sent.
 
-The SDK does not bind the write to the connection that validated it.
-A reconnect can start the write on the new connection of the same client.
-This limitation is tracked in [whatsapp-rust#2167](https://github.com/oxidezap/whatsapp-rust/issues/2167).
+ZapTide pins `whatsapp-rust` at `1aa9c8addc4874349795dcc233d12f4a61338c24`
+for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
+The worker captures the guard before reading the destination view and
+hands the validated request back to the task that owns that guard. No guard
+means no write. The SDK binds the write and its conflict recovery to the
+captured connection. A stale result can still follow a send on that
+connection. Both a stale result and `SyncPending` trigger a local reread
+without resending. A pending request can settle on a later persisted
+reread; if the link status changes, its pending UI is discarded and the
+next connection refreshes the catalogue. Neither a synced SDK reply nor
+a connection guard alone proves server acceptance or fresh membership.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,

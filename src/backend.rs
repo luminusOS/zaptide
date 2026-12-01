@@ -401,7 +401,7 @@ pub enum Done {
     /// Internal result of sending one chat to one list.
     ListAdditionFinished {
         request: u64,
-        accepted: bool,
+        reconcile: bool,
     },
     /// Internal account about-text result.
     MeInfo {

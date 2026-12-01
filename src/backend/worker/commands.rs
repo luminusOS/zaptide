@@ -644,9 +644,9 @@ impl Worker {
             } => self.add_chat_to_list(chat, list, list_name).await,
             Command::ForgetPendingListAdditions => self.invalidate_list_additions(),
             Command::Completed(Completion {
-                done: Done::ListAdditionFinished { request, accepted },
+                done: Done::ListAdditionFinished { request, reconcile },
                 ..
-            }) => self.list_addition_finished(request, accepted).await,
+            }) => self.list_addition_finished(request, reconcile).await,
             Command::SetMuted(chat, until) => {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);
