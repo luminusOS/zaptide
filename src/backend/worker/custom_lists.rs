@@ -1273,6 +1273,31 @@ mod tests {
             }
             panic!("never reached: {what}");
         }
+
+        async fn handle_list_addition_completion(&mut self) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let command = self
+                        .inbox
+                        .recv()
+                        .await
+                        .expect("worker command inbox closed");
+                    let completed = matches!(
+                        &command,
+                        Command::Completed(Completion {
+                            done: Done::ListAdditionFinished { .. },
+                            ..
+                        })
+                    );
+                    self.worker.handle_command(command).await;
+                    if completed {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("the list addition did not complete");
+        }
     }
 
     async fn add_and_confirm(chat: &str) {
@@ -1383,11 +1408,13 @@ mod tests {
                 .await;
             told(&fixture.events);
             fake.release();
-            fixture.turns(3 * REREAD_TICKS).await;
+            fixture.handle_list_addition_completion().await;
 
             assert!(additions(&told(&fixture.events)).is_empty());
             assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+            let request = fixture.worker.custom_lists.last_request;
             fixture.add(NEW_CHAT, LIST).await;
+            assert_eq!(fixture.worker.custom_lists.last_request, request);
             assert_eq!(fake.calls().len(), 1);
 
             fixture
@@ -1419,10 +1446,11 @@ mod tests {
             .await;
         told(&fixture.events);
         fake.release();
-        fixture.turns(3 * REREAD_TICKS).await;
+        fixture.handle_list_addition_completion().await;
 
+        let request = fixture.worker.custom_lists.last_request;
         fixture.add(NEW_CHAT, LIST).await;
-        fixture.turns(3 * REREAD_TICKS).await;
+        assert_eq!(fixture.worker.custom_lists.last_request, request);
         assert_eq!(
             fake.calls().len(),
             1,
@@ -1464,14 +1492,20 @@ mod tests {
         let fake = FakeAdder::held();
         let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
         fixture.add(NEW_CHAT, LIST).await;
+        let request = fixture.worker.custom_lists.last_request;
         fixture.add(NEW_CHAT, LIST).await;
-        fixture.turns(3).await;
+        fixture
+            .turns_until("the first request is sent", |_| !fake.calls().is_empty())
+            .await;
         assert_eq!(fake.calls().len(), 1);
         assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        assert_eq!(fixture.worker.custom_lists.last_request, request);
 
         fake.release();
-        fixture.turns(3 * REREAD_TICKS).await;
+        fixture.handle_list_addition_completion().await;
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
         fixture.add(NEW_CHAT, LIST).await;
+        assert_eq!(fixture.worker.custom_lists.last_request, request);
         assert_eq!(
             fake.calls().len(),
             1,
@@ -1628,7 +1662,7 @@ mod tests {
         };
         let mut fixture = Fixture::with_catalog(&[&SATURDAY, &other], &fake, &[NEW_CHAT]).await;
         fixture.add(NEW_CHAT, LIST).await;
-        fixture.turns(2).await;
+        fixture.handle_list_addition_completion().await;
         told(&fixture.events);
 
         fixture
