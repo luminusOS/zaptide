@@ -645,6 +645,19 @@ impl Worker {
                 self.change_chat_list(crate::model::ListChangeKind::AddChat, chat, list, list_name)
                     .await
             }
+            Command::RemoveChatFromList {
+                chat,
+                list,
+                list_name,
+            } => {
+                self.change_chat_list(
+                    crate::model::ListChangeKind::RemoveChat,
+                    chat,
+                    list,
+                    list_name,
+                )
+                .await
+            }
             Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {
                 done: Done::ListChangeFinished { request, reconcile },

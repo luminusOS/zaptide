@@ -2,7 +2,7 @@ use super::*;
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
 use tokio::sync::oneshot;
 use whatsapp_rust::wacore::types::labels::ChatLabelsView;
-use whatsapp_rust::{AppStateError, LabelWriteOutcome};
+use whatsapp_rust::{AppStateError, ChatLabelChange, LabelWriteOutcome};
 
 #[derive(Default)]
 pub(super) struct CustomLists {
@@ -16,7 +16,15 @@ pub(super) struct CustomLists {
 
 /// One change of a list's chats, as the SDK sends it.
 pub(super) enum ListWrite {
-    AddChat { list: String, jid: Jid },
+    AddChat {
+        list: String,
+        jid: Jid,
+    },
+    /// Every stored ID of the chat: each one is its own association.
+    RemoveChat {
+        list: String,
+        jids: Vec<Jid>,
+    },
 }
 
 /// Sends one list write through the SDK. Tests replace it.
@@ -48,6 +56,19 @@ impl ListWrite {
     async fn send(self, guard: &whatsapp_rust::GuardedLabels<'_>) -> LabelWriteResult {
         match self {
             Self::AddChat { list, jid } => guard.add_chat_label(&list, &jid).await,
+            Self::RemoveChat { list, jids } => match jids.as_slice() {
+                [jid] => guard.remove_chat_label(&list, jid).await,
+                _ => {
+                    let changes: Vec<_> = jids
+                        .iter()
+                        .map(|chat_jid| ChatLabelChange::Remove {
+                            label_id: &list,
+                            chat_jid,
+                        })
+                        .collect();
+                    guard.apply_chat_labels(&changes).await
+                }
+            },
         }
     }
 }
@@ -253,10 +274,13 @@ impl Worker {
                 ListChangeOutcome::Unavailable,
             );
         };
-        let is_member = destination
+        let members: Vec<String> = destination
             .chats
             .iter()
-            .any(|member| self.canonical_str(member) == chat);
+            .filter(|member| self.canonical_str(member) == chat)
+            .cloned()
+            .collect();
+        let is_member = !members.is_empty();
         let is_pending = self
             .custom_lists
             .pending
@@ -264,6 +288,7 @@ impl Worker {
             .any(|pending| pending.list == list && self.canonical_str(&pending.chat) == chat);
         let wanted = match kind {
             ListChangeKind::AddChat => !is_member,
+            ListChangeKind::RemoveChat => is_member,
         };
         if !wanted || is_pending {
             return;
@@ -273,6 +298,27 @@ impl Worker {
                 list: list.clone(),
                 jid,
             },
+            ListChangeKind::RemoveChat => {
+                let mut jids = Vec::with_capacity(members.len());
+                for member in &members {
+                    match Self::jid_of(member) {
+                        Some(member) => jids.push(member),
+                        None => {
+                            return self.list_change_ended(
+                                kind,
+                                chat,
+                                list,
+                                list_name,
+                                ListChangeOutcome::Unavailable,
+                            );
+                        }
+                    }
+                }
+                ListWrite::RemoveChat {
+                    list: list.clone(),
+                    jids,
+                }
+            }
         };
         self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
         let request = self.custom_lists.last_request;
@@ -361,7 +407,10 @@ impl Worker {
                     });
                     match pending.kind {
                         ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
-                        ListChangeKind::AddChat => None,
+                        ListChangeKind::RemoveChat if !present => {
+                            Some(ListChangeOutcome::Confirmed)
+                        }
+                        ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
                     }
                 }
             };
@@ -455,18 +504,27 @@ impl Worker {
                             list.chats.iter().map(|id| self.canonical_str(id)).collect(),
                         ),
                         editable: list.editable,
-                        pending: Arc::new(
-                            self.custom_lists
-                                .pending
-                                .iter()
-                                .filter(|pending| pending.list == list.id)
-                                .map(|pending| self.canonical_str(&pending.chat))
-                                .collect(),
-                        ),
+                        pending: self.pending_chats(&list.id, ListChangeKind::AddChat),
+                        pending_removal: self.pending_chats(&list.id, ListChangeKind::RemoveChat),
                     })
                     .collect()
             },
         )));
+    }
+
+    fn pending_chats(
+        &self,
+        list: &str,
+        kind: ListChangeKind,
+    ) -> Arc<std::collections::HashSet<String>> {
+        Arc::new(
+            self.custom_lists
+                .pending
+                .iter()
+                .filter(|pending| pending.list == list && pending.kind == kind)
+                .map(|pending| self.canonical_str(&pending.chat))
+                .collect(),
+        )
     }
 
     pub(super) fn clear_custom_lists(&mut self) {
@@ -1168,9 +1226,13 @@ mod tests {
         list_recovery(version, records)
     }
 
+    /// Kind, list and the sorted IDs one write names.
+    type RecordedWrite = (ListChangeKind, String, Vec<String>);
+
     #[derive(Clone)]
     struct FakeWriter {
         calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+        writes: Arc<std::sync::Mutex<Vec<RecordedWrite>>>,
         result: Arc<std::sync::Mutex<fn() -> LabelWriteResult>>,
         gate: Option<Arc<tokio::sync::Notify>>,
     }
@@ -1179,6 +1241,7 @@ mod tests {
         fn accepting() -> Self {
             Self {
                 calls: Default::default(),
+                writes: Default::default(),
                 result: Arc::new(std::sync::Mutex::new(|| Ok(LabelWriteOutcome::Synced))),
                 gate: None,
             }
@@ -1207,13 +1270,31 @@ mod tests {
             self.calls.lock().unwrap().clone()
         }
 
+        /// Every write in order, with the IDs it names, sorted.
+        fn writes(&self) -> Vec<RecordedWrite> {
+            self.writes.lock().unwrap().clone()
+        }
+
         fn sender(&self) -> ListWriter {
             let fake = self.clone();
             Arc::new(move |_client, write| {
                 let fake = fake.clone();
                 Box::pin(async move {
-                    let ListWrite::AddChat { list, jid } = write;
-                    fake.calls.lock().unwrap().push((list, jid.to_string()));
+                    let (kind, list, mut jids) = match write {
+                        ListWrite::AddChat { list, jid } => {
+                            (ListChangeKind::AddChat, list, vec![jid.to_string()])
+                        }
+                        ListWrite::RemoveChat { list, jids } => (
+                            ListChangeKind::RemoveChat,
+                            list,
+                            jids.iter().map(Jid::to_string).collect(),
+                        ),
+                    };
+                    jids.sort();
+                    for jid in &jids {
+                        fake.calls.lock().unwrap().push((list.clone(), jid.clone()));
+                    }
+                    fake.writes.lock().unwrap().push((kind, list, jids));
                     if let Some(gate) = &fake.gate {
                         gate.notified().await;
                     }
@@ -1230,14 +1311,16 @@ mod tests {
         )))
     }
 
-    /// Id, members, pending chats and whether the list is editable.
-    type ListSummary = (String, Vec<String>, Vec<String>, bool);
+    /// Id, members, chats being added, chats being removed and whether the
+    /// list is editable.
+    type ListSummary = (String, Vec<String>, Vec<String>, Vec<String>, bool);
 
     /// What the worker told the window, in order.
     #[derive(Debug, PartialEq)]
     enum Told {
         Catalog(Option<Vec<ListSummary>>),
         Addition(String, String, Option<String>, ListChangeOutcome),
+        Removal(String, String, Option<String>, ListChangeOutcome),
     }
 
     fn told(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Told> {
@@ -1252,7 +1335,10 @@ mod tests {
                             members.sort();
                             let mut pending: Vec<_> = list.pending.iter().cloned().collect();
                             pending.sort();
-                            (list.id, members, pending, list.editable)
+                            let mut removing: Vec<_> =
+                                list.pending_removal.iter().cloned().collect();
+                            removing.sort();
+                            (list.id, members, pending, removing, list.editable)
                         })
                         .collect()
                 }))),
@@ -1263,6 +1349,13 @@ mod tests {
                     list_name,
                     outcome,
                 } => Some(Told::Addition(chat, list, list_name, outcome)),
+                Event::CustomListChange {
+                    kind: ListChangeKind::RemoveChat,
+                    chat,
+                    list,
+                    list_name,
+                    outcome,
+                } => Some(Told::Removal(chat, list, list_name, outcome)),
                 _ => None,
             })
             .collect()
@@ -1272,7 +1365,16 @@ mod tests {
         told.iter()
             .filter_map(|event| match event {
                 Told::Addition(chat, list, _, outcome) => Some((&**chat, &**list, *outcome)),
-                Told::Catalog(_) => None,
+                Told::Catalog(_) | Told::Removal(..) => None,
+            })
+            .collect()
+    }
+
+    fn removals(told: &[Told]) -> Vec<(&str, &str, ListChangeOutcome)> {
+        told.iter()
+            .filter_map(|event| match event {
+                Told::Removal(chat, list, _, outcome) => Some((&**chat, &**list, *outcome)),
+                Told::Catalog(_) | Told::Addition(..) => None,
             })
             .collect()
     }
@@ -1330,6 +1432,29 @@ mod tests {
             self.add_from_menu(chat, list, &name).await;
         }
 
+        async fn remove(&mut self, chat: &str, list: &str) {
+            let name = self
+                .worker
+                .custom_lists
+                .stored
+                .iter()
+                .flatten()
+                .find(|stored| stored.id == list)
+                .and_then(|stored| stored.name.clone())
+                .unwrap_or_default();
+            self.remove_from_menu(chat, list, &name).await;
+        }
+
+        async fn remove_from_menu(&mut self, chat: &str, list: &str, name: &str) {
+            self.worker
+                .handle_command(Command::RemoveChatFromList {
+                    chat: chat.into(),
+                    list: list.into(),
+                    list_name: name.into(),
+                })
+                .await;
+        }
+
         async fn add_from_menu(&mut self, chat: &str, list: &str, name: &str) {
             self.worker
                 .handle_command(Command::AddChatToList {
@@ -1374,7 +1499,7 @@ mod tests {
                 }
             })
             .await
-            .expect("the list addition did not complete");
+            .expect("the list change did not complete");
         }
     }
 
@@ -1395,7 +1520,13 @@ mod tests {
         let catalog = last_catalog(&sent).expect("the pending request reaches the window");
         assert_eq!(
             catalog,
-            &[(LIST.into(), vec![MEMBER.into()], vec![chat.into()], true)],
+            &[(
+                LIST.into(),
+                vec![MEMBER.into()],
+                vec![chat.into()],
+                vec![],
+                true
+            )],
             "pending is shown apart from the members"
         );
 
@@ -1434,7 +1565,7 @@ mod tests {
         let catalog = last_catalog(&confirmed).unwrap();
         let mut members = vec![MEMBER.to_owned(), chat.to_owned()];
         members.sort();
-        assert_eq!(catalog, &[(LIST.into(), members, vec![], true)]);
+        assert_eq!(catalog, &[(LIST.into(), members, vec![], vec![], true)]);
         assert!(matches!(confirmed.last(), Some(Told::Addition(..))));
         assert_eq!(fake.calls().len(), 1);
     }
@@ -1616,6 +1747,7 @@ mod tests {
                 LIST.into(),
                 vec![MEMBER.into()],
                 vec![NEW_CHAT.into()],
+                vec![],
                 true
             )]
         );
@@ -1720,7 +1852,7 @@ mod tests {
         );
         assert_eq!(
             last_catalog(&rejected).unwrap(),
-            &[(LIST.into(), vec![MEMBER.into()], vec![], true)]
+            &[(LIST.into(), vec![MEMBER.into()], vec![], vec![], true)]
         );
 
         fixture.add(NEW_CHAT, LIST).await;
@@ -1801,7 +1933,9 @@ mod tests {
                 "a result of the old session reached the window after {change}: {after:?}"
             );
             assert!(
-                last_catalog(&after).is_none_or(|lists| lists.iter().all(|list| list.2.is_empty())),
+                last_catalog(&after).is_none_or(|lists| lists
+                    .iter()
+                    .all(|list| list.2.is_empty() && list.3.is_empty())),
                 "a pending state outlived its session after {change}: {after:?}"
             );
         }
@@ -1966,6 +2100,634 @@ mod tests {
         assert_eq!(
             additions(&told(&fixture.events)),
             [(NEW_CHAT, LIST, ListChangeOutcome::Unavailable)]
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    // Removing a chat from a list. A removal is confirmed by the chat's
+    // absence from the committed projection and nothing else.
+
+    fn with_members<'a>(members: &'a [&'a str]) -> ListSpec<'a> {
+        ListSpec {
+            members,
+            ..SATURDAY
+        }
+    }
+
+    async fn remove_and_confirm(chat: &str) {
+        let fake = FakeWriter::accepting();
+        let stored = [MEMBER, chat];
+        let before = with_members(&stored);
+        let mut fixture = Fixture::with_catalog(&[&before], &fake, &[chat]).await;
+
+        fixture.remove(chat, LIST).await;
+        fixture
+            .turns_until("the request is sent", |_| !fake.calls().is_empty())
+            .await;
+        assert_eq!(
+            fake.writes(),
+            [(
+                ListChangeKind::RemoveChat,
+                LIST.to_owned(),
+                vec![chat.to_owned()]
+            )],
+            "the chat was not removed from the list"
+        );
+        let mut members = vec![MEMBER.to_owned(), chat.to_owned()];
+        members.sort();
+        let sent = told(&fixture.events);
+        assert_eq!(
+            last_catalog(&sent).expect("the pending removal reaches the window"),
+            &[(
+                LIST.into(),
+                members.clone(),
+                vec![],
+                vec![chat.into()],
+                true
+            )],
+            "a pending removal is shown apart from the members and the additions"
+        );
+
+        fixture.turns(3 * REREAD_TICKS).await;
+        let waiting = told(&fixture.events);
+        assert!(
+            removals(&waiting).is_empty(),
+            "the SDK accepting the request was shown as done: {waiting:?}"
+        );
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        assert_eq!(fake.calls().len(), 1, "a tick sent the request again");
+
+        fixture.commit_catalog(2, &[&SATURDAY]).await;
+        assert!(
+            told(&fixture.events).is_empty(),
+            "a commit alone gives the worker no signal"
+        );
+        fixture
+            .turns_until("the tick confirms the commit", |f| {
+                f.worker.custom_lists.pending.is_empty()
+            })
+            .await;
+        let confirmed = told(&fixture.events);
+        assert_eq!(
+            removals(&confirmed),
+            [(chat, LIST, ListChangeOutcome::Confirmed)]
+        );
+        assert!(additions(&confirmed).is_empty());
+        assert_eq!(
+            last_catalog(&confirmed).unwrap(),
+            &[(LIST.into(), vec![MEMBER.into()], vec![], vec![], true)]
+        );
+        assert!(matches!(confirmed.last(), Some(Told::Removal(..))));
+        assert_eq!(fake.calls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_individual_chat_is_removed_and_confirmed_only_by_the_committed_projection() {
+        remove_and_confirm(NEW_CHAT).await;
+    }
+
+    #[tokio::test]
+    async fn a_group_is_removed_and_confirmed_only_by_the_committed_projection() {
+        remove_and_confirm(NEW_GROUP).await;
+    }
+
+    #[tokio::test]
+    async fn a_verified_catalog_does_not_start_a_removal_without_a_live_guard() {
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture =
+            Fixture::with_catalog(&[&both], &FakeWriter::accepting(), &[NEW_CHAT]).await;
+        fixture.worker.custom_lists.writer = None;
+        assert!(fixture.worker.refresh_custom_lists().await);
+        told(&fixture.events);
+
+        fixture.remove(NEW_CHAT, LIST).await;
+
+        assert!(
+            fixture.worker.custom_lists.pending.is_empty(),
+            "unguarded write entered the pending queue"
+        );
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(NEW_CHAT, LIST, ListChangeOutcome::Unavailable)]
+        );
+    }
+
+    #[tokio::test]
+    async fn ambiguous_guarded_removals_wait_for_persisted_absence_without_resending() {
+        let outcomes: [fn() -> LabelWriteResult; 4] = [
+            || Err(AppStateError::StaleConnection),
+            || Err(AppStateError::NotConnected),
+            || Ok(LabelWriteOutcome::SyncPending),
+            iq_timeout_after_send,
+        ];
+        for outcome in outcomes {
+            let fake = FakeWriter::held();
+            *fake.result.lock().unwrap() = outcome;
+            let both = with_members(&[MEMBER, NEW_CHAT]);
+            let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+            fixture.remove(NEW_CHAT, LIST).await;
+            fixture
+                .turns_until("the request is in flight", |_| !fake.calls().is_empty())
+                .await;
+            told(&fixture.events);
+            fake.release();
+            fixture.handle_list_change_completion().await;
+
+            assert!(removals(&told(&fixture.events)).is_empty());
+            assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+            let request = fixture.worker.custom_lists.last_request;
+            fixture.remove(NEW_CHAT, LIST).await;
+            assert_eq!(fixture.worker.custom_lists.last_request, request);
+            assert_eq!(fake.calls().len(), 1, "an unconfirmed removal was resent");
+
+            fixture.commit_catalog(2, &[&SATURDAY]).await;
+            fixture.turns(2 * REREAD_TICKS).await;
+            assert_eq!(
+                removals(&told(&fixture.events)),
+                [(NEW_CHAT, LIST, ListChangeOutcome::Confirmed)]
+            );
+            assert_eq!(fake.calls().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removal_rejection_is_reported_and_the_pair_can_be_tried_again() {
+        let fake = FakeWriter::rejecting();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the rejection arrives", |f| {
+                f.worker.custom_lists.pending.is_empty()
+            })
+            .await;
+        let rejected = told(&fixture.events);
+        assert_eq!(
+            removals(&rejected),
+            [(NEW_CHAT, LIST, ListChangeOutcome::Rejected)]
+        );
+        let mut members = vec![MEMBER.to_owned(), NEW_CHAT.to_owned()];
+        members.sort();
+        assert_eq!(
+            last_catalog(&rejected).unwrap(),
+            &[(LIST.into(), members, vec![], vec![], true)]
+        );
+
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the second request is sent", |_| fake.calls().len() == 2)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_chat_outside_the_list_is_never_removed() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture.turns(REREAD_TICKS).await;
+        assert!(fake.calls().is_empty());
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        assert!(removals(&told(&fixture.events)).is_empty());
+    }
+
+    #[tokio::test]
+    async fn opposite_requests_for_one_pair_are_not_sent_while_one_is_pending() {
+        let fake = FakeWriter::held();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        let request = fixture.worker.custom_lists.last_request;
+        fixture.add(NEW_CHAT, LIST).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the removal is sent", |_| !fake.calls().is_empty())
+            .await;
+        assert_eq!(
+            fake.writes(),
+            [(
+                ListChangeKind::RemoveChat,
+                LIST.to_owned(),
+                vec![NEW_CHAT.to_owned()]
+            )]
+        );
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        assert_eq!(fixture.worker.custom_lists.last_request, request);
+        fake.release();
+
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        fixture.add(NEW_CHAT, LIST).await;
+        let request = fixture.worker.custom_lists.last_request;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the addition is sent", |_| !fake.calls().is_empty())
+            .await;
+        assert_eq!(fake.calls().len(), 1);
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+        assert_eq!(fixture.worker.custom_lists.last_request, request);
+        fake.release();
+    }
+
+    #[tokio::test]
+    async fn deleting_the_list_during_a_removal_reports_its_original_name_once() {
+        let fake = FakeWriter::held();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the request is in flight", |_| !fake.calls().is_empty())
+            .await;
+        told(&fixture.events);
+
+        fixture
+            .commit_catalog(
+                2,
+                &[&ListSpec {
+                    name: "Renamed",
+                    ..both
+                }],
+            )
+            .await;
+        assert!(fixture.worker.refresh_custom_lists().await);
+        let after_rename = told(&fixture.events);
+        assert!(removals(&after_rename).is_empty());
+        assert_eq!(last_catalog(&after_rename).unwrap()[0].3, [NEW_CHAT]);
+
+        fixture.commit_catalog(3, &[]).await;
+        assert!(fixture.worker.refresh_custom_lists().await);
+        assert_eq!(
+            told(&fixture.events),
+            [
+                Told::Catalog(Some(vec![])),
+                Told::Removal(
+                    NEW_CHAT.into(),
+                    LIST.into(),
+                    Some(SATURDAY.name.into()),
+                    ListChangeOutcome::Unavailable,
+                ),
+            ],
+        );
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        fake.release();
+        fixture.turns(3 * REREAD_TICKS).await;
+        assert!(removals(&told(&fixture.events)).is_empty());
+        assert_eq!(fake.calls(), [(LIST.into(), NEW_CHAT.into())]);
+    }
+
+    #[tokio::test]
+    async fn a_chat_leaving_another_list_does_not_confirm_a_removal() {
+        let fake = FakeWriter::accepting();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let other = ListSpec {
+            id: OTHER_LIST,
+            name: "Sunday",
+            members: &[NEW_CHAT],
+            ..SATURDAY
+        };
+        let mut fixture = Fixture::with_catalog(&[&both, &other], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture.handle_list_change_completion().await;
+        told(&fixture.events);
+
+        fixture
+            .commit_catalog(
+                2,
+                &[
+                    &both,
+                    &ListSpec {
+                        members: &[],
+                        ..other
+                    },
+                ],
+            )
+            .await;
+        fixture.turns(3 * REREAD_TICKS).await;
+        let after = told(&fixture.events);
+        assert!(removals(&after).is_empty(), "{after:?}");
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_removal_names_every_id_the_list_stores_for_the_chat() {
+        let fake = FakeWriter::accepting();
+        let stored = with_members(&["101@lid", MEMBER]);
+        let mut fixture = Fixture::with_catalog(&[&stored], &fake, &[MEMBER]).await;
+        fixture.worker.learn_lid("101", "15550000001");
+
+        fixture.remove(MEMBER, LIST).await;
+        fixture
+            .turns_until("the removal is sent", |_| !fake.writes().is_empty())
+            .await;
+        assert_eq!(
+            fake.writes(),
+            [(
+                ListChangeKind::RemoveChat,
+                LIST.to_owned(),
+                vec!["101@lid".to_owned(), MEMBER.to_owned()]
+            )]
+        );
+
+        fixture
+            .commit_catalog(2, &[&with_members(&["101@lid"])])
+            .await;
+        fixture.turns(2 * REREAD_TICKS).await;
+        let partial = told(&fixture.events);
+        assert!(
+            removals(&partial).is_empty(),
+            "one stored ID leaving confirmed the removal: {partial:?}"
+        );
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+
+        fixture.commit_catalog(3, &[&with_members(&[])]).await;
+        fixture.turns(2 * REREAD_TICKS).await;
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(MEMBER, LIST, ListChangeOutcome::Confirmed)]
+        );
+        assert_eq!(fake.writes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_removal_by_phone_number_uses_the_lid_the_list_stores() {
+        let fake = FakeWriter::accepting();
+        let stored = with_members(&["101@lid"]);
+        let mut fixture = Fixture::with_catalog(&[&stored], &fake, &[MEMBER]).await;
+        fixture.worker.learn_lid("101", "15550000001");
+
+        fixture.remove(MEMBER, LIST).await;
+        fixture
+            .turns_until("the removal is sent", |_| !fake.writes().is_empty())
+            .await;
+        assert_eq!(
+            fake.writes(),
+            [(
+                ListChangeKind::RemoveChat,
+                LIST.to_owned(),
+                vec!["101@lid".to_owned()]
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn learning_a_pending_removals_alias_republishes_it_without_resending() {
+        const ALIAS: &str = "12345@lid";
+        let fake = FakeWriter::held();
+        let stored = with_members(&[ALIAS]);
+        let mut fixture = Fixture::with_catalog(&[&stored], &fake, &[ALIAS]).await;
+        fixture.remove(ALIAS, LIST).await;
+        fixture
+            .turns_until("the LID request is sent", |_| !fake.calls().is_empty())
+            .await;
+        assert_eq!(last_catalog(&told(&fixture.events)).unwrap()[0].3, [ALIAS]);
+
+        fixture.worker.learn_lid("12345", "15550000002");
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture.turns(REREAD_TICKS).await;
+        let events = told(&fixture.events);
+        assert_eq!(fake.calls(), [(LIST.into(), ALIAS.into())]);
+        assert!(removals(&events).is_empty());
+        assert_eq!(
+            last_catalog(&events).expect("alias learning must republish pending lists"),
+            &[(
+                LIST.into(),
+                vec![NEW_CHAT.into()],
+                vec![],
+                vec![NEW_CHAT.into()],
+                true
+            )]
+        );
+        fake.release();
+    }
+
+    #[tokio::test]
+    async fn removing_a_chat_from_a_destination_deleted_before_activation_keeps_its_name() {
+        let fake = FakeWriter::accepting();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+
+        fixture.worker.emit_custom_lists();
+        let Some(Event::CustomLists(Some(shown))) = fixture.events.try_recv().ok() else {
+            panic!("expected the catalogue shown in the menu");
+        };
+        let shown = &shown[0];
+        assert!(shown.members.contains(NEW_CHAT));
+
+        fixture.commit_catalog(2, &[]).await;
+        fixture
+            .remove_from_menu(NEW_CHAT, &shown.id, shown.name.as_deref().unwrap())
+            .await;
+        fixture.turns(REREAD_TICKS).await;
+        assert!(fake.calls().is_empty());
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        assert_eq!(
+            told(&fixture.events),
+            [
+                Told::Catalog(Some(vec![])),
+                Told::Removal(
+                    NEW_CHAT.into(),
+                    shown.id.clone(),
+                    shown.name.clone(),
+                    ListChangeOutcome::Unavailable,
+                ),
+            ],
+            "stale menu activation must keep the displayed destination name"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removal_result_from_before_a_disconnect_logout_or_account_switch_is_discarded() {
+        for (change, timeout) in [
+            ("disconnect", false),
+            ("logout", false),
+            ("switch", false),
+            ("switch", true),
+        ] {
+            let fake = FakeWriter::held();
+            if timeout {
+                *fake.result.lock().unwrap() = iq_timeout_after_send;
+            }
+            let both = with_members(&[MEMBER, NEW_CHAT]);
+            let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+            fixture.remove(NEW_CHAT, LIST).await;
+            fixture
+                .turns_until("the request is in flight", |_| !fake.calls().is_empty())
+                .await;
+            told(&fixture.events);
+
+            match change {
+                "disconnect" => fixture.worker.set_status(LinkStatus::Disconnected {
+                    reason: "synthetic".into(),
+                }),
+                "logout" => fixture.worker.on_logged_out().await,
+                _ => {
+                    fixture
+                        .worker
+                        .handle_command(Command::ForgetPendingListChanges)
+                        .await
+                }
+            }
+            assert!(fixture.worker.custom_lists.pending.is_empty());
+            fake.release();
+            fixture.turns(3 * REREAD_TICKS).await;
+            let after = told(&fixture.events);
+            assert!(
+                removals(&after).is_empty(),
+                "a result of the old session reached the window after {change}: {after:?}"
+            );
+            assert!(
+                last_catalog(&after).is_none_or(|lists| lists
+                    .iter()
+                    .all(|list| list.2.is_empty() && list.3.is_empty())),
+                "a pending state outlived its session after {change}: {after:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_answer_of_an_old_connection_never_settles_the_same_removal_on_the_new_one() {
+        let fake = FakeWriter::held();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[NEW_CHAT]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the first request is in flight", |_| {
+                fake.calls().len() == 1
+            })
+            .await;
+        fixture.worker.set_status(LinkStatus::Disconnected {
+            reason: "synthetic".into(),
+        });
+        fixture.worker.set_status(LinkStatus::Connected);
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the second request is in flight", |_| {
+                fake.calls().len() == 2
+            })
+            .await;
+        told(&fixture.events);
+
+        *fake.result.lock().unwrap() = || Err(AppStateError::StaleConnection);
+        fake.release();
+        fixture.turns(3 * REREAD_TICKS).await;
+        let after = told(&fixture.events);
+        assert!(removals(&after).is_empty(), "{after:?}");
+        assert_eq!(
+            fixture.worker.custom_lists.pending.len(),
+            1,
+            "the old connection's answer settled the new request"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chat_missing_from_the_archive_is_never_removed() {
+        let fake = FakeWriter::accepting();
+        let both = with_members(&[MEMBER, NEW_CHAT, NEW_GROUP]);
+        let mut fixture = Fixture::with_catalog(&[&both], &fake, &[]).await;
+        fixture.remove(NEW_CHAT, LIST).await;
+        fixture.remove(NEW_GROUP, LIST).await;
+        fixture.turns(2 * REREAD_TICKS).await;
+        assert!(
+            fake.calls().is_empty(),
+            "unarchived JID reached the mutator"
+        );
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [
+                (NEW_CHAT, LIST, ListChangeOutcome::Unavailable),
+                (NEW_GROUP, LIST, ListChangeOutcome::Unavailable)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_is_removed_without_a_connected_synced_editable_destination() {
+        let fake = FakeWriter::accepting();
+        let both = with_members(&[MEMBER, NEW_CHAT]);
+        let favourites = ListSpec {
+            id: "favourites",
+            name: "Favourites",
+            custom: false,
+            members: &[NEW_CHAT],
+            ..SATURDAY
+        };
+        let locked = ListSpec {
+            id: "locked",
+            name: "Locked",
+            immutable: true,
+            members: &[NEW_CHAT],
+            ..SATURDAY
+        };
+        let mut fixture =
+            Fixture::with_catalog(&[&both, &favourites, &locked], &fake, &[NEW_CHAT]).await;
+        for (chat, list) in [
+            (NEW_CHAT, "missing"),
+            (NEW_CHAT, "favourites"),
+            (NEW_CHAT, "locked"),
+            ("120363000000000002@newsletter", LIST),
+            ("status@broadcast", LIST),
+            ("not a jid", LIST),
+        ] {
+            fixture.remove(chat, list).await;
+            assert_eq!(
+                removals(&told(&fixture.events)),
+                [(chat, list, ListChangeOutcome::Unavailable)],
+                "{chat} in {list}"
+            );
+        }
+
+        fixture.rewrite_label_state("label_flags = label_flags & ~1");
+        fixture.remove(NEW_CHAT, LIST).await;
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(NEW_CHAT, LIST, ListChangeOutcome::Unavailable)],
+            "a partial projection was used as a source"
+        );
+        fixture.rewrite_label_state("label_flags = label_flags | 1");
+
+        fixture.worker.set_status(LinkStatus::Connecting);
+        fixture.remove(NEW_CHAT, LIST).await;
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(NEW_CHAT, LIST, ListChangeOutcome::Unavailable)],
+            "a session that is not connected was used"
+        );
+        assert!(fake.calls().is_empty());
+        assert!(fixture.worker.custom_lists.pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_accounts_store_and_an_unknown_catalog_are_never_a_removal_source() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::new(OTHER_ACCOUNT, Some(&[MEMBER])).await;
+        fixture
+            .worker
+            .archive
+            .ensure_chat(MEMBER, "Synthetic chat")
+            .unwrap();
+        fixture.worker.custom_lists.writer = Some(fake.sender());
+        fixture.connect().await;
+        told(&fixture.events);
+        fixture.start_bot_like_the_worker();
+        fixture.worker.set_status(LinkStatus::Connected);
+        fixture.remove_from_menu(MEMBER, LIST, "Saturday").await;
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(MEMBER, LIST, ListChangeOutcome::Unavailable)]
+        );
+
+        let mut fixture = Fixture::new(ARCHIVE_ACCOUNT, None).await;
+        fixture
+            .worker
+            .archive
+            .ensure_chat(MEMBER, "Synthetic chat")
+            .unwrap();
+        fixture.worker.custom_lists.writer = Some(fake.sender());
+        fixture.connect().await;
+        fixture.remove_from_menu(MEMBER, LIST, "Saturday").await;
+        assert_eq!(
+            removals(&told(&fixture.events)),
+            [(MEMBER, LIST, ListChangeOutcome::Unavailable)]
         );
         assert!(fake.calls().is_empty());
     }

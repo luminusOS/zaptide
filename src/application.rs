@@ -827,6 +827,12 @@ pub enum Input {
         list: String,
         list_name: String,
     },
+    /// The checked entry of that submenu: takes the chat out of that list.
+    RemoveChatFromList {
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    },
     /// Pins the selected message for this many seconds.
     PinSelected(u32),
     UnpinSelected,

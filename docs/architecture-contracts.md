@@ -187,23 +187,33 @@ device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
 
-Adding a chat requires a connected worker, a fresh `Synced` read bracketed
-by account checks, and an editable custom destination in that read. After
-resolving chat aliases, the worker checks for the chat in that account's
-archive before calling `add_chat_label`. Missing rows and archive read
-errors reject the request without sending.
+A list write is either adding a chat to a list or removing it. It requires
+a connected worker, a fresh `Synced` read bracketed by account checks, and an
+editable custom destination in that read. After resolving chat aliases, the
+worker checks for the chat in that account's archive before sending. Missing
+rows and archive read errors reject the request without sending. Adding a
+chat the list already holds, or removing one it does not hold, sends nothing.
+The list can store one chat under several IDs, such as a LID and a PN, and
+each ID is a separate association. A removal therefore names every stored
+ID that resolves to the chat, not the ID the sidebar happens to use.
 
-Pending pairs are separate from committed membership. Learning an alias
-republishes the catalogue when it changes a member or pending chat's
-canonical ID; the same canonical pair cannot be sent twice while pending.
-The SDK reply alone never confirms a request: a `Synced` reread must show
-the same chat in the same list. The account-scoped menu action carries its
+Pending requests are separate from committed membership and carry their
+kind. Learning an alias republishes the catalogue when it changes a member or
+pending chat's canonical ID. While a request is pending, the same canonical
+pair accepts no second request of either kind. The SDK reply alone never
+confirms a request: a `Synced` reread must show the change in the same list.
+An addition is confirmed by the chat's presence, a removal by its absence. A
+removal can therefore be confirmed by another device that removed the chat
+first; the notice says what the list now shows, not who changed it. Absence
+never starts or repeats a removal. The account-scoped menu action carries its
 displayed destination name for feedback, including rejections before a
 request becomes pending. The worker validates the destination ID, not the
-name, and keeps the name with any pending request. Account switches and link
-status changes discard pending pairs and their names.
-The worker checks the session generation and request ID before applying
-each completion. These checks do not undo a patch already sent.
+name, and keeps the name with any pending request. A list that disappears or
+stops being editable ends its pending requests as unavailable, with the name
+preserved. Account switches and link status changes discard pending requests
+and their names. The worker checks the session generation and request ID
+before applying each completion. These checks do not undo a patch already
+sent.
 
 ZapTide pins `whatsapp-rust` at `1aa9c8addc4874349795dcc233d12f4a61338c24`
 for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
@@ -211,7 +221,7 @@ The worker captures the guard before reading the destination view and
 hands the validated request back to the task that owns that guard. No guard
 means no write. The SDK binds the write and its conflict recovery to the
 captured connection. Only `InvalidRequest`, produced before dispatch by
-the pinned guarded add path, is treated as a rejection. Other outcomes
+the pinned guarded write paths, is treated as a rejection. Other outcomes
 trigger a local reread without resending. A stale result or an IQ timeout
 can follow a send on the captured connection; `Internal` does not prove
 that the write failed. An unresolved pair remains pending and cannot be
@@ -241,7 +251,9 @@ on the baseline still being absent. A store that stays `Uninitialized` or
 completes it. This is a known limitation, not a recovery path.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
-That is not the phone's order, which the SDK exposes as `order_index`.
+That is not the phone's order, which the SDK exposes as `order_index`. ZapTide
+does not write `order_index` and has no reordering. Creating, renaming and
+deleting lists are also not implemented.
 
 The catalogue and the selected list belong to one account. Clear both on
 logout. A selected list that disappears from the catalogue is dropped

@@ -684,6 +684,13 @@ pub enum Command {
         list: String,
         list_name: String,
     },
+    /// Removes one chat from one existing, editable custom list.
+    /// The displayed name is for feedback, not destination validation.
+    RemoveChatFromList {
+        chat: ChatId,
+        list: String,
+        list_name: String,
+    },
     /// Detaches pending UI feedback when this account leaves the screen.
     ForgetPendingListChanges,
     PairWithPhone(String),

@@ -8,6 +8,8 @@ pub(super) enum ListChoiceState {
     Available,
     Pending,
     Member,
+    /// A member whose removal was sent and is not committed yet.
+    Removing,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,7 +37,9 @@ pub(super) fn list_choices(lists: &[CustomChatList], chat: &str) -> Vec<ListChoi
         .map(|list| ListChoice {
             id: list.id.clone(),
             label: super::sidebar::list_display_name(list.name.as_deref()),
-            state: if list.members.contains(chat) {
+            state: if list.members.contains(chat) && list.pending_removal.contains(chat) {
+                ListChoiceState::Removing
+            } else if list.members.contains(chat) {
                 ListChoiceState::Member
             } else if list.pending.contains(chat) {
                 ListChoiceState::Pending
@@ -65,6 +69,15 @@ fn change_toast(
         }
         (ListChangeKind::AddChat, ListChangeOutcome::Unavailable) => {
             gettext("Could not add “{chat}”: “{list}” is unavailable")
+        }
+        (ListChangeKind::RemoveChat, ListChangeOutcome::Confirmed) => {
+            gettext("Removed “{chat}” from “{list}”")
+        }
+        (ListChangeKind::RemoveChat, ListChangeOutcome::Rejected) => {
+            gettext("Could not remove “{chat}” from “{list}”")
+        }
+        (ListChangeKind::RemoveChat, ListChangeOutcome::Unavailable) => {
+            gettext("Could not remove “{chat}”: “{list}” is unavailable")
         }
     };
     template
@@ -117,6 +130,17 @@ mod tests {
         members: &[&str],
         pending: &[&str],
     ) -> CustomChatList {
+        list_with_removals(id, name, editable, members, pending, &[])
+    }
+
+    fn list_with_removals(
+        id: &str,
+        name: Option<&str>,
+        editable: bool,
+        members: &[&str],
+        pending: &[&str],
+        removing: &[&str],
+    ) -> CustomChatList {
         CustomChatList {
             id: id.into(),
             name: name.map(str::to_owned),
@@ -129,6 +153,12 @@ mod tests {
             editable,
             pending: Arc::new(
                 pending
+                    .iter()
+                    .map(|id| (*id).to_owned())
+                    .collect::<HashSet<_>>(),
+            ),
+            pending_removal: Arc::new(
+                removing
                     .iter()
                     .map(|id| (*id).to_owned())
                     .collect::<HashSet<_>>(),
@@ -197,6 +227,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_removal_marks_only_the_member_it_names() {
+        let lists = [
+            list_with_removals("busy", Some("A"), true, &[CHAT], &[], &[CHAT]),
+            list_with_removals(
+                "other",
+                Some("B"),
+                true,
+                &[CHAT],
+                &[],
+                &["someone@s.whatsapp.net"],
+            ),
+        ];
+        let states: Vec<_> = list_choices(&lists, CHAT)
+            .into_iter()
+            .map(|choice| (choice.id, choice.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("busy".to_owned(), ListChoiceState::Removing),
+                ("other".to_owned(), ListChoiceState::Member),
+            ]
+        );
+    }
+
+    #[test]
     fn choices_follow_the_order_of_the_sidebar_and_name_unnamed_lists() {
         let lists = [
             list("b", Some("Sunday"), true, &[], &[]),
@@ -258,6 +314,25 @@ mod tests {
                 None
             ),
             "Added “Unknown chat” to “Unnamed list”"
+        );
+    }
+
+    #[test]
+    fn only_a_confirmed_request_is_reported_as_removed() {
+        let chat = Some("Synthetic Person");
+        let list = Some("Saturday");
+        let kind = ListChangeKind::RemoveChat;
+        assert_eq!(
+            change_toast(kind, ListChangeOutcome::Confirmed, chat, list),
+            "Removed “Synthetic Person” from “Saturday”"
+        );
+        assert_eq!(
+            change_toast(kind, ListChangeOutcome::Rejected, chat, list),
+            "Could not remove “Synthetic Person” from “Saturday”"
+        );
+        assert_eq!(
+            change_toast(kind, ListChangeOutcome::Unavailable, chat, list),
+            "Could not remove “Synthetic Person”: “Saturday” is unavailable"
         );
     }
 
