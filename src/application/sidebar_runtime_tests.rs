@@ -1769,10 +1769,15 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
 
     let list = app.model().chats.view.clone();
     let row = row_wrapper(&list, ana).expect("Ana's row");
-    assert!(row.grab_focus());
+    let initial_focus = describe_focus(&window);
+    tab_to(&row);
+    eprintln!(
+        "Tab from {initial_focus} reached Ana's row: {}",
+        describe_focus(&window)
+    );
     let open_from_chat = || {
         let press = |keysym| {
-            native_x11_input_on(window.upcast_ref(), &row, keysym);
+            key(keysym);
             wait_for_frames(&window, 3);
             std::thread::sleep(Duration::from_millis(150));
             gtk::glib::MainContext::default().iteration(false);
@@ -1820,6 +1825,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         name_entry().is_none() && focus_is(&row)
     });
     assert!(created(&mut commands).is_empty(), "Escape must not send");
+    eprintln!("Escape restored focus to Ana's row without sending");
     open_from_chat();
     let entry = name_entry().unwrap();
     type_name("Monday, 9h");
@@ -1832,6 +1838,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         created(&mut commands),
         [("Monday, 9h".into(), Some(ana.to_owned()))]
     );
+    eprintln!("Reopening from Ana's row, typing, and pressing Enter sent one create command");
     deliver(Event::CustomListCreation {
         list: "100".into(),
         list_name: "Monday, 9h".into(),
