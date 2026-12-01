@@ -143,6 +143,14 @@ pub(super) fn handle_backend_ready(
                 app.show_list_creation_outcome(&list_name, outcome, chat.as_deref(), added);
                 app.sync_list_manager(&sender);
             }
+            Event::CustomListRename {
+                list,
+                list_name,
+                name,
+                outcome,
+            } => {
+                app.show_list_rename_outcome(&list, &list_name, &name, outcome);
+            }
             Event::ChatIdentity { alias, canonical } => {
                 app.contacts.remove(&alias);
                 let active_alias = app.open_chat.active_chat.as_deref() == Some(&alias);

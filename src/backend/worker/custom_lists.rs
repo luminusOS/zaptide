@@ -89,6 +89,10 @@ pub(super) enum ListChangeTarget {
     Delete {
         confirmed_name: Option<String>,
     },
+    Rename {
+        expected_name: Option<String>,
+        name: String,
+    },
     /// A new list. The worker picks the colour once it has read the view.
     Create {
         name: String,
@@ -111,7 +115,14 @@ impl ListChangeTarget {
         match self {
             Self::Chat { kind, id } => Some((*kind, id)),
             Self::Created { id, .. } => Some((ListChangeKind::AddChat, id)),
-            Self::Delete { .. } | Self::Create { .. } => None,
+            Self::Delete { .. } | Self::Create { .. } | Self::Rename { .. } => None,
+        }
+    }
+
+    fn claimed_name(&self) -> Option<&str> {
+        match self {
+            Self::Create { name, .. } | Self::Rename { name, .. } => Some(name),
+            Self::Chat { .. } | Self::Delete { .. } | Self::Created { .. } => None,
         }
     }
 }
@@ -244,20 +255,22 @@ const REREAD_EVERY_TICKS: u32 = 6;
 
 #[derive(Clone, PartialEq, Eq)]
 struct StoredList {
-    id: String,
-    name: Option<String>,
+    definition: ChatLabel,
     chats: Vec<Jid>,
     editable: bool,
-    color: Option<i32>,
-    order_index: Option<i32>,
 }
 
 impl StoredList {
+    fn raw_name(&self) -> Option<&str> {
+        let name = self.definition.name.as_str();
+        (!name.is_empty()).then_some(name)
+    }
+
     fn projected(&self) -> ProjectedList<'_> {
         ProjectedList {
             editable: self.editable,
-            name: self.name.as_deref().unwrap_or(""),
-            color: self.color,
+            name: &self.definition.name,
+            color: self.definition.color,
             members: self.chats.iter().collect(),
         }
     }
@@ -560,7 +573,7 @@ impl Worker {
             .custom_lists
             .stored
             .as_ref()
-            .and_then(|lists| lists.iter().find(|stored| stored.id == list))
+            .and_then(|lists| lists.iter().find(|stored| stored.definition.id == list))
             .filter(|stored| stored.editable)
             .ok_or(unavailable)?;
         let pending = || {
@@ -570,7 +583,7 @@ impl Worker {
                 .filter(|pending| pending.list == list)
         };
         if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete { .. })) {
-            return if after_creation {
+            return if after_creation || matches!(target, ListChangeTarget::Rename { .. }) {
                 Err(unavailable)
             } else {
                 Ok(None)
@@ -580,10 +593,29 @@ impl Worker {
             ListChangeTarget::Chat { kind, id } => (*kind, id),
             ListChangeTarget::Created { id, .. } => (ListChangeKind::AddChat, id),
             ListChangeTarget::Delete { confirmed_name } => {
-                if pending().next().is_some() || *confirmed_name != destination.name {
+                if pending().next().is_some() || confirmed_name.as_deref() != destination.raw_name()
+                {
                     return Err(unavailable);
                 }
                 return Ok(Some(ListWrite::DeleteList { list: list.into() }));
+            }
+            ListChangeTarget::Rename {
+                expected_name,
+                name,
+            } => {
+                if expected_name.as_deref() != destination.raw_name()
+                    || pending()
+                        .any(|pending| matches!(pending.target, ListChangeTarget::Rename { .. }))
+                {
+                    return Err(unavailable);
+                }
+                if Some(name.as_str()) == destination.raw_name() {
+                    return Ok(None);
+                }
+                self.validate_list_name(name, Some(list))?;
+                let mut definition = destination.definition.clone();
+                definition.name.clone_from(name);
+                return Ok(Some(ListWrite::WriteLabel(definition)));
             }
             ListChangeTarget::Create { .. } => return Err(unavailable),
         };
@@ -641,6 +673,33 @@ impl Worker {
         Ok(Some(write))
     }
 
+    fn validate_list_name(
+        &self,
+        name: &str,
+        except: Option<&str>,
+    ) -> Result<(), ListChangeOutcome> {
+        let unavailable = ListChangeOutcome::Unavailable;
+        let stored = self.custom_lists.stored.as_deref().ok_or(unavailable)?;
+        let taken = stored
+            .iter()
+            .filter(|list| Some(list.definition.id.as_str()) != except)
+            .filter_map(StoredList::raw_name)
+            .chain(
+                self.custom_lists
+                    .pending
+                    .iter()
+                    .filter(|pending| Some(pending.list.as_str()) != except)
+                    .filter_map(|pending| pending.target.claimed_name()),
+            );
+        match list_name::problem(name, taken) {
+            Some(ListNameProblem::Empty | ListNameProblem::TooLong) => {
+                Err(ListChangeOutcome::Rejected)
+            }
+            Some(ListNameProblem::Taken) => Err(ListChangeOutcome::NameTaken),
+            None => Ok(()),
+        }
+    }
+
     /// Picks the identifier, colour and position of a new list and reserves
     /// the identifier. Nothing leaves the worker if any step fails.
     fn plan_creation(
@@ -650,41 +709,34 @@ impl Worker {
         list: &mut String,
     ) -> Result<ListWrite, ListChangeOutcome> {
         let unavailable = ListChangeOutcome::Unavailable;
+        self.validate_list_name(name, None)?;
         let stored = self.custom_lists.stored.as_deref().ok_or(unavailable)?;
-        let creating = || {
-            self.custom_lists
-                .pending
-                .iter()
-                .filter_map(|pending| match &pending.target {
-                    ListChangeTarget::Create { name, color, .. } => Some((name.as_str(), *color)),
-                    _ => None,
-                })
-        };
-        let taken = stored
+        let pending_colors = self
+            .custom_lists
+            .pending
             .iter()
-            .filter_map(|list| list.name.as_deref())
-            .chain(creating().map(|(name, _)| name));
-        match list_name::problem(name, taken) {
-            Some(ListNameProblem::Empty | ListNameProblem::TooLong) => {
-                return Err(ListChangeOutcome::Rejected);
-            }
-            Some(ListNameProblem::Taken) => return Err(ListChangeOutcome::NameTaken),
-            None => {}
-        }
+            .filter_map(|pending| match &pending.target {
+                ListChangeTarget::Create { color, .. } => Some(*color),
+                _ => None,
+            });
         let floor = self
             .archive
             .custom_list_id_floor()
             .map_err(|_| unavailable)?;
-        let id = list_allocation::next_list_id(stored.iter().map(|list| list.id.as_str()), floor)
-            .ok_or(unavailable)?;
+        let id = list_allocation::next_list_id(
+            stored.iter().map(|list| list.definition.id.as_str()),
+            floor,
+        )
+        .ok_or(unavailable)?;
         let chosen = list_allocation::least_used_color(
             stored
                 .iter()
-                .map(|list| list.color)
-                .chain(creating().map(|(_, color)| color)),
+                .map(|list| list.definition.color)
+                .chain(pending_colors),
         );
-        let position =
-            list_allocation::next_order_index(stored.iter().map(|list| list.order_index));
+        let position = list_allocation::next_order_index(
+            stored.iter().map(|list| list.definition.order_index),
+        );
         self.archive
             .reserve_custom_list_id(id)
             .map_err(|_| unavailable)?;
@@ -743,6 +795,12 @@ impl Worker {
                 list_name,
                 outcome,
             },
+            ListChangeTarget::Rename { name, .. } => Event::CustomListRename {
+                list,
+                list_name: list_name.unwrap_or_default(),
+                name,
+                outcome,
+            },
             ListChangeTarget::Create { then_add, .. } => Event::CustomListCreation {
                 list,
                 list_name: list_name.unwrap_or_default(),
@@ -780,6 +838,12 @@ impl Worker {
                 Some(list) if list.editable => None,
                 Some(_) => Some(ListChangeOutcome::Unavailable),
             },
+            ListChangeTarget::Rename { name, .. } => match list {
+                Some(list) if list.editable => {
+                    (list.name == name).then_some(ListChangeOutcome::Confirmed)
+                }
+                _ => Some(ListChangeOutcome::Unavailable),
+            },
             ListChangeTarget::Chat { .. } | ListChangeTarget::Created { .. } => {
                 let Some(list) = list.filter(|list| list.editable) else {
                     return Some(ListChangeOutcome::Unavailable);
@@ -810,7 +874,7 @@ impl Worker {
                 .stored
                 .iter()
                 .flatten()
-                .find(|list| list.id == pending.list);
+                .find(|list| list.definition.id == pending.list);
             let pending_is_visible = list.is_some();
             let candidate = self.projected_list_change(pending, list.map(StoredList::projected));
             let mut definition = None;
@@ -932,12 +996,9 @@ impl Worker {
             .labels
             .iter()
             .map(|label| StoredList {
-                id: label.id.clone(),
-                name: Some(label.name.clone()).filter(|name| !name.is_empty()),
+                definition: label.clone(),
                 chats: view.chats_for_label(&label.id).cloned().collect(),
                 editable: label.is_custom() && label.is_immutable != Some(true),
-                color: label.color,
-                order_index: label.order_index,
             })
             .collect();
         if self.custom_lists.stored.as_ref() != Some(&lists) {
@@ -974,19 +1035,31 @@ impl Worker {
             |lists| {
                 lists
                     .iter()
-                    .map(|list| CustomChatList {
-                        id: list.id.clone(),
-                        name: list.name.clone(),
-                        members: Arc::new(
-                            list.chats.iter().map(|jid| self.canonical(jid)).collect(),
-                        ),
-                        editable: list.editable,
-                        pending: self.pending_chats(&list.id, ListChangeKind::AddChat),
-                        pending_removal: self.pending_chats(&list.id, ListChangeKind::RemoveChat),
-                        pending_delete: self.custom_lists.pending.iter().any(|pending| {
-                            pending.list == list.id
-                                && matches!(pending.target, ListChangeTarget::Delete { .. })
-                        }),
+                    .map(|list| {
+                        let id = &list.definition.id;
+                        let requests = || {
+                            self.custom_lists
+                                .pending
+                                .iter()
+                                .filter(|pending| &pending.list == id)
+                        };
+                        CustomChatList {
+                            id: id.clone(),
+                            name: list.raw_name().map(str::to_owned),
+                            members: Arc::new(
+                                list.chats.iter().map(|jid| self.canonical(jid)).collect(),
+                            ),
+                            editable: list.editable,
+                            pending: self.pending_chats(id, ListChangeKind::AddChat),
+                            pending_removal: self.pending_chats(id, ListChangeKind::RemoveChat),
+                            pending_delete: requests().any(|pending| {
+                                matches!(pending.target, ListChangeTarget::Delete { .. })
+                            }),
+                            pending_rename: requests().find_map(|pending| match &pending.target {
+                                ListChangeTarget::Rename { name, .. } => Some(name.clone()),
+                                _ => None,
+                            }),
+                        }
                     })
                     .collect()
             },
@@ -1963,8 +2036,8 @@ mod tests {
                 .stored
                 .iter()
                 .flatten()
-                .find(|stored| stored.id == list)
-                .and_then(|stored| stored.name.clone())
+                .find(|stored| stored.definition.id == list)
+                .and_then(|stored| stored.raw_name().map(str::to_owned))
                 .unwrap_or_default();
             self.add_from_menu(chat, list, &name).await;
         }
@@ -1976,8 +2049,8 @@ mod tests {
                 .stored
                 .iter()
                 .flatten()
-                .find(|stored| stored.id == list)
-                .and_then(|stored| stored.name.clone())
+                .find(|stored| stored.definition.id == list)
+                .and_then(|stored| stored.raw_name().map(str::to_owned))
                 .unwrap_or_default();
             self.remove_from_menu(chat, list, &name).await;
         }
@@ -2077,9 +2150,7 @@ mod tests {
         };
         fixture.commit_catalog(2, &[&renamed]).await;
         assert_eq!(
-            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
-                .name
-                .as_deref(),
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0].raw_name(),
             Some(SATURDAY.name)
         );
         fixture
@@ -2103,9 +2174,7 @@ mod tests {
             )]
         );
         assert_eq!(
-            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
-                .name
-                .as_deref(),
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0].raw_name(),
             Some(renamed.name)
         );
         assert!(fake.deletions.lock().unwrap().is_empty());
@@ -3757,4 +3826,5 @@ mod tests {
     }
 
     mod creation;
+    mod rename;
 }

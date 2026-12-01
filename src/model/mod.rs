@@ -27,6 +27,8 @@ pub struct CustomChatList {
     pub pending_removal: std::sync::Arc<std::collections::HashSet<ChatId>>,
     /// A request to delete the list is awaiting a committed projection.
     pub pending_delete: bool,
+    /// The requested name of a rename awaiting the committed projection.
+    pub pending_rename: Option<String>,
 }
 
 /// What a request does to the chats of one list.
@@ -45,7 +47,7 @@ pub enum ListChangeOutcome {
     Rejected,
     /// The destination or connected, synced session could not be validated.
     Unavailable,
-    /// A list with the same name already exists or is being created.
+    /// A list with the same name already exists or a pending write claims it.
     NameTaken,
     /// The committed app state shows the new list's identifier with another
     /// definition, so another device is using it.

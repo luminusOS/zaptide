@@ -3,7 +3,10 @@ use crate::{
     account::AccountId,
     backend::Command,
     i18n::gettext,
-    model::list_name::{self, LIST_NAME_LIMIT, ListNameProblem},
+    model::{
+        CustomChatList, ListChangeOutcome,
+        list_name::{self, LIST_NAME_LIMIT, ListNameProblem},
+    },
 };
 use adw::prelude::*;
 use relm4::{ComponentSender, adw, gtk};
@@ -15,24 +18,55 @@ pub enum ListNameAction {
     Close,
 }
 
+#[derive(Clone)]
+enum NameTarget {
+    Create(Option<ChatTarget>),
+    Rename {
+        id: String,
+        expected_name: Option<String>,
+    },
+}
+
+impl NameTarget {
+    fn list_id(&self) -> Option<&str> {
+        match self {
+            Self::Rename { id, .. } => Some(id),
+            Self::Create(_) => None,
+        }
+    }
+
+    fn original_name(&self) -> Option<&str> {
+        match self {
+            Self::Rename { expected_name, .. } => expected_name.as_deref(),
+            Self::Create(_) => None,
+        }
+    }
+}
+
 /// What the person sees about the name they typed. The text depends on the
 /// names of the other lists, which the application keeps current.
 struct NameForm {
     entry: adw::EntryRow,
     editable: gtk::Accessible,
-    create: gtk::Button,
+    submit: gtk::Button,
     counter: gtk::Label,
     message: gtk::Label,
     hint: Option<gtk::Label>,
     existing: RefCell<Vec<String>>,
     unavailable: RefCell<Option<String>>,
+    original: Option<String>,
+    feedback: RefCell<Option<(String, String)>>,
 }
 
 impl NameForm {
     fn refresh(&self) {
         let text = self.entry.text();
         let name = list_name::normalized(&text);
-        let problem = list_name::problem(&text, self.existing.borrow().iter().map(String::as_str));
+        let problem = if self.original.as_deref() == Some(name) {
+            None
+        } else {
+            list_name::problem(&text, self.existing.borrow().iter().map(String::as_str))
+        };
         let count = name.chars().count();
         self.counter
             .set_label(&format!("{count}/{LIST_NAME_LIMIT}"));
@@ -52,7 +86,16 @@ impl NameForm {
             Some(ListNameProblem::Empty) | None => None,
         };
         let unavailable = self.unavailable.borrow();
-        let message = unavailable.as_deref().or(name_message.as_deref());
+        let feedback = self.feedback.borrow();
+        let message = unavailable
+            .as_deref()
+            .or(name_message.as_deref())
+            .or_else(|| {
+                feedback
+                    .as_ref()
+                    .filter(|(submitted, _)| submitted == name)
+                    .map(|(_, message)| message.as_str())
+            });
         let changed = self.message.label() != message.unwrap_or("");
         self.message.set_label(message.unwrap_or(""));
         self.message.set_visible(message.is_some());
@@ -74,7 +117,7 @@ impl NameForm {
         }
         self.editable
             .update_relation(&[gtk::accessible::Relation::DescribedBy(&described_by)]);
-        self.create
+        self.submit
             .set_sensitive(problem.is_none() && unavailable.is_none());
     }
 }
@@ -82,14 +125,16 @@ impl NameForm {
 pub(super) struct ListNameDialog {
     pub(super) account: AccountId,
     pub(super) dialog: adw::Dialog,
-    pub(super) chat: Option<ChatTarget>,
+    target: NameTarget,
+    requested: Option<String>,
+    feedback: Option<(String, String)>,
     form: Rc<NameForm>,
 }
 
 impl ListNameDialog {
     fn new(
         account: AccountId,
-        chat: Option<ChatTarget>,
+        target: NameTarget,
         chat_name: Option<&str>,
         existing: Vec<String>,
         sender: &ComponentSender<NativeApplication>,
@@ -98,6 +143,11 @@ impl ListNameDialog {
             .title(gettext("Name"))
             .activates_default(true)
             .build();
+        let rename = target.list_id().is_some();
+        if let Some(name) = target.original_name() {
+            entry.set_text(name);
+            entry.select_region(0, -1);
+        }
         let counter = gtk::Label::new(None);
         counter.add_css_class("dim-label");
         counter.add_css_class("numeric");
@@ -112,15 +162,19 @@ impl ListNameDialog {
             .visible(false)
             .build();
         message.add_css_class("caption");
-        let create = gtk::Button::with_label(&gettext("Create"));
-        create.add_css_class("suggested-action");
-        create.set_sensitive(false);
+        let submit = gtk::Button::with_label(&if rename {
+            gettext("Rename")
+        } else {
+            gettext("Create")
+        });
+        submit.add_css_class("suggested-action");
+        submit.set_sensitive(false);
         let cancel = gtk::Button::with_label(&gettext("Cancel"));
         let header = adw::HeaderBar::new();
         header.set_show_start_title_buttons(false);
         header.set_show_end_title_buttons(false);
         header.pack_start(&cancel);
-        header.pack_end(&create);
+        header.pack_end(&submit);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
         content.set_margin_top(4);
@@ -154,10 +208,14 @@ impl ListNameDialog {
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
         let dialog = adw::Dialog::builder()
-            .title(gettext("New list"))
+            .title(if rename {
+                gettext("Rename list")
+            } else {
+                gettext("New list")
+            })
             .content_width(400)
             .child(&toolbar)
-            .default_widget(&create)
+            .default_widget(&submit)
             .focus_widget(&entry)
             .build();
 
@@ -168,12 +226,14 @@ impl ListNameDialog {
                 .and_downcast::<gtk::Text>()
                 .expect("EntryRow editable")
                 .upcast(),
-            create: create.clone(),
+            submit: submit.clone(),
             counter,
             message,
             hint,
             existing: RefCell::new(existing),
             unavailable: RefCell::new(None),
+            original: target.original_name().map(str::to_owned),
+            feedback: RefCell::new(None),
         });
         form.refresh();
         let changed = Rc::downgrade(&form);
@@ -192,7 +252,7 @@ impl ListNameDialog {
         let submitted = dialog.downgrade();
         let submit_sender = sender.clone();
         let submit_entry = entry.clone();
-        create.connect_clicked(move |_| {
+        submit.connect_clicked(move |_| {
             send_action(
                 &submit_sender,
                 &submitted,
@@ -209,14 +269,18 @@ impl ListNameDialog {
         Self {
             account,
             dialog,
-            chat,
+            target,
+            requested: None,
+            feedback: None,
             form,
         }
     }
 
     fn update(&self, existing: Vec<String>, unavailable: Option<String>) {
+        self.form.entry.set_editable(self.requested.is_none());
         *self.form.existing.borrow_mut() = existing;
         *self.form.unavailable.borrow_mut() = unavailable;
+        *self.form.feedback.borrow_mut() = self.feedback.clone();
         self.form.refresh();
     }
 }
@@ -230,13 +294,16 @@ fn send_action(
 }
 
 impl NativeApplication {
-    /// Names every list the account has or is creating, which a new name
-    /// must not repeat.
-    fn taken_list_names(&self) -> Vec<String> {
+    fn taken_list_names(&self, except: Option<&str>) -> Vec<String> {
         self.custom_lists
             .iter()
             .flatten()
-            .filter_map(|list| list.name.clone())
+            .filter(|list| Some(list.id.as_str()) != except)
+            .flat_map(|list| {
+                [list.name.clone(), list.pending_rename.clone()]
+                    .into_iter()
+                    .flatten()
+            })
             .chain(self.list_creating.clone())
             .collect()
     }
@@ -261,6 +328,45 @@ impl NativeApplication {
         }
     }
 
+    fn known_list(&self, id: &str) -> Option<&CustomChatList> {
+        self.custom_lists
+            .as_ref()?
+            .iter()
+            .find(|list| list.id == id)
+    }
+
+    fn list_rename_unavailable(&self, id: &str, expected_name: Option<&str>) -> Option<String> {
+        if !self.link.is_connected() {
+            return Some(gettext("Connect to WhatsApp to rename a list."));
+        }
+        if self.custom_lists.is_none() {
+            return Some(gettext(
+                "Wait for your lists to sync before renaming a list.",
+            ));
+        }
+        let Some(list) = self.known_list(id).filter(|list| list.editable) else {
+            return Some(gettext("This list is no longer available."));
+        };
+        if list.name.as_deref() != expected_name {
+            Some(gettext(
+                "This list changed. Close this dialog and open Rename again.",
+            ))
+        } else if !super::list_manager::rename_enabled(list) {
+            Some(gettext("Wait for this list to finish syncing."))
+        } else {
+            None
+        }
+    }
+
+    fn list_name_unavailable(&self, target: &NameTarget) -> Option<String> {
+        match target {
+            NameTarget::Create(chat) => self.list_creation_unavailable(chat.as_ref()),
+            NameTarget::Rename { id, expected_name } => {
+                self.list_rename_unavailable(id, expected_name.as_deref())
+            }
+        }
+    }
+
     /// Opens the dialog for the name of a new list. `chat` is added to the
     /// list once it exists.
     pub(super) fn open_list_name_dialog(
@@ -280,21 +386,66 @@ impl NativeApplication {
         };
         let dialog = ListNameDialog::new(
             self.active_account,
-            chat,
+            NameTarget::Create(chat),
             chat_name.as_deref(),
-            self.taken_list_names(),
+            self.taken_list_names(None),
             sender,
         );
         dialog.dialog.present(Some(&self.window));
         self.list_name_dialog = Some(dialog);
     }
 
-    pub(super) fn sync_list_name_dialog(&self) {
+    pub(super) fn open_rename_list_dialog(&mut self, id: &str, sender: &ComponentSender<Self>) {
+        if self.list_name_dialog.is_some() || !self.link.is_connected() {
+            return;
+        }
+        let Some(list) = self
+            .known_list(id)
+            .filter(|list| super::list_manager::rename_enabled(list))
+        else {
+            return;
+        };
+        let dialog = ListNameDialog::new(
+            self.active_account,
+            NameTarget::Rename {
+                id: id.to_owned(),
+                expected_name: list.name.clone(),
+            },
+            None,
+            self.taken_list_names(Some(id)),
+            sender,
+        );
+        dialog.dialog.present(Some(&self.window));
+        self.list_name_dialog = Some(dialog);
+    }
+
+    pub(super) fn sync_list_name_dialog(&mut self) {
+        let accepted = self.link.is_connected()
+            && self.list_name_dialog.as_ref().is_some_and(|dialog| {
+                dialog.requested.as_ref().is_some_and(|name| {
+                    dialog
+                        .target
+                        .list_id()
+                        .and_then(|id| self.known_list(id))
+                        .and_then(|list| list.pending_rename.as_ref())
+                        == Some(name)
+                })
+            });
+        if let Some(dialog) = &mut self.list_name_dialog {
+            if accepted {
+                dialog.requested = None;
+                dialog.dialog.close();
+                return;
+            }
+            if !self.link.is_connected() {
+                dialog.requested = None;
+            }
+        }
         if let Some(dialog) = &self.list_name_dialog {
-            dialog.update(
-                self.taken_list_names(),
-                self.list_creation_unavailable(dialog.chat.as_ref()),
-            );
+            let unavailable = self
+                .list_name_unavailable(&dialog.target)
+                .or_else(|| dialog.requested.as_ref().map(|_| gettext("Renaming…")));
+            dialog.update(self.taken_list_names(dialog.target.list_id()), unavailable);
         }
     }
 
@@ -312,27 +463,61 @@ impl NativeApplication {
             return;
         };
         match action {
-            ListNameAction::Close => self.list_name_dialog = None,
+            ListNameAction::Close => {
+                let target = open.target.clone();
+                self.list_name_dialog = None;
+                if let Some(id) = target.list_id() {
+                    self.focus_list_rename(id);
+                }
+            }
             ListNameAction::Submit(name) => {
-                let name = list_name::normalized(&name).to_owned();
-                let chat = open.chat.clone();
-                let taken = self.taken_list_names();
-                if self.list_creation_unavailable(chat.as_ref()).is_some()
-                    || list_name::problem(&name, taken.iter().map(String::as_str)).is_some()
+                if open.requested.is_some()
+                    || self.window.visible_dialog().as_ref() != Some(&dialog)
                 {
+                    return;
+                }
+                let target = open.target.clone();
+                let name = list_name::normalized(&name).to_owned();
+                if self.list_name_unavailable(&target).is_some() {
+                    self.sync_list_name_dialog();
+                    return;
+                }
+                if target.original_name() == Some(&name) {
+                    dialog.close();
+                    return;
+                }
+                let taken = self.taken_list_names(target.list_id());
+                if list_name::problem(&name, taken.iter().map(String::as_str)).is_some() {
                     self.sync_list_name_dialog();
                     return;
                 }
                 let Some(backend) = &self.backend else {
                     return;
                 };
-                backend.send(Command::CreateList {
-                    name: name.clone(),
-                    then_add: chat.map(|target| target.chat),
-                });
-                self.list_creating = Some(name);
-                dialog.close();
-                self.sync_list_manager(sender);
+                match target {
+                    NameTarget::Create(chat) => {
+                        backend.send(Command::CreateList {
+                            name: name.clone(),
+                            then_add: chat.map(|target| target.chat),
+                        });
+                        self.list_creating = Some(name);
+                        dialog.close();
+                        self.sync_list_manager(sender);
+                    }
+                    NameTarget::Rename { id, expected_name } => {
+                        backend.send(Command::RenameList {
+                            list: id,
+                            list_name: list_display_name(expected_name.as_deref()),
+                            expected_name,
+                            name: name.clone(),
+                        });
+                        if let Some(open) = self.list_name_dialog.as_mut() {
+                            open.requested = Some(name);
+                            open.feedback = None;
+                        }
+                        self.sync_list_name_dialog();
+                    }
+                }
             }
         }
     }
@@ -355,8 +540,40 @@ impl NativeApplication {
                 .unwrap_or_else(|| gettext("Unknown chat"))
         });
         let message = creation_message(list_name, outcome, chat.as_deref(), added);
-        self.show_list_creation_message(message);
+        self.show_list_name_message(message);
         self.sync_list_name_dialog();
+    }
+
+    pub(super) fn show_list_rename_outcome(
+        &mut self,
+        list: &str,
+        list_name: &str,
+        name: &str,
+        outcome: ListChangeOutcome,
+    ) {
+        use ListChangeOutcome::{Confirmed, Conflict, NameTaken, Rejected, Unavailable};
+        let message = match outcome {
+            Confirmed => gettext("Renamed “{list}”").replace("{list}", name),
+            NameTaken => gettext("A list named “{list}” already exists.").replace("{list}", name),
+            Unavailable => gettext("Couldn’t rename “{list}”. Check that the list is available.")
+                .replace("{list}", list_name),
+            Rejected | Conflict => {
+                gettext("Couldn’t rename “{list}”. Try again.").replace("{list}", list_name)
+            }
+        };
+        if let Some(open) = self.list_name_dialog.as_mut().filter(|open| {
+            open.target.list_id() == Some(list) && open.requested.as_deref() == Some(name)
+        }) {
+            open.requested = None;
+            if outcome == Confirmed {
+                open.dialog.close();
+            } else {
+                open.feedback = Some((name.into(), message));
+                self.sync_list_name_dialog();
+                return;
+            }
+        }
+        self.show_list_name_message(message);
     }
 }
 
@@ -388,7 +605,7 @@ pub(super) fn creation_message(
         .join(chat)
 }
 
-pub(super) fn creation_toast(message: &str) -> adw::Toast {
+pub(super) fn list_name_toast(message: &str) -> adw::Toast {
     let title = gtk::Label::builder()
         .label(message)
         .wrap(true)

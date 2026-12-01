@@ -12,6 +12,7 @@ use relm4::{ComponentSender, adw, gtk};
 pub enum ListManagerAction {
     Close,
     Refresh,
+    Rename(String),
     ConfirmDelete(String),
     Delete {
         id: String,
@@ -27,7 +28,14 @@ struct ListRow {
     name: String,
     count: usize,
     deleting: bool,
+    renaming: bool,
     membership_pending: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowAction {
+    Rename,
+    Delete,
 }
 
 /// Whether the account is connected, the name being created and the rows.
@@ -46,15 +54,20 @@ pub(super) struct ListManager {
     close: gtk::Button,
     retry: Option<gtk::Button>,
     new_list: Option<gtk::Widget>,
-    delete_buttons: Vec<(usize, gtk::Button)>,
+    row_buttons: Vec<(usize, RowAction, gtk::Button)>,
     rendered: Option<RenderedCatalogue>,
 }
 
 fn delete_enabled(list: &CustomChatList) -> bool {
     list.editable
         && !list.pending_delete
+        && list.pending_rename.is_none()
         && list.pending.is_empty()
         && list.pending_removal.is_empty()
+}
+
+pub(super) fn rename_enabled(list: &CustomChatList) -> bool {
+    list.editable && !list.pending_delete && list.pending_rename.is_none()
 }
 
 fn send_action(
@@ -130,7 +143,7 @@ impl ListManager {
             close,
             retry: None,
             new_list: None,
-            delete_buttons: Vec::new(),
+            row_buttons: Vec::new(),
             rendered: None,
         }
     }
@@ -140,6 +153,7 @@ impl ListManager {
         catalogue: Option<&[CustomChatList]>,
         connected: bool,
         creating: Option<&str>,
+        is_foreground: bool,
         sender: &ComponentSender<NativeApplication>,
     ) {
         let creating = creating.map(str::to_owned);
@@ -153,6 +167,7 @@ impl ListManager {
                     name: list_display_name(list.name.as_deref()),
                     count: list.members.len(),
                     deleting: list.pending_delete,
+                    renaming: list.pending_rename.is_some(),
                     membership_pending: !list.pending.is_empty()
                         || !list.pending_removal.is_empty(),
                 })
@@ -167,14 +182,14 @@ impl ListManager {
         {
             return;
         }
-        let focus = self.dialog.focus();
+        let focus = is_foreground.then(|| self.dialog.focus()).flatten();
         let focused_row = self.rendered.as_ref().and_then(|(_, _, rows)| {
             let rows = rows.as_ref()?;
-            let (index, _) = self
-                .delete_buttons
+            let (index, action, _) = self
+                .row_buttons
                 .iter()
-                .find(|(_, button)| focus.as_ref() == Some(button.upcast_ref()))?;
-            Some((*index, rows[*index].id.clone()))
+                .find(|(_, _, button)| focus.as_ref() == Some(button.upcast_ref()))?;
+            Some((*index, *action, rows[*index].id.clone()))
         });
         let retry_focused = self
             .retry
@@ -187,7 +202,7 @@ impl ListManager {
         });
         self.retry = None;
         self.new_list = None;
-        self.delete_buttons.clear();
+        self.row_buttons.clear();
         let previous = self.body.first_child();
         let can_create = connected && rows.is_some() && creating.is_none();
         if let Some(rows) = rows
@@ -208,29 +223,35 @@ impl ListManager {
                 .map_or(self.close.upcast_ref::<gtk::Widget>(), |button| button);
             target.grab_focus();
         } else if focused_row.is_some() || retry_focused {
-            let (previous_index, surviving_index) = focused_row.map_or((0, None), |(index, id)| {
-                (
-                    index,
-                    rows.as_ref()
-                        .and_then(|rows| rows.iter().position(|row| row.id == id)),
-                )
-            });
-            let index = surviving_index.unwrap_or(previous_index);
-            let target = self
-                .delete_buttons
-                .iter()
-                .find(|(i, _)| *i >= index)
-                .or_else(|| self.delete_buttons.last())
-                .map(|(_, button)| button)
-                .or_else(|| self.retry.as_ref().filter(|button| button.is_sensitive()))
-                .unwrap_or(&self.close);
-            target.grab_focus();
+            let (index, action) =
+                focused_row.map_or((0, RowAction::Delete), |(old, action, id)| {
+                    let index = rows
+                        .as_ref()
+                        .and_then(|rows| rows.iter().position(|row| row.id == id));
+                    (index.unwrap_or(old), action)
+                });
+            self.focus_row_action(index, action);
         }
         // Transfer focus before unparenting the widget that currently owns it.
         if let Some(previous) = previous {
             self.body.remove(&previous);
         }
         self.rendered = Some((connected, creating, rows));
+    }
+
+    fn focus_row_action(&self, index: usize, action: RowAction) {
+        let buttons = || {
+            self.row_buttons
+                .iter()
+                .filter(|(_, kind, button)| *kind == action && button.is_sensitive())
+        };
+        let target = buttons()
+            .find(|(i, _, _)| *i >= index)
+            .or_else(|| buttons().next_back())
+            .map(|(_, _, button)| button)
+            .or_else(|| self.retry.as_ref().filter(|button| button.is_sensitive()))
+            .unwrap_or(&self.close);
+        target.grab_focus();
     }
 
     fn status_page(
@@ -320,6 +341,8 @@ impl ListManager {
                 .replace("{count}", &row.count.to_string());
             let status = if row.deleting {
                 Some(gettext("Waiting for deletion to sync…"))
+            } else if row.renaming {
+                Some(gettext("Renaming…"))
             } else if row.membership_pending {
                 Some(gettext("Waiting for list changes to sync…"))
             } else {
@@ -335,42 +358,43 @@ impl ListManager {
                 .use_markup(false)
                 .build();
             entry.set_focusable(false);
-            let dot = gtk::Image::from_icon_name("media-record-symbolic");
-            dot.set_pixel_size(12);
-            dot.add_css_class("dim-label");
-            entry.add_prefix(&dot);
-            if row.deleting || row.membership_pending {
+            if !row.renaming {
+                let dot = gtk::Image::from_icon_name("media-record-symbolic");
+                dot.set_pixel_size(12);
+                dot.add_css_class("dim-label");
+                entry.add_prefix(&dot);
+            }
+            if row.deleting || row.renaming || row.membership_pending {
                 entry
                     .upcast_ref::<gtk::Widget>()
                     .update_state(&[gtk::accessible::State::Busy(true)]);
                 let spinner = adw::Spinner::new();
+                spinner
+                    .upcast_ref::<gtk::Widget>()
+                    .set_accessible_role(gtk::AccessibleRole::Presentation);
                 spinner.set_valign(gtk::Align::Center);
-                entry.add_suffix(&spinner);
-            } else {
-                let delete = gtk::Button::from_icon_name("user-trash-symbolic");
-                delete.set_valign(gtk::Align::Center);
-                delete.set_sensitive(connected);
-                delete.add_css_class("flat");
-                let label = gettext("Delete “{list}”").replace("{list}", &row.name);
-                delete.set_tooltip_text(Some(&label));
-                delete.update_property(&[gtk::accessible::Property::Label(&label)]);
+                if row.renaming {
+                    entry.add_prefix(&spinner);
+                } else {
+                    entry.add_suffix(&spinner);
+                }
+            }
+            let rename = self.row_button(
+                row,
+                RowAction::Rename,
+                connected && !row.deleting && !row.renaming,
+                sender,
+            );
+            entry.add_suffix(&rename);
+            self.row_buttons.push((index, RowAction::Rename, rename));
+            if !row.deleting && (!row.membership_pending || row.renaming) {
+                let delete =
+                    self.row_button(row, RowAction::Delete, connected && !row.renaming, sender);
                 delete.update_relation(&[gtk::accessible::Relation::DescribedBy(&[
                     message.upcast_ref()
                 ])]);
-                let dialog = self.dialog.downgrade();
-                let sender = sender.clone();
-                let id = row.id.clone();
-                delete.connect_clicked(move |_| {
-                    send_action(
-                        &sender,
-                        &dialog,
-                        ListManagerAction::ConfirmDelete(id.clone()),
-                    );
-                });
                 entry.add_suffix(&delete);
-                if connected {
-                    self.delete_buttons.push((index, delete));
-                }
+                self.row_buttons.push((index, RowAction::Delete, delete));
             }
             list.append(&entry);
         }
@@ -409,6 +433,37 @@ impl ListManager {
             .build()
     }
 
+    fn row_button(
+        &self,
+        row: &ListRow,
+        kind: RowAction,
+        enabled: bool,
+        sender: &ComponentSender<NativeApplication>,
+    ) -> gtk::Button {
+        let (icon, template) = match kind {
+            RowAction::Rename => ("document-edit-symbolic", gettext("Rename “{list}”")),
+            RowAction::Delete => ("user-trash-symbolic", gettext("Delete “{list}”")),
+        };
+        let button = gtk::Button::from_icon_name(icon);
+        button.set_valign(gtk::Align::Center);
+        button.set_sensitive(enabled);
+        button.add_css_class("flat");
+        let label = template.replace("{list}", &row.name);
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let dialog = self.dialog.downgrade();
+        let sender = sender.clone();
+        let id = row.id.clone();
+        button.connect_clicked(move |_| {
+            let action = match kind {
+                RowAction::Rename => ListManagerAction::Rename(id.clone()),
+                RowAction::Delete => ListManagerAction::ConfirmDelete(id.clone()),
+            };
+            send_action(&sender, &dialog, action);
+        });
+        button
+    }
+
     fn set_refresh_status(&mut self, result: Option<bool>) {
         self.refreshing = result.is_none();
         let message = match result {
@@ -443,6 +498,7 @@ impl NativeApplication {
             self.custom_lists.as_deref(),
             self.link.is_connected(),
             self.list_creating.as_deref(),
+            false,
             sender,
         );
         manager.dialog.present(Some(&self.window));
@@ -455,6 +511,7 @@ impl NativeApplication {
                 self.custom_lists.as_deref(),
                 self.link.is_connected(),
                 self.list_creating.as_deref(),
+                self.window.visible_dialog().as_ref() == Some(&manager.dialog),
                 sender,
             );
         }
@@ -489,6 +546,11 @@ impl NativeApplication {
             return;
         }
         match action {
+            ListManagerAction::Rename(id) => {
+                if self.window.visible_dialog().as_ref() == Some(&dialog) {
+                    self.open_rename_list_dialog(&id, sender);
+                }
+            }
             ListManagerAction::Refresh => {
                 if manager.refreshing {
                     return;
@@ -583,10 +645,23 @@ impl NativeApplication {
             .find(|list| list.id == id && delete_enabled(list))
     }
 
+    pub(super) fn focus_list_rename(&self, id: &str) {
+        if let Some(manager) = self.list_manager.as_ref().filter(|manager| {
+            manager.account == self.active_account
+                && self.window.visible_dialog().as_ref() == Some(&manager.dialog)
+        }) {
+            let index = manager
+                .rendered
+                .as_ref()
+                .and_then(|(_, _, rows)| rows.as_ref()?.iter().position(|row| row.id == id));
+            manager.focus_row_action(index.unwrap_or(0), RowAction::Rename);
+        }
+    }
+
     /// In the Lists dialog when it is open, where a toast stays with the list
     /// it is about; in the window otherwise.
-    pub(super) fn show_list_creation_message(&mut self, message: String) {
-        let toast = super::list_name_dialog::creation_toast(&message);
+    pub(super) fn show_list_name_message(&mut self, message: String) {
+        let toast = super::list_name_dialog::list_name_toast(&message);
         let Some(manager) = self.list_manager.as_mut() else {
             self.present_list_toast(toast);
             if let Some(content) = self.window.content() {

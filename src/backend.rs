@@ -703,6 +703,13 @@ pub enum Command {
         name: String,
         then_add: Option<ChatId>,
     },
+    /// Renames an editable list whose current name matches the one shown.
+    RenameList {
+        list: String,
+        list_name: String,
+        expected_name: Option<String>,
+        name: String,
+    },
     /// Rereads this account's committed list projection without network I/O.
     RefreshCustomLists {
         reply: mpsc::Sender<bool>,
@@ -853,6 +860,13 @@ pub enum Event {
         outcome: crate::model::ListChangeOutcome,
         chat: Option<ChatId>,
         added: Option<crate::model::ListChangeOutcome>,
+    },
+    /// A rename ended. The original display name is available even after removal.
+    CustomListRename {
+        list: String,
+        list_name: String,
+        name: String,
+        outcome: crate::model::ListChangeOutcome,
     },
     ChatIdentity {
         alias: ChatId,

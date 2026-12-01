@@ -240,7 +240,7 @@ chat's context menu, **Add to List** adds the chat to a list or, on a list
 that already has it (marked with a check), removes it. ZapTide reports the
 change as done only after its synced copy of the lists shows it.
 
-Open **Filters**, then **Manage lists** to see, create and delete editable
+Open **Filters**, then **Manage lists** to see, create, rename and delete editable
 custom lists. **New list** asks for a name of up to 25 characters that no
 other list uses, ignoring case and surrounding spaces. If the connection or
 the lists are temporarily unavailable, the dialog keeps the name you typed.
@@ -250,13 +250,23 @@ confirm the addition, it reports that separately and does not retry.
 ZapTide gives the list a colour of its own and places it last, and shows
 it only after its synced copy of the lists includes it. The list can take a
 moment to appear. If another device used the same list identifier at the same
-moment, ZapTide reports the conflict and does not try again. Deleting a list removes it from your devices, not the chats or
+moment, ZapTide reports the conflict and does not try again.
+
+Choose the pencil beside a list to rename it. The current name is selected
+for replacement. The old name stays visible while the rename syncs. If that
+list is the active filter, the filter keeps the same chats and shows the new
+name once it syncs. If the list changed before ZapTide could send the rename,
+close the editor and reopen it to review the current name. Simultaneous
+edits on another device can still conflict; ZapTide does not resend an
+unconfirmed rename.
+
+Deleting a list removes it from your devices, not the chats or
 groups in it. The list stays visible while ZapTide waits for the deletion
 to sync. If it was the selected filter, the sidebar returns to **Any list**
 when the deletion appears in the synced copy. If the list name changed
 before the request could be sent, review the new name and confirm again.
 
-ZapTide cannot rename or reorder lists. The filter shows them by
+ZapTide cannot reorder lists. The filter shows them by
 name, not in the phone's order, with unnamed lists first. It appears only once
 ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
