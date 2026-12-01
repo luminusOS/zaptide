@@ -50,7 +50,9 @@ fn complete_addition(
         generation,
         done: Done::ListAdditionFinished {
             request,
-            reconcile: matches!(result, Ok(_) | Err(AppStateError::StaleConnection)),
+            // For guarded add, InvalidRequest comes from validation or encoding
+            // before dispatch. Other errors can hide a lost reply after send.
+            reconcile: !matches!(result, Err(AppStateError::InvalidRequest(_))),
         },
     }
     .send(commands);
@@ -1108,7 +1110,8 @@ mod tests {
 
         fn rejecting() -> Self {
             let fake = Self::accepting();
-            *fake.result.lock().unwrap() = || Err(AppStateError::NotConnected);
+            *fake.result.lock().unwrap() =
+                || Err(AppStateError::InvalidRequest("invalid label".into()));
             fake
         }
 
@@ -1142,6 +1145,12 @@ mod tests {
                 })
             })
         }
+    }
+
+    fn iq_timeout_after_send() -> LabelWriteResult {
+        Err(AppStateError::Internal(Box::new(
+            whatsapp_rust::IqError::Timeout,
+        )))
     }
 
     /// Id, members, pending chats and whether the list is editable.
@@ -1359,8 +1368,9 @@ mod tests {
 
     #[tokio::test]
     async fn ambiguous_guarded_results_wait_for_persisted_membership_without_resending() {
-        let outcomes: [fn() -> LabelWriteResult; 2] = [
+        let outcomes: [fn() -> LabelWriteResult; 3] = [
             || Err(AppStateError::StaleConnection),
+            || Err(AppStateError::NotConnected),
             || Ok(LabelWriteOutcome::SyncPending),
         ];
         for outcome in outcomes {
@@ -1396,6 +1406,46 @@ mod tests {
             );
             assert_eq!(fake.calls().len(), 1);
         }
+    }
+
+    #[tokio::test]
+    async fn a_sent_addition_with_an_iq_timeout_cannot_be_submitted_again() {
+        let fake = FakeAdder::held();
+        *fake.result.lock().unwrap() = iq_timeout_after_send;
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        fixture.add(NEW_CHAT, LIST).await;
+        fixture
+            .turns_until("the first submission is sent", |_| fake.calls().len() == 1)
+            .await;
+        told(&fixture.events);
+        fake.release();
+        fixture.turns(3 * REREAD_TICKS).await;
+
+        fixture.add(NEW_CHAT, LIST).await;
+        fixture.turns(3 * REREAD_TICKS).await;
+        assert_eq!(
+            fake.calls().len(),
+            1,
+            "a second write was sent after the first IQ timed out"
+        );
+        assert!(additions(&told(&fixture.events)).is_empty());
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+
+        fixture
+            .commit_catalog(
+                2,
+                &[&ListSpec {
+                    members: &[MEMBER, NEW_CHAT],
+                    ..SATURDAY
+                }],
+            )
+            .await;
+        fixture.turns(2 * REREAD_TICKS).await;
+        assert_eq!(
+            additions(&told(&fixture.events)),
+            [(NEW_CHAT, LIST, ListAddition::Confirmed)]
+        );
+        assert_eq!(fake.calls().len(), 1);
     }
 
     #[tokio::test]
@@ -1601,8 +1651,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_result_from_before_a_disconnect_logout_or_account_switch_is_discarded() {
-        for change in ["disconnect", "logout", "switch"] {
+        for (change, timeout) in [
+            ("disconnect", false),
+            ("logout", false),
+            ("switch", false),
+            ("switch", true),
+        ] {
             let fake = FakeAdder::held();
+            if timeout {
+                *fake.result.lock().unwrap() = iq_timeout_after_send;
+            }
             let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
             fixture.add(NEW_CHAT, LIST).await;
             fixture

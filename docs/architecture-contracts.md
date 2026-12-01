@@ -210,12 +210,16 @@ for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168)
 The worker captures the guard before reading the destination view and
 hands the validated request back to the task that owns that guard. No guard
 means no write. The SDK binds the write and its conflict recovery to the
-captured connection. A stale result can still follow a send on that
-connection. Both a stale result and `SyncPending` trigger a local reread
-without resending. A pending request can settle on a later persisted
-reread; if the link status changes, its pending UI is discarded and the
-next connection refreshes the catalogue. Neither a synced SDK reply nor
-a connection guard alone proves server acceptance or fresh membership.
+captured connection. Only `InvalidRequest`, produced before dispatch by
+the pinned guarded add path, is treated as a rejection. Other outcomes
+trigger a local reread without resending. A stale result or an IQ timeout
+can follow a send on the captured connection; `Internal` does not prove
+that the write failed. An unresolved pair remains pending and cannot be
+submitted again within the same pending lifecycle. If the link status
+changes, its pending UI is discarded and the next connection refreshes
+the catalogue. This does not deduplicate across reconnects or restarts.
+Neither a synced SDK reply nor a connection guard alone proves server
+acceptance or fresh membership.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
