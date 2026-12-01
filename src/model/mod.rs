@@ -24,10 +24,16 @@ pub struct CustomChatList {
     pub pending: std::sync::Arc<std::collections::HashSet<ChatId>>,
 }
 
-/// How a request to add a chat to a list ended.
+/// What a request does to the chats of one list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListAddition {
-    /// The committed app state of the same session shows the chat in the list.
+pub enum ListChangeKind {
+    AddChat,
+}
+
+/// How a request to change a list ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListChangeOutcome {
+    /// The committed app state of the same session shows the requested change.
     Confirmed,
     /// WhatsApp refused the change or the request could not be sent.
     Rejected,

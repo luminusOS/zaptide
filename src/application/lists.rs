@@ -1,6 +1,6 @@
 use super::NativeApplication;
 use crate::i18n::gettext;
-use crate::model::{CustomChatList, ListAddition};
+use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
 use relm4::adw;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,15 +46,26 @@ pub(super) fn list_choices(lists: &[CustomChatList], chat: &str) -> Vec<ListChoi
         .collect()
 }
 
-fn addition_toast(outcome: ListAddition, chat: Option<&str>, list: Option<&str>) -> String {
+fn change_toast(
+    kind: ListChangeKind,
+    outcome: ListChangeOutcome,
+    chat: Option<&str>,
+    list: Option<&str>,
+) -> String {
     let chat = chat
         .filter(|name| !name.trim().is_empty())
         .map_or_else(|| gettext("Unknown chat"), str::to_owned);
     let list = super::sidebar::list_display_name(list);
-    let template = match outcome {
-        ListAddition::Confirmed => gettext("Added “{chat}” to “{list}”"),
-        ListAddition::Rejected => gettext("Could not add “{chat}” to “{list}”"),
-        ListAddition::Unavailable => gettext("Could not add “{chat}”: “{list}” is unavailable"),
+    let template = match (kind, outcome) {
+        (ListChangeKind::AddChat, ListChangeOutcome::Confirmed) => {
+            gettext("Added “{chat}” to “{list}”")
+        }
+        (ListChangeKind::AddChat, ListChangeOutcome::Rejected) => {
+            gettext("Could not add “{chat}” to “{list}”")
+        }
+        (ListChangeKind::AddChat, ListChangeOutcome::Unavailable) => {
+            gettext("Could not add “{chat}”: “{list}” is unavailable")
+        }
     };
     template
         .split("{chat}")
@@ -64,26 +75,27 @@ fn addition_toast(outcome: ListAddition, chat: Option<&str>, list: Option<&str>)
 }
 
 impl NativeApplication {
-    pub(super) fn show_list_addition_toast(
+    pub(super) fn show_list_change_toast(
         &mut self,
+        kind: ListChangeKind,
         chat: &str,
         list_name: Option<&str>,
-        outcome: ListAddition,
+        outcome: ListChangeOutcome,
     ) {
         let chat = self
             .chat_snapshots
             .iter()
             .find(|known| known.id == chat)
             .map(|known| known.name.as_str());
-        let title = addition_toast(outcome, chat, list_name);
-        self.dismiss_list_addition_toast();
+        let title = change_toast(kind, outcome, chat, list_name);
+        self.dismiss_list_change_toast();
         let toast = adw::Toast::builder().title(title).use_markup(false).build();
         self.add_toast(toast.clone());
-        self.list_addition_toast = Some(toast);
+        self.list_change_toast = Some(toast);
     }
 
-    pub(super) fn dismiss_list_addition_toast(&mut self) {
-        if let Some(toast) = self.list_addition_toast.take() {
+    pub(super) fn dismiss_list_change_toast(&mut self) {
+        if let Some(toast) = self.list_change_toast.take() {
             // The old title must not remain visible during the dismissal animation.
             toast.set_title("");
             toast.dismiss();
@@ -212,19 +224,39 @@ mod tests {
         let chat = Some("Synthetic Person");
         let list = Some("Saturday");
         assert_eq!(
-            addition_toast(ListAddition::Confirmed, chat, list),
+            change_toast(
+                ListChangeKind::AddChat,
+                ListChangeOutcome::Confirmed,
+                chat,
+                list
+            ),
             "Added “Synthetic Person” to “Saturday”"
         );
         assert_eq!(
-            addition_toast(ListAddition::Rejected, chat, list),
+            change_toast(
+                ListChangeKind::AddChat,
+                ListChangeOutcome::Rejected,
+                chat,
+                list
+            ),
             "Could not add “Synthetic Person” to “Saturday”"
         );
         assert_eq!(
-            addition_toast(ListAddition::Unavailable, chat, list),
+            change_toast(
+                ListChangeKind::AddChat,
+                ListChangeOutcome::Unavailable,
+                chat,
+                list
+            ),
             "Could not add “Synthetic Person”: “Saturday” is unavailable"
         );
         assert_eq!(
-            addition_toast(ListAddition::Confirmed, None, None),
+            change_toast(
+                ListChangeKind::AddChat,
+                ListChangeOutcome::Confirmed,
+                None,
+                None
+            ),
             "Added “Unknown chat” to “Unnamed list”"
         );
     }
@@ -232,7 +264,12 @@ mod tests {
     #[test]
     fn toast_keeps_placeholder_like_names_literal() {
         assert_eq!(
-            addition_toast(ListAddition::Confirmed, Some("{list}"), Some("{chat}")),
+            change_toast(
+                ListChangeKind::AddChat,
+                ListChangeOutcome::Confirmed,
+                Some("{list}"),
+                Some("{chat}")
+            ),
             "Added “{list}” to “{chat}”"
         );
     }

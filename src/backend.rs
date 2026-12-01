@@ -398,8 +398,8 @@ pub enum Done {
         id: String,
         about: Option<String>,
     },
-    /// Internal result of sending one chat to one list.
-    ListAdditionFinished {
+    /// Internal result of sending one change of a list's chats.
+    ListChangeFinished {
         request: u64,
         reconcile: bool,
     },
@@ -685,7 +685,7 @@ pub enum Command {
         list_name: String,
     },
     /// Detaches pending UI feedback when this account leaves the screen.
-    ForgetPendingListAdditions,
+    ForgetPendingListChanges,
     PairWithPhone(String),
     /// Drops a phone-number pairing so the QR code links instead.
     CancelPhonePairing,
@@ -807,11 +807,14 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// `None` means the account's list baseline is unknown.
     CustomLists(Option<Vec<crate::model::CustomChatList>>),
-    CustomListAddition {
+    /// A request to change a list's chats ended. `list_name` is the name the
+    /// request carried, kept for feedback after the list may be gone.
+    CustomListChange {
+        kind: crate::model::ListChangeKind,
         chat: ChatId,
         list: String,
         list_name: Option<String>,
-        outcome: crate::model::ListAddition,
+        outcome: crate::model::ListChangeOutcome,
     },
     ChatIdentity {
         alias: ChatId,

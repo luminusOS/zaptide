@@ -458,7 +458,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
 #[test]
 #[ignore = "requires a display and a dedicated test process"]
 fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
-    use crate::model::{CustomChatList, ListAddition};
+    use crate::model::{CustomChatList, ListChangeOutcome};
     use crate::settings::Language;
 
     fn label_text(widget: &gtk::Widget) -> Option<String> {
@@ -597,7 +597,8 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
         send_event(
             &events,
             &notifier,
-            Event::CustomListAddition {
+            Event::CustomListChange {
+                kind: crate::model::ListChangeKind::AddChat,
                 chat: chat.into(),
                 list: "saturday".into(),
                 list_name: Some("Saturday".into()),
@@ -605,7 +606,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
             },
         );
     };
-    result(person, ListAddition::Rejected);
+    result(person, ListChangeOutcome::Rejected);
     settle_toast_animation();
     let first_result = shown_toasts();
     capture("rejected-person");
@@ -613,7 +614,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     let row = row_wrapper(&list, group).unwrap();
     assert!(row.grab_focus());
     send_event(&events, &notifier, catalogs(&[group]));
-    result(group, ListAddition::Confirmed);
+    result(group, ListChangeOutcome::Confirmed);
     settle_toast_animation();
     let second_result = shown_toasts();
     capture("confirmed-group");
@@ -630,7 +631,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
             .contains(person)
     });
     send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
-    result(person, ListAddition::Unavailable);
+    result(person, ListChangeOutcome::Unavailable);
     settle_toast_animation();
     let unavailable = match code.as_str() {
         "en" => "Could not add “Synthetic Person”: “Saturday” is unavailable",
@@ -664,7 +665,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     wait_until("second account is active", || {
         app.model().active_account == second
     });
-    result(person, ListAddition::Rejected);
+    result(person, ListChangeOutcome::Rejected);
     send_event(&events, &notifier, catalogs(&[group]));
     wait_until("late events were drained for the hidden account", || {
         app.model().accounts[&first]
@@ -2528,7 +2529,7 @@ fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
 #[test]
 #[ignore = "requires a private Xvfb display and a dedicated test process"]
 fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
-    use crate::model::{CustomChatList, ListAddition};
+    use crate::model::{CustomChatList, ListChangeOutcome};
     use crate::settings::Language;
     use std::sync::Arc;
 
@@ -2802,11 +2803,12 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             send_event(
                 &events,
                 &notifier,
-                Event::CustomListAddition {
+                Event::CustomListChange {
+                    kind: crate::model::ListChangeKind::AddChat,
                     chat: chat.into(),
                     list: "saturday".into(),
                     list_name: Some("Saturday".into()),
-                    outcome: ListAddition::Rejected,
+                    outcome: ListChangeOutcome::Rejected,
                 },
             );
             wait_until("localized rejection toast", || {
@@ -2820,11 +2822,12 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         send_event(
             &events,
             &notifier,
-            Event::CustomListAddition {
+            Event::CustomListChange {
+                kind: crate::model::ListChangeKind::AddChat,
                 chat: chat.into(),
                 list: "saturday".into(),
                 list_name: Some("Saturday".into()),
-                outcome: ListAddition::Confirmed,
+                outcome: ListChangeOutcome::Confirmed,
             },
         );
         wait_until("localized confirmation toast", || {
@@ -2879,11 +2882,12 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     send_event(
         &events,
         &notifier,
-        Event::CustomListAddition {
+        Event::CustomListChange {
+            kind: crate::model::ListChangeKind::AddChat,
             chat: person.into(),
             list: "saturday".into(),
             list_name: Some("Saturday".into()),
-            outcome: ListAddition::Confirmed,
+            outcome: ListChangeOutcome::Confirmed,
         },
     );
     wait_for_frames(&window, 3);
@@ -2892,7 +2896,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     assert!(
         old_commands
             .iter()
-            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListAdditions))
+            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListChanges))
     );
     assert!(
         !old_commands
