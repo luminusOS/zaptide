@@ -667,18 +667,24 @@ impl Worker {
                 )
                 .await
             }
-            Command::DeleteList { list, list_name } => {
+            Command::DeleteList {
+                list,
+                list_name,
+                confirmed_name,
+            } => {
                 self.change_list(
-                    super::custom_lists::ListChangeTarget::Delete,
+                    super::custom_lists::ListChangeTarget::Delete { confirmed_name },
                     list,
                     list_name,
                 )
                 .await;
             }
-            Command::RefreshCustomLists => {
-                if self.status.is_connected() {
-                    self.refresh_custom_lists().await;
-                }
+            Command::RefreshCustomLists { reply } => {
+                let synced = self.status.is_connected()
+                    && tokio::time::timeout(Duration::from_secs(4), self.refresh_custom_lists())
+                        .await
+                        .unwrap_or(false);
+                let _ = reply.try_send(synced);
             }
             Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {

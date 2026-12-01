@@ -55,14 +55,14 @@ struct PendingListChange {
 
 pub(super) enum ListChangeTarget {
     Chat { kind: ListChangeKind, id: String },
-    Delete,
+    Delete { confirmed_name: Option<String> },
 }
 
 impl ListChangeTarget {
     fn chat(&self) -> Option<&str> {
         match self {
             Self::Chat { id, .. } => Some(id),
-            Self::Delete => None,
+            Self::Delete { .. } => None,
         }
     }
 }
@@ -297,7 +297,10 @@ impl Worker {
             }
         });
         let projection_ok = match view_rx.await {
-            Ok(view) => self.update_custom_lists(&client, view).await,
+            Ok(view) => {
+                self.update_custom_lists(&client, view).await
+                    && self.custom_list_account_proven(&client)
+            }
             Err(_) => false,
         };
         if !projection_ok {
@@ -345,14 +348,17 @@ impl Worker {
                 .iter()
                 .filter(|pending| pending.list == list)
         };
-        if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete)) {
+        if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete { .. })) {
             return Ok(None);
         }
-        let ListChangeTarget::Chat { kind, id } = target else {
-            if pending().next().is_some() {
-                return Err(unavailable);
+        let (kind, id) = match target {
+            ListChangeTarget::Chat { kind, id } => (kind, id),
+            ListChangeTarget::Delete { confirmed_name } => {
+                if pending().next().is_some() || *confirmed_name != destination.name {
+                    return Err(unavailable);
+                }
+                return Ok(Some(ListWrite::DeleteList { list: list.into() }));
             }
-            return Ok(Some(ListWrite::DeleteList { list: list.into() }));
         };
         let jid = Self::jid_of(id)
             .filter(|jid| {
@@ -442,7 +448,7 @@ impl Worker {
                 list_name,
                 outcome,
             },
-            ListChangeTarget::Delete => Event::CustomListDeletion {
+            ListChangeTarget::Delete { .. } => Event::CustomListDeletion {
                 list,
                 list_name,
                 outcome,
@@ -456,7 +462,7 @@ impl Worker {
         editable: Option<bool>,
         mut members: impl Iterator<Item = &'a Jid>,
     ) -> Option<ListChangeOutcome> {
-        if editable.is_none() && matches!(pending.target, ListChangeTarget::Delete) {
+        if editable.is_none() && matches!(pending.target, ListChangeTarget::Delete { .. }) {
             return Some(ListChangeOutcome::Confirmed);
         }
         if editable != Some(true) {
@@ -493,31 +499,25 @@ impl Worker {
                 list.into_iter().flat_map(|list| &list.chats),
             );
             if let Some(outcome) = candidate
-                && (matches!(pending.target, ListChangeTarget::Delete) || (async {
-                    let Some(view) = pending
+                && let Some(view) = pending
                     .read_in_scope()
                     .await
                     .filter(ChatLabelsView::is_synced)
-                    else { return false; };
-                    self.custom_list_account_proven(client)
-                    && self.projected_list_change(
+                && self.custom_list_account_proven(client)
+                && self.projected_list_change(
                     pending,
-                    view.labels.iter().find(|label| label.id == pending.list)
+                    view.labels
+                        .iter()
+                        .find(|label| label.id == pending.list)
                         .map(|label| label.is_custom() && label.is_immutable != Some(true)),
                     view.chats_for_label(&pending.list),
-                    ) == Some(outcome)
-                }).await)
+                ) == Some(outcome)
             {
                 let pending = self.custom_lists.pending.remove(position);
                 if pending_is_visible {
                     self.emit_custom_lists();
                 }
-                self.list_change_ended(
-                    pending.target,
-                    pending.list,
-                    pending.list_name,
-                    outcome,
-                );
+                self.list_change_ended(pending.target, pending.list, pending.list_name, outcome);
             } else {
                 position += 1;
             }
@@ -567,7 +567,10 @@ impl Worker {
             .flat_map(|list| &list.chats)
             .any(matches_lid)
             || self.custom_lists.pending.iter().any(|pending| {
-                pending.target.chat().and_then(Self::jid_of)
+                pending
+                    .target
+                    .chat()
+                    .and_then(Self::jid_of)
                     .as_ref()
                     .is_some_and(matches_lid)
             })
@@ -592,7 +595,7 @@ impl Worker {
                         pending_removal: self.pending_chats(&list.id, ListChangeKind::RemoveChat),
                         pending_delete: self.custom_lists.pending.iter().any(|pending| {
                             pending.list == list.id
-                                && matches!(pending.target, ListChangeTarget::Delete)
+                                && matches!(pending.target, ListChangeTarget::Delete { .. })
                         }),
                     })
                     .collect()
@@ -1621,6 +1624,7 @@ mod tests {
                 .handle_command(Command::DeleteList {
                     list: list.into(),
                     list_name: "Displayed list".into(),
+                    confirmed_name: Some(SATURDAY.name.into()),
                 })
                 .await;
         }
@@ -1639,6 +1643,131 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn delete_list_requires_reconfirmation_after_store_rename() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        let renamed = ListSpec {
+            name: "Renamed in store",
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&renamed]).await;
+        assert_eq!(
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
+                .name
+                .as_deref(),
+            Some(SATURDAY.name)
+        );
+        fixture
+            .worker
+            .handle_command(Command::DeleteList {
+                list: LIST.into(),
+                list_name: SATURDAY.name.into(),
+                confirmed_name: Some(SATURDAY.name.into()),
+            })
+            .await;
+        assert!(
+            fixture.worker.custom_lists.pending.is_empty(),
+            "a rename in the guarded store must block the stale confirmation"
+        );
+        assert_eq!(
+            deletion_results(&fixture),
+            [(
+                LIST.into(),
+                Some(SATURDAY.name.into()),
+                ListChangeOutcome::Unavailable
+            )]
+        );
+        assert_eq!(
+            fixture.worker.custom_lists.stored.as_ref().unwrap()[0]
+                .name
+                .as_deref(),
+            Some(renamed.name)
+        );
+        assert!(fake.deletions.lock().unwrap().is_empty());
+        fixture
+            .worker
+            .handle_command(Command::DeleteList {
+                list: LIST.into(),
+                list_name: renamed.name.into(),
+                confirmed_name: Some(renamed.name.into()),
+            })
+            .await;
+        fixture.handle_list_change_completion().await;
+        assert_eq!(*fake.deletions.lock().unwrap(), [LIST]);
+    }
+
+    #[tokio::test]
+    async fn explicit_list_refresh_replies_without_a_catalogue_change() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        let (reply, mut result) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(result.try_recv(), Ok(true));
+        assert!(fixture.events.try_iter().next().is_none());
+        fixture.worker.identity.me_pn = Some("15550009999@s.whatsapp.net".into());
+        let (reply, mut result) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(result.try_recv(), Ok(false));
+        assert!(fixture.events.try_iter().next().is_none());
+        assert!(fake.deletions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn withdrawn_scope_cannot_confirm_delete_before_disconnected() {
+        for complete_first in [true, false] {
+            let fake = FakeWriter::held();
+            let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+            fixture.delete(LIST).await;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while fake.deletions.lock().unwrap().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the delete must be in flight");
+            lists(&fixture.events);
+            fake.scope_withdrawal.notify();
+            let replacement = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+            fixture.worker.custom_lists.withdrawal = Some(replacement.subscribe());
+            fixture.commit_catalog(2, &[]).await;
+            if complete_first {
+                fake.release();
+                fixture.handle_list_change_completion().await;
+            } else {
+                assert!(fixture.worker.refresh_custom_lists().await);
+            }
+            assert!(fixture.worker.status.is_connected());
+            let observed: Vec<_> = fixture.events.try_iter().collect();
+            assert!(observed.iter().any(|event| matches!(
+                event, Event::CustomLists(Some(lists)) if lists.is_empty()
+            )));
+            assert!(
+                !observed
+                    .iter()
+                    .any(|event| matches!(event, Event::CustomListDeletion { .. })),
+                "the catalogue can update but a withdrawn guard cannot settle a deletion"
+            );
+            assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+            if !complete_first {
+                fake.release();
+                fixture.handle_list_change_completion().await;
+                assert!(deletion_results(&fixture).is_empty());
+            }
+            fixture.worker.set_status(LinkStatus::Disconnected {
+                reason: "synthetic".into(),
+            });
+            assert!(fixture.worker.custom_lists.pending.is_empty());
+            assert_eq!(*fake.deletions.lock().unwrap(), [LIST]);
+        }
     }
 
     #[tokio::test]
@@ -2850,7 +2979,10 @@ mod tests {
         fixture
             .worker
             .change_list(
-                ListChangeTarget::Chat { kind, id: MEMBER.into() },
+                ListChangeTarget::Chat {
+                    kind,
+                    id: MEMBER.into(),
+                },
                 LIST.into(),
                 SATURDAY.name.into(),
             )

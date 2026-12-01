@@ -948,10 +948,29 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
             );
         }
     };
-    let open = || {
+    let focus_is = |target: &gtk::Widget| {
+        gtk::prelude::RootExt::focus(&window)
+            .is_some_and(|widget| widget == *target || widget.is_ancestor(target))
+    };
+    let key = |name| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+    let tab_to = |target: &gtk::Widget| {
+        for _ in 0..16 {
+            if focus_is(target) {
+                return;
+            }
+            key("Tab");
+            wait_for_frames(&window, 2);
+        }
+        assert!(
+            focus_is(target),
+            "Tab must reach the requested control: {}",
+            describe_focus(&window)
+        );
+    };
+    let open = |capture_entry| {
         let popover = filters.popover().expect("filters popover");
-        assert!(filters.grab_focus());
-        native_x11_input_on(window.upcast_ref(), filters.upcast_ref(), "Return");
+        tab_to(filters.upcast_ref());
+        key("Return");
         wait_until("filter popover maps", || popover.is_mapped());
         let entry = find(popover.upcast_ref(), &|w| {
             w.downcast_ref::<gtk::Button>().is_some_and(|button| {
@@ -964,9 +983,11 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
             })
         })
         .expect("Manage lists must be reachable from the filters popover");
-        capture("entry");
-        assert!(entry.grab_focus());
-        native_x11_input_on(window.upcast_ref(), &entry, "Return");
+        if capture_entry {
+            capture("entry");
+        }
+        tab_to(&entry);
+        key("Return");
         wait_for_frames(&window, 3);
     };
     deliver(catalog(false));
@@ -975,7 +996,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("selected list filters chats", || {
         app.model().chats.len() == 1
     });
-    open();
+    open(true);
     assert!(sees("Saturday, 8h"));
     assert!(sees(count));
     assert!(!sees("Locked fixture"));
@@ -997,15 +1018,8 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         gtk::AccessibleRelation::DescribedBy
     ));
     assert_eq!(button.tooltip_text().as_deref(), Some(delete));
-    for _ in 0..8 {
-        if button.has_focus() {
-            break;
-        }
-        native_x11_input_on(window.upcast_ref(), &button, "Tab");
-        wait_for_frames(&window, 2);
-    }
-    assert!(button.has_focus(), "Tab reaches the delete button");
-    native_x11_input_on(window.upcast_ref(), &button, "Return");
+    tab_to(&button);
+    key("Return");
     wait_for_frames(&window, 3);
     let alert = lookup(&|w| w.is::<libadwaita::AlertDialog>())
         .expect("confirmation")
@@ -1023,7 +1037,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
             .is_some_and(|button| button.label().as_deref() == Some(translated("Cancel").as_str()))
     }));
     capture("confirm");
-    native_x11_input_on(window.upcast_ref(), alert.upcast_ref(), "Escape");
+    key("Escape");
     wait_for_frames(&window, 3);
     assert!(lookup(&|w| w.is::<libadwaita::AlertDialog>()).is_none());
     assert!(button.has_focus());
@@ -1031,38 +1045,112 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         !std::iter::from_fn(|| commands.try_recv().ok())
             .any(|c| matches!(c, Command::DeleteList { .. }))
     );
-    native_x11_input_on(window.upcast_ref(), &button, "Return");
+    let with_neighbor = |name: &str, pending| {
+        let Event::CustomLists(Some(mut lists)) = catalog(pending) else {
+            unreachable!()
+        };
+        lists.push(CustomChatList {
+            id: "neighbor".into(),
+            name: Some(name.into()),
+            editable: true,
+            ..Default::default()
+        });
+        Event::CustomLists(Some(lists))
+    };
+    deliver(with_neighbor("Alpha", false));
+    wait_until("first list appears", || sees("Alpha"));
+    let saturday_button = || {
+        lookup(&|w| w.tooltip_text().as_deref() == Some(delete)).expect("Saturday delete button")
+    };
+    tab_to(&saturday_button());
+    deliver(with_neighbor("Alpha changed", false));
+    wait_until("first list refreshes", || sees("Alpha changed"));
+    wait_for_frames(&window, 2);
+    assert!(
+        saturday_button().has_focus(),
+        "updating the first row must preserve focus on the second list by ID: {}",
+        describe_focus(&window)
+    );
+    deliver(with_neighbor("Zulu", false));
+    wait_until("neighbor moves after Saturday", || sees("Zulu"));
+    assert!(
+        saturday_button().has_focus(),
+        "focus survives a sort change"
+    );
+    key("Return");
     wait_for_frames(&window, 3);
     let alert = lookup(&|w| w.is::<libadwaita::AlertDialog>())
         .unwrap()
         .downcast::<libadwaita::AlertDialog>()
         .unwrap();
-    let delete_button = find(alert.upcast_ref(), &|w| {
-        w.downcast_ref::<gtk::Button>()
-            .is_some_and(|button| button.label().as_deref() == Some(translated("Delete").as_str()))
-    })
-    .expect("destructive response");
-    native_x11_input_on(window.upcast_ref(), &delete_button, "click");
-    wait_for_frames(&window, 3);
+    let confirm_button = |alert: &libadwaita::AlertDialog| {
+        let expected = match lang.as_str() {
+            "en" => "Delete",
+            "pt_BR" => "Excluir",
+            "es" => "Eliminar",
+            "tr_TR" => "Sil",
+            _ => unreachable!(),
+        };
+        find(alert.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(expected))
+        })
+        .expect("localized destructive response")
+    };
+    let delete_button = confirm_button(&alert);
+    tab_to(&delete_button);
+    key("space");
+    let close = || {
+        lookup(&|w| {
+            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
+                button.icon_name().as_deref() == Some("window-close-symbolic")
+                    && button.ancestor(libadwaita::Dialog::static_type()).is_some()
+            })
+        })
+        .expect("Lists close button")
+    };
+    wait_until("confirmation closes and restores row focus", || {
+        !alert.is_mapped() && saturday_button().has_focus()
+    });
+    wait_for_frames(&window, 2);
     assert_eq!(
         std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|c| match c {
-                Command::DeleteList { list, list_name } => Some((list, list_name)),
+                Command::DeleteList {
+                    list,
+                    list_name,
+                    confirmed_name,
+                } => {
+                    Some((list, list_name, confirmed_name))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>(),
-        [("saturday".into(), "Saturday, 8h".into())]
+        [(
+            "saturday".into(),
+            "Saturday, 8h".into(),
+            Some("Saturday, 8h".into())
+        )]
     );
-    deliver(catalog(true));
+    let neighbor_tooltip = translated("Delete “{list}”").replace("{list}", "Zulu");
+    let neighbor_button = || {
+        lookup(&|w| w.tooltip_text().as_deref() == Some(neighbor_tooltip.as_str()))
+            .expect("neighbor delete button")
+    };
+    deliver(with_neighbor("Zulu", true));
     wait_until("pending delete disables the write control", || {
-        trash().is_none_or(|button| !button.is_sensitive())
+        lookup(&|w| w.tooltip_text().as_deref() == Some(delete)).is_none()
     });
+    assert!(
+        neighbor_button().has_focus(),
+        "pending deletion moves focus to the next available action"
+    );
     assert_eq!(
         app.model().selected_custom_list.as_deref(),
         Some("saturday")
     );
     capture("pending");
-    deliver(catalog(false));
+    deliver(with_neighbor("Zulu", false));
     deliver(Event::CustomListDeletion {
         list: "saturday".into(),
         list_name: Some("Saturday, 8h".into()),
@@ -1072,8 +1160,41 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("write error is visible in the dialog", || {
         sees(&error) && trash().is_some_and(|button| button.is_sensitive())
     });
+    assert!(
+        neighbor_button().has_focus(),
+        "error feedback does not steal focus"
+    );
     capture("write-error");
+    deliver(catalog(false));
+    wait_until("neighbor is gone", || !sees("Zulu"));
+    let button = saturday_button();
+    tab_to(&button);
+    key("Return");
+    wait_until("second confirmation opens", || {
+        lookup(&|w| w.is::<libadwaita::AlertDialog>()).is_some()
+    });
+    wait_for_frames(&window, 2);
+    let alert = lookup(&|w| w.is::<libadwaita::AlertDialog>())
+        .unwrap()
+        .downcast::<libadwaita::AlertDialog>()
+        .unwrap();
+    let delete_button = confirm_button(&alert);
+    tab_to(&delete_button);
+    key("space");
+    wait_until("second confirmation closes", || !alert.is_mapped());
+    wait_for_frames(&window, 2);
+    assert_eq!(
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|c| matches!(c, Command::DeleteList { .. }))
+            .count(),
+        1
+    );
     deliver(catalog(true));
+    wait_until("last action is pending", || trash().is_none());
+    assert!(
+        close().has_focus(),
+        "pending deletion without another row focuses Close"
+    );
     deliver(Event::CustomLists(Some(vec![])));
     deliver(Event::CustomListDeletion {
         list: "saturday".into(),
@@ -1091,6 +1212,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
                 && app.model().chats.len() == 2
         },
     );
+    assert!(close().has_focus(), "success keeps focus on Close");
     capture("empty");
     deliver(Event::CustomLists(None));
     wait_until("unavailable catalogue is not empty", || {
@@ -1103,15 +1225,56 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         })
     })
     .expect("unavailable view has retry");
-    native_x11_input_on(window.upcast_ref(), &retry, "click");
+    let mut take_retry = || {
+        std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+            Command::RefreshCustomLists { reply } => Some(reply),
+            _ => None,
+        })
+    };
+    let checking = translated("Checking lists on this device…");
+    let still_unavailable = translated("Could not check lists on this device");
+    tab_to(&retry);
+    key("space");
+    wait_until("retry has pending feedback", || sees(&checking));
+    capture("retry-pending");
+    let reply = take_retry().expect("local refresh command");
+    key("space");
     wait_for_frames(&window, 3);
-    assert_eq!(
-        std::iter::from_fn(|| commands.try_recv().ok())
-            .filter(|c| matches!(c, Command::RefreshCustomLists))
-            .count(),
-        1
+    assert!(
+        take_retry().is_none(),
+        "repeated activation cannot queue a read"
     );
-    native_x11_input_on(window.upcast_ref(), &retry, "Escape");
+    reply.try_send(false).unwrap();
+    wait_until("unchanged projection still finishes retry", || {
+        sees(unavailable) && sees(&still_unavailable) && !sees(&checking)
+    });
+    capture("retry-final");
+    assert!(retry.has_focus());
+    key("space");
+    wait_until("retry is pending again", || sees(&checking));
+    let hung_reply = take_retry().expect("retry without a response");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(7);
+    while !sees(&still_unavailable) && std::time::Instant::now() < deadline {
+        wait_for_frames(&window, 1);
+    }
+    assert!(
+        sees(&still_unavailable),
+        "retry without a reply must time out"
+    );
+    assert!(hung_reply.is_closed());
+    key("space");
+    wait_until("retry can restart after timing out", || sees(&checking));
+    let reply = take_retry().expect("retry after timeout");
+    deliver(catalog(false));
+    reply.try_send(true).unwrap();
+    wait_until("successful local read reports its result", || {
+        sees("Saturday, 8h") && sees(&translated("Checked lists on this device"))
+    });
+    assert!(
+        saturday_button().has_focus(),
+        "focus follows the available action"
+    );
+    key("Escape");
     wait_until("Lists dialog closes on Escape", || {
         window.visible_dialog().is_none() && app.model().list_manager.is_none()
     });
@@ -1120,16 +1283,23 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     assert!(
         filter_focus == *filters.upcast_ref::<gtk::Widget>() || filter_focus.is_ancestor(&filters)
     );
-    deliver(catalog(true));
-    wait_until("sidebar receives the restored catalogue", || {
-        app.model()
-            .sidebar
-            .model()
-            .list_filter_widget()
-            .model()
-            .is_some_and(|choices| choices.n_items() == 3)
+    deliver(Event::CustomLists(None));
+    wait_until("sidebar receives the unavailable catalogue", || {
+        app.model().custom_lists.is_none()
     });
-    open();
+    open(false);
+    let retry = lookup(&|widget| {
+        widget.downcast_ref::<gtk::Button>().is_some_and(|button| {
+            button.label().as_deref() == Some(translated("Try again").as_str())
+        })
+    })
+    .unwrap();
+    tab_to(&retry);
+    key("space");
+    wait_until("old account is checking its own catalogue", || {
+        sees(&checking)
+    });
+    let old_reply = take_retry().expect("old account local read");
     let second = {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
@@ -1145,6 +1315,14 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("dialog closes with its account", || {
         app.model().active_account == second && window.visible_dialog().is_none()
     });
+    open(false);
+    assert!(sees(unavailable));
+    assert!(
+        old_reply.try_send(true).is_ok(),
+        "simulate a late old-account reply"
+    );
+    wait_for_frames(&window, 3);
+    assert!(!sees(&translated("Checked lists on this device")));
     window.destroy();
 }
 

@@ -691,13 +691,16 @@ pub enum Command {
         list: String,
         list_name: String,
     },
-    /// Deletes one existing, editable custom list, leaving its chats intact.
+    /// Deletes an editable custom list if its stored name matches the confirmation.
     DeleteList {
         list: String,
         list_name: String,
+        confirmed_name: Option<String>,
     },
     /// Rereads this account's committed list projection without network I/O.
-    RefreshCustomLists,
+    RefreshCustomLists {
+        reply: mpsc::Sender<bool>,
+    },
     /// Detaches pending UI feedback when this account leaves the screen.
     ForgetPendingListChanges,
     PairWithPhone(String),

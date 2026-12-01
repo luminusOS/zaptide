@@ -244,7 +244,8 @@ Open **Filters**, then **Manage lists** to see and delete editable custom
 lists. Deleting a list removes it from your devices, not the chats or
 groups in it. The list stays visible while ZapTide waits for the deletion
 to sync. If it was the selected filter, the sidebar returns to **Any list**
-when the deletion appears in the synced copy.
+when the deletion appears in the synced copy. If the list name changed
+before the request could be sent, review the new name and confirm again.
 
 ZapTide cannot create, rename or reorder lists. The filter shows them by
 name, not in the phone's order, with unnamed lists first. It appears only once
@@ -252,7 +253,8 @@ ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
 up to about 30 seconds to show up. ZapTide never asks WhatsApp to rebuild the
 lists. If the dialog shows **Lists unavailable**, **Try again** checks the
-local copy; it does not request a fresh copy from WhatsApp.
+local copy and reports whether it could read it. It does not request a
+fresh copy from WhatsApp.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.

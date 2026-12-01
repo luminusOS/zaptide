@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-01 13:22-0300\n"
+"POT-Creation-Date: 2026-12-01 15:29-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -50,7 +50,7 @@ msgstr "Sabitlenmiş mesaja git"
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
-#: src/application/link_page.rs:115 src/application/list_manager.rs:338
+#: src/application/link_page.rs:115 src/application/list_manager.rs:456
 msgid "Cancel"
 msgstr "İptal"
 
@@ -459,7 +459,7 @@ msgstr "Bağlantınızı kontrol edip tekrar deneyin."
 msgid "Couldn't connect the call"
 msgstr "Arama bağlantısı kurulamadı"
 
-#: src/application/calls/screen.rs:374 src/application/list_manager.rs:154
+#: src/application/calls/screen.rs:374 src/application/list_manager.rs:227
 msgid "Try again"
 msgstr "Tekrar dene"
 
@@ -625,7 +625,7 @@ msgid "Clear"
 msgstr "Temizle"
 
 #: src/application/chats.rs:1382 src/application/dialogs.rs:81
-#: src/application/dispatch.rs:604 src/application/list_manager.rs:339
+#: src/application/dispatch.rs:604
 msgid "Delete"
 msgstr "Sil"
 
@@ -1042,7 +1042,7 @@ msgstr "Daha büyük resmi görüntüle"
 msgid "Profile picture"
 msgstr "Profil fotoğrafı"
 
-#: src/application/dialogs.rs:1451
+#: src/application/dialogs.rs:1451 src/application/list_manager.rs:88
 msgid "Close"
 msgstr "Kapat"
 
@@ -1422,76 +1422,93 @@ msgstr ""
 "WhatsApp bağlantısı başlatılamadı. Ayrıntılar için masaüstü günlüğünü "
 "kontrol edin."
 
-#: src/application/list_manager.rs:70 src/application/sidebar.rs:333
+#: src/application/list_manager.rs:95 src/application/sidebar.rs:333
 msgid "Lists"
 msgstr "Listeler"
 
-#: src/application/list_manager.rs:144 src/application/sidebar.rs:349
+#: src/application/list_manager.rs:217 src/application/sidebar.rs:349
 msgid "No custom lists"
 msgstr "Özel liste yok"
 
-#: src/application/list_manager.rs:146
+#: src/application/list_manager.rs:219
 msgid "Lists you create in WhatsApp on your phone will show up here."
 msgstr "Telefonunuzda WhatsApp’ta oluşturduğunuz listeler burada görünür."
 
-#: src/application/list_manager.rs:150
+#: src/application/list_manager.rs:223
 msgid "Lists unavailable"
 msgstr "Listeler kullanılamıyor"
 
-#: src/application/list_manager.rs:152
+#: src/application/list_manager.rs:225
 msgid ""
 "ZapTide couldn’t read lists from this account. Lists on your phone are not "
 "changed."
 msgstr ""
 "ZapTide bu hesabın listelerini okuyamadı. Telefonunuzdaki listeler değişmedi."
 
-#: src/application/list_manager.rs:185
+#: src/application/list_manager.rs:263
 msgid "Lists from your phone stay in sync."
 msgstr "Telefonunuzdaki listeler eşitlenir."
 
-#: src/application/list_manager.rs:197
+#: src/application/list_manager.rs:275
 #, rust-format
 msgid "{count} chat"
 msgid_plural "{count} chats"
 msgstr[0] "{count} sohbet"
 msgstr[1] "{count} sohbet"
 
-#: src/application/list_manager.rs:200
+#: src/application/list_manager.rs:278
 msgid "Waiting for deletion to sync…"
 msgstr "Silme işleminin eşitlenmesi bekleniyor…"
 
-#: src/application/list_manager.rs:202
+#: src/application/list_manager.rs:280
 msgid "Waiting for list changes to sync…"
 msgstr "Liste değişikliklerinin eşitlenmesi bekleniyor…"
 
-#: src/application/list_manager.rs:232
+#: src/application/list_manager.rs:310
 #, rust-format
 msgid "Delete “{list}”"
 msgstr "“{list}” listesini sil"
 
-#: src/application/list_manager.rs:332
+#: src/application/list_manager.rs:344
+msgid "Checking lists on this device…"
+msgstr "Bu aygıttaki listeler denetleniyor…"
+
+#: src/application/list_manager.rs:345
+msgid "Checked lists on this device"
+msgstr "Bu aygıttaki listeler denetlendi"
+
+#: src/application/list_manager.rs:346
+msgid "Could not check lists on this device"
+msgstr "Bu aygıttaki listeler denetlenemedi"
+
+#: src/application/list_manager.rs:450
 #, rust-format
 msgid "Delete “{list}”?"
 msgstr "“{list}” listesi silinsin mi?"
 
-#: src/application/list_manager.rs:334
+#: src/application/list_manager.rs:452
 msgid ""
 "The list is removed from all your devices. Your chats and groups are not "
 "deleted."
 msgstr ""
 "Liste tüm cihazlarınızdan silinir. Sohbetleriniz ve gruplarınız silinmez."
 
-#: src/application/list_manager.rs:397
+#: src/application/list_manager.rs:457
+msgctxt "custom-list-delete"
+msgid "Delete"
+msgstr "Sil"
+
+#: src/application/list_manager.rs:519
 #, rust-format
 msgid "“{list}” is no longer in your lists"
 msgstr "“{list}” artık listelerinizde yok"
 
-#: src/application/list_manager.rs:398
+#: src/application/list_manager.rs:520
 #, rust-format
 msgid "Could not delete “{list}”"
 msgstr "“{list}” listesi silinemedi"
 
-#: src/application/list_manager.rs:400
+#: src/application/list_manager.rs:522
 #, rust-format
 msgid "Could not delete “{list}”: the list is unavailable"
 msgstr "“{list}” silinemedi: liste kullanılamıyor"

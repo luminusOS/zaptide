@@ -203,15 +203,19 @@ kind. Learning an alias republishes the catalogue when it changes a member or
 pending chat's canonical ID. While a request is pending, the same canonical
 pair accepts no second membership request. A pending deletion excludes all
 writes to its list, and a deletion cannot start while a membership change
-for that list is pending. Membership changes require a `Synced` read through
-their original SDK guard to settle. The SDK reply alone never confirms a request:
-a `Synced` reread must show the chat present for an addition, the chat
-absent for a removal, or the list absent for a deletion. The notice
+for that list is pending. The SDK reply alone never confirms a request.
+A `Synced` read through that request's original SDK guard must show the chat
+present for an addition, the chat absent for a removal, or the list absent
+for a deletion. An account-verified read without that guard can still update
+the visible catalogue, but cannot settle the request. The notice
 describes the resulting state, which another device can produce. Absence
 never starts or repeats a write. The account-scoped action carries its
 displayed destination name for feedback, including rejections before a
-request becomes pending. The worker validates the destination ID, not the
-name, and keeps the name with any pending request. When a list disappears,
+request becomes pending. Deletion also carries the raw name from the
+confirmed row. The worker compares it with the guarded persisted definition
+before sending; a mismatch requires a new confirmation. This check is local,
+not a conditional server write. The SDK's conflict handling does not repeat
+the name comparison after the write has been handed off. When a list disappears,
 its pending membership requests end as unavailable. A list that stops being
 editable ends any requests for that list as unavailable. Account switches and
 link status changes discard pending requests and their names. The worker
@@ -257,7 +261,9 @@ requesting a snapshot. The public API cannot make that reset conditional
 on the baseline still being absent. A store that stays `Uninitialized` or
 `Partial` therefore keeps the filter hidden until the SDK's own sync
 completes it. **Try again** in the Lists dialog rereads the local projection,
-without downloading or rebuilding the collection.
+without downloading or rebuilding the collection. The dialog reports the
+start and result of that bounded read even if the catalogue does not change.
+Closing the dialog or switching accounts discards its feedback.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
 That is not the phone's order, which the SDK exposes as `order_index`. ZapTide

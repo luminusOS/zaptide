@@ -2,7 +2,7 @@ use super::{Input, NativeApplication, sidebar::list_display_name};
 use crate::{
     account::AccountId,
     backend::Command,
-    i18n::{gettext, ngettext},
+    i18n::{gettext, ngettext, pgettext},
     model::{CustomChatList, ListChangeOutcome},
 };
 use adw::prelude::*;
@@ -13,7 +13,11 @@ pub enum ListManagerAction {
     Close,
     Refresh,
     ConfirmDelete(String),
-    Delete { id: String, displayed_name: String },
+    Delete {
+        id: String,
+        confirmed_name: Option<String>,
+    },
+    RefreshFinished(bool),
 }
 
 #[derive(PartialEq, Eq)]
@@ -33,6 +37,11 @@ pub(super) struct ListManager {
     origin: gtk::MenuButton,
     body: gtk::Box,
     error: adw::Banner,
+    refresh_status: gtk::Label,
+    refreshing: bool,
+    close: gtk::Button,
+    retry: Option<gtk::Button>,
+    delete_buttons: Vec<(usize, gtk::Button)>,
     rendered: Option<RenderedCatalogue>,
 }
 
@@ -61,10 +70,26 @@ impl ListManager {
         let error = adw::Banner::new("");
         error.set_use_markup(false);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let refresh_status = gtk::Label::builder()
+            .visible(false)
+            .wrap(true)
+            .margin_top(8)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
         content.append(&error);
+        content.append(&refresh_status);
         content.append(&body);
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
+        let header = adw::HeaderBar::new();
+        header.set_show_end_title_buttons(false);
+        let close = gtk::Button::from_icon_name("window-close-symbolic");
+        close.add_css_class("circular");
+        let close_label = gettext("Close");
+        close.set_tooltip_text(Some(&close_label));
+        close.update_property(&[gtk::accessible::Property::Label(&close_label)]);
+        header.pack_end(&close);
+        toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
         let dialog = adw::Dialog::builder()
             .title(gettext("Lists"))
@@ -72,6 +97,12 @@ impl ListManager {
             .content_height(560)
             .child(&toolbar)
             .build();
+        let close_dialog = dialog.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(dialog) = close_dialog.upgrade() {
+                dialog.close();
+            }
+        });
         let close_sender = sender.clone();
         dialog.connect_closed(move |dialog| {
             close_sender.input(Input::ListManagerAction(
@@ -85,6 +116,11 @@ impl ListManager {
             origin,
             body,
             error,
+            refresh_status,
+            refreshing: false,
+            close,
+            retry: None,
+            delete_buttons: Vec::new(),
             rendered: None,
         }
     }
@@ -119,20 +155,57 @@ impl ListManager {
         {
             return;
         }
-        while let Some(child) = self.body.first_child() {
-            self.body.remove(&child);
-        }
+        let focus = self.dialog.focus();
+        let focused_row = self.rendered.as_ref().and_then(|(_, rows)| {
+            let rows = rows.as_ref()?;
+            let (index, _) = self
+                .delete_buttons
+                .iter()
+                .find(|(_, button)| focus.as_ref() == Some(button.upcast_ref()))?;
+            Some((*index, rows[*index].id.clone()))
+        });
+        let retry_focused = self
+            .retry
+            .as_ref()
+            .is_some_and(|button| focus.as_ref() == Some(button.upcast_ref()));
+        self.retry = None;
+        self.delete_buttons.clear();
+        let previous = self.body.first_child();
         if let Some(rows) = rows.as_ref().filter(|rows| !rows.is_empty()) {
-            self.body.append(&self.list_view(rows, connected, sender));
+            let view = self.list_view(rows, connected, sender);
+            self.body.append(&view);
         } else {
-            self.body
-                .append(&self.status_page(rows.is_some(), connected, sender));
+            let status = self.status_page(rows.is_some(), connected, sender);
+            self.body.append(&status);
+        }
+        if focused_row.is_some() || retry_focused {
+            let (previous_index, surviving_index) = focused_row.map_or((0, None), |(index, id)| {
+                (
+                    index,
+                    rows.as_ref()
+                        .and_then(|rows| rows.iter().position(|row| row.id == id)),
+                )
+            });
+            let index = surviving_index.unwrap_or(previous_index);
+            let target = self
+                .delete_buttons
+                .iter()
+                .find(|(i, _)| *i >= index)
+                .or_else(|| self.delete_buttons.last())
+                .map(|(_, button)| button)
+                .or_else(|| self.retry.as_ref().filter(|button| button.is_sensitive()))
+                .unwrap_or(&self.close);
+            target.grab_focus();
+        }
+        // Transfer focus before unparenting the widget that currently owns it.
+        if let Some(previous) = previous {
+            self.body.remove(&previous);
         }
         self.rendered = Some((connected, rows));
     }
 
     fn status_page(
-        &self,
+        &mut self,
         empty: bool,
         connected: bool,
         sender: &ComponentSender<NativeApplication>,
@@ -156,18 +229,23 @@ impl ListManager {
             retry.set_sensitive(connected);
             retry.add_css_class("suggested-action");
             retry.add_css_class("pill");
+            retry.update_relation(&[gtk::accessible::Relation::DescribedBy(&[self
+                .refresh_status
+                .upcast_ref()])]);
+            retry.update_state(&[gtk::accessible::State::Busy(self.refreshing)]);
             let sender = sender.clone();
             let dialog = self.dialog.downgrade();
             retry.connect_clicked(move |_| {
                 send_action(&sender, &dialog, ListManagerAction::Refresh)
             });
             status.set_child(Some(&retry));
+            self.retry = Some(retry);
         }
         status
     }
 
     fn list_view(
-        &self,
+        &mut self,
         rows: &[ListRow],
         connected: bool,
         sender: &ComponentSender<NativeApplication>,
@@ -193,7 +271,7 @@ impl ListManager {
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::None);
         list.add_css_class("boxed-list");
-        for row in rows {
+        for (index, row) in rows.iter().enumerate() {
             let count = ngettext("{count} chat", "{count} chats", row.count)
                 .replace("{count}", &row.count.to_string());
             let status = if row.deleting {
@@ -246,6 +324,9 @@ impl ListManager {
                     );
                 });
                 entry.add_suffix(&delete);
+                if connected {
+                    self.delete_buttons.push((index, delete));
+                }
             }
             list.append(&entry);
         }
@@ -255,6 +336,22 @@ impl ListManager {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&content)
             .build()
+    }
+
+    fn set_refresh_status(&mut self, result: Option<bool>) {
+        self.refreshing = result.is_none();
+        let message = match result {
+            None => gettext("Checking lists on this device…"),
+            Some(true) => gettext("Checked lists on this device"),
+            Some(false) => gettext("Could not check lists on this device"),
+        };
+        self.refresh_status.set_label(&message);
+        self.refresh_status.set_visible(true);
+        if let Some(retry) = &self.retry {
+            retry.update_state(&[gtk::accessible::State::Busy(self.refreshing)]);
+        }
+        self.refresh_status
+            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
     }
 }
 
@@ -298,7 +395,7 @@ impl NativeApplication {
     ) {
         let Some(manager) = self
             .list_manager
-            .as_ref()
+            .as_mut()
             .filter(|manager| manager.account == self.active_account && manager.dialog == dialog)
         else {
             return;
@@ -311,13 +408,33 @@ impl NativeApplication {
             }
             return;
         }
+        if let ListManagerAction::RefreshFinished(synced) = action {
+            manager.set_refresh_status(Some(synced));
+            return;
+        }
         if !self.link.is_connected() {
             return;
         }
         match action {
             ListManagerAction::Refresh => {
+                if manager.refreshing {
+                    return;
+                }
+                let (reply, mut result) = tokio::sync::mpsc::channel(1);
                 if let Some(backend) = &self.backend {
-                    backend.send(Command::RefreshCustomLists);
+                    manager.set_refresh_status(None);
+                    backend.send(Command::RefreshCustomLists { reply });
+                    let sender = sender.clone();
+                    let dialog = dialog.downgrade();
+                    relm4::spawn_local(async move {
+                        let synced = tokio::select! {
+                            result = result.recv() => result.unwrap_or(false),
+                            () = gtk::glib::timeout_future_seconds(5) => false,
+                        };
+                        send_action(&sender, &dialog, ListManagerAction::RefreshFinished(synced));
+                    });
+                } else {
+                    manager.set_refresh_status(Some(false));
                 }
             }
             ListManagerAction::ConfirmDelete(id) => {
@@ -327,7 +444,8 @@ impl NativeApplication {
                 let Some(list) = self.deletable_list(&id) else {
                     return;
                 };
-                let displayed_name = list_display_name(list.name.as_deref());
+                let confirmed_name = list.name.clone();
+                let displayed_name = list_display_name(confirmed_name.as_deref());
                 let alert = adw::AlertDialog::new(
                     Some(&gettext("Delete “{list}”?").replace("{list}", &displayed_name)),
                     Some(&gettext(
@@ -336,7 +454,7 @@ impl NativeApplication {
                 );
                 alert.add_responses(&[
                     ("cancel", &gettext("Cancel")),
-                    ("delete", &gettext("Delete")),
+                    ("delete", &pgettext("custom-list-delete", "Delete")),
                 ]);
                 alert.set_close_response("cancel");
                 alert.set_default_response(Some("cancel"));
@@ -350,17 +468,18 @@ impl NativeApplication {
                             &dialog,
                             ListManagerAction::Delete {
                                 id: id.clone(),
-                                displayed_name: displayed_name.clone(),
+                                confirmed_name: confirmed_name.clone(),
                             },
                         );
                     }
                 });
                 alert.present(Some(&self.window));
             }
-            ListManagerAction::Delete { id, displayed_name } => {
+            ListManagerAction::Delete { id, confirmed_name } => {
+                let displayed_name = list_display_name(confirmed_name.as_deref());
                 if self
                     .deletable_list(&id)
-                    .is_none_or(|list| list_display_name(list.name.as_deref()) != displayed_name)
+                    .is_none_or(|list| list.name != confirmed_name)
                 {
                     self.show_list_deletion_outcome(
                         Some(&displayed_name),
@@ -368,15 +487,18 @@ impl NativeApplication {
                     );
                     return;
                 }
-                manager.error.set_revealed(false);
+                if let Some(manager) = &self.list_manager {
+                    manager.error.set_revealed(false);
+                }
                 if let Some(backend) = &self.backend {
                     backend.send(Command::DeleteList {
                         list: id,
                         list_name: displayed_name,
+                        confirmed_name,
                     });
                 }
             }
-            ListManagerAction::Close => unreachable!(),
+            ListManagerAction::Close | ListManagerAction::RefreshFinished(_) => unreachable!(),
         }
     }
 
