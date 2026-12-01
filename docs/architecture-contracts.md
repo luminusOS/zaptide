@@ -223,8 +223,9 @@ checks the session generation and request ID
 before applying each completion. These checks do not undo a patch already
 sent.
 
-ZapTide pins `whatsapp-rust` at `1aa9c8addc4874349795dcc233d12f4a61338c24`
-for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
+ZapTide pins `whatsapp-rust` at `1d97be5e6e4278121a24bd17e99d0f0a3dbdbe3b`,
+the merge of [the guarded label definition write](https://github.com/oxidezap/whatsapp-rust/pull/2176)
+on top of [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
 The worker captures the guard before reading the destination view and
 hands the validated request back to the task that owns that guard. The
 task keeps the guard for settlement reads even after the write returns.
