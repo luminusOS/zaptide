@@ -522,6 +522,22 @@ impl NativeApplication {
                         item.set_action_and_target_value(Some("chatrow.inlist"), None);
                         item.set_attribute_value("role", Some(&"check".to_variant()));
                     }
+                    super::lists::ListChoiceState::Deleting { member } => {
+                        item.set_label(Some(
+                            &gettext("{list} (deleting…)").replace("{list}", &label),
+                        ));
+                        item.set_action_and_target_value(
+                            Some(if member {
+                                "chatrow.inlist"
+                            } else {
+                                "chatrow.listpending"
+                            }),
+                            None,
+                        );
+                        if member {
+                            item.set_attribute_value("role", Some(&"check".to_variant()));
+                        }
+                    }
                     super::lists::ListChoiceState::Pending => {
                         item.set_label(Some(
                             &gettext("{list} (adding…)").replace("{list}", &label),
@@ -616,7 +632,7 @@ impl NativeApplication {
         list: String,
         list_name: String,
     ) {
-        if self.targeted_chat(&target).is_none() {
+        if self.targeted_chat(&target).is_none() || self.list_deletion_pending(&list) {
             return;
         }
         if let Some(backend) = &self.backend {
@@ -630,7 +646,7 @@ impl NativeApplication {
 
     /// The result is shown only once the committed lists confirm it.
     pub(super) fn add_chat_to_list(&self, target: ChatTarget, list: String, list_name: String) {
-        if self.targeted_chat(&target).is_none() {
+        if self.targeted_chat(&target).is_none() || self.list_deletion_pending(&list) {
             return;
         }
         if let Some(backend) = &self.backend {
@@ -640,6 +656,13 @@ impl NativeApplication {
                 list_name,
             });
         }
+    }
+
+    fn list_deletion_pending(&self, id: &str) -> bool {
+        self.custom_lists
+            .iter()
+            .flatten()
+            .any(|list| list.id == id && list.pending_delete)
     }
 
     pub(super) fn archive_chat(

@@ -24,6 +24,8 @@ pub struct CustomChatList {
     pub pending: std::sync::Arc<std::collections::HashSet<ChatId>>,
     /// Members whose removal was sent and the committed app state still shows.
     pub pending_removal: std::sync::Arc<std::collections::HashSet<ChatId>>,
+    /// A request to delete the list is awaiting a committed projection.
+    pub pending_delete: bool,
 }
 
 /// What a request does to the chats of one list.
@@ -40,7 +42,7 @@ pub enum ListChangeOutcome {
     Confirmed,
     /// WhatsApp refused the change or the request could not be sent.
     Rejected,
-    /// The request was not sent: no connected session with a synced, editable list.
+    /// The destination or connected, synced session could not be validated.
     Unavailable,
 }
 

@@ -642,21 +642,43 @@ impl Worker {
                 list,
                 list_name,
             } => {
-                self.change_chat_list(crate::model::ListChangeKind::AddChat, chat, list, list_name)
-                    .await
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::AddChat,
+                        id: chat,
+                    },
+                    list,
+                    list_name,
+                )
+                .await
             }
             Command::RemoveChatFromList {
                 chat,
                 list,
                 list_name,
             } => {
-                self.change_chat_list(
-                    crate::model::ListChangeKind::RemoveChat,
-                    chat,
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::RemoveChat,
+                        id: chat,
+                    },
                     list,
                     list_name,
                 )
                 .await
+            }
+            Command::DeleteList { list, list_name } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Delete,
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::RefreshCustomLists => {
+                if self.status.is_connected() {
+                    self.refresh_custom_lists().await;
+                }
             }
             Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-01 12:37-0300\n"
+"POT-Creation-Date: 2026-12-01 13:22-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -17,202 +17,202 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.10\n"
 
-#: src/application.rs:1002
+#: src/application.rs:1012
 msgid "Chat"
 msgstr "Sohbet"
 
-#: src/application.rs:1015
+#: src/application.rs:1025
 msgid "Chat details"
 msgstr "Sohbet bilgisi"
 
-#: src/application.rs:1032
+#: src/application.rs:1042
 msgid "Chat menu"
 msgstr "Sohbet menüsü"
 
-#: src/application.rs:1039 src/application.rs:1040
+#: src/application.rs:1049 src/application.rs:1050
 msgid "Start video call"
 msgstr "Görüntülü arama başlat"
 
-#: src/application.rs:1049 src/application.rs:1050
+#: src/application.rs:1059 src/application.rs:1060
 msgid "Start voice call"
 msgstr "Sesli arama başlat"
 
-#: src/application.rs:1059
+#: src/application.rs:1069
 msgid "Connection lost"
 msgstr "Bağlantı kesildi"
 
-#: src/application.rs:1079
+#: src/application.rs:1089
 msgid "Go to pinned message"
 msgstr "Sabitlenmiş mesaja git"
 
-#: src/application.rs:1152 src/application.rs:2563
+#: src/application.rs:1162 src/application.rs:2577
 #: src/application/composer.rs:235 src/application/contact_sharing.rs:442
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
-#: src/application/link_page.rs:115
+#: src/application/link_page.rs:115 src/application/list_manager.rs:338
 msgid "Cancel"
 msgstr "İptal"
 
-#: src/application.rs:1165
+#: src/application.rs:1175
 msgid "Forward selected messages"
 msgstr "Seçili mesajları ilet"
 
-#: src/application.rs:1169 src/application/dialogs.rs:827
+#: src/application.rs:1179 src/application/dialogs.rs:827
 msgid "Forward"
 msgstr "İlet"
 
-#: src/application.rs:1195
+#: src/application.rs:1205
 msgid "Drop Files to Attach"
 msgstr "Eklemek için dosyaları buraya bırakın"
 
-#: src/application.rs:1405 src/application.rs:1441
+#: src/application.rs:1415 src/application.rs:1451
 msgid "_Remove Account…"
 msgstr "Hesabı _Kaldır…"
 
-#: src/application.rs:1406 src/application.rs:1444
+#: src/application.rs:1416 src/application.rs:1454
 msgid "_Preferences"
 msgstr "_Tercihler"
 
-#: src/application.rs:1407 src/application.rs:1446
+#: src/application.rs:1417 src/application.rs:1456
 msgid "_About ZapTide"
 msgstr "ZapTide _Hakkında"
 
-#: src/application.rs:1408 src/application.rs:1447
+#: src/application.rs:1418 src/application.rs:1457
 msgid "_Quit"
 msgstr "_Çıkış"
 
-#: src/application.rs:1440
+#: src/application.rs:1450
 msgid "_New Chat"
 msgstr "_Yeni Sohbet"
 
-#: src/application.rs:1445
+#: src/application.rs:1455
 msgid "_Keyboard Shortcuts"
 msgstr "_Klavye Kısayolları"
 
-#: src/application.rs:1876 src/application.rs:1901
+#: src/application.rs:1890 src/application.rs:1915
 msgid "Load older messages"
 msgstr "Daha eski mesajları yükle"
 
-#: src/application.rs:1899 src/application/transcript_view.rs:825
+#: src/application.rs:1913 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr "Daha eski mesajlar yükleniyor…"
 
-#: src/application.rs:2098 src/application.rs:2204
+#: src/application.rs:2112 src/application.rs:2218
 msgid "Delete for Me"
 msgstr "Benden sil"
 
-#: src/application.rs:2110
+#: src/application.rs:2124
 msgid "Open Attachment"
 msgstr "Eki aç"
 
-#: src/application.rs:2112
+#: src/application.rs:2126
 msgid "Download Attachment"
 msgstr "Eki indir"
 
-#: src/application.rs:2117 src/native_media_widgets/photo.rs:446
+#: src/application.rs:2131 src/native_media_widgets/photo.rs:446
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr "Klasörde göster"
 
-#: src/application.rs:2118
+#: src/application.rs:2132
 msgid "Save Attachment…"
 msgstr "Eki kaydet…"
 
-#: src/application.rs:2128
+#: src/application.rs:2142
 msgid "Open Link"
 msgstr "Bağlantıyı aç"
 
-#: src/application.rs:2132
+#: src/application.rs:2146
 msgid "Go to Quoted Message"
 msgstr "Alıntılanan mesaja git"
 
-#: src/application.rs:2142 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2156 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr "Görseli kopyala"
 
-#: src/application.rs:2145
+#: src/application.rs:2159
 msgid "Copy Text"
 msgstr "Metni kopyala"
 
-#: src/application.rs:2147
+#: src/application.rs:2161
 msgid "Reply"
 msgstr "Yanıtla"
 
-#: src/application.rs:2149
+#: src/application.rs:2163
 msgid "Edit"
 msgstr "Düzenle"
 
-#: src/application.rs:2151
+#: src/application.rs:2165
 msgid "Forward…"
 msgstr "İlet…"
 
-#: src/application.rs:2153 src/application/dialogs.rs:1224
+#: src/application.rs:2167 src/application/dialogs.rs:1224
 msgid "Unstar"
 msgstr "Yıldızı kaldır"
 
-#: src/application.rs:2155
+#: src/application.rs:2169
 msgid "Star"
 msgstr "Yıldız ekle"
 
-#: src/application.rs:2160
+#: src/application.rs:2174
 msgid "Unkeep"
 msgstr "Saklamayı bırak"
 
-#: src/application.rs:2162
+#: src/application.rs:2176
 msgid "Keep"
 msgstr "Sakla"
 
-#: src/application.rs:2168
+#: src/application.rs:2182
 msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
-#: src/application.rs:2180
+#: src/application.rs:2194
 msgid "Pin"
 msgstr "Sabitle"
 
-#: src/application.rs:2183
+#: src/application.rs:2197
 msgid "Select"
 msgstr "Seç"
 
-#: src/application.rs:2193
+#: src/application.rs:2207
 #, rust-format
 msgid "Vote: {option}"
 msgstr "Oy ver: {option}"
 
-#: src/application.rs:2207
+#: src/application.rs:2221
 msgid "Delete for Everyone"
 msgstr "Herkesten sil"
 
-#: src/application.rs:2277
+#: src/application.rs:2291
 msgid "Enter a question and two different poll options"
 msgstr "Bir soru ve birbirinden farklı iki anket seçeneği girin"
 
-#: src/application.rs:2285
+#: src/application.rs:2299
 msgid "Creating poll"
 msgstr "Anket oluşturuluyor"
 
-#: src/application.rs:2471
+#: src/application.rs:2485
 msgid "Message deleted"
 msgstr "Mesaj silindi"
 
-#: src/application.rs:2478
+#: src/application.rs:2492
 msgid "This chat is no longer available."
 msgstr "Bu sohbet artık kullanılamıyor."
 
-#: src/application.rs:2523 src/application/accounts.rs:158
+#: src/application.rs:2537 src/application/accounts.rs:158
 #: src/application/accounts.rs:159 src/application/dispatch.rs:233
 #: src/application/dispatch.rs:234 src/application/dispatch.rs:371
-#: src/application/dispatch/backend_events.rs:494
+#: src/application/dispatch/backend_events.rs:501
 msgid "Could not save preferences"
 msgstr "Tercihler kaydedilemedi"
 
-#: src/application.rs:2525
+#: src/application.rs:2539
 msgid "Shutdown requested"
 msgstr "Kapatma isteği alındı"
 
-#: src/application.rs:2564 src/application/dispatch.rs:174
+#: src/application.rs:2578 src/application/dispatch.rs:174
 msgid "Quit"
 msgstr "Çıkış"
 
@@ -459,7 +459,7 @@ msgstr "Bağlantınızı kontrol edip tekrar deneyin."
 msgid "Couldn't connect the call"
 msgstr "Arama bağlantısı kurulamadı"
 
-#: src/application/calls/screen.rs:374
+#: src/application/calls/screen.rs:374 src/application/list_manager.rs:154
 msgid "Try again"
 msgstr "Tekrar dene"
 
@@ -552,79 +552,84 @@ msgstr "Sohbeti arşivden _çıkar"
 msgid "_Archive Chat"
 msgstr "Sohbeti _arşivle"
 
-#: src/application/chats.rs:378 src/application/chats.rs:549
+#: src/application/chats.rs:378 src/application/chats.rs:559
 msgid "_Close Chat"
 msgstr "Sohbeti _kapat"
 
-#: src/application/chats.rs:382 src/application/chats.rs:553
+#: src/application/chats.rs:382 src/application/chats.rs:563
 msgid "Copy _Transcript"
 msgstr "Sohbet _geçmişini kopyala"
 
-#: src/application/chats.rs:387 src/application/chats.rs:560
+#: src/application/chats.rs:387 src/application/chats.rs:570
 msgid "Clear Chat"
 msgstr "Sohbeti temizle"
 
-#: src/application/chats.rs:388 src/application/chats.rs:561
+#: src/application/chats.rs:388 src/application/chats.rs:571
 msgid "Delete Chat"
 msgstr "Sohbeti sil"
 
-#: src/application/chats.rs:526
+#: src/application/chats.rs:520
 #, rust-format
 msgid "{list} (removing…)"
 msgstr "{list} (kaldırılıyor…)"
 
-#: src/application/chats.rs:533
+#: src/application/chats.rs:527
+#, rust-format
+msgid "{list} (deleting…)"
+msgstr "{list} (siliniyor…)"
+
+#: src/application/chats.rs:543
 #, rust-format
 msgid "{list} (adding…)"
 msgstr "{list} (ekleniyor…)"
 
-#: src/application/chats.rs:542
+#: src/application/chats.rs:552
 msgid "Add to _List"
 msgstr "_Listeye ekle"
 
-#: src/application/chats.rs:751
+#: src/application/chats.rs:768
 msgid "No Results"
 msgstr "Sonuç yok"
 
-#: src/application/chats.rs:752
+#: src/application/chats.rs:769
 msgid "No Archived Chats"
 msgstr "Arşivlenmiş sohbet yok"
 
-#: src/application/chats.rs:753 src/application/sidebar.rs:49
+#: src/application/chats.rs:770 src/application/sidebar.rs:49
 msgid "No Chats Yet"
 msgstr "Henüz sohbet yok"
 
-#: src/application/chats.rs:759
+#: src/application/chats.rs:776
 msgid "No chats match this search or filter."
 msgstr "Hiçbir sohbet bu arama veya filtreyle eşleşmiyor."
 
-#: src/application/chats.rs:760
+#: src/application/chats.rs:777
 msgid "Archived conversations appear here."
 msgstr "Arşivlenmiş sohbetler burada görünür."
 
-#: src/application/chats.rs:761 src/application/sidebar.rs:50
+#: src/application/chats.rs:778 src/application/sidebar.rs:50
 msgid "Conversations appear here as WhatsApp syncs."
 msgstr "Sohbetler, WhatsApp eşitlendikçe burada görünür."
 
-#: src/application/chats.rs:1321 src/application/dialogs.rs:1696
+#: src/application/chats.rs:1338 src/application/dialogs.rs:1696
 #: src/application/dialogs.rs:1808 src/application/dialogs.rs:1877
 msgid "Starred Messages"
 msgstr "Yıldızlı mesajlar"
 
-#: src/application/chats.rs:1351 src/application/dialogs.rs:57
+#: src/application/chats.rs:1368 src/application/dialogs.rs:57
 msgid "Archive"
 msgstr "Arşivle"
 
-#: src/application/chats.rs:1364 src/application/dialogs.rs:89
+#: src/application/chats.rs:1381 src/application/dialogs.rs:89
 msgid "Clear"
 msgstr "Temizle"
 
-#: src/application/chats.rs:1365 src/application/dialogs.rs:81
-#: src/application/dispatch.rs:604
+#: src/application/chats.rs:1382 src/application/dialogs.rs:81
+#: src/application/dispatch.rs:604 src/application/list_manager.rs:339
 msgid "Delete"
 msgstr "Sil"
 
-#: src/application/chats.rs:1415 src/application/conversation.rs:850
+#: src/application/chats.rs:1432 src/application/conversation.rs:850
 msgid "Transcript copied"
 msgstr "Sohbet geçmişi kopyalandı"
 
@@ -672,7 +677,7 @@ msgstr "Kişi paylaş"
 msgid "Emoji"
 msgstr "Emoji"
 
-#: src/application/composer.rs:387 src/model/mod.rs:598
+#: src/application/composer.rs:387 src/model/mod.rs:600
 #: src/native_media_widgets/sticker.rs:12
 #: src/native_media_widgets/sticker.rs:21
 #: src/native_media_widgets/sticker.rs:23
@@ -987,7 +992,7 @@ msgstr "Aramanızla eşleşen katılımcı bulunamadı."
 msgid "Forward To"
 msgstr "Şuna ilet"
 
-#: src/application/dialogs.rs:762 src/application/sidebar.rs:204
+#: src/application/dialogs.rs:762 src/application/sidebar.rs:205
 msgid "Search chats"
 msgstr "Sohbetlerde ara"
 
@@ -1008,8 +1013,8 @@ msgstr ""
 msgid "No Stickers Yet"
 msgstr "Henüz çıkartma yok"
 
-#: src/application/dialogs.rs:1255 src/application/sidebar.rs:241
-#: src/application/sidebar.rs:243
+#: src/application/dialogs.rs:1255 src/application/sidebar.rs:243
+#: src/application/sidebar.rs:245
 msgid "All"
 msgstr "Tümü"
 
@@ -1214,7 +1219,7 @@ msgstr "Pano veya portal işlemi başarısız oldu"
 msgid "Copied"
 msgstr "Kopyalandı"
 
-#: src/application/dispatch.rs:1433
+#: src/application/dispatch.rs:1443
 msgid "Shutdown complete"
 msgstr "Kapatma tamamlandı"
 
@@ -1237,7 +1242,7 @@ msgid "The poll was sent, but its voting key could not be saved."
 msgstr "Anket gönderildi ancak oylama anahtarı kaydedilemedi."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:572
+#: src/application/dispatch/backend_events.rs:579
 msgid "Poll creation could not be completed."
 msgstr "Anket oluşturma işlemi tamamlanamadı."
 
@@ -1246,20 +1251,20 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Oyunuz gönderildi ancak yerel olarak kaydedilemedi."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:576
+#: src/application/dispatch/backend_events.rs:583
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Oyunuz gönderilemedi."
 
-#: src/application/dispatch/backend_events.rs:262
+#: src/application/dispatch/backend_events.rs:269
 msgid "No older messages available"
 msgstr "Daha eski mesaj bulunamadı"
 
-#: src/application/dispatch/backend_events.rs:488
+#: src/application/dispatch/backend_events.rs:495
 msgid "Profile saved"
 msgstr "Profil kaydedildi"
 
-#: src/application/dispatch/backend_events.rs:519
+#: src/application/dispatch/backend_events.rs:526
 msgid "Contact is on WhatsApp"
 msgstr "Kişi WhatsApp kullanıyor"
 
@@ -1318,8 +1323,8 @@ msgstr "Bunun yerine QR kodu kullan"
 msgid "Link With Phone Number"
 msgstr "Telefon numarasıyla bağla"
 
-#: src/application/link_page.rs:122 src/application/sidebar.rs:143
-#: src/application/sidebar.rs:144
+#: src/application/link_page.rs:122 src/application/sidebar.rs:144
+#: src/application/sidebar.rs:145
 msgid "Main menu"
 msgstr "Ana menü"
 
@@ -1417,45 +1422,119 @@ msgstr ""
 "WhatsApp bağlantısı başlatılamadı. Ayrıntılar için masaüstü günlüğünü "
 "kontrol edin."
 
-#: src/application/lists.rs:61
+#: src/application/list_manager.rs:70 src/application/sidebar.rs:333
+msgid "Lists"
+msgstr "Listeler"
+
+#: src/application/list_manager.rs:144 src/application/sidebar.rs:349
+msgid "No custom lists"
+msgstr "Özel liste yok"
+
+#: src/application/list_manager.rs:146
+msgid "Lists you create in WhatsApp on your phone will show up here."
+msgstr "Telefonunuzda WhatsApp’ta oluşturduğunuz listeler burada görünür."
+
+#: src/application/list_manager.rs:150
+msgid "Lists unavailable"
+msgstr "Listeler kullanılamıyor"
+
+#: src/application/list_manager.rs:152
+msgid ""
+"ZapTide couldn’t read lists from this account. Lists on your phone are not "
+"changed."
+msgstr ""
+"ZapTide bu hesabın listelerini okuyamadı. Telefonunuzdaki listeler değişmedi."
+
+#: src/application/list_manager.rs:185
+msgid "Lists from your phone stay in sync."
+msgstr "Telefonunuzdaki listeler eşitlenir."
+
+#: src/application/list_manager.rs:197
+#, rust-format
+msgid "{count} chat"
+msgid_plural "{count} chats"
+msgstr[0] "{count} sohbet"
+msgstr[1] "{count} sohbet"
+
+#: src/application/list_manager.rs:200
+msgid "Waiting for deletion to sync…"
+msgstr "Silme işleminin eşitlenmesi bekleniyor…"
+
+#: src/application/list_manager.rs:202
+msgid "Waiting for list changes to sync…"
+msgstr "Liste değişikliklerinin eşitlenmesi bekleniyor…"
+
+#: src/application/list_manager.rs:232
+#, rust-format
+msgid "Delete “{list}”"
+msgstr "“{list}” listesini sil"
+
+#: src/application/list_manager.rs:332
+#, rust-format
+msgid "Delete “{list}”?"
+msgstr "“{list}” listesi silinsin mi?"
+
+#: src/application/list_manager.rs:334
+msgid ""
+"The list is removed from all your devices. Your chats and groups are not "
+"deleted."
+msgstr ""
+"Liste tüm cihazlarınızdan silinir. Sohbetleriniz ve gruplarınız silinmez."
+
+#: src/application/list_manager.rs:397
+#, rust-format
+msgid "“{list}” is no longer in your lists"
+msgstr "“{list}” artık listelerinizde yok"
+
+#: src/application/list_manager.rs:398
+#, rust-format
+msgid "Could not delete “{list}”"
+msgstr "“{list}” listesi silinemedi"
+
+#: src/application/list_manager.rs:400
+#, rust-format
+msgid "Could not delete “{list}”: the list is unavailable"
+msgstr "“{list}” silinemedi: liste kullanılamıyor"
+
+#: src/application/lists.rs:68
 msgid "Unknown chat"
 msgstr "Bilinmeyen sohbet"
 
-#: src/application/lists.rs:65
+#: src/application/lists.rs:72
 #, rust-format
 msgid "Added “{chat}” to “{list}”"
 msgstr "“{chat}” sohbeti “{list}” listesine eklendi"
 
-#: src/application/lists.rs:68
+#: src/application/lists.rs:75
 #, rust-format
 msgid "Could not add “{chat}” to “{list}”"
 msgstr "“{chat}” sohbeti “{list}” listesine eklenemedi"
 
-#: src/application/lists.rs:71
+#: src/application/lists.rs:78
 #, rust-format
 msgid "Could not add “{chat}”: “{list}” is unavailable"
 msgstr "“{chat}” sohbeti eklenemedi: “{list}” listesi kullanılamıyor"
 
-#: src/application/lists.rs:74
+#: src/application/lists.rs:81
 #, rust-format
 msgid "Removed “{chat}” from “{list}”"
 msgstr "“{chat}” sohbeti “{list}” listesinden kaldırıldı"
 
-#: src/application/lists.rs:77
+#: src/application/lists.rs:84
 #, rust-format
 msgid "Could not remove “{chat}” from “{list}”"
 msgstr "“{chat}” sohbeti “{list}” listesinden kaldırılamadı"
 
-#: src/application/lists.rs:80
+#: src/application/lists.rs:87
 #, rust-format
 msgid "Could not remove “{chat}”: “{list}” is unavailable"
 msgstr "“{chat}” sohbeti kaldırılamadı: “{list}” listesi kullanılamıyor"
 
-#: src/application/pins.rs:18 src/model/mod.rs:393
+#: src/application/pins.rs:18 src/model/mod.rs:395
 msgid "24 hours"
 msgstr "24 Saat"
 
-#: src/application/pins.rs:19 src/model/mod.rs:394
+#: src/application/pins.rs:19 src/model/mod.rs:396
 msgid "7 days"
 msgstr "7 Gün"
 
@@ -1463,7 +1542,7 @@ msgstr "7 Gün"
 msgid "30 days"
 msgstr "30 gün"
 
-#: src/application/pins.rs:21 src/model/mod.rs:396
+#: src/application/pins.rs:21 src/model/mod.rs:398
 #, rust-format
 msgid "{seconds} seconds"
 msgstr "{seconds} saniye"
@@ -1557,89 +1636,89 @@ msgstr "Mesaj siliniyor"
 msgid "Unnamed list"
 msgstr "Adsız liste"
 
-#: src/application/sidebar.rs:137
+#: src/application/sidebar.rs:138
 msgid "Updating messages"
 msgstr "Mesajlar güncelleniyor"
 
-#: src/application/sidebar.rs:150 src/application/sidebar.rs:151
+#: src/application/sidebar.rs:151 src/application/sidebar.rs:152
 msgid "New chat"
 msgstr "Yeni sohbet"
 
-#: src/application/sidebar.rs:159 src/application/sidebar.rs:160
-#: src/application/sidebar.rs:173
+#: src/application/sidebar.rs:160 src/application/sidebar.rs:161
+#: src/application/sidebar.rs:174
 msgid "Return to call"
 msgstr "Aramaya dön"
 
-#: src/application/sidebar.rs:211
+#: src/application/sidebar.rs:213
 msgid "Filters"
 msgstr "Filtreler"
 
-#: src/application/sidebar.rs:212
+#: src/application/sidebar.rs:214
 msgid "Filter chats"
 msgstr "Sohbetleri filtrele"
 
-#: src/application/sidebar.rs:226
+#: src/application/sidebar.rs:228
 msgid "Chat Type"
 msgstr "Sohbet türü"
 
-#: src/application/sidebar.rs:254 src/application/sidebar.rs:256
+#: src/application/sidebar.rs:256 src/application/sidebar.rs:258
 msgid "Private"
 msgstr "Kişisel"
 
-#: src/application/sidebar.rs:268 src/application/sidebar.rs:270
+#: src/application/sidebar.rs:270 src/application/sidebar.rs:272
 msgid "Groups"
 msgstr "Gruplar"
 
-#: src/application/sidebar.rs:280
+#: src/application/sidebar.rs:282
 msgid "Show Only"
 msgstr "Yalnızca şunları göster"
 
-#: src/application/sidebar.rs:294 src/application/sidebar.rs:296
+#: src/application/sidebar.rs:296 src/application/sidebar.rs:298
 msgid "Unread"
 msgstr "Okunmamış"
 
-#: src/application/sidebar.rs:307 src/application/sidebar.rs:309
+#: src/application/sidebar.rs:309 src/application/sidebar.rs:311
 msgid "Pinned"
 msgstr "Sabitlenmiş"
 
-#: src/application/sidebar.rs:320 src/application/sidebar.rs:322
+#: src/application/sidebar.rs:322 src/application/sidebar.rs:324
 msgid "Muted"
 msgstr "Sessize alınmış"
 
-#: src/application/sidebar.rs:342
-msgid "No custom lists"
-msgstr "Özel liste yok"
+#: src/application/sidebar.rs:355 src/application/sidebar.rs:360
+msgid "Manage lists"
+msgstr "Listeleri yönet"
 
-#: src/application/sidebar.rs:367
+#: src/application/sidebar.rs:391
 msgid "Archived"
 msgstr "Arşivlenmiş"
 
-#: src/application/sidebar.rs:390
+#: src/application/sidebar.rs:414
 msgid "Calls"
 msgstr "Aramalar"
 
-#: src/application/sidebar.rs:439
+#: src/application/sidebar.rs:463
 msgid "No Chats in This List"
 msgstr "Bu listede sohbet yok"
 
-#: src/application/sidebar.rs:462
+#: src/application/sidebar.rs:486
 msgid "No Calls Yet"
 msgstr "Henüz arama yok"
 
-#: src/application/sidebar.rs:463
+#: src/application/sidebar.rs:487
 msgid "Voice and video calls appear here"
 msgstr "Sesli ve görüntülü aramalar burada görünür"
 
-#: src/application/sidebar.rs:477
+#: src/application/sidebar.rs:501
 msgid "Custom List"
 msgstr "Özel liste"
 
-#: src/application/sidebar.rs:609
+#: src/application/sidebar.rs:641
 #, rust-format
 msgid "Showing list: {list}"
 msgstr "Gösterilen liste: {list}"
 
-#: src/application/sidebar.rs:634
+#: src/application/sidebar.rs:666
 msgid "Any list"
 msgstr "Herhangi bir liste"
 
@@ -1840,167 +1919,167 @@ msgstr "Gelen sesli arama"
 msgid "Incoming video call"
 msgstr "Gelen görüntülü arama"
 
-#: src/model/mod.rs:392
+#: src/model/mod.rs:394
 msgid "Off"
 msgstr "Kapalı"
 
-#: src/model/mod.rs:395 src/native_preferences.rs:1051
+#: src/model/mod.rs:397 src/native_preferences.rs:1051
 msgid "90 days"
 msgstr "90 gün"
 
-#: src/model/mod.rs:413
+#: src/model/mod.rs:415
 msgid "You pinned a message"
 msgstr "Bir mesajı sabitlediniz"
 
-#: src/model/mod.rs:415
+#: src/model/mod.rs:417
 #, rust-format
 msgid "{name} pinned a message"
 msgstr "{name} bir mesajı sabitled"
 
-#: src/model/mod.rs:418
+#: src/model/mod.rs:420
 msgid "You turned off disappearing messages"
 msgstr "Kaybolan mesajları kapattınız"
 
-#: src/model/mod.rs:421
+#: src/model/mod.rs:423
 #, rust-format
 msgid "{name} turned off disappearing messages"
 msgstr "{name} kaybolan mesajları kapattı"
 
-#: src/model/mod.rs:424
+#: src/model/mod.rs:426
 #, rust-format
 msgid "You set disappearing messages to {duration}"
 msgstr "Kaybolan mesajların süresini {duration} olarak ayarladınız."
 
-#: src/model/mod.rs:428
+#: src/model/mod.rs:430
 #, rust-format
 msgid "{name} set disappearing messages to {duration}"
 msgstr "{name} kaybolan mesajların süresini {duration} olarak ayarladı."
 
-#: src/model/mod.rs:439
+#: src/model/mod.rs:441
 msgid "Pinned a message"
 msgstr "Bir mesaj sabitledi"
 
-#: src/model/mod.rs:440
+#: src/model/mod.rs:442
 msgid "Disappearing messages turned off"
 msgstr "Kaybolan mesajlar kapatıldı"
 
-#: src/model/mod.rs:441
+#: src/model/mod.rs:443
 #, rust-format
 msgid "Disappearing messages set to {duration}"
 msgstr "Kaybolan mesajların süresi {duration} olarak ayarlandı."
 
-#: src/model/mod.rs:571
+#: src/model/mod.rs:573
 msgid "Photo"
 msgstr "Fotoğraf"
 
-#: src/model/mod.rs:574
+#: src/model/mod.rs:576
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model/mod.rs:576
+#: src/model/mod.rs:578
 msgid "Video"
 msgstr "Video"
 
-#: src/model/mod.rs:586
+#: src/model/mod.rs:588
 msgid "Voice message"
 msgstr "Sesli mesaj"
 
-#: src/model/mod.rs:588
+#: src/model/mod.rs:590
 msgid "Audio"
 msgstr "Ses"
 
-#: src/model/mod.rs:596
+#: src/model/mod.rs:598
 #, rust-format
 msgid "Document: {name}"
 msgstr "Belge: {name}"
 
-#: src/model/mod.rs:600
+#: src/model/mod.rs:602
 #, rust-format
 msgid "Location: {name}"
 msgstr "Konum: {name}"
 
-#: src/model/mod.rs:601
+#: src/model/mod.rs:603
 msgid "Location"
 msgstr "Konum"
 
-#: src/model/mod.rs:604
+#: src/model/mod.rs:606
 #, rust-format
 msgid "Contact: {name}"
 msgstr "Kişi: {name}"
 
-#: src/model/mod.rs:607
+#: src/model/mod.rs:609
 #, rust-format
 msgid "Poll: {question}"
 msgstr "Anket: {question}"
 
-#: src/model/mod.rs:611
+#: src/model/mod.rs:613
 msgid "Buttons"
 msgstr "Düğmeler"
 
-#: src/model/mod.rs:615
+#: src/model/mod.rs:617
 #, rust-format
 msgid "List: {title}"
 msgstr "Liste: {title}"
 
-#: src/model/mod.rs:616
+#: src/model/mod.rs:618
 msgid "List"
 msgstr "Liste"
 
-#: src/model/mod.rs:627
+#: src/model/mod.rs:629
 msgid "This message was deleted"
 msgstr "Bu mesaj silindi"
 
-#: src/model/mod.rs:636
+#: src/model/mod.rs:638
 msgid "Message"
 msgstr "Mesaj"
 
-#: src/model/mod.rs:775
+#: src/model/mod.rs:777
 msgid "Animated sticker"
 msgstr "Hareketli çıkartma"
 
-#: src/model/mod.rs:776
+#: src/model/mod.rs:778
 msgid "Call"
 msgstr "Arama"
 
-#: src/model/mod.rs:777
+#: src/model/mod.rs:779
 msgid "Event"
 msgstr "Etkinlik"
 
-#: src/model/mod.rs:778
+#: src/model/mod.rs:780
 msgid "Group invitation"
 msgstr "Grup daveti"
 
-#: src/model/mod.rs:779
+#: src/model/mod.rs:781
 msgid "Interactive message"
 msgstr "Etkileşimli mesaj"
 
-#: src/model/mod.rs:780
+#: src/model/mod.rs:782
 msgid "List message"
 msgstr "Liste mesajı"
 
-#: src/model/mod.rs:781
+#: src/model/mod.rs:783
 msgid "Payment"
 msgstr "Ödeme"
 
-#: src/model/mod.rs:782
+#: src/model/mod.rs:784
 msgid "Product"
 msgstr "Ürün"
 
-#: src/model/mod.rs:783
+#: src/model/mod.rs:785
 msgid "Sticker pack"
 msgstr "Çıkartma paketi"
 
-#: src/model/mod.rs:785
+#: src/model/mod.rs:787
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "Bu mesaj bekleniyor. Telefonunuzda WhatsApp'ı açın"
 
-#: src/model/mod.rs:788
+#: src/model/mod.rs:790
 msgid "View once message is not available here. Open WhatsApp on your phone"
 msgstr ""
 "Bir kez görüntülenen mesaj burada kullanılamıyor. WhatsApp'ı telefonunuzda "
 "açın"
 
-#: src/model/mod.rs:790
+#: src/model/mod.rs:792
 msgid "Unsupported message"
 msgstr "Desteklenmeyen mesaj"
 
@@ -2598,6 +2677,10 @@ msgid "Playing faster needs the GStreamer scaletempo plugin (gst-plugins-good)"
 msgstr ""
 "Daha hızlı oynatma için GStreamer scaletempo eklentisi (gst-plugins-good) "
 "gereklidir"
+
+#, fuzzy
+#~ msgid "New list"
+#~ msgstr "Yeni satır"
 
 #, rust-format
 #~ msgid "{list} (already in list)"

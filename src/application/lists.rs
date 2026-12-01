@@ -10,6 +10,9 @@ pub(super) enum ListChoiceState {
     Member,
     /// A member whose removal was sent and is not committed yet.
     Removing,
+    Deleting {
+        member: bool,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,7 +40,11 @@ pub(super) fn list_choices(lists: &[CustomChatList], chat: &str) -> Vec<ListChoi
         .map(|list| ListChoice {
             id: list.id.clone(),
             label: super::sidebar::list_display_name(list.name.as_deref()),
-            state: if list.members.contains(chat) && list.pending_removal.contains(chat) {
+            state: if list.pending_delete {
+                ListChoiceState::Deleting {
+                    member: list.members.contains(chat),
+                }
+            } else if list.members.contains(chat) && list.pending_removal.contains(chat) {
                 ListChoiceState::Removing
             } else if list.members.contains(chat) {
                 ListChoiceState::Member
@@ -100,7 +107,10 @@ impl NativeApplication {
             .iter()
             .find(|known| known.id == chat)
             .map(|known| known.name.as_str());
-        let title = change_toast(kind, outcome, chat, list_name);
+        self.present_list_change_toast(change_toast(kind, outcome, chat, list_name));
+    }
+
+    pub(super) fn present_list_change_toast(&mut self, title: String) {
         self.dismiss_list_change_toast();
         let toast = adw::Toast::builder().title(title).use_markup(false).build();
         self.add_toast(toast.clone());
@@ -163,6 +173,7 @@ mod tests {
                     .map(|id| (*id).to_owned())
                     .collect::<HashSet<_>>(),
             ),
+            pending_delete: false,
         }
     }
 

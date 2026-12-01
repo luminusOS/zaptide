@@ -238,13 +238,21 @@ Status posts, communities and group administration are not supported.
 Custom lists made on the phone label chats and filter the chat list. In a
 chat's context menu, **Add to List** adds the chat to a list or, on a list
 that already has it (marked with a check), removes it. ZapTide reports the
-change as done only after its synced copy of the lists shows it. ZapTide
-cannot create, rename, delete or reorder lists. The filter shows them by
+change as done only after its synced copy of the lists shows it.
+
+Open **Filters**, then **Manage lists** to see and delete editable custom
+lists. Deleting a list removes it from your devices, not the chats or
+groups in it. The list stays visible while ZapTide waits for the deletion
+to sync. If it was the selected filter, the sidebar returns to **Any list**
+when the deletion appears in the synced copy.
+
+ZapTide cannot create, rename or reorder lists. The filter shows them by
 name, not in the phone's order, with unnamed lists first. It appears only once
 ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
 up to about 30 seconds to show up. ZapTide never asks WhatsApp to rebuild the
-lists, so an account whose lists never finish syncing keeps the filter hidden.
+lists. If the dialog shows **Lists unavailable**, **Try again** checks the
+local copy; it does not request a fresh copy from WhatsApp.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.

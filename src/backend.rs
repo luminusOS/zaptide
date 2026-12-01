@@ -398,7 +398,7 @@ pub enum Done {
         id: String,
         about: Option<String>,
     },
-    /// Internal result of sending one change of a list's chats.
+    /// Internal result of sending one list change.
     ListChangeFinished {
         request: u64,
         reconcile: bool,
@@ -691,6 +691,13 @@ pub enum Command {
         list: String,
         list_name: String,
     },
+    /// Deletes one existing, editable custom list, leaving its chats intact.
+    DeleteList {
+        list: String,
+        list_name: String,
+    },
+    /// Rereads this account's committed list projection without network I/O.
+    RefreshCustomLists,
     /// Detaches pending UI feedback when this account leaves the screen.
     ForgetPendingListChanges,
     PairWithPhone(String),
@@ -819,6 +826,12 @@ pub enum Event {
     CustomListChange {
         kind: crate::model::ListChangeKind,
         chat: ChatId,
+        list: String,
+        list_name: Option<String>,
+        outcome: crate::model::ListChangeOutcome,
+    },
+    /// A deletion request ended. The displayed name survives a removed list.
+    CustomListDeletion {
         list: String,
         list_name: Option<String>,
         outcome: crate::model::ListChangeOutcome,

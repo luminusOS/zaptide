@@ -811,6 +811,344 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
 }
 
 #[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
+    use crate::{
+        backend::Command, i18n::gettext as translated, model::CustomChatList, settings::Language,
+    };
+
+    fn find(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        if !widget.is_mapped() {
+            return None;
+        }
+        if predicate(widget) {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find(&current, predicate) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let lang = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    let (language, manage, delete, count, empty, unavailable) = match lang.as_str() {
+        "en" => (
+            Language::English,
+            "Manage lists",
+            "Delete “Saturday, 8h”",
+            "1 chat",
+            "No custom lists",
+            "Lists unavailable",
+        ),
+        "pt_BR" => (
+            Language::PortugueseBrazil,
+            "Gerenciar listas",
+            "Excluir “Saturday, 8h”",
+            "1 conversa",
+            "Nenhuma lista personalizada",
+            "Listas indisponíveis",
+        ),
+        "es" => (
+            Language::Spanish,
+            "Gestionar listas",
+            "Eliminar «Saturday, 8h»",
+            "1 chat",
+            "No hay listas personalizadas",
+            "Listas no disponibles",
+        ),
+        "tr_TR" => (
+            Language::Turkish,
+            "Listeleri yönet",
+            "“Saturday, 8h” listesini sil",
+            "1 sohbet",
+            "Özel liste yok",
+            "Listeler kullanılamıyor",
+        ),
+        _ => panic!("unsupported locale: {lang}"),
+    };
+    let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&catalogs, language);
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ManageListsTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    let (mut backend, events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.set_title(Some("ZapTide Manage Lists Fixture"));
+    window.present();
+    let deliver = |event| send_event(&events, &notifier, event);
+    let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
+    let member = chats[0].id.clone();
+    deliver(Event::Link(LinkStatus::Connected));
+    deliver(Event::Chats(chats));
+    wait_until("initial rows", || app.model().chats.len() == 2);
+    let catalog = |pending_delete| {
+        Event::CustomLists(Some(vec![
+            CustomChatList {
+                id: "saturday".into(),
+                name: Some("Saturday, 8h".into()),
+                members: std::sync::Arc::new([member.clone()].into()),
+                editable: true,
+                pending_delete,
+                ..Default::default()
+            },
+            CustomChatList {
+                id: "locked".into(),
+                name: Some("Locked fixture".into()),
+                ..Default::default()
+            },
+        ]))
+    };
+    let lookup = |predicate: &dyn Fn(&gtk::Widget) -> bool| find(window.upcast_ref(), &predicate);
+    let sees = |text: &str| {
+        lookup(&|w| {
+            w.downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == text)
+        })
+        .is_some()
+    };
+    let filters = lookup(&|w| {
+        w.downcast_ref::<gtk::MenuButton>()
+            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+    })
+    .expect("filters button")
+    .downcast::<gtk::MenuButton>()
+    .unwrap();
+    let capture = |name| {
+        if let Some(dir) = std::env::var_os("ZAPTIDE_TEST_CAPTURE_DIR") {
+            wait_for_frames(&window, 2);
+            let path =
+                std::path::PathBuf::from(dir).join(format!("manage-lists-{name}-{lang}.png"));
+            assert!(
+                std::process::Command::new("import")
+                    .args(["-window", "root"])
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    };
+    let open = || {
+        let popover = filters.popover().expect("filters popover");
+        assert!(filters.grab_focus());
+        native_x11_input_on(window.upcast_ref(), filters.upcast_ref(), "Return");
+        wait_until("filter popover maps", || popover.is_mapped());
+        let entry = find(popover.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
+                find(button.upcast_ref(), &|child| {
+                    child
+                        .downcast_ref::<gtk::Label>()
+                        .is_some_and(|label| label.text() == manage)
+                })
+                .is_some()
+            })
+        })
+        .expect("Manage lists must be reachable from the filters popover");
+        capture("entry");
+        assert!(entry.grab_focus());
+        native_x11_input_on(window.upcast_ref(), &entry, "Return");
+        wait_for_frames(&window, 3);
+    };
+    deliver(catalog(false));
+    let account = app.model().active_account;
+    app.emit(Input::FilterCustomList(account, Some("saturday".into())));
+    wait_until("selected list filters chats", || {
+        app.model().chats.len() == 1
+    });
+    open();
+    assert!(sees("Saturday, 8h"));
+    assert!(sees(count));
+    assert!(!sees("Locked fixture"));
+    assert!(!sees(&translated("New list")));
+    capture("normal");
+    let trash = || {
+        lookup(&|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.icon_name().as_deref() == Some("user-trash-symbolic"))
+        })
+    };
+    let button = trash().expect("delete button");
+    assert!(gtk::test_accessible_has_property(
+        &button,
+        gtk::AccessibleProperty::Label
+    ));
+    assert!(gtk::test_accessible_has_relation(
+        &button,
+        gtk::AccessibleRelation::DescribedBy
+    ));
+    assert_eq!(button.tooltip_text().as_deref(), Some(delete));
+    for _ in 0..8 {
+        if button.has_focus() {
+            break;
+        }
+        native_x11_input_on(window.upcast_ref(), &button, "Tab");
+        wait_for_frames(&window, 2);
+    }
+    assert!(button.has_focus(), "Tab reaches the delete button");
+    native_x11_input_on(window.upcast_ref(), &button, "Return");
+    wait_for_frames(&window, 3);
+    let alert = lookup(&|w| w.is::<libadwaita::AlertDialog>())
+        .expect("confirmation")
+        .downcast::<libadwaita::AlertDialog>()
+        .unwrap();
+    assert_eq!(alert.default_response().as_deref(), Some("cancel"));
+    assert_eq!(alert.close_response().as_str(), "cancel");
+    assert_eq!(
+        alert.response_appearance("delete"),
+        libadwaita::ResponseAppearance::Destructive
+    );
+    assert!(alert.focus().is_some_and(|widget| {
+        widget
+            .downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Cancel").as_str()))
+    }));
+    capture("confirm");
+    native_x11_input_on(window.upcast_ref(), alert.upcast_ref(), "Escape");
+    wait_for_frames(&window, 3);
+    assert!(lookup(&|w| w.is::<libadwaita::AlertDialog>()).is_none());
+    assert!(button.has_focus());
+    assert!(
+        !std::iter::from_fn(|| commands.try_recv().ok())
+            .any(|c| matches!(c, Command::DeleteList { .. }))
+    );
+    native_x11_input_on(window.upcast_ref(), &button, "Return");
+    wait_for_frames(&window, 3);
+    let alert = lookup(&|w| w.is::<libadwaita::AlertDialog>())
+        .unwrap()
+        .downcast::<libadwaita::AlertDialog>()
+        .unwrap();
+    let delete_button = find(alert.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Delete").as_str()))
+    })
+    .expect("destructive response");
+    native_x11_input_on(window.upcast_ref(), &delete_button, "click");
+    wait_for_frames(&window, 3);
+    assert_eq!(
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|c| match c {
+                Command::DeleteList { list, list_name } => Some((list, list_name)),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        [("saturday".into(), "Saturday, 8h".into())]
+    );
+    deliver(catalog(true));
+    wait_until("pending delete disables the write control", || {
+        trash().is_none_or(|button| !button.is_sensitive())
+    });
+    assert_eq!(
+        app.model().selected_custom_list.as_deref(),
+        Some("saturday")
+    );
+    capture("pending");
+    deliver(catalog(false));
+    deliver(Event::CustomListDeletion {
+        list: "saturday".into(),
+        list_name: Some("Saturday, 8h".into()),
+        outcome: crate::model::ListChangeOutcome::Rejected,
+    });
+    let error = translated("Could not delete “{list}”").replace("{list}", "Saturday, 8h");
+    wait_until("write error is visible in the dialog", || {
+        sees(&error) && trash().is_some_and(|button| button.is_sensitive())
+    });
+    capture("write-error");
+    deliver(catalog(true));
+    deliver(Event::CustomLists(Some(vec![])));
+    deliver(Event::CustomListDeletion {
+        list: "saturday".into(),
+        list_name: Some("Saturday, 8h".into()),
+        outcome: crate::model::ListChangeOutcome::Confirmed,
+    });
+    let confirmed =
+        translated("“{list}” is no longer in your lists").replace("{list}", "Saturday, 8h");
+    wait_until(
+        "synced absence clears the filter and shows the empty state",
+        || {
+            sees(empty)
+                && sees(&confirmed)
+                && app.model().selected_custom_list.is_none()
+                && app.model().chats.len() == 2
+        },
+    );
+    capture("empty");
+    deliver(Event::CustomLists(None));
+    wait_until("unavailable catalogue is not empty", || {
+        sees(unavailable) && !sees(empty)
+    });
+    capture("unavailable");
+    let retry = lookup(&|widget| {
+        widget.downcast_ref::<gtk::Button>().is_some_and(|button| {
+            button.label().as_deref() == Some(translated("Try again").as_str())
+        })
+    })
+    .expect("unavailable view has retry");
+    native_x11_input_on(window.upcast_ref(), &retry, "click");
+    wait_for_frames(&window, 3);
+    assert_eq!(
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|c| matches!(c, Command::RefreshCustomLists))
+            .count(),
+        1
+    );
+    native_x11_input_on(window.upcast_ref(), &retry, "Escape");
+    wait_until("Lists dialog closes on Escape", || {
+        window.visible_dialog().is_none() && app.model().list_manager.is_none()
+    });
+    assert!(!sees(unavailable));
+    let filter_focus = gtk::prelude::RootExt::focus(&window).unwrap();
+    assert!(
+        filter_focus == *filters.upcast_ref::<gtk::Widget>() || filter_focus.is_ancestor(&filters)
+    );
+    deliver(catalog(true));
+    wait_until("sidebar receives the restored catalogue", || {
+        app.model()
+            .sidebar
+            .model()
+            .list_filter_widget()
+            .model()
+            .is_some_and(|choices| choices.n_items() == 3)
+    });
+    open();
+    let second = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        model.accounts.insert(id, session);
+        id
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("dialog closes with its account", || {
+        app.model().active_account == second && window.visible_dialog().is_none()
+    });
+    window.destroy();
+}
+
+#[test]
 #[ignore = "requires a display and a dedicated test process; localized runs require just locale"]
 fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() {
     use crate::{model::CustomChatList, settings::Language};
@@ -2917,6 +3255,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             list("saturday", "Saturday", true, &[group], &[]),
             CustomChatList {
                 pending_removal: Arc::new(removing.iter().map(|id| (*id).to_owned()).collect()),
+                pending_delete: false,
                 ..list("sunday", "Sunday", true, &[person], &[])
             },
             list("locked", "Locked", false, &[], &[]),

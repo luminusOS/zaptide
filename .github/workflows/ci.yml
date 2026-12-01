@@ -128,7 +128,8 @@ jobs:
           while IFS= read -r test; do
             a11y="$GTK_A11Y"
             if [[ "$test" == 'application::sidebar_runtime_tests::custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list' ||
-                  "$test" == 'application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state' ]]; then
+                  "$test" == 'application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state' ||
+                  "$test" == 'application::sidebar_runtime_tests::manage_lists_deletes_only_after_confirmation_and_synced_catalogue' ]]; then
               a11y=test
             fi
             GTK_A11Y="$a11y" timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
