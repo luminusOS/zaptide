@@ -185,6 +185,7 @@ mod tests {
             ),
             pending_delete: false,
             pending_rename: None,
+            pending_creation_add: false,
         }
     }
 

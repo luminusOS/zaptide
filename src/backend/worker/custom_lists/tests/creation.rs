@@ -483,6 +483,145 @@ async fn continuation_never_writes_after_reconnect_before_disconnected() {
 }
 
 #[tokio::test]
+async fn rename_cannot_invalidate_a_queued_creation_continuation() {
+    assert_rename_waits_for_creation_continuation(true).await;
+}
+
+#[tokio::test]
+async fn rename_cannot_invalidate_a_pending_creation_continuation() {
+    assert_rename_waits_for_creation_continuation(false).await;
+}
+
+async fn assert_rename_waits_for_creation_continuation(queued: bool) {
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+    fixture.create(SUNDAY, Some(NEW_CHAT)).await;
+    let label = sent_once(&fake, &mut fixture).await;
+    let created = Fixture::committed_as_sent(&label);
+    fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+    let client = fixture.worker.custom_lists.client.clone().unwrap();
+    assert!(
+        fixture
+            .worker
+            .update_custom_lists(&client, client.labels().view().await.unwrap())
+            .await
+    );
+    assert_eq!(fixture.worker.custom_lists.follow_ups.len(), 1);
+    let latest_rename_lock = |fixture: &Fixture| {
+        fixture
+            .events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::CustomLists(Some(lists)) => lists
+                    .into_iter()
+                    .find(|list| list.id == label.id)
+                    .map(|list| list.pending_creation_add),
+                _ => None,
+            })
+            .last()
+    };
+    assert_eq!(
+        latest_rename_lock(&fixture),
+        Some(true),
+        "the queued continuation disables rename"
+    );
+    if !queued {
+        fixture.worker.start_follow_ups().await;
+        fixture
+            .turns_until("the continuation has sent its association", |_| {
+                !fake.calls().is_empty()
+            })
+            .await;
+        assert!(
+            fixture
+                .worker
+                .custom_lists
+                .pending
+                .iter()
+                .any(|change| matches!(change.target, ListChangeTarget::Created { .. }))
+        );
+        assert_eq!(
+            latest_rename_lock(&fixture),
+            Some(true),
+            "the dispatched continuation still disables rename"
+        );
+    }
+
+    let rename_target = || ListChangeTarget::Rename {
+        expected_name: Some(SUNDAY.into()),
+        name: "Monday".into(),
+    };
+    fixture
+        .worker
+        .start_list_change(rename_target(), label.id.clone(), SUNDAY.into())
+        .await;
+    let rename_admitted = fixture
+        .worker
+        .custom_lists
+        .pending
+        .iter()
+        .any(|change| matches!(change.target, ListChangeTarget::Rename { .. }));
+    if queued {
+        fixture.worker.start_follow_ups().await;
+        fixture
+            .turns_until("the continuation has sent its association", |_| {
+                !fake.calls().is_empty()
+            })
+            .await;
+    }
+    if rename_admitted {
+        fixture
+            .turns_until("the incorrect rename left the worker", |_| {
+                fake.labels.lock().unwrap().len() == 2
+            })
+            .await;
+    }
+    let writes_before_settlement = fake.labels.lock().unwrap().len();
+    fixture
+        .commit_catalog(
+            3,
+            &[
+                &SATURDAY,
+                &ListSpec {
+                    name: if writes_before_settlement == 2 {
+                        "Monday"
+                    } else {
+                        SUNDAY
+                    },
+                    members: &[NEW_CHAT],
+                    ..created
+                },
+            ],
+        )
+        .await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    let events = told(&fixture.events);
+    assert_eq!(
+        (writes_before_settlement, creations(&events)),
+        (
+            1,
+            vec![(
+                SUNDAY,
+                ListChangeOutcome::Confirmed,
+                Some(NEW_CHAT),
+                Some(ListChangeOutcome::Confirmed)
+            )]
+        ),
+        "a rename during the continuation can make a synced membership look unconfirmed"
+    );
+    fixture
+        .worker
+        .change_list(rename_target(), label.id.clone(), SUNDAY.into())
+        .await;
+    fixture
+        .turns_until("rename is allowed after the continuation settles", |_| {
+            fake.labels.lock().unwrap().len() == 2
+        })
+        .await;
+    assert_eq!(fake.labels.lock().unwrap()[1].name, "Monday");
+}
+
+#[tokio::test]
 async fn continuation_never_writes_to_a_replaced_definition() {
     assert_continuation_stops_after_confirmation(false).await;
 }

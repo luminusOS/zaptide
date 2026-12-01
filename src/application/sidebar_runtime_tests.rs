@@ -1503,13 +1503,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         });
         find_pencil().unwrap()
     };
-    let open = || {
-        let pencil = pencil();
-        assert!(gtk::test_accessible_has_property(
-            &pencil,
-            gtk::AccessibleProperty::Label
-        ));
-        tab_to(&pencil);
+    let open_focused = |expected: &str| {
         key("Return");
         wait_until("Rename list is visible", || {
             window
@@ -1531,10 +1525,22 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             editable.has_focus(),
             "native focus must land in the editable"
         );
-        assert_eq!(editable.selection_bounds(), Some((0, 13)));
-        assert_eq!(entry.text(), "Saturday, 10h");
+        assert_eq!(
+            editable.selection_bounds(),
+            Some((0, expected.chars().count() as i32))
+        );
+        assert_eq!(entry.text(), expected);
         assert!(button.is_sensitive());
         (entry, button)
+    };
+    let open = || {
+        let pencil = pencil();
+        assert!(gtk::test_accessible_has_property(
+            &pencil,
+            gtk::AccessibleProperty::Label
+        ));
+        tab_to(&pencil);
+        open_focused("Saturday, 10h")
     };
     let label = |text: &str| {
         lookup(&|w| {
@@ -1583,6 +1589,18 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         }
     };
 
+    let Event::CustomLists(Some(mut locked)) = catalog("Saturday, 10h", "Friday, 14h") else {
+        unreachable!()
+    };
+    locked[0].pending_creation_add = true;
+    deliver(Event::CustomLists(Some(locked)));
+    wait_until("creation continuation disables the matching pencil", || {
+        !pencil().is_sensitive()
+    });
+    deliver(catalog("Saturday, 10h", "Friday, 14h"));
+    wait_until("settlement re-enables the pencil", || {
+        pencil().is_sensitive()
+    });
     let (entry, submit) = open();
     let count = label("13/25").unwrap();
     assert!(editable_described_by(&entry, &count, None));
@@ -1733,6 +1751,12 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         .is_some()
     );
     capture("pending");
+    let close = find(manager.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
+    })
+    .expect("manager Close");
+    let pending_focus = close.has_focus();
     deliver(catalog("Saturday, 10h", "Sunday, 9h"));
     deliver(result(
         "Weekend soccer team plans",
@@ -1744,12 +1768,18 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         label(&failed).is_some()
     });
     capture("failed");
+    assert_eq!(
+        (pending_focus, pencil().has_focus()),
+        (true, true),
+        "pending must focus Close and rejection must restore the original pencil: {}",
+        describe_focus(&window)
+    );
 
     app.emit(Input::FilterCustomList(account, Some("009:opaque".into())));
     wait_until("reselect the list after the catalogue returns", || {
         app.model().chats.len() == 1
     });
-    let (_, submit) = open();
+    let (_, submit) = open_focused("Saturday, 10h");
     type_name("Monday");
     key("Return");
     wait_until("the application submits the second rename", || {
@@ -1769,6 +1799,75 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         Some("009:opaque")
     );
     assert_eq!(app.model().chats.len(), 1);
+
+    let original = "Weekend soccer team plans";
+    assert_eq!(original.chars().count(), 25);
+    deliver(catalog(original, "Sunday, 9h"));
+    let contextual = translated("Rename “{list}”").replace("{list}", original);
+    let original_pencil = || {
+        find(manager.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(&contextual)
+        })
+    };
+    wait_until("the 25-character original name is shown", || {
+        original_pencil().is_some()
+    });
+    tab_to(&original_pencil().unwrap());
+    let (_, submit) = open_focused(original);
+    type_name("Draft");
+    key("Return");
+    wait_until("the long-name list submits", || !submit.is_sensitive());
+    assert_eq!(
+        rename(&mut commands),
+        [(
+            "009:opaque".into(),
+            original.into(),
+            Some(original.into()),
+            "Draft".into()
+        )]
+    );
+    let Event::CustomLists(Some(mut lists)) = catalog(original, "Sunday, 9h") else {
+        unreachable!()
+    };
+    lists[0].pending_rename = Some("Draft".into());
+    deliver(Event::CustomLists(Some(lists)));
+    wait_until("the long-name rename is pending", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    assert!(close.has_focus());
+    let other_tooltip = translated("Rename “{list}”").replace("{list}", "Sunday, 9h");
+    let other_pencil = || {
+        find(manager.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(&other_tooltip)
+        })
+        .unwrap()
+    };
+    tab_to(&other_pencil());
+    deliver(catalog(original, "Sunday, 9h"));
+    deliver(Event::CustomListRename {
+        list: "009:opaque".into(),
+        list_name: original.into(),
+        name: "Draft".into(),
+        outcome: ListChangeOutcome::Rejected,
+    });
+    let long_failure =
+        translated("Couldn’t rename “{list}”. Try again.").replace("{list}", original);
+    wait_until("the long-name toast has an allocation", || {
+        label(&long_failure).is_some_and(|l| l.width() > 0 && l.height() > 0)
+    });
+    assert!(
+        other_pencil().has_focus(),
+        "settlement must not steal focus after native Tab"
+    );
+    let toast = label(&long_failure).unwrap();
+    assert_eq!(toast.text(), long_failure);
+    let layout = toast.layout();
+    assert!(!layout.is_ellipsized());
+    let (ink, _) = layout.pixel_extents();
+    let (x, y) = toast.layout_offsets();
+    assert!(x + ink.x() >= 0 && x + ink.x() + ink.width() <= toast.width());
+    assert!(y + ink.y() >= 0 && y + ink.y() + ink.height() <= toast.height());
+    capture("long-original-failed");
     window.destroy();
 }
 

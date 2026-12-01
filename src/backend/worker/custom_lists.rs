@@ -2,7 +2,7 @@ use super::list_allocation;
 use super::*;
 use crate::model::list_name::{self, ListNameProblem};
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use tokio::sync::{mpsc, oneshot};
 use whatsapp_rust::wacore::types::labels::{ChatLabel, ChatLabelsView};
 use whatsapp_rust::{AppStateError, ChatLabelChange, GuardedLabels, LabelWriteOutcome};
@@ -14,11 +14,22 @@ pub(super) struct CustomLists {
     ticks_since_read: u32,
     last_request: u64,
     pending: Vec<PendingListChange>,
-    follow_ups: Vec<CreationFollowUp>,
+    follow_ups: VecDeque<CreationFollowUp>,
     #[cfg(test)]
     writer: Option<ListWriter>,
     #[cfg(test)]
     withdrawal: Option<whatsapp_rust::wacore::runtime::ShutdownSignal>,
+}
+
+impl CustomLists {
+    fn has_creation_add(&self, list: &str) -> bool {
+        self.pending
+            .iter()
+            .chain(self.follow_ups.iter().map(|follow_up| &follow_up.pending))
+            .any(|pending| {
+                pending.list == list && matches!(pending.target, ListChangeTarget::Created { .. })
+            })
+    }
 }
 
 /// One change to a list, as the SDK sends it.
@@ -301,10 +312,10 @@ impl Worker {
     /// the entry points call this, so a confirmation never starts a write
     /// from inside the settlement that found it.
     async fn start_follow_ups(&mut self) {
-        for CreationFollowUp {
+        while let Some(CreationFollowUp {
             mut pending,
             client,
-        } in std::mem::take(&mut self.custom_lists.follow_ups)
+        }) = self.custom_lists.follow_ups.pop_front()
         {
             match self.prepare_follow_up(&mut pending, &client).await {
                 Ok(()) => {
@@ -312,6 +323,7 @@ impl Worker {
                     self.emit_custom_lists();
                 }
                 Err(outcome) => {
+                    self.emit_custom_lists();
                     self.list_change_ended(pending.target, pending.list, pending.list_name, outcome)
                 }
             }
@@ -351,7 +363,7 @@ impl Worker {
         }
         let definition = definition.clone();
         let members = view.chats_for_label(&pending.list).cloned().collect();
-        self.apply_custom_list_view(view);
+        self.store_custom_list_view(view);
         if !self.custom_list_account_proven(client) {
             return Err(unavailable);
         }
@@ -604,6 +616,7 @@ impl Worker {
                 name,
             } => {
                 if expected_name.as_deref() != destination.raw_name()
+                    || self.custom_lists.has_creation_add(list)
                     || pending()
                         .any(|pending| matches!(pending.target, ListChangeTarget::Rename { .. }))
                 {
@@ -919,10 +932,7 @@ impl Worker {
             };
             if let Some(outcome) = outcome {
                 let mut pending = self.custom_lists.pending.remove(position);
-                if pending_is_visible {
-                    self.emit_custom_lists();
-                }
-                match (&mut pending.target, definition) {
+                let outcome = match (&mut pending.target, definition) {
                     (
                         ListChangeTarget::Create {
                             then_add: Some(chat),
@@ -935,28 +945,21 @@ impl Worker {
                             definition,
                         };
                         if let Some(client) = &self.custom_lists.client {
-                            self.custom_lists.follow_ups.push(CreationFollowUp {
+                            self.custom_lists.follow_ups.push_back(CreationFollowUp {
                                 pending,
                                 client: client.clone(),
                             });
-                        } else {
-                            self.list_change_ended(
-                                pending.target,
-                                pending.list,
-                                pending.list_name,
-                                ListChangeOutcome::Unavailable,
-                            );
+                            self.emit_custom_lists();
+                            continue;
                         }
+                        ListChangeOutcome::Unavailable
                     }
-                    _ => {
-                        self.list_change_ended(
-                            pending.target,
-                            pending.list,
-                            pending.list_name,
-                            outcome,
-                        );
-                    }
+                    _ => outcome,
+                };
+                if pending_is_visible {
+                    self.emit_custom_lists();
                 }
+                self.list_change_ended(pending.target, pending.list, pending.list_name, outcome);
             } else {
                 position += 1;
             }
@@ -969,7 +972,7 @@ impl Worker {
     pub(super) fn invalidate_list_changes(&mut self) {
         let follow_ups = std::mem::take(&mut self.custom_lists.follow_ups);
         let pending = std::mem::take(&mut self.custom_lists.pending);
-        if !pending.is_empty() && self.custom_lists.stored.is_some() {
+        if (!pending.is_empty() || !follow_ups.is_empty()) && self.custom_lists.stored.is_some() {
             self.emit_custom_lists();
         }
         for pending in follow_ups
@@ -992,6 +995,13 @@ impl Worker {
         if !view.is_synced() {
             return false;
         }
+        if self.store_custom_list_view(view) {
+            self.emit_custom_lists();
+        }
+        true
+    }
+
+    fn store_custom_list_view(&mut self, view: ChatLabelsView) -> bool {
         let lists = view
             .labels
             .iter()
@@ -1001,10 +1011,10 @@ impl Worker {
                 editable: label.is_custom() && label.is_immutable != Some(true),
             })
             .collect();
-        if self.custom_lists.stored.as_ref() != Some(&lists) {
-            self.custom_lists.stored = Some(lists);
-            self.emit_custom_lists();
+        if self.custom_lists.stored.as_ref() == Some(&lists) {
+            return false;
         }
+        self.custom_lists.stored = Some(lists);
         true
     }
 
@@ -1059,6 +1069,7 @@ impl Worker {
                                 ListChangeTarget::Rename { name, .. } => Some(name.clone()),
                                 _ => None,
                             }),
+                            pending_creation_add: self.custom_lists.has_creation_add(id),
                         }
                     })
                     .collect()

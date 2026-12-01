@@ -313,6 +313,11 @@ can replace the rename, including metadata the other device changed after
 the read. ZapTide does not resend based on a stale connection, a
 `SyncPending` reply or a timeout.
 
+The queued and in-flight create-and-add continuation blocks rename of its
+list until it settles. It checks the original definition even when the
+membership already appears. A normal membership operation does not block
+rename.
+
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
 `AppStateSyncFailed`, `OfflineSyncCompleted` and `Connected`. A commit that

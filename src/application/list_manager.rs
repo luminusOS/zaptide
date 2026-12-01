@@ -11,6 +11,7 @@ use relm4::{ComponentSender, adw, gtk};
 #[derive(Debug)]
 pub enum ListManagerAction {
     Close,
+    CloseFocusLost,
     Refresh,
     Rename(String),
     ConfirmDelete(String),
@@ -29,6 +30,7 @@ struct ListRow {
     count: usize,
     deleting: bool,
     renaming: bool,
+    can_rename: bool,
     membership_pending: bool,
 }
 
@@ -52,6 +54,7 @@ pub(super) struct ListManager {
     refresh_status: gtk::Label,
     refreshing: bool,
     close: gtk::Button,
+    return_to_rename: Option<String>,
     retry: Option<gtk::Button>,
     new_list: Option<gtk::Widget>,
     row_buttons: Vec<(usize, RowAction, gtk::Button)>,
@@ -67,7 +70,10 @@ fn delete_enabled(list: &CustomChatList) -> bool {
 }
 
 pub(super) fn rename_enabled(list: &CustomChatList) -> bool {
-    list.editable && !list.pending_delete && list.pending_rename.is_none()
+    list.editable
+        && !list.pending_delete
+        && list.pending_rename.is_none()
+        && !list.pending_creation_add
 }
 
 fn send_action(
@@ -123,6 +129,17 @@ impl ListManager {
                 dialog.close();
             }
         });
+        let focus_dialog = dialog.downgrade();
+        let focus_sender = sender.clone();
+        close.connect_has_focus_notify(move |button| {
+            if !button.has_focus() {
+                send_action(
+                    &focus_sender,
+                    &focus_dialog,
+                    ListManagerAction::CloseFocusLost,
+                );
+            }
+        });
         let close_sender = sender.clone();
         dialog.connect_closed(move |dialog| {
             close_sender.input(Input::ListManagerAction(
@@ -141,6 +158,7 @@ impl ListManager {
             refresh_status,
             refreshing: false,
             close,
+            return_to_rename: None,
             retry: None,
             new_list: None,
             row_buttons: Vec::new(),
@@ -168,6 +186,7 @@ impl ListManager {
                     count: list.members.len(),
                     deleting: list.pending_delete,
                     renaming: list.pending_rename.is_some(),
+                    can_rename: rename_enabled(list),
                     membership_pending: !list.pending.is_empty()
                         || !list.pending_removal.is_empty(),
                 })
@@ -215,7 +234,19 @@ impl ListManager {
             let status = self.status_page(rows.is_some(), connected, can_create, sender);
             self.body.append(&status);
         }
-        if new_list_focused {
+        let deferred_rename = focus
+            .as_ref()
+            .is_some_and(|widget| widget == &self.close)
+            .then(|| self.return_to_rename.take())
+            .flatten();
+        if let Some(id) = deferred_rename.or_else(|| {
+            focused_row
+                .as_ref()
+                .and_then(|(_, action, id)| (*action == RowAction::Rename).then(|| id.clone()))
+        }) {
+            let (target, pending) = self.rename_focus_target(rows.as_deref(), &id);
+            self.focus_rename_target(id, target, connected && pending);
+        } else if new_list_focused {
             let target = self
                 .new_list
                 .as_ref()
@@ -252,6 +283,26 @@ impl ListManager {
             .or_else(|| self.retry.as_ref().filter(|button| button.is_sensitive()))
             .unwrap_or(&self.close);
         target.grab_focus();
+    }
+
+    fn rename_focus_target(&self, rows: Option<&[ListRow]>, id: &str) -> (gtk::Button, bool) {
+        let Some((index, row)) =
+            rows.and_then(|rows| rows.iter().enumerate().find(|(_, row)| row.id == id))
+        else {
+            return (self.close.clone(), false);
+        };
+        let button = self.row_buttons.iter().find(|(position, kind, button)| {
+            *position == index && *kind == RowAction::Rename && button.is_sensitive()
+        });
+        (
+            button.map_or_else(|| self.close.clone(), |(_, _, button)| button.clone()),
+            row.renaming,
+        )
+    }
+
+    fn focus_rename_target(&mut self, id: String, button: gtk::Button, pending: bool) {
+        self.return_to_rename = pending.then_some(id);
+        button.grab_focus();
     }
 
     fn status_page(
@@ -379,12 +430,8 @@ impl ListManager {
                     entry.add_suffix(&spinner);
                 }
             }
-            let rename = self.row_button(
-                row,
-                RowAction::Rename,
-                connected && !row.deleting && !row.renaming,
-                sender,
-            );
+            let rename =
+                self.row_button(row, RowAction::Rename, connected && row.can_rename, sender);
             entry.add_suffix(&rename);
             self.row_buttons.push((index, RowAction::Rename, rename));
             if !row.deleting && (!row.membership_pending || row.renaming) {
@@ -538,6 +585,10 @@ impl NativeApplication {
             }
             return;
         }
+        if matches!(action, ListManagerAction::CloseFocusLost) {
+            manager.return_to_rename = None;
+            return;
+        }
         if let ListManagerAction::RefreshFinished(synced) = action {
             manager.set_refresh_status(Some(synced));
             return;
@@ -634,7 +685,9 @@ impl NativeApplication {
                 }
             }
             ListManagerAction::NewList => self.open_list_name_dialog(None, sender),
-            ListManagerAction::Close | ListManagerAction::RefreshFinished(_) => unreachable!(),
+            ListManagerAction::Close
+            | ListManagerAction::CloseFocusLost
+            | ListManagerAction::RefreshFinished(_) => unreachable!(),
         }
     }
 
@@ -645,16 +698,17 @@ impl NativeApplication {
             .find(|list| list.id == id && delete_enabled(list))
     }
 
-    pub(super) fn focus_list_rename(&self, id: &str) {
-        if let Some(manager) = self.list_manager.as_ref().filter(|manager| {
+    pub(super) fn focus_list_rename(&mut self, id: &str) {
+        if let Some(manager) = self.list_manager.as_mut().filter(|manager| {
             manager.account == self.active_account
                 && self.window.visible_dialog().as_ref() == Some(&manager.dialog)
         }) {
-            let index = manager
+            let rows = manager
                 .rendered
                 .as_ref()
-                .and_then(|(_, _, rows)| rows.as_ref()?.iter().position(|row| row.id == id));
-            manager.focus_row_action(index.unwrap_or(0), RowAction::Rename);
+                .and_then(|(_, _, rows)| rows.as_deref());
+            let (target, pending) = manager.rename_focus_target(rows, id);
+            manager.focus_rename_target(id.to_owned(), target, pending && self.link.is_connected());
         }
     }
 

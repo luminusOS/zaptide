@@ -29,6 +29,8 @@ pub struct CustomChatList {
     pub pending_delete: bool,
     /// The requested name of a rename awaiting the committed projection.
     pub pending_rename: Option<String>,
+    /// Creating this list with a chat still needs its original definition.
+    pub pending_creation_add: bool,
 }
 
 /// What a request does to the chats of one list.
