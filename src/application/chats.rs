@@ -461,6 +461,53 @@ impl NativeApplication {
         };
         section.append_item(&entry(archive, "chatrow.archive", !known.archived));
         menu.append_section(None, &section);
+        let choices = self
+            .custom_lists
+            .as_deref()
+            .filter(|_| super::lists::can_join_list(&target.chat))
+            .map(|lists| super::lists::list_choices(lists, &target.chat))
+            .unwrap_or_default();
+        if !choices.is_empty() {
+            let lists = gtk::gio::Menu::new();
+            for choice in choices {
+                let label = choice.label.replace('_', "__");
+                let item = gtk::gio::MenuItem::new(Some(&label), None);
+                match choice.state {
+                    super::lists::ListChoiceState::Available => {
+                        item.set_action_and_target_value(
+                            Some("chatrow.addtolist"),
+                            Some(
+                                &(
+                                    target.account.0,
+                                    target.chat.as_str(),
+                                    choice.id.as_str(),
+                                    choice.label.as_str(),
+                                )
+                                    .to_variant(),
+                            ),
+                        );
+                    }
+                    super::lists::ListChoiceState::Member => {
+                        item.set_label(Some(
+                            &gettext("{list} (already in list)").replace("{list}", &label),
+                        ));
+                        item.set_action_and_target_value(Some("chatrow.inlist"), None);
+                        item.set_attribute_value("role", Some(&"check".to_variant()));
+                    }
+                    super::lists::ListChoiceState::Pending => {
+                        item.set_label(Some(
+                            &gettext("{list} (adding…)").replace("{list}", &label),
+                        ));
+                        item.set_action_and_target_value(Some("chatrow.listpending"), None);
+                        item.set_attribute_value("role", Some(&"check".to_variant()));
+                    }
+                }
+                lists.append_item(&item);
+            }
+            let section = gtk::gio::Menu::new();
+            section.append_submenu(Some(&gettext("Add to _List")), &lists);
+            menu.append_section(None, &section);
+        }
         // These two work on what is on screen, so they only apply to the
         // chat that is open.
         if open {
@@ -530,6 +577,20 @@ impl NativeApplication {
             ChatRowAction::Clear => self.confirm_chat_deletion(target, false, sender),
             ChatRowAction::Delete => self.confirm_chat_deletion(target, true, sender),
             ChatRowAction::Close | ChatRowAction::CopyTranscript => {}
+        }
+    }
+
+    /// The result is shown only once the committed lists confirm it.
+    pub(super) fn add_chat_to_list(&self, target: ChatTarget, list: String, list_name: String) {
+        if self.targeted_chat(&target).is_none() {
+            return;
+        }
+        if let Some(backend) = &self.backend {
+            backend.send(crate::backend::Command::AddChatToList {
+                chat: target.chat,
+                list,
+                list_name,
+            });
         }
     }
 
@@ -845,6 +906,130 @@ impl NativeApplication {
 #[cfg(test)]
 mod account_selection_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated graphical process"]
+    fn add_to_list_offers_editable_lists_and_sends_one_command() {
+        use crate::model::CustomChatList;
+        use relm4::ComponentController;
+        use std::sync::Arc;
+
+        fn settle() {
+            let context = gtk::glib::MainContext::default();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+            while std::time::Instant::now() < deadline {
+                context.iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+
+        let data = tempfile::tempdir().unwrap();
+        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AddToListFixture");
+        relm4::main_application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        let (mut backend, events) = Backend::detached();
+        let mut commands = backend.capture_commands();
+        TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+        let app = NativeApplication::builder().launch(Init {
+            dirs: AppDirs::under(data.path()),
+        });
+        let window = app.widget();
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        window.set_default_size(1100, 760);
+        window.present();
+        settle();
+        let chat = "15550000002@s.whatsapp.net";
+        let list = |id: &str, name: &str, editable: bool, members: &[&str]| CustomChatList {
+            id: id.into(),
+            name: Some(name.into()),
+            members: Arc::new(members.iter().map(|id| (*id).to_owned()).collect()),
+            editable,
+            ..Default::default()
+        };
+        events.send(Event::Link(LinkStatus::Connected)).unwrap();
+        events
+            .send(Event::Chats(vec![crate::model::Chat::new(
+                chat.into(),
+                "Synthetic B".into(),
+            )]))
+            .unwrap();
+        events
+            .send(Event::CustomLists(Some(vec![
+                list("free", "Saturday", true, &[]),
+                list("in", "Sunday", true, &[chat]),
+                list("locked", "Locked", false, &[]),
+            ])))
+            .unwrap();
+        crate::backend::Wake::wake(&app.model().notifier);
+        let account = app.model().active_account;
+        settle();
+        app.emit(Input::ChatRowMenu {
+            target: ChatTarget::new(account, chat),
+            x: 40.0,
+            y: 40.0,
+        });
+        settle();
+        let menu = app.model().chat_row_menu.upgrade().expect("menu");
+        let model = menu.menu_model().unwrap();
+        let submenu = (0..model.n_items())
+            .find_map(|i| {
+                let section = model.item_link(i, "section")?;
+                (0..section.n_items()).find_map(|i| section.item_link(i, "submenu"))
+            })
+            .expect("Add to list submenu");
+        let entries: Vec<_> = (0..submenu.n_items())
+            .map(|i| {
+                let text = |name| {
+                    submenu
+                        .item_attribute_value(i, name, None)
+                        .and_then(|value| value.str().map(str::to_owned))
+                };
+                (text("label"), text("action"), text("role"))
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (
+                    Some("Saturday".into()),
+                    Some("chatrow.addtolist".into()),
+                    None
+                ),
+                (
+                    Some("Sunday (already in list)".into()),
+                    Some("chatrow.inlist".into()),
+                    Some("check".into())
+                ),
+            ]
+        );
+        let target = submenu.item_attribute_value(0, "target", None).unwrap();
+        menu.popdown();
+        events.send(Event::CustomLists(Some(vec![]))).unwrap();
+        crate::backend::Wake::wake(&app.model().notifier);
+        settle();
+        assert_eq!(app.model().custom_lists, Some(vec![]));
+        gtk::prelude::WidgetExt::activate_action(window, "chatrow.addtolist", Some(&target))
+            .unwrap();
+        settle();
+        let mut requests = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let crate::backend::Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } = command
+            {
+                requests.push((chat, list, list_name));
+            }
+        }
+        assert_eq!(
+            requests,
+            [(chat.to_owned(), "free".to_owned(), "Saturday".to_owned())]
+        );
+    }
 
     #[test]
     #[ignore = "requires an isolated graphical process"]

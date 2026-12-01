@@ -457,6 +457,234 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
 
 #[test]
 #[ignore = "requires a display and a dedicated test process"]
+fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
+    use crate::model::{CustomChatList, ListAddition};
+    use crate::settings::Language;
+
+    fn label_text(widget: &gtk::Widget) -> Option<String> {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            return Some(label.text().into());
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(text) = label_text(&widget) {
+                return Some(text);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+
+    let code = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    let (language, rejected, confirmed) = match code.as_str() {
+        "en" => (
+            Language::English,
+            "Could not add “Synthetic Person” to “Saturday”",
+            "Added “Synthetic Group” to “Saturday”",
+        ),
+        "pt_BR" => (
+            Language::PortugueseBrazil,
+            "Não foi possível adicionar “Synthetic Person” à lista “Saturday”",
+            "Conversa “Synthetic Group” adicionada à lista “Saturday”",
+        ),
+        "es" => (
+            Language::Spanish,
+            "No se pudo añadir «Synthetic Person» a «Saturday»",
+            "Se añadió «Synthetic Group» a «Saturday»",
+        ),
+        "tr_TR" => (
+            Language::Turkish,
+            "“Synthetic Person” sohbeti “Saturday” listesine eklenemedi",
+            "“Synthetic Group” sohbeti “Saturday” listesine eklendi",
+        ),
+        _ => panic!("unsupported fixture language: {code}"),
+    };
+    let locale = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&locale, language);
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListAdditionToastTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(1100, 760);
+    window.present();
+    let overlay = window
+        .content()
+        .and_downcast::<adw::ToastOverlay>()
+        .unwrap();
+    let capture = |stage: &str| {
+        let Some(folder) = std::env::var_os("ZAPTIDE_TEST_CAPTURE_DIR") else {
+            return;
+        };
+        let paintable = gtk::WidgetPaintable::new(Some(&window));
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(
+            &snapshot,
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        window
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None)
+            .save_to_png(std::path::PathBuf::from(folder).join(format!("{stage}-{code}.png")))
+            .unwrap();
+    };
+
+    let shown_toasts = || {
+        let mut titles = Vec::new();
+        let mut child = overlay.first_child();
+        while let Some(widget) = child {
+            if widget.css_name() == "toast"
+                && widget.is_mapped()
+                && widget.opacity() > 0.0
+                && widget.compute_bounds(&overlay).is_some_and(|bounds| {
+                    bounds.width() > 0.0
+                        && bounds.height() > 0.0
+                        && bounds.y() < overlay.height() as f32
+                        && bounds.y() + bounds.height() > 0.0
+                })
+            {
+                titles.push(label_text(&widget).expect("visible toast title"));
+            }
+            child = widget.next_sibling();
+        }
+        titles
+    };
+    let settle_toast_animation = || {
+        let elapsed = Rc::new(Cell::new(false));
+        let callback_flag = elapsed.clone();
+        gtk::glib::timeout_add_local_once(Duration::from_millis(400), move || {
+            callback_flag.set(true);
+        });
+        wait_until("toast transition", || elapsed.get());
+        wait_for_frames(&window, 2);
+    };
+    let person = "15550000002@s.whatsapp.net";
+    let group = "120363000000000001@g.us";
+    let catalogs = |members: &[&str]| {
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "saturday".into(),
+            name: Some("Saturday".into()),
+            editable: true,
+            members: std::sync::Arc::new(members.iter().map(|id| (*id).into()).collect()),
+            ..Default::default()
+        }]))
+    };
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![
+            crate::model::Chat::new(person.into(), "Synthetic Person".into()),
+            crate::model::Chat::new(group.into(), "Synthetic Group".into()),
+        ]),
+    );
+    send_event(&events, &notifier, catalogs(&[]));
+    let list = app.model().chats.view.clone();
+    wait_until("synthetic sidebar and catalogue", || {
+        app.model().custom_lists.is_some() && row_wrapper(&list, group).is_some()
+    });
+    let result = |chat: &str, outcome| {
+        send_event(
+            &events,
+            &notifier,
+            Event::CustomListAddition {
+                chat: chat.into(),
+                list: "saturday".into(),
+                list_name: Some("Saturday".into()),
+                outcome,
+            },
+        );
+    };
+    result(person, ListAddition::Rejected);
+    settle_toast_animation();
+    let first_result = shown_toasts();
+    capture("rejected-person");
+
+    let row = row_wrapper(&list, group).unwrap();
+    assert!(row.grab_focus());
+    send_event(&events, &notifier, catalogs(&[group]));
+    result(group, ListAddition::Confirmed);
+    settle_toast_animation();
+    let second_result = shown_toasts();
+    capture("confirmed-group");
+    assert_eq!(gtk::prelude::RootExt::focus(&window), Some(row));
+
+    let Event::CustomLists(Some(mut pending)) = catalogs(&[group]) else {
+        unreachable!()
+    };
+    pending[0].pending = std::sync::Arc::new([person.into()].into_iter().collect());
+    send_event(&events, &notifier, Event::CustomLists(Some(pending)));
+    wait_until("person pending in Saturday", || {
+        app.model().custom_lists.as_ref().unwrap()[0]
+            .pending
+            .contains(person)
+    });
+    send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
+    result(person, ListAddition::Unavailable);
+    settle_toast_animation();
+    let unavailable = match code.as_str() {
+        "en" => "Could not add “Synthetic Person”: “Saturday” is unavailable",
+        "pt_BR" => {
+            "Não foi possível adicionar “Synthetic Person”: a lista “Saturday” está indisponível"
+        }
+        "es" => "No se pudo añadir «Synthetic Person»: «Saturday» no está disponible",
+        "tr_TR" => "“Synthetic Person” sohbeti eklenemedi: “Saturday” listesi kullanılamıyor",
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        shown_toasts(),
+        [unavailable],
+        "removed list keeps its request name"
+    );
+    capture("unavailable-removed-list");
+
+    let first = app.model().active_account;
+    let second = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        model.accounts.insert(id, session);
+        id
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("second account is active", || {
+        app.model().active_account == second
+    });
+    result(person, ListAddition::Rejected);
+    send_event(&events, &notifier, catalogs(&[group]));
+    wait_until("late events were drained for the hidden account", || {
+        app.model().accounts[&first]
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| !lists.is_empty())
+    });
+    settle_toast_animation();
+    let after_switch = shown_toasts();
+    capture("switched-account");
+    assert_eq!(
+        (first_result, second_result, after_switch),
+        (vec![rejected.into()], vec![confirmed.into()], vec![]),
+        "visible results after rejection, confirmation and switch"
+    );
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires a display and a dedicated test process"]
 fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     use crate::model::CustomChatList;
     use std::sync::Arc;
@@ -488,6 +716,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             id: "synthetic-list".into(),
             name: Some("Synthetic List".into()),
             members: Arc::new([member.clone()].into()),
+            ..Default::default()
         }])),
     );
     let combo = app.model().sidebar.model().list_filter_widget();
@@ -505,6 +734,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             id: "synthetic-list".into(),
             name: Some("Synthetic List".into()),
             members: Arc::default(),
+            ..Default::default()
         }])),
     );
     wait_until("known list without members shows no chats", || {
@@ -524,6 +754,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             id: "synthetic-list".into(),
             name: Some("Synthetic List".into()),
             members: Arc::default(),
+            ..Default::default()
         }])),
     );
     wait_until("first account list is available again", || {
@@ -542,6 +773,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             id: "synthetic-list".into(),
             name: Some("Second Account List".into()),
             members: Arc::default(),
+            ..Default::default()
         }]);
         model.accounts.insert(id, session);
         id
@@ -687,6 +919,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
             id: "synthetic-list".into(),
             name: Some(LIST_NAME.into()),
             members: Arc::new([member.clone()].into()),
+            ..Default::default()
         }])),
     );
     let combo = app.model().sidebar.model().list_filter_widget();
@@ -2268,4 +2501,408 @@ fn opening_a_chat_keeps_the_sidebar_position() {
     }
     window.destroy();
     drop(app);
+}
+
+fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
+    let mut parts = Vec::new();
+    let mut widget = gtk::prelude::RootExt::focus(window.as_ref());
+    while let Some(current) = widget {
+        let label = if current.type_().name() == "GtkModelButton" {
+            current
+                .property_value("text")
+                .get::<Option<String>>()
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        parts.push(format!("{}:{:?}", current.type_().name(), label));
+        widget = current.parent();
+        if parts.len() > 4 {
+            break;
+        }
+    }
+    parts.join(" < ")
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
+    use crate::model::{CustomChatList, ListAddition};
+    use crate::settings::Language;
+    use std::sync::Arc;
+
+    let language = match std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").as_deref() {
+        Ok("en") | Err(std::env::VarError::NotPresent) => Language::English,
+        Ok("pt_BR") => Language::PortugueseBrazil,
+        Ok("es") => Language::Spanish,
+        Ok("tr_TR") => Language::Turkish,
+        other => panic!("unsupported fixture language: {other:?}"),
+    };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&dir, language);
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AddToListKeyboardTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let (mut backend, events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(1100, 760);
+    window.set_title(Some("ZapTide Add To List Fixture"));
+    window.present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let person = "15550000002@s.whatsapp.net";
+    let group = "120363000000000001@g.us";
+    let mut chats = vec![
+        crate::model::Chat::new(person.into(), "Synthetic Person".into()),
+        crate::model::Chat::new(group.into(), "Synthetic Group".into()),
+    ];
+    chats[0].last_activity = 20;
+    chats[1].last_activity = 10;
+    send_event(&events, &notifier, Event::Chats(chats));
+    let list =
+        |id: &str, name: &str, editable: bool, members: &[&str], pending: &[&str]| CustomChatList {
+            id: id.into(),
+            name: Some(name.into()),
+            members: Arc::new(members.iter().map(|id| (*id).to_owned()).collect()),
+            editable,
+            pending: Arc::new(pending.iter().map(|id| (*id).to_owned()).collect()),
+        };
+    let catalog = |free: &[&str], pending: &[&str]| {
+        Event::CustomLists(Some(vec![
+            list("saturday", "Saturday", true, free, pending),
+            list("sunday", "Sunday", true, &[person], &[]),
+            list("locked", "Locked", false, &[], &[]),
+        ]))
+    };
+    send_event(&events, &notifier, catalog(&[], &[]));
+    wait_until("rows", || app.model().chats.len() == 2);
+    wait_for_frames(&window, 3);
+    let view = app.model().chats.view.clone();
+    let row_of = |id: &str| {
+        let found = std::cell::RefCell::new(None);
+        fn walk(widget: &gtk::Widget, id: &str, found: &std::cell::RefCell<Option<gtk::Widget>>) {
+            if widget.widget_name() == id && found.borrow().is_none() {
+                *found.borrow_mut() = widget.parent();
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                walk(&current, id, found);
+                child = current.next_sibling();
+            }
+        }
+        walk(view.upcast_ref(), id, &found);
+        found.into_inner().expect("row")
+    };
+    let capture_dir = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR").ok();
+    let language = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    let capture = |name: &str| {
+        if let Some(dir) = &capture_dir {
+            let path = std::path::Path::new(dir).join(format!("{name}-{language}.png"));
+            let status = std::process::Command::new("import")
+                .args(["-window", "root"])
+                .arg(&path)
+                .status()
+                .expect("import");
+            assert!(status.success());
+        }
+    };
+    let drain = |commands: &mut _| {
+        let commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command> = commands;
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let crate::backend::Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } = command
+            {
+                sent.push((chat, list, list_name));
+            }
+        }
+        sent
+    };
+    let press = |row: &gtk::Widget, key: &str| {
+        native_x11_input_on(window.upcast_ref(), row, key);
+        wait_for_frames(&window, 3);
+        std::thread::sleep(Duration::from_millis(150));
+        gtk::glib::MainContext::default().iteration(false);
+    };
+
+    fn shows_label(widget: &gtk::Widget, expected: &str) -> bool {
+        if !widget.is_mapped() {
+            return false;
+        }
+        if widget
+            .downcast_ref::<gtk::Label>()
+            .is_some_and(|label| label.text() == expected)
+        {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if shows_label(&current, expected) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn list_entry(widget: &gtk::Widget, expected: &str) -> Option<gtk::Widget> {
+        if !widget.is_mapped() {
+            return None;
+        }
+        if widget.type_().name() == "GtkModelButton"
+            && widget.property::<Option<String>>("text").as_deref() == Some(expected)
+        {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(entry) = list_entry(&current, expected) {
+                return Some(entry);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let (submenu_label, pending_label, member_label, confirmed_label, rejected_label) =
+        match language.as_str() {
+            "pt_BR" => (
+                "Adicionar à lista",
+                "Saturday (adicionando…)",
+                "Sunday (já está na lista)",
+                "Conversa “Synthetic Group” adicionada à lista “Saturday”",
+                "Não foi possível adicionar “Synthetic Person” à lista “Saturday”",
+            ),
+            "es" => (
+                "Añadir a la lista",
+                "Saturday (añadiendo…)",
+                "Sunday (ya está en la lista)",
+                "Se añadió «Synthetic Group» a «Saturday»",
+                "No se pudo añadir «Synthetic Person» a «Saturday»",
+            ),
+            "tr_TR" => (
+                "Listeye ekle",
+                "Saturday (ekleniyor…)",
+                "Sunday (zaten listede)",
+                "“Synthetic Group” sohbeti “Saturday” listesine eklendi",
+                "“Synthetic Person” sohbeti “Saturday” listesine eklenemedi",
+            ),
+            _ => (
+                "Add to List",
+                "Saturday (adding…)",
+                "Sunday (already in list)",
+                "Added “Synthetic Group” to “Saturday”",
+                "Could not add “Synthetic Person” to “Saturday”",
+            ),
+        };
+    let open_lists = |row: &gtk::Widget, parent_capture: Option<&str>| {
+        assert!(row.grab_focus());
+        press(row, "Menu");
+        wait_until("menu", || app.model().chat_row_menu.upgrade().is_some());
+        let menu = app.model().chat_row_menu.upgrade().unwrap();
+        for _ in 0..8 {
+            if describe_focus(&window).contains(submenu_label) {
+                if let Some(name) = parent_capture {
+                    capture(name);
+                }
+                press(row, "Return");
+                return menu;
+            }
+            press(row, "Down");
+        }
+        panic!("never reached {submenu_label}");
+    };
+
+    for (chat, expected_list) in [(person, "saturday"), (group, "saturday")] {
+        let row = row_of(chat);
+        let menu = open_lists(&row, (chat == person).then_some("context-person"));
+        let mut in_submenu = describe_focus(&window);
+        let mut submenu_trail = vec![in_submenu.clone()];
+        for key in ["Down", "Down", "Tab", "Tab"] {
+            if in_submenu.contains("Saturday") {
+                break;
+            }
+            press(&row, key);
+            in_submenu = describe_focus(&window);
+            submenu_trail.push(format!("{key}: {in_submenu}"));
+        }
+        capture(if chat == person {
+            "menu-person"
+        } else {
+            "menu-group"
+        });
+        assert!(
+            in_submenu.contains("Saturday"),
+            "the submenu did not take the focus: {submenu_trail:#?}"
+        );
+        if chat == person {
+            let member = list_entry(menu.upcast_ref(), member_label).expect("member entry");
+            assert!(gtk::test_accessible_has_relation(
+                &member,
+                gtk::AccessibleRelation::LabelledBy,
+            ));
+            assert!(member.property::<bool>("active"));
+            assert!(!member.is_sensitive());
+        }
+        press(&row, "Return");
+        wait_until("menu closed", || menu.parent().is_none());
+        wait_for_frames(&window, 3);
+        assert_eq!(
+            drain(&mut commands),
+            [(
+                chat.to_owned(),
+                expected_list.to_owned(),
+                "Saturday".to_owned()
+            )]
+        );
+        assert_eq!(
+            gtk::prelude::RootExt::focus(&window).as_ref(),
+            Some(&row),
+            "focus did not return to the chat row"
+        );
+        send_event(&events, &notifier, catalog(&[], &[chat]));
+        wait_for_frames(&window, 2);
+        let row = row_of(chat);
+        let menu = open_lists(&row, None);
+        wait_until("localized pending entry", || {
+            shows_label(menu.upcast_ref(), pending_label)
+        });
+        assert!(
+            !list_entry(menu.upcast_ref(), pending_label)
+                .expect("pending entry")
+                .is_sensitive()
+        );
+        assert!(!shows_label(window.upcast_ref(), confirmed_label));
+        capture(if chat == person {
+            "pending-person"
+        } else {
+            "pending-group"
+        });
+        press(&row, "Escape");
+        wait_until("Escape closed menu", || menu.parent().is_none());
+        assert_eq!(gtk::prelude::RootExt::focus(&window).as_ref(), Some(&row));
+        assert!(drain(&mut commands).is_empty());
+        if chat == person {
+            send_event(&events, &notifier, catalog(&[], &[]));
+            send_event(
+                &events,
+                &notifier,
+                Event::CustomListAddition {
+                    chat: chat.into(),
+                    list: "saturday".into(),
+                    list_name: Some("Saturday".into()),
+                    outcome: ListAddition::Rejected,
+                },
+            );
+            wait_until("localized rejection toast", || {
+                shows_label(window.upcast_ref(), rejected_label)
+            });
+            wait_for_frames(&window, 2);
+            capture("rejected-person");
+            continue;
+        }
+        send_event(&events, &notifier, catalog(&[chat], &[]));
+        send_event(
+            &events,
+            &notifier,
+            Event::CustomListAddition {
+                chat: chat.into(),
+                list: "saturday".into(),
+                list_name: Some("Saturday".into()),
+                outcome: ListAddition::Confirmed,
+            },
+        );
+        wait_until("localized confirmation toast", || {
+            shows_label(window.upcast_ref(), confirmed_label)
+                && !shows_label(window.upcast_ref(), rejected_label)
+        });
+        wait_for_frames(&window, 2);
+        capture("confirmed-group");
+        assert!(drain(&mut commands).is_empty());
+    }
+
+    send_event(&events, &notifier, catalog(&[group], &[person]));
+    wait_until("person pending before account switch", || {
+        app.model().custom_lists.as_ref().unwrap()[0]
+            .pending
+            .contains(person)
+    });
+    let menu = open_lists(&row_of(person), None);
+    let first = app.model().active_account;
+    let (second, mut second_commands) = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        session.chat_snapshots = vec![std::rc::Rc::new(crate::model::Chat::new(
+            person.into(),
+            "Second Account Person".into(),
+        ))];
+        session.custom_lists = Some(vec![list(
+            "saturday",
+            "Second Account List",
+            true,
+            &[],
+            &[],
+        )]);
+        let commands = session.backend.as_mut().unwrap().capture_commands();
+        model.accounts.insert(id, session);
+        (id, commands)
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("second account closes stale menu", || {
+        app.model().active_account == second && menu.parent().is_none()
+    });
+    let stale_target =
+        gtk::glib::variant::ToVariant::to_variant(&(first.0, person, "saturday", "Saturday"));
+    gtk::prelude::WidgetExt::activate_action(&window, "chatrow.addtolist", Some(&stale_target))
+        .unwrap();
+    send_event(&events, &notifier, catalog(&[group, person], &[]));
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomListAddition {
+            chat: person.into(),
+            list: "saturday".into(),
+            list_name: Some("Saturday".into()),
+            outcome: ListAddition::Confirmed,
+        },
+    );
+    wait_for_frames(&window, 3);
+    assert!(drain(&mut second_commands).is_empty());
+    let old_commands: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert!(
+        old_commands
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListAdditions))
+    );
+    assert!(
+        !old_commands
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::AddChatToList { .. }))
+    );
+    let state = app.model();
+    let second_list = &state.custom_lists.as_ref().unwrap()[0];
+    assert!(second_list.members.is_empty() && second_list.pending.is_empty());
+    assert_eq!(second_list.name.as_deref(), Some("Second Account List"));
+    drop(state);
+    window.destroy();
 }

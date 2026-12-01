@@ -174,10 +174,9 @@ bound archive and deletion requests sent to the phone.
 
 ## Custom lists
 
-Custom lists are read-only. The worker reads `client.labels().view()`, the
-SDK's persisted projection, and never writes a label. Only a `Synced` view
-replaces the catalogue: `Uninitialized` and `Partial` leave the previous
-catalogue untouched, and `Event::CustomLists(None)` means no baseline is
+The worker reads `client.labels().view()`, the SDK's persisted projection.
+Only a `Synced` view replaces the catalogue: `Uninitialized` and `Partial`
+leave the previous catalogue untouched. `Event::CustomLists(None)` means no baseline is
 known, which is not an empty catalogue. The sidebar shows no placeholder for
 `None` and the "No custom lists" note only for a confirmed empty catalogue.
 
@@ -187,6 +186,40 @@ account identity. `refresh_custom_lists` compares that identity with the
 device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
+
+Adding a chat requires a connected worker, a fresh `Synced` read bracketed
+by account checks, and an editable custom destination in that read. After
+resolving chat aliases, the worker checks for the chat in that account's
+archive before calling `add_chat_label`. Missing rows and archive read
+errors reject the request without sending.
+
+Pending pairs are separate from committed membership. Learning an alias
+republishes the catalogue when it changes a member or pending chat's
+canonical ID; the same canonical pair cannot be sent twice while pending.
+The SDK reply alone never confirms a request: a `Synced` reread must show
+the same chat in the same list. The account-scoped menu action carries its
+displayed destination name for feedback, including rejections before a
+request becomes pending. The worker validates the destination ID, not the
+name, and keeps the name with any pending request. Account switches and link
+status changes discard pending pairs and their names.
+The worker checks the session generation and request ID before applying
+each completion. These checks do not undo a patch already sent.
+
+ZapTide pins `whatsapp-rust` at `1aa9c8addc4874349795dcc233d12f4a61338c24`
+for [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
+The worker captures the guard before reading the destination view and
+hands the validated request back to the task that owns that guard. No guard
+means no write. The SDK binds the write and its conflict recovery to the
+captured connection. Only `InvalidRequest`, produced before dispatch by
+the pinned guarded add path, is treated as a rejection. Other outcomes
+trigger a local reread without resending. A stale result or an IQ timeout
+can follow a send on the captured connection; `Internal` does not prove
+that the write failed. An unresolved pair remains pending and cannot be
+submitted again within the same pending lifecycle. If the link status
+changes, its pending UI is discarded and the next connection refreshes
+the catalogue. This does not deduplicate across reconnects or restarts.
+Neither a synced SDK reply nor a connection guard alone proves server
+acceptance or fresh membership.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,

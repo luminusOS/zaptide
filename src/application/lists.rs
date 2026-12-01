@@ -1,0 +1,239 @@
+use super::NativeApplication;
+use crate::i18n::gettext;
+use crate::model::{CustomChatList, ListAddition};
+use relm4::adw;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ListChoiceState {
+    Available,
+    Pending,
+    Member,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct ListChoice {
+    pub(super) id: String,
+    pub(super) label: String,
+    pub(super) state: ListChoiceState,
+}
+
+/// Individual and group chats can join a list; channels and broadcasts cannot.
+pub(super) fn can_join_list(chat: &str) -> bool {
+    use whatsapp_rust::wacore_binary::jid::{Jid, JidExt};
+    chat.parse::<Jid>().is_ok_and(|jid| {
+        jid.to_non_ad_string() == chat && (jid.is_group() || jid.is_pn() || jid.is_lid())
+    })
+}
+
+/// The lists `chat` can be added to or already shows in, in the order the
+/// sidebar offers them: by name, unnamed first, then by id.
+pub(super) fn list_choices(lists: &[CustomChatList], chat: &str) -> Vec<ListChoice> {
+    let mut editable: Vec<_> = lists.iter().filter(|list| list.editable).collect();
+    editable.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    editable
+        .into_iter()
+        .map(|list| ListChoice {
+            id: list.id.clone(),
+            label: super::sidebar::list_display_name(list.name.as_deref()),
+            state: if list.members.contains(chat) {
+                ListChoiceState::Member
+            } else if list.pending.contains(chat) {
+                ListChoiceState::Pending
+            } else {
+                ListChoiceState::Available
+            },
+        })
+        .collect()
+}
+
+fn addition_toast(outcome: ListAddition, chat: Option<&str>, list: Option<&str>) -> String {
+    let chat = chat
+        .filter(|name| !name.trim().is_empty())
+        .map_or_else(|| gettext("Unknown chat"), str::to_owned);
+    let list = super::sidebar::list_display_name(list);
+    let template = match outcome {
+        ListAddition::Confirmed => gettext("Added “{chat}” to “{list}”"),
+        ListAddition::Rejected => gettext("Could not add “{chat}” to “{list}”"),
+        ListAddition::Unavailable => gettext("Could not add “{chat}”: “{list}” is unavailable"),
+    };
+    template
+        .split("{chat}")
+        .map(|part| part.replace("{list}", &list))
+        .collect::<Vec<_>>()
+        .join(&chat)
+}
+
+impl NativeApplication {
+    pub(super) fn show_list_addition_toast(
+        &mut self,
+        chat: &str,
+        list_name: Option<&str>,
+        outcome: ListAddition,
+    ) {
+        let chat = self
+            .chat_snapshots
+            .iter()
+            .find(|known| known.id == chat)
+            .map(|known| known.name.as_str());
+        let title = addition_toast(outcome, chat, list_name);
+        self.dismiss_list_addition_toast();
+        let toast = adw::Toast::builder().title(title).use_markup(false).build();
+        self.add_toast(toast.clone());
+        self.list_addition_toast = Some(toast);
+    }
+
+    pub(super) fn dismiss_list_addition_toast(&mut self) {
+        if let Some(toast) = self.list_addition_toast.take() {
+            // The old title must not remain visible during the dismissal animation.
+            toast.set_title("");
+            toast.dismiss();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::HashSet, sync::Arc};
+
+    const CHAT: &str = "15550000002@s.whatsapp.net";
+
+    fn list(
+        id: &str,
+        name: Option<&str>,
+        editable: bool,
+        members: &[&str],
+        pending: &[&str],
+    ) -> CustomChatList {
+        CustomChatList {
+            id: id.into(),
+            name: name.map(str::to_owned),
+            members: Arc::new(
+                members
+                    .iter()
+                    .map(|id| (*id).to_owned())
+                    .collect::<HashSet<_>>(),
+            ),
+            editable,
+            pending: Arc::new(
+                pending
+                    .iter()
+                    .map(|id| (*id).to_owned())
+                    .collect::<HashSet<_>>(),
+            ),
+        }
+    }
+
+    #[test]
+    fn only_individual_and_group_chats_can_join_a_list() {
+        for chat in [CHAT, "101@lid", "120363000000000001@g.us"] {
+            assert!(can_join_list(chat), "{chat}");
+        }
+        for chat in [
+            "120363000000000002@newsletter",
+            "status@broadcast",
+            "1555@s.whatsapp.net:7",
+            "not a jid",
+            "",
+        ] {
+            assert!(!can_join_list(chat), "{chat}");
+        }
+    }
+
+    #[test]
+    fn choices_hide_lists_the_phone_does_not_let_the_person_change() {
+        let lists = [
+            list("kept", Some("Kept"), true, &[], &[]),
+            list("locked", Some("Locked"), false, &[], &[]),
+        ];
+        let choices = list_choices(&lists, CHAT);
+        assert_eq!(
+            choices,
+            [ListChoice {
+                id: "kept".into(),
+                label: "Kept".into(),
+                state: ListChoiceState::Available
+            }]
+        );
+    }
+
+    #[test]
+    fn choices_show_members_and_pending_requests_of_this_chat_only() {
+        let lists = [
+            list("member", Some("A"), true, &[CHAT], &[]),
+            list("pending", Some("B"), true, &[], &[CHAT]),
+            list(
+                "other",
+                Some("C"),
+                true,
+                &["someone@s.whatsapp.net"],
+                &["else@s.whatsapp.net"],
+            ),
+        ];
+        let states: Vec<_> = list_choices(&lists, CHAT)
+            .into_iter()
+            .map(|choice| (choice.id, choice.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("member".to_owned(), ListChoiceState::Member),
+                ("pending".to_owned(), ListChoiceState::Pending),
+                ("other".to_owned(), ListChoiceState::Available),
+            ]
+        );
+    }
+
+    #[test]
+    fn choices_follow_the_order_of_the_sidebar_and_name_unnamed_lists() {
+        let lists = [
+            list("b", Some("Sunday"), true, &[], &[]),
+            list("z", None, true, &[], &[]),
+            list("a", Some("Sunday"), true, &[], &[]),
+            list("c", Some("Saturday"), true, &[], &[]),
+        ];
+        let order: Vec<_> = list_choices(&lists, CHAT)
+            .into_iter()
+            .map(|choice| (choice.id, choice.label))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("z".to_owned(), "Unnamed list".to_owned()),
+                ("c".to_owned(), "Saturday".to_owned()),
+                ("a".to_owned(), "Sunday".to_owned()),
+                ("b".to_owned(), "Sunday".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_confirmed_request_is_reported_as_added() {
+        let chat = Some("Synthetic Person");
+        let list = Some("Saturday");
+        assert_eq!(
+            addition_toast(ListAddition::Confirmed, chat, list),
+            "Added “Synthetic Person” to “Saturday”"
+        );
+        assert_eq!(
+            addition_toast(ListAddition::Rejected, chat, list),
+            "Could not add “Synthetic Person” to “Saturday”"
+        );
+        assert_eq!(
+            addition_toast(ListAddition::Unavailable, chat, list),
+            "Could not add “Synthetic Person”: “Saturday” is unavailable"
+        );
+        assert_eq!(
+            addition_toast(ListAddition::Confirmed, None, None),
+            "Added “Unknown chat” to “Unnamed list”"
+        );
+    }
+
+    #[test]
+    fn toast_keeps_placeholder_like_names_literal() {
+        assert_eq!(
+            addition_toast(ListAddition::Confirmed, Some("{list}"), Some("{chat}")),
+            "Added “{list}” to “{chat}”"
+        );
+    }
+}

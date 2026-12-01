@@ -398,6 +398,11 @@ pub enum Done {
         id: String,
         about: Option<String>,
     },
+    /// Internal result of sending one chat to one list.
+    ListAdditionFinished {
+        request: u64,
+        reconcile: bool,
+    },
     /// Internal account about-text result.
     MeInfo {
         about: Option<String>,
@@ -672,6 +677,15 @@ pub enum Command {
     },
     SetArchived(ChatId, bool),
     SetPinned(ChatId, bool),
+    /// Adds one chat to one existing, editable custom list.
+    /// The displayed name is for feedback, not destination validation.
+    AddChatToList {
+        chat: ChatId,
+        list: String,
+        list_name: String,
+    },
+    /// Detaches pending UI feedback when this account leaves the screen.
+    ForgetPendingListAdditions,
     PairWithPhone(String),
     /// Drops a phone-number pairing so the QR code links instead.
     CancelPhonePairing,
@@ -793,6 +807,12 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// `None` means the account's list baseline is unknown.
     CustomLists(Option<Vec<crate::model::CustomChatList>>),
+    CustomListAddition {
+        chat: ChatId,
+        list: String,
+        list_name: Option<String>,
+        outcome: crate::model::ListAddition,
+    },
     ChatIdentity {
         alias: ChatId,
         canonical: ChatId,
