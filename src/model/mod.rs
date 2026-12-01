@@ -22,12 +22,21 @@ pub struct CustomChatList {
     pub editable: bool,
     /// Chats sent to this list that the committed app state does not show yet.
     pub pending: std::sync::Arc<std::collections::HashSet<ChatId>>,
+    /// Members whose removal was sent and the committed app state still shows.
+    pub pending_removal: std::sync::Arc<std::collections::HashSet<ChatId>>,
 }
 
-/// How a request to add a chat to a list ended.
+/// What a request does to the chats of one list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListAddition {
-    /// The committed app state of the same session shows the chat in the list.
+pub enum ListChangeKind {
+    AddChat,
+    RemoveChat,
+}
+
+/// How a request to change a list ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListChangeOutcome {
+    /// The committed app state of the same session shows the requested change.
     Confirmed,
     /// WhatsApp refused the change or the request could not be sent.
     Rejected,

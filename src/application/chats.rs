@@ -409,7 +409,13 @@ impl NativeApplication {
     }
 
     /// Opens the menu for a pointed or focused row without opening the chat.
-    pub(super) fn show_chat_row_menu(&self, target: &ChatTarget, x: f64, y: f64) {
+    pub(super) fn show_chat_row_menu(
+        &self,
+        target: &ChatTarget,
+        x: f64,
+        y: f64,
+        sender: &ComponentSender<Self>,
+    ) {
         let Some(known) = self.targeted_chat(target) else {
             return;
         };
@@ -467,9 +473,13 @@ impl NativeApplication {
             .filter(|_| super::lists::can_join_list(&target.chat))
             .map(|lists| super::lists::list_choices(lists, &target.chat))
             .unwrap_or_default();
+        // A checked entry unchecks itself. GTK ties a check mark to one
+        // action's state, so each member gets its own action, scoped to this
+        // popover and to the chat it was opened for.
+        let member_actions = gtk::gio::SimpleActionGroup::new();
         if !choices.is_empty() {
             let lists = gtk::gio::Menu::new();
-            for choice in choices {
+            for (index, choice) in choices.into_iter().enumerate() {
                 let label = choice.label.replace('_', "__");
                 let item = gtk::gio::MenuItem::new(Some(&label), None);
                 match choice.state {
@@ -488,8 +498,26 @@ impl NativeApplication {
                         );
                     }
                     super::lists::ListChoiceState::Member => {
+                        let name = format!("m{index}");
+                        let action =
+                            gtk::gio::SimpleAction::new_stateful(&name, None, &true.to_variant());
+                        let sender = sender.clone();
+                        let target = target.clone();
+                        let (list, list_name) = (choice.id.clone(), choice.label.clone());
+                        action.connect_activate(move |_, _| {
+                            sender.input(Input::RemoveChatFromList {
+                                target: target.clone(),
+                                list: list.clone(),
+                                list_name: list_name.clone(),
+                            });
+                        });
+                        member_actions.add_action(&action);
+                        item.set_action_and_target_value(Some(&format!("listmember.{name}")), None);
+                        item.set_attribute_value("role", Some(&"check".to_variant()));
+                    }
+                    super::lists::ListChoiceState::Removing => {
                         item.set_label(Some(
-                            &gettext("{list} (already in list)").replace("{list}", &label),
+                            &gettext("{list} (removing…)").replace("{list}", &label),
                         ));
                         item.set_action_and_target_value(Some("chatrow.inlist"), None);
                         item.set_attribute_value("role", Some(&"check".to_variant()));
@@ -527,6 +555,7 @@ impl NativeApplication {
         section.append_item(&entry(gettext("Delete Chat"), "chatrow.delete", false));
         menu.append_section(None, &section);
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        popover.insert_action_group("listmember", Some(&member_actions));
         popover.set_parent(&self.chats.view);
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
@@ -577,6 +606,25 @@ impl NativeApplication {
             ChatRowAction::Clear => self.confirm_chat_deletion(target, false, sender),
             ChatRowAction::Delete => self.confirm_chat_deletion(target, true, sender),
             ChatRowAction::Close | ChatRowAction::CopyTranscript => {}
+        }
+    }
+
+    /// The result is shown only once the committed lists confirm it.
+    pub(super) fn remove_chat_from_list(
+        &self,
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    ) {
+        if self.targeted_chat(&target).is_none() {
+            return;
+        }
+        if let Some(backend) = &self.backend {
+            backend.send(crate::backend::Command::RemoveChatFromList {
+                chat: target.chat,
+                list,
+                list_name,
+            });
         }
     }
 
@@ -999,13 +1047,15 @@ mod account_selection_tests {
                     None
                 ),
                 (
-                    Some("Sunday (already in list)".into()),
-                    Some("chatrow.inlist".into()),
+                    Some("Sunday".into()),
+                    Some("listmember.m1".into()),
                     Some("check".into())
                 ),
             ]
         );
         let target = submenu.item_attribute_value(0, "target", None).unwrap();
+        gtk::prelude::WidgetExt::activate_action(&menu, "listmember.m1", None).unwrap();
+        settle();
         menu.popdown();
         events.send(Event::CustomLists(Some(vec![]))).unwrap();
         crate::backend::Wake::wake(&app.model().notifier);
@@ -1015,19 +1065,29 @@ mod account_selection_tests {
             .unwrap();
         settle();
         let mut requests = Vec::new();
+        let mut removals = Vec::new();
         while let Ok(command) = commands.try_recv() {
-            if let crate::backend::Command::AddChatToList {
-                chat,
-                list,
-                list_name,
-            } = command
-            {
-                requests.push((chat, list, list_name));
+            match command {
+                crate::backend::Command::AddChatToList {
+                    chat,
+                    list,
+                    list_name,
+                } => requests.push((chat, list, list_name)),
+                crate::backend::Command::RemoveChatFromList {
+                    chat,
+                    list,
+                    list_name,
+                } => removals.push((chat, list, list_name)),
+                _ => {}
             }
         }
         assert_eq!(
             requests,
             [(chat.to_owned(), "free".to_owned(), "Saturday".to_owned())]
+        );
+        assert_eq!(
+            removals,
+            [(chat.to_owned(), "in".to_owned(), "Sunday".to_owned())]
         );
     }
 

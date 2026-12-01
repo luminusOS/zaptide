@@ -641,12 +641,28 @@ impl Worker {
                 chat,
                 list,
                 list_name,
-            } => self.add_chat_to_list(chat, list, list_name).await,
-            Command::ForgetPendingListAdditions => self.invalidate_list_additions(),
+            } => {
+                self.change_chat_list(crate::model::ListChangeKind::AddChat, chat, list, list_name)
+                    .await
+            }
+            Command::RemoveChatFromList {
+                chat,
+                list,
+                list_name,
+            } => {
+                self.change_chat_list(
+                    crate::model::ListChangeKind::RemoveChat,
+                    chat,
+                    list,
+                    list_name,
+                )
+                .await
+            }
+            Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {
-                done: Done::ListAdditionFinished { request, reconcile },
+                done: Done::ListChangeFinished { request, reconcile },
                 ..
-            }) => self.list_addition_finished(request, reconcile).await,
+            }) => self.list_change_finished(request, reconcile).await,
             Command::SetMuted(chat, until) => {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);

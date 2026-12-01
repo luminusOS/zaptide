@@ -458,7 +458,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
 #[test]
 #[ignore = "requires a display and a dedicated test process"]
 fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
-    use crate::model::{CustomChatList, ListAddition};
+    use crate::model::{CustomChatList, ListChangeOutcome};
     use crate::settings::Language;
 
     fn label_text(widget: &gtk::Widget) -> Option<String> {
@@ -597,7 +597,8 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
         send_event(
             &events,
             &notifier,
-            Event::CustomListAddition {
+            Event::CustomListChange {
+                kind: crate::model::ListChangeKind::AddChat,
                 chat: chat.into(),
                 list: "saturday".into(),
                 list_name: Some("Saturday".into()),
@@ -605,7 +606,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
             },
         );
     };
-    result(person, ListAddition::Rejected);
+    result(person, ListChangeOutcome::Rejected);
     settle_toast_animation();
     let first_result = shown_toasts();
     capture("rejected-person");
@@ -613,7 +614,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     let row = row_wrapper(&list, group).unwrap();
     assert!(row.grab_focus());
     send_event(&events, &notifier, catalogs(&[group]));
-    result(group, ListAddition::Confirmed);
+    result(group, ListChangeOutcome::Confirmed);
     settle_toast_animation();
     let second_result = shown_toasts();
     capture("confirmed-group");
@@ -630,7 +631,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
             .contains(person)
     });
     send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
-    result(person, ListAddition::Unavailable);
+    result(person, ListChangeOutcome::Unavailable);
     settle_toast_animation();
     let unavailable = match code.as_str() {
         "en" => "Could not add “Synthetic Person”: “Saturday” is unavailable",
@@ -664,7 +665,7 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     wait_until("second account is active", || {
         app.model().active_account == second
     });
-    result(person, ListAddition::Rejected);
+    result(person, ListChangeOutcome::Rejected);
     send_event(&events, &notifier, catalogs(&[group]));
     wait_until("late events were drained for the hidden account", || {
         app.model().accounts[&first]
@@ -2528,7 +2529,7 @@ fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
 #[test]
 #[ignore = "requires a private Xvfb display and a dedicated test process"]
 fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
-    use crate::model::{CustomChatList, ListAddition};
+    use crate::model::{CustomChatList, ListChangeOutcome};
     use crate::settings::Language;
     use std::sync::Arc;
 
@@ -2578,6 +2579,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             members: Arc::new(members.iter().map(|id| (*id).to_owned()).collect()),
             editable,
             pending: Arc::new(pending.iter().map(|id| (*id).to_owned()).collect()),
+            ..Default::default()
         };
     let catalog = |free: &[&str], pending: &[&str]| {
         Event::CustomLists(Some(vec![
@@ -2617,6 +2619,21 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
                 .expect("import");
             assert!(status.success());
         }
+    };
+    let drain_removals = |commands: &mut _| {
+        let commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command> = commands;
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let crate::backend::Command::RemoveChatFromList {
+                chat,
+                list,
+                list_name,
+            } = command
+            {
+                sent.push((chat, list, list_name));
+            }
+        }
+        sent
     };
     let drain = |commands: &mut _| {
         let commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command> = commands;
@@ -2679,37 +2696,55 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         None
     }
 
-    let (submenu_label, pending_label, member_label, confirmed_label, rejected_label) =
-        match language.as_str() {
-            "pt_BR" => (
-                "Adicionar à lista",
-                "Saturday (adicionando…)",
-                "Sunday (já está na lista)",
-                "Conversa “Synthetic Group” adicionada à lista “Saturday”",
-                "Não foi possível adicionar “Synthetic Person” à lista “Saturday”",
-            ),
-            "es" => (
-                "Añadir a la lista",
-                "Saturday (añadiendo…)",
-                "Sunday (ya está en la lista)",
-                "Se añadió «Synthetic Group» a «Saturday»",
-                "No se pudo añadir «Synthetic Person» a «Saturday»",
-            ),
-            "tr_TR" => (
-                "Listeye ekle",
-                "Saturday (ekleniyor…)",
-                "Sunday (zaten listede)",
-                "“Synthetic Group” sohbeti “Saturday” listesine eklendi",
-                "“Synthetic Person” sohbeti “Saturday” listesine eklenemedi",
-            ),
-            _ => (
-                "Add to List",
-                "Saturday (adding…)",
-                "Sunday (already in list)",
-                "Added “Synthetic Group” to “Saturday”",
-                "Could not add “Synthetic Person” to “Saturday”",
-            ),
-        };
+    let (submenu_label, pending_label, confirmed_label, rejected_label) = match language.as_str() {
+        "pt_BR" => (
+            "Adicionar à lista",
+            "Saturday (adicionando…)",
+            "Conversa “Synthetic Group” adicionada à lista “Saturday”",
+            "Não foi possível adicionar “Synthetic Person” à lista “Saturday”",
+        ),
+        "es" => (
+            "Añadir a la lista",
+            "Saturday (añadiendo…)",
+            "Se añadió «Synthetic Group» a «Saturday»",
+            "No se pudo añadir «Synthetic Person» a «Saturday»",
+        ),
+        "tr_TR" => (
+            "Listeye ekle",
+            "Saturday (ekleniyor…)",
+            "“Synthetic Group” sohbeti “Saturday” listesine eklendi",
+            "“Synthetic Person” sohbeti “Saturday” listesine eklenemedi",
+        ),
+        _ => (
+            "Add to List",
+            "Saturday (adding…)",
+            "Added “Synthetic Group” to “Saturday”",
+            "Could not add “Synthetic Person” to “Saturday”",
+        ),
+    };
+    let (removing_label, removed_label, removal_rejected_label) = match language.as_str() {
+        "pt_BR" => (
+            "Sunday (removendo…)",
+            "Conversa “Synthetic Person” removida da lista “Sunday”",
+            "Não foi possível remover “Synthetic Person” da lista “Sunday”",
+        ),
+        "es" => (
+            "Sunday (quitando…)",
+            "Se quitó «Synthetic Person» de «Sunday»",
+            "No se pudo quitar «Synthetic Person» de «Sunday»",
+        ),
+        "tr_TR" => (
+            "Sunday (kaldırılıyor…)",
+            "“Synthetic Person” sohbeti “Sunday” listesinden kaldırıldı",
+            "“Synthetic Person” sohbeti “Sunday” listesinden kaldırılamadı",
+        ),
+        _ => (
+            "Sunday (removing…)",
+            "Removed “Synthetic Person” from “Sunday”",
+            "Could not remove “Synthetic Person” from “Sunday”",
+        ),
+    };
+    let member_label = "Sunday";
     let open_lists = |row: &gtk::Widget, parent_capture: Option<&str>| {
         assert!(row.grab_focus());
         press(row, "Menu");
@@ -2756,8 +2791,11 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
                 &member,
                 gtk::AccessibleRelation::LabelledBy,
             ));
-            assert!(member.property::<bool>("active"));
-            assert!(!member.is_sensitive());
+            assert!(
+                member.property::<bool>("active"),
+                "a member is marked as checked"
+            );
+            assert!(member.is_sensitive(), "a member can be unchecked");
         }
         press(&row, "Return");
         wait_until("menu closed", || menu.parent().is_none());
@@ -2802,11 +2840,12 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
             send_event(
                 &events,
                 &notifier,
-                Event::CustomListAddition {
+                Event::CustomListChange {
+                    kind: crate::model::ListChangeKind::AddChat,
                     chat: chat.into(),
                     list: "saturday".into(),
                     list_name: Some("Saturday".into()),
-                    outcome: ListAddition::Rejected,
+                    outcome: ListChangeOutcome::Rejected,
                 },
             );
             wait_until("localized rejection toast", || {
@@ -2820,11 +2859,12 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         send_event(
             &events,
             &notifier,
-            Event::CustomListAddition {
+            Event::CustomListChange {
+                kind: crate::model::ListChangeKind::AddChat,
                 chat: chat.into(),
                 list: "saturday".into(),
                 list_name: Some("Saturday".into()),
-                outcome: ListAddition::Confirmed,
+                outcome: ListChangeOutcome::Confirmed,
             },
         );
         wait_until("localized confirmation toast", || {
@@ -2835,6 +2875,126 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         capture("confirmed-group");
         assert!(drain(&mut commands).is_empty());
     }
+
+    wait_until("Sunday label on the person row before removal", || {
+        shows_label(&row_of(person), "Sunday")
+    });
+    let removal_row = row_of(person);
+    let menu = open_lists(&removal_row, None);
+    let mut in_submenu = describe_focus(&window);
+    for key in ["Down", "Down", "Down", "Tab", "Tab"] {
+        if in_submenu.contains("Saturday") {
+            break;
+        }
+        press(&removal_row, key);
+        in_submenu = describe_focus(&window);
+    }
+    assert!(
+        in_submenu.contains("Saturday"),
+        "the submenu did not take the focus: {in_submenu}"
+    );
+    press(&removal_row, "Down");
+    assert!(
+        describe_focus(&window).contains(member_label),
+        "the checked list did not take the focus: {}",
+        describe_focus(&window)
+    );
+    capture("remove-person");
+    press(&removal_row, "Return");
+    wait_until("removal menu closed", || menu.parent().is_none());
+    wait_for_frames(&window, 3);
+    assert_eq!(
+        drain_removals(&mut commands),
+        [(person.to_owned(), "sunday".to_owned(), "Sunday".to_owned())]
+    );
+    assert_eq!(
+        gtk::prelude::RootExt::focus(&window).as_ref(),
+        Some(&removal_row),
+        "focus did not return to the chat row"
+    );
+    let removing = |removing: &[&str]| {
+        Event::CustomLists(Some(vec![
+            list("saturday", "Saturday", true, &[group], &[]),
+            CustomChatList {
+                pending_removal: Arc::new(removing.iter().map(|id| (*id).to_owned()).collect()),
+                ..list("sunday", "Sunday", true, &[person], &[])
+            },
+            list("locked", "Locked", false, &[], &[]),
+        ]))
+    };
+    send_event(&events, &notifier, removing(&[person]));
+    wait_until("person removal pending", || {
+        app.model().custom_lists.as_ref().unwrap()[1]
+            .pending_removal
+            .contains(person)
+    });
+    let menu = open_lists(&row_of(person), None);
+    wait_until("localized removing entry", || {
+        shows_label(menu.upcast_ref(), removing_label)
+    });
+    let busy = list_entry(menu.upcast_ref(), removing_label).expect("removing entry");
+    assert!(!busy.is_sensitive(), "a pending removal cannot be repeated");
+    assert!(
+        busy.property::<bool>("active"),
+        "the chat is still shown as a member until the removal is committed"
+    );
+    assert!(!shows_label(window.upcast_ref(), removed_label));
+    capture("removing-person");
+    press(&row_of(person), "Escape");
+    wait_until("Escape closed removal menu", || menu.parent().is_none());
+    assert!(drain_removals(&mut commands).is_empty());
+
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![
+            list("saturday", "Saturday", true, &[group], &[]),
+            list("sunday", "Sunday", true, &[], &[]),
+            list("locked", "Locked", false, &[], &[]),
+        ])),
+    );
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomListChange {
+            kind: crate::model::ListChangeKind::RemoveChat,
+            chat: person.into(),
+            list: "sunday".into(),
+            list_name: Some("Sunday".into()),
+            outcome: ListChangeOutcome::Confirmed,
+        },
+    );
+    wait_until(
+        "localized removal toast and Sunday label gone from the person row",
+        || {
+            let row = row_of(person);
+            shows_label(window.upcast_ref(), removed_label)
+                && row.is_mapped()
+                && !shows_label(&row, "Sunday")
+        },
+    );
+    wait_for_frames(&window, 2);
+    capture("removed-person");
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomListChange {
+            kind: crate::model::ListChangeKind::RemoveChat,
+            chat: person.into(),
+            list: "sunday".into(),
+            list_name: Some("Sunday".into()),
+            outcome: ListChangeOutcome::Rejected,
+        },
+    );
+    wait_until(
+        "localized removal rejection replaces the confirmation",
+        || {
+            shows_label(window.upcast_ref(), removal_rejected_label)
+                && !shows_label(window.upcast_ref(), removed_label)
+        },
+    );
+    wait_for_frames(&window, 2);
+    capture("removal-rejected-person");
 
     send_event(&events, &notifier, catalog(&[group], &[person]));
     wait_until("person pending before account switch", || {
@@ -2875,29 +3035,37 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         gtk::glib::variant::ToVariant::to_variant(&(first.0, person, "saturday", "Saturday"));
     gtk::prelude::WidgetExt::activate_action(&window, "chatrow.addtolist", Some(&stale_target))
         .unwrap();
+    let _ = gtk::prelude::WidgetExt::activate_action(&menu, "listmember.m1", None);
     send_event(&events, &notifier, catalog(&[group, person], &[]));
     send_event(
         &events,
         &notifier,
-        Event::CustomListAddition {
+        Event::CustomListChange {
+            kind: crate::model::ListChangeKind::AddChat,
             chat: person.into(),
             list: "saturday".into(),
             list_name: Some("Saturday".into()),
-            outcome: ListAddition::Confirmed,
+            outcome: ListChangeOutcome::Confirmed,
         },
     );
     wait_for_frames(&window, 3);
     assert!(drain(&mut second_commands).is_empty());
+    assert!(drain_removals(&mut second_commands).is_empty());
     let old_commands: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
     assert!(
         old_commands
             .iter()
-            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListAdditions))
+            .any(|command| matches!(command, crate::backend::Command::ForgetPendingListChanges))
     );
     assert!(
         !old_commands
             .iter()
             .any(|command| matches!(command, crate::backend::Command::AddChatToList { .. }))
+    );
+    assert!(
+        !old_commands
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::RemoveChatFromList { .. }))
     );
     let state = app.model();
     let second_list = &state.custom_lists.as_ref().unwrap()[0];

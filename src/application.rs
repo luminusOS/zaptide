@@ -554,7 +554,7 @@ pub struct NativeApplication {
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
-    list_addition_toast: Option<adw::Toast>,
+    list_change_toast: Option<adw::Toast>,
     selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
@@ -823,6 +823,12 @@ pub enum Input {
     ChatRowAction(ChatTarget, ChatRowAction),
     /// The "Add to list" entry of that menu, with the id of the chosen list.
     AddChatToList {
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    },
+    /// The checked entry of that submenu: takes the chat out of that list.
+    RemoveChatFromList {
         target: ChatTarget,
         list: String,
         list_name: String,
@@ -1558,7 +1564,7 @@ impl SimpleComponent for NativeApplication {
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
-            list_addition_toast: None,
+            list_change_toast: None,
             selected_custom_list: None,
             chat_ids: Vec::new(),
             chat_targets,

@@ -566,7 +566,7 @@ impl NativeApplication {
         }
         std::mem::swap(&mut self.backend, &mut session.backend);
         if let Some(backend) = &session.backend {
-            backend.send(crate::backend::Command::ForgetPendingListAdditions);
+            backend.send(crate::backend::Command::ForgetPendingListChanges);
         }
         // The account leaving the screen goes offline; `update` reports the new one.
         // One in a call stays online until the call ends: `call_changed` then
@@ -634,7 +634,7 @@ impl NativeApplication {
     /// Clears everything on screen that belongs to the open conversation, so
     /// nothing of one account shows or acts in another.
     pub(super) fn leave_screen(&mut self) {
-        self.dismiss_list_addition_toast();
+        self.dismiss_list_change_toast();
         self.close_chat_row_menu();
         self.close_media_viewer();
         // Pickers answer by chat id only; an answer must not land in another account.

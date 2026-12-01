@@ -235,9 +235,12 @@ message can disappear immediately.
 ## Other limitations
 
 Status posts, communities and group administration are not supported.
-Custom lists made on the phone label chats and filter the chat list, but
-ZapTide cannot create, edit or reorder them. The filter shows them by name,
-not in the phone's order, with unnamed lists first. It appears only once
+Custom lists made on the phone label chats and filter the chat list. In a
+chat's context menu, **Add to List** adds the chat to a list or, on a list
+that already has it (marked with a check), removes it. ZapTide reports the
+change as done only after its synced copy of the lists shows it. ZapTide
+cannot create, rename, delete or reorder lists. The filter shows them by
+name, not in the phone's order, with unnamed lists first. It appears only once
 ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
 up to about 30 seconds to show up. ZapTide never asks WhatsApp to rebuild the

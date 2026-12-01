@@ -113,13 +113,14 @@ pub(super) fn handle_backend_ready(
                 }
                 app.chats_dirty = true;
             }
-            Event::CustomListAddition {
+            Event::CustomListChange {
+                kind,
                 chat,
                 list_name,
                 outcome,
                 ..
             } => {
-                app.show_list_addition_toast(&chat, list_name.as_deref(), outcome);
+                app.show_list_change_toast(kind, &chat, list_name.as_deref(), outcome);
             }
             Event::ChatIdentity { alias, canonical } => {
                 app.contacts.remove(&alias);

@@ -1633,7 +1633,7 @@ impl Worker {
     fn set_status(&mut self, status: LinkStatus) {
         if self.status != status {
             log::info!("link: {}", status.log_label());
-            self.invalidate_list_additions();
+            self.invalidate_list_changes();
             self.status = status.clone();
             self.emit(Event::Link(status));
         }
