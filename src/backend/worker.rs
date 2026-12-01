@@ -52,6 +52,7 @@ mod groups;
 mod history;
 mod identity;
 mod ingest;
+mod list_allocation;
 mod maintenance;
 mod newsletters;
 mod older;

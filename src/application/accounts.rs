@@ -636,6 +636,8 @@ impl NativeApplication {
     pub(super) fn leave_screen(&mut self) {
         self.dismiss_list_change_toast();
         self.list_manager = None;
+        self.list_name_dialog = None;
+        self.list_creating = None;
         self.close_chat_row_menu();
         self.close_media_viewer();
         // Pickers answer by chat id only; an answer must not land in another account.

@@ -92,7 +92,9 @@ pub(super) fn handle_backend_ready(
                     }
                 }
                 app.link = link;
+                app.list_creating = None;
                 app.sync_list_manager(&sender);
+                app.sync_list_name_dialog();
                 (app.page_title, app.status) = link_page(&app.link);
                 app.sync_translucent_sidebar();
             }
@@ -106,6 +108,7 @@ pub(super) fn handle_backend_ready(
                 let had_selected_list = app.selected_custom_list.is_some();
                 app.custom_lists = lists;
                 app.sync_list_manager(&sender);
+                app.sync_list_name_dialog();
                 app.set_custom_list_filter(app.selected_custom_list.clone());
                 if had_selected_list && app.selected_custom_list.is_none() {
                     app.chat_projection.clear_selection();
@@ -128,6 +131,16 @@ pub(super) fn handle_backend_ready(
                 list_name, outcome, ..
             } => {
                 app.show_list_deletion_outcome(list_name.as_deref(), outcome);
+            }
+            Event::CustomListCreation {
+                list_name,
+                outcome,
+                chat,
+                added,
+                ..
+            } => {
+                app.show_list_creation_outcome(&list_name, outcome, chat.as_deref(), added);
+                app.sync_list_manager(&sender);
             }
             Event::ChatIdentity { alias, canonical } => {
                 app.contacts.remove(&alias);

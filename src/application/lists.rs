@@ -71,18 +71,24 @@ fn change_toast(
         (ListChangeKind::AddChat, ListChangeOutcome::Confirmed) => {
             gettext("Added “{chat}” to “{list}”")
         }
-        (ListChangeKind::AddChat, ListChangeOutcome::Rejected) => {
-            gettext("Could not add “{chat}” to “{list}”")
-        }
+        (
+            ListChangeKind::AddChat,
+            ListChangeOutcome::Rejected
+            | ListChangeOutcome::NameTaken
+            | ListChangeOutcome::Conflict,
+        ) => gettext("Could not add “{chat}” to “{list}”"),
         (ListChangeKind::AddChat, ListChangeOutcome::Unavailable) => {
             gettext("Could not add “{chat}”: “{list}” is unavailable")
         }
         (ListChangeKind::RemoveChat, ListChangeOutcome::Confirmed) => {
             gettext("Removed “{chat}” from “{list}”")
         }
-        (ListChangeKind::RemoveChat, ListChangeOutcome::Rejected) => {
-            gettext("Could not remove “{chat}” from “{list}”")
-        }
+        (
+            ListChangeKind::RemoveChat,
+            ListChangeOutcome::Rejected
+            | ListChangeOutcome::NameTaken
+            | ListChangeOutcome::Conflict,
+        ) => gettext("Could not remove “{chat}” from “{list}”"),
         (ListChangeKind::RemoveChat, ListChangeOutcome::Unavailable) => {
             gettext("Could not remove “{chat}”: “{list}” is unavailable")
         }

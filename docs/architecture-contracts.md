@@ -187,7 +187,7 @@ device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
 
-A list write adds or removes a chat, or deletes the list. It requires
+A list write adds or removes a chat, deletes the list, or creates one. It requires
 a connected worker, a fresh `Synced` read bracketed by account checks, and an
 editable custom destination in that read. For membership changes, the worker
 resolves chat aliases and checks the account's archive before sending. Missing
@@ -244,6 +244,46 @@ Neither a synced SDK reply nor a connection guard alone proves server
 acceptance or fresh membership. The SDK checks the guard around the local
 read; it does not make that read and the worker's event emission atomic.
 
+A creation sends the complete definition through `GuardedLabels::write_label`,
+built with `ChatLabel::custom` (type `CUSTOM`, active) plus a name, a colour
+and, if any list has one, an order index. The SDK upserts by ID, so the
+worker never reuses an ID it could have shown or reserved. Inside the task
+that holds the guard, it reads a `Synced` view and takes the new ID as the
+highest of the canonical positive decimal IDs in that view, the floor this
+device persisted for the account in the archive's `meta` table
+(`custom_list_id_floor`) and 99, plus one. IDs that are negative, not
+numeric or not canonical never raise the maximum, but any decimal spelling
+of a used number counts as occupied. The floor is saved before the write
+leaves the worker, so an ID burned by a failed write or reused after a
+deletion is never offered again. An unreadable floor, a full range or a
+failed save ends the request as unavailable without a write. The floor
+is lost if the account's archive is erased, and it does not see IDs that
+another device creates inside the same sync window.
+
+The colour is the least used of `1..=9` and `11..=19`, the indices both
+WhatsApp palette generations share, with the lowest winning ties. `0`, `10`,
+`20` and `21` are not used. The app shows the colour as a neutral dot. The
+order index is one past the highest in the view, or unset when no list has
+one. The name is trimmed. The dialog and the worker share one rule
+(`model::list_name`): it must not be empty, must have at most 25
+characters (a provisional limit that no SDK source defines) and must not
+match another list's name, or a pending creation, after trimming and
+lowercasing. A worker that finds an empty or long name rejects the request;
+a repeated name ends as `NameTaken`. Both end without a write.
+
+A creation is confirmed only by a `Synced` read through the original guard
+that shows the list's ID as an editable custom list with the requested name
+and colour. The same ID with any other definition ends as `Conflict`, which
+means another device used it; nothing is sent again. The SDK reply, a stale
+result and a timeout confirm nothing and never resend. The worker does not
+see a newly written ID until the projection commits it, so the list never
+enters the filter or the "Add to list" menu before that. To create a list
+for a chat, the worker waits for that confirmation, then sends a normal
+addition through a fresh guard and reports both results in one event. An
+account switch, a link change or a failed confirmation drops the addition. A
+list that was created but could not receive the chat is reported as created
+empty.
+
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
 `AppStateSyncFailed`, `OfflineSyncCompleted` and `Connected`. A commit that
@@ -268,12 +308,15 @@ Closing the dialog or switching accounts discards its feedback.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
 That is not the phone's order, which the SDK exposes as `order_index`. ZapTide
-does not write `order_index` and has no reordering. Creating and renaming
-lists are not implemented. Deleting a list removes its associations from
+writes `order_index` only to place a new list last and has no reordering.
+Renaming lists is not implemented. Deleting a list removes its associations from
 the projection but does not delete chats from the archive.
 
 The Lists dialog is reachable only from the filter popover and closes
-when leaving its account. The catalogue and selected list belong to one
+when leaving its account. Its New list button and the chat menu's
+New List entry open one name dialog, which also closes with its account. The
+dialog closes when the request is sent; a creation in flight shows as a busy
+row in the Lists dialog and disables further creation. The catalogue and selected list belong to one
 account. Clear both on logout. A selected list that disappears from the
 catalogue is dropped together with the row selection it filtered.
 

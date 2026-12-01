@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod call;
 pub use call::CallOutcome;
+pub mod list_name;
 
 use crate::i18n::gettext;
 
@@ -44,6 +45,11 @@ pub enum ListChangeOutcome {
     Rejected,
     /// The destination or connected, synced session could not be validated.
     Unavailable,
+    /// A list with the same name already exists or is being created.
+    NameTaken,
+    /// The committed app state shows the new list's identifier with another
+    /// definition, so another device is using it.
+    Conflict,
 }
 
 /// Labels kept in `Content::Unsupported`. Archives written by earlier
