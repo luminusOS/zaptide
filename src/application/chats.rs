@@ -467,18 +467,20 @@ impl NativeApplication {
         };
         section.append_item(&entry(archive, "chatrow.archive", !known.archived));
         menu.append_section(None, &section);
+        let can_list = self.custom_lists.is_some() && super::lists::can_join_list(&target.chat);
         let choices = self
             .custom_lists
             .as_deref()
-            .filter(|_| super::lists::can_join_list(&target.chat))
+            .filter(|_| can_list)
             .map(|lists| super::lists::list_choices(lists, &target.chat))
             .unwrap_or_default();
         // A checked entry unchecks itself. GTK ties a check mark to one
         // action's state, so each member gets its own action, scoped to this
         // popover and to the chat it was opened for.
         let member_actions = gtk::gio::SimpleActionGroup::new();
-        if !choices.is_empty() {
+        if can_list {
             let lists = gtk::gio::Menu::new();
+            let known = gtk::gio::Menu::new();
             for (index, choice) in choices.into_iter().enumerate() {
                 let label = choice.label.replace('_', "__");
                 let item = gtk::gio::MenuItem::new(Some(&label), None);
@@ -546,8 +548,23 @@ impl NativeApplication {
                         item.set_attribute_value("role", Some(&"check".to_variant()));
                     }
                 }
-                lists.append_item(&item);
+                known.append_item(&item);
             }
+            if known.n_items() > 0 {
+                lists.append_section(None, &known);
+            }
+            let creation = gtk::gio::Menu::new();
+            let new_list = gtk::gio::MenuItem::new(Some(&gettext("_New List…")), None);
+            if self.can_create_list() {
+                new_list.set_action_and_target_value(
+                    Some("chatrow.newlist"),
+                    Some(&(target.account.0, target.chat.as_str()).to_variant()),
+                );
+            } else {
+                new_list.set_action_and_target_value(Some("chatrow.newlistoff"), None);
+            }
+            creation.append_item(&new_list);
+            lists.append_section(None, &creation);
             let section = gtk::gio::Menu::new();
             section.append_submenu(Some(&gettext("Add to _List")), &lists);
             menu.append_section(None, &section);
@@ -1051,10 +1068,15 @@ mod account_selection_tests {
                 (0..section.n_items()).find_map(|i| section.item_link(i, "submenu"))
             })
             .expect("Add to list submenu");
-        let entries: Vec<_> = (0..submenu.n_items())
-            .map(|i| {
+        let flattened: Vec<_> = (0..submenu.n_items())
+            .filter_map(|i| submenu.item_link(i, "section"))
+            .collect();
+        let entries: Vec<_> = flattened
+            .iter()
+            .flat_map(|section| (0..section.n_items()).map(move |i| (section, i)))
+            .map(|(section, i)| {
                 let text = |name| {
-                    submenu
+                    section
                         .item_attribute_value(i, name, None)
                         .and_then(|value| value.str().map(str::to_owned))
                 };
@@ -1074,9 +1096,18 @@ mod account_selection_tests {
                     Some("listmember.m1".into()),
                     Some("check".into())
                 ),
-            ]
+                (
+                    Some("_New List…".into()),
+                    Some("chatrow.newlist".into()),
+                    None
+                ),
+            ],
+            "the new-list entry comes last, in its own section"
         );
-        let target = submenu.item_attribute_value(0, "target", None).unwrap();
+        assert_eq!(flattened.len(), 2);
+        let target = flattened[0]
+            .item_attribute_value(0, "target", None)
+            .unwrap();
         gtk::prelude::WidgetExt::activate_action(&menu, "listmember.m1", None).unwrap();
         settle();
         menu.popdown();

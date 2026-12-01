@@ -71,18 +71,24 @@ fn change_toast(
         (ListChangeKind::AddChat, ListChangeOutcome::Confirmed) => {
             gettext("Added “{chat}” to “{list}”")
         }
-        (ListChangeKind::AddChat, ListChangeOutcome::Rejected) => {
-            gettext("Could not add “{chat}” to “{list}”")
-        }
+        (
+            ListChangeKind::AddChat,
+            ListChangeOutcome::Rejected
+            | ListChangeOutcome::NameTaken
+            | ListChangeOutcome::Conflict,
+        ) => gettext("Could not add “{chat}” to “{list}”"),
         (ListChangeKind::AddChat, ListChangeOutcome::Unavailable) => {
             gettext("Could not add “{chat}”: “{list}” is unavailable")
         }
         (ListChangeKind::RemoveChat, ListChangeOutcome::Confirmed) => {
             gettext("Removed “{chat}” from “{list}”")
         }
-        (ListChangeKind::RemoveChat, ListChangeOutcome::Rejected) => {
-            gettext("Could not remove “{chat}” from “{list}”")
-        }
+        (
+            ListChangeKind::RemoveChat,
+            ListChangeOutcome::Rejected
+            | ListChangeOutcome::NameTaken
+            | ListChangeOutcome::Conflict,
+        ) => gettext("Could not remove “{chat}” from “{list}”"),
         (ListChangeKind::RemoveChat, ListChangeOutcome::Unavailable) => {
             gettext("Could not remove “{chat}”: “{list}” is unavailable")
         }
@@ -111,8 +117,12 @@ impl NativeApplication {
     }
 
     pub(super) fn present_list_change_toast(&mut self, title: String) {
-        self.dismiss_list_change_toast();
         let toast = adw::Toast::builder().title(title).use_markup(false).build();
+        self.present_list_toast(toast);
+    }
+
+    pub(super) fn present_list_toast(&mut self, toast: adw::Toast) {
+        self.dismiss_list_change_toast();
         self.add_toast(toast.clone());
         self.list_change_toast = Some(toast);
     }

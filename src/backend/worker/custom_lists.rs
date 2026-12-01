@@ -1,8 +1,10 @@
+use super::list_allocation;
 use super::*;
+use crate::model::list_name::{self, ListNameProblem};
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
 use std::collections::BTreeMap;
 use tokio::sync::{mpsc, oneshot};
-use whatsapp_rust::wacore::types::labels::ChatLabelsView;
+use whatsapp_rust::wacore::types::labels::{ChatLabel, ChatLabelsView};
 use whatsapp_rust::{AppStateError, ChatLabelChange, GuardedLabels, LabelWriteOutcome};
 
 #[derive(Default)]
@@ -12,6 +14,7 @@ pub(super) struct CustomLists {
     ticks_since_read: u32,
     last_request: u64,
     pending: Vec<PendingListChange>,
+    follow_ups: Vec<CreationFollowUp>,
     #[cfg(test)]
     writer: Option<ListWriter>,
     #[cfg(test)]
@@ -32,6 +35,8 @@ pub(super) enum ListWrite {
     DeleteList {
         list: String,
     },
+    /// Creates or replaces a complete list definition.
+    WriteLabel(ChatLabel),
 }
 
 /// Sends one list write through the SDK. Tests replace it.
@@ -51,19 +56,81 @@ struct PendingListChange {
     list: String,
     list_name: Option<String>,
     scoped_reads: mpsc::Sender<ScopedListRead>,
+    continuation: Option<oneshot::Sender<ScopedAddition>>,
+}
+
+struct CreationFollowUp {
+    pending: PendingListChange,
+    client: Arc<Client>,
+}
+
+struct ScopedAddition {
+    change: ValidatedChange,
+    definition: ChatLabel,
+    members: Vec<Jid>,
+}
+
+fn same_definition(before: &ChatLabel, after: &ChatLabel) -> bool {
+    if before.id != after.id {
+        return false;
+    }
+    let mut before = before.clone();
+    let mut after = after.clone();
+    before.action_timestamp_ms = None;
+    after.action_timestamp_ms = None;
+    before == after
 }
 
 pub(super) enum ListChangeTarget {
-    Chat { kind: ListChangeKind, id: String },
-    Delete { confirmed_name: Option<String> },
+    Chat {
+        kind: ListChangeKind,
+        id: String,
+    },
+    Delete {
+        confirmed_name: Option<String>,
+    },
+    /// A new list. The worker picks the colour once it has read the view.
+    Create {
+        name: String,
+        color: Option<i32>,
+        then_add: Option<String>,
+    },
+    /// The addition that follows a creation the projection has confirmed.
+    Created {
+        id: String,
+        definition: ChatLabel,
+    },
 }
 
 impl ListChangeTarget {
     fn chat(&self) -> Option<&str> {
+        self.membership().map(|(_, id)| id)
+    }
+
+    fn membership(&self) -> Option<(ListChangeKind, &str)> {
         match self {
-            Self::Chat { id, .. } => Some(id),
-            Self::Delete { .. } => None,
+            Self::Chat { kind, id } => Some((*kind, id)),
+            Self::Created { id, .. } => Some((ListChangeKind::AddChat, id)),
+            Self::Delete { .. } | Self::Create { .. } => None,
         }
+    }
+}
+
+/// A list as a projection shows it, whether read from the stored copy or
+/// from the view a guard returned.
+struct ProjectedList<'a> {
+    editable: bool,
+    name: &'a str,
+    color: Option<i32>,
+    members: Vec<&'a Jid>,
+}
+
+fn projected_label<'a>(view: &'a ChatLabelsView, label: &'a ChatLabel) -> ProjectedList<'a> {
+    ProjectedList {
+        editable: label.is_custom() && label.is_immutable != Some(true),
+        name: &label.name,
+        color: label.color,
+        members: view.chats_for_label(&label.id).collect(),
     }
 }
 
@@ -72,9 +139,16 @@ type LabelWriteResult = Result<LabelWriteOutcome, AppStateError>;
 
 impl PendingListChange {
     async fn read_in_scope(&self) -> Option<ChatLabelsView> {
+        self.scoped_view().await.ok()
+    }
+
+    async fn scoped_view(&self) -> Result<ChatLabelsView, AppStateError> {
         let (reply, view) = oneshot::channel();
-        self.scoped_reads.send(reply).await.ok()?;
-        view.await.ok()?.ok()
+        self.scoped_reads
+            .send(reply)
+            .await
+            .map_err(|_| AppStateError::StaleConnection)?;
+        view.await.map_err(|_| AppStateError::StaleConnection)?
     }
 }
 
@@ -142,6 +216,7 @@ impl ListWrite {
                 }
             },
             Self::DeleteList { list } => guard.delete_label(&list).await,
+            Self::WriteLabel(label) => guard.write_label(&label).await,
         }
     }
 }
@@ -173,6 +248,19 @@ struct StoredList {
     name: Option<String>,
     chats: Vec<Jid>,
     editable: bool,
+    color: Option<i32>,
+    order_index: Option<i32>,
+}
+
+impl StoredList {
+    fn projected(&self) -> ProjectedList<'_> {
+        ProjectedList {
+            editable: self.editable,
+            name: self.name.as_deref().unwrap_or(""),
+            color: self.color,
+            members: self.chats.iter().collect(),
+        }
+    }
 }
 
 impl Worker {
@@ -185,13 +273,94 @@ impl Worker {
         if !self.custom_list_account_proven(&client) {
             return false;
         }
-        match client.labels().view().await {
+        let synced = match client.labels().view().await {
             Ok(view) => self.update_custom_lists(&client, view).await,
             Err(_) => {
                 log::warn!("could not read the persisted custom lists");
                 false
             }
+        };
+        self.start_follow_ups().await;
+        synced
+    }
+
+    /// Starts the additions that wait for a list that is now confirmed. Only
+    /// the entry points call this, so a confirmation never starts a write
+    /// from inside the settlement that found it.
+    async fn start_follow_ups(&mut self) {
+        for CreationFollowUp {
+            mut pending,
+            client,
+        } in std::mem::take(&mut self.custom_lists.follow_ups)
+        {
+            match self.prepare_follow_up(&mut pending, &client).await {
+                Ok(()) => {
+                    self.custom_lists.pending.push(pending);
+                    self.emit_custom_lists();
+                }
+                Err(outcome) => {
+                    self.list_change_ended(pending.target, pending.list, pending.list_name, outcome)
+                }
+            }
         }
+    }
+
+    async fn prepare_follow_up(
+        &mut self,
+        pending: &mut PendingListChange,
+        client: &Arc<Client>,
+    ) -> Result<(), ListChangeOutcome> {
+        let unavailable = ListChangeOutcome::Unavailable;
+        if !self.status.is_connected()
+            || !self
+                .custom_lists
+                .client
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, client))
+            || !self.custom_list_account_proven(client)
+        {
+            return Err(unavailable);
+        }
+        let view = pending
+            .read_in_scope()
+            .await
+            .filter(ChatLabelsView::is_synced)
+            .ok_or(unavailable)?;
+        let ListChangeTarget::Created { definition, .. } = &pending.target else {
+            return Err(unavailable);
+        };
+        if !view
+            .labels
+            .iter()
+            .any(|label| same_definition(definition, label))
+        {
+            return Err(unavailable);
+        }
+        let definition = definition.clone();
+        let members = view.chats_for_label(&pending.list).cloned().collect();
+        self.apply_custom_list_view(view);
+        if !self.custom_list_account_proven(client) {
+            return Err(unavailable);
+        }
+        let write = self
+            .validate_list_write(&mut pending.target, &mut pending.list)?
+            .ok_or(unavailable)?;
+        self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
+        pending.request = self.custom_lists.last_request;
+        let change = ValidatedChange {
+            request: pending.request,
+            write,
+        };
+        pending
+            .continuation
+            .take()
+            .ok_or(unavailable)?
+            .send(ScopedAddition {
+                change,
+                definition,
+                members,
+            })
+            .map_err(|_| unavailable)
     }
 
     /// The persisted projection belongs to the device store, which can hold
@@ -234,8 +403,18 @@ impl Worker {
     /// confirm it, regardless of the SDK reply.
     pub(super) async fn change_list(
         &mut self,
-        mut target: ListChangeTarget,
+        target: ListChangeTarget,
         list: String,
+        list_name: String,
+    ) {
+        self.start_list_change(target, list, list_name).await;
+        self.start_follow_ups().await;
+    }
+
+    async fn start_list_change(
+        &mut self,
+        mut target: ListChangeTarget,
+        mut list: String,
         list_name: String,
     ) {
         let list_name = Some(list_name);
@@ -256,6 +435,7 @@ impl Worker {
         let (validated_tx, validated_rx) = oneshot::channel::<ValidatedChange>();
         let (view_tx, view_rx) = oneshot::channel();
         let (scoped_reads, mut reads) = mpsc::channel::<ScopedListRead>(1);
+        let (continuation, continued) = oneshot::channel::<ScopedAddition>();
         let guarded_client = client.clone();
         // The SDK guard borrows the client. Keep it in this task for both the
         // write and settlement reads, which can arrive before the write returns.
@@ -293,7 +473,34 @@ impl Worker {
                         }
                     }
                 };
-                tokio::join!(sending, reading);
+                let adding = async {
+                    if let Ok(ScopedAddition {
+                        change: ValidatedChange { request, write },
+                        definition,
+                        members,
+                    }) = continued.await
+                    {
+                        // The worker validated these members and the chat in its archive.
+                        // Do not send if that snapshot changed while handing off the write.
+                        let result = match scope.view().await {
+                            Ok(view)
+                                if view.is_synced()
+                                    && view
+                                        .labels
+                                        .iter()
+                                        .any(|label| same_definition(&definition, label))
+                                    && view.chats_for_label(&definition.id).eq(members.iter()) =>
+                            {
+                                scope.send(write).await
+                            }
+                            _ => Err(AppStateError::InvalidRequest(
+                                "list or membership changed before the continuation".into(),
+                            )),
+                        };
+                        complete_change(&commands, generation, request, result);
+                    }
+                };
+                tokio::join!(sending, reading, adding);
             }
         });
         let projection_ok = match view_rx.await {
@@ -306,7 +513,7 @@ impl Worker {
         if !projection_ok {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         }
-        let write = match self.validate_list_write(&mut target, &list) {
+        let write = match self.validate_list_write(&mut target, &mut list) {
             Ok(Some(write)) => write,
             Ok(None) => return,
             Err(outcome) => return self.list_change_ended(target, list, list_name, outcome),
@@ -319,12 +526,21 @@ impl Worker {
         {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         }
+        let continuation = matches!(
+            &target,
+            ListChangeTarget::Create {
+                then_add: Some(_),
+                ..
+            }
+        )
+        .then_some(continuation);
         self.custom_lists.pending.push(PendingListChange {
             request,
             target,
             list,
             list_name,
             scoped_reads,
+            continuation,
         });
         self.emit_custom_lists();
     }
@@ -332,9 +548,14 @@ impl Worker {
     fn validate_list_write(
         &self,
         target: &mut ListChangeTarget,
-        list: &str,
+        list: &mut String,
     ) -> Result<Option<ListWrite>, ListChangeOutcome> {
+        if let ListChangeTarget::Create { name, color, .. } = target {
+            return self.plan_creation(name, color, list).map(Some);
+        }
         let unavailable = ListChangeOutcome::Unavailable;
+        let after_creation = matches!(target, ListChangeTarget::Created { .. });
+        let list = list.as_str();
         let destination = self
             .custom_lists
             .stored
@@ -349,16 +570,22 @@ impl Worker {
                 .filter(|pending| pending.list == list)
         };
         if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete { .. })) {
-            return Ok(None);
+            return if after_creation {
+                Err(unavailable)
+            } else {
+                Ok(None)
+            };
         }
         let (kind, id) = match target {
-            ListChangeTarget::Chat { kind, id } => (kind, id),
+            ListChangeTarget::Chat { kind, id } => (*kind, id),
+            ListChangeTarget::Created { id, .. } => (ListChangeKind::AddChat, id),
             ListChangeTarget::Delete { confirmed_name } => {
                 if pending().next().is_some() || *confirmed_name != destination.name {
                     return Err(unavailable);
                 }
                 return Ok(Some(ListWrite::DeleteList { list: list.into() }));
             }
+            ListChangeTarget::Create { .. } => return Err(unavailable),
         };
         let jid = Self::jid_of(id)
             .filter(|jid| {
@@ -386,7 +613,15 @@ impl Worker {
             ListChangeKind::RemoveChat => is_member,
         };
         if !wanted || is_pending {
-            return Ok(None);
+            // The creation was already reported as the first half of one
+            // result, so the second half must be reported as well.
+            return if after_creation && is_member {
+                Err(ListChangeOutcome::Confirmed)
+            } else if after_creation {
+                Err(unavailable)
+            } else {
+                Ok(None)
+            };
         }
         let write = match kind {
             ListChangeKind::AddChat => ListWrite::AddChat {
@@ -404,6 +639,61 @@ impl Worker {
             },
         };
         Ok(Some(write))
+    }
+
+    /// Picks the identifier, colour and position of a new list and reserves
+    /// the identifier. Nothing leaves the worker if any step fails.
+    fn plan_creation(
+        &self,
+        name: &str,
+        color: &mut Option<i32>,
+        list: &mut String,
+    ) -> Result<ListWrite, ListChangeOutcome> {
+        let unavailable = ListChangeOutcome::Unavailable;
+        let stored = self.custom_lists.stored.as_deref().ok_or(unavailable)?;
+        let creating = || {
+            self.custom_lists
+                .pending
+                .iter()
+                .filter_map(|pending| match &pending.target {
+                    ListChangeTarget::Create { name, color, .. } => Some((name.as_str(), *color)),
+                    _ => None,
+                })
+        };
+        let taken = stored
+            .iter()
+            .filter_map(|list| list.name.as_deref())
+            .chain(creating().map(|(name, _)| name));
+        match list_name::problem(name, taken) {
+            Some(ListNameProblem::Empty | ListNameProblem::TooLong) => {
+                return Err(ListChangeOutcome::Rejected);
+            }
+            Some(ListNameProblem::Taken) => return Err(ListChangeOutcome::NameTaken),
+            None => {}
+        }
+        let floor = self
+            .archive
+            .custom_list_id_floor()
+            .map_err(|_| unavailable)?;
+        let id = list_allocation::next_list_id(stored.iter().map(|list| list.id.as_str()), floor)
+            .ok_or(unavailable)?;
+        let chosen = list_allocation::least_used_color(
+            stored
+                .iter()
+                .map(|list| list.color)
+                .chain(creating().map(|(_, color)| color)),
+        );
+        let position =
+            list_allocation::next_order_index(stored.iter().map(|list| list.order_index));
+        self.archive
+            .reserve_custom_list_id(id)
+            .map_err(|_| unavailable)?;
+        let mut label = ChatLabel::custom(id.to_string(), name);
+        label.color = Some(chosen);
+        label.order_index = position;
+        *color = Some(chosen);
+        *list = label.id.clone();
+        Ok(ListWrite::WriteLabel(label))
     }
 
     pub(super) async fn list_change_finished(&mut self, request: u64, reconcile: bool) {
@@ -453,30 +743,59 @@ impl Worker {
                 list_name,
                 outcome,
             },
+            ListChangeTarget::Create { then_add, .. } => Event::CustomListCreation {
+                list,
+                list_name: list_name.unwrap_or_default(),
+                outcome,
+                chat: then_add.map(|chat| self.canonical_str(&chat)),
+                added: None,
+            },
+            ListChangeTarget::Created { id, .. } => Event::CustomListCreation {
+                list,
+                list_name: list_name.unwrap_or_default(),
+                outcome: ListChangeOutcome::Confirmed,
+                chat: Some(self.canonical_str(&id)),
+                added: Some(outcome),
+            },
         });
     }
 
-    fn projected_list_change<'a>(
+    fn projected_list_change(
         &self,
         pending: &PendingListChange,
-        editable: Option<bool>,
-        mut members: impl Iterator<Item = &'a Jid>,
+        list: Option<ProjectedList<'_>>,
     ) -> Option<ListChangeOutcome> {
-        if editable.is_none() && matches!(pending.target, ListChangeTarget::Delete { .. }) {
-            return Some(ListChangeOutcome::Confirmed);
-        }
-        if editable != Some(true) {
-            return Some(ListChangeOutcome::Unavailable);
-        }
-        let ListChangeTarget::Chat { kind, id } = &pending.target else {
-            return None;
-        };
-        let chat = self.canonical_str(id);
-        let present = members.any(|member| self.canonical(member) == chat);
-        match kind {
-            ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
-            ListChangeKind::RemoveChat if !present => Some(ListChangeOutcome::Confirmed),
-            ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
+        match &pending.target {
+            ListChangeTarget::Create { name, color, .. } => {
+                let list = list?;
+                let same = list.editable && list.name == name.as_str() && list.color == *color;
+                Some(if same {
+                    ListChangeOutcome::Confirmed
+                } else {
+                    ListChangeOutcome::Conflict
+                })
+            }
+            ListChangeTarget::Delete { .. } => match list {
+                None => Some(ListChangeOutcome::Confirmed),
+                Some(list) if list.editable => None,
+                Some(_) => Some(ListChangeOutcome::Unavailable),
+            },
+            ListChangeTarget::Chat { .. } | ListChangeTarget::Created { .. } => {
+                let Some(list) = list.filter(|list| list.editable) else {
+                    return Some(ListChangeOutcome::Unavailable);
+                };
+                let (kind, id) = pending.target.membership()?;
+                let chat = self.canonical_str(id);
+                let present = list
+                    .members
+                    .iter()
+                    .any(|member| self.canonical(member) == chat);
+                match kind {
+                    ListChangeKind::AddChat if present => Some(ListChangeOutcome::Confirmed),
+                    ListChangeKind::RemoveChat if !present => Some(ListChangeOutcome::Confirmed),
+                    ListChangeKind::AddChat | ListChangeKind::RemoveChat => None,
+                }
+            }
         }
     }
 
@@ -493,31 +812,87 @@ impl Worker {
                 .flatten()
                 .find(|list| list.id == pending.list);
             let pending_is_visible = list.is_some();
-            let candidate = self.projected_list_change(
-                pending,
-                list.map(|list| list.editable),
-                list.into_iter().flat_map(|list| &list.chats),
-            );
-            if let Some(outcome) = candidate
+            let candidate = self.projected_list_change(pending, list.map(StoredList::projected));
+            let mut definition = None;
+            let outcome = if let ListChangeTarget::Created { definition, .. } = &pending.target {
+                match pending.scoped_view().await {
+                    Ok(view) if view.is_synced() && self.custom_list_account_proven(client) => {
+                        match view
+                            .labels
+                            .iter()
+                            .find(|label| same_definition(definition, label))
+                        {
+                            Some(label) => self.projected_list_change(
+                                pending,
+                                Some(projected_label(&view, label)),
+                            ),
+                            None => Some(ListChangeOutcome::Unavailable),
+                        }
+                    }
+                    Err(AppStateError::StaleConnection) => Some(ListChangeOutcome::Unavailable),
+                    _ => None,
+                }
+            } else if let Some(outcome) = candidate
                 && let Some(view) = pending
                     .read_in_scope()
                     .await
                     .filter(ChatLabelsView::is_synced)
                 && self.custom_list_account_proven(client)
-                && self.projected_list_change(
-                    pending,
-                    view.labels
-                        .iter()
-                        .find(|label| label.id == pending.list)
-                        .map(|label| label.is_custom() && label.is_immutable != Some(true)),
-                    view.chats_for_label(&pending.list),
-                ) == Some(outcome)
             {
-                let pending = self.custom_lists.pending.remove(position);
+                let label = view.labels.iter().find(|label| label.id == pending.list);
+                if self.projected_list_change(
+                    pending,
+                    label.map(|label| projected_label(&view, label)),
+                ) == Some(outcome)
+                {
+                    definition = label.cloned();
+                    Some(outcome)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(outcome) = outcome {
+                let mut pending = self.custom_lists.pending.remove(position);
                 if pending_is_visible {
                     self.emit_custom_lists();
                 }
-                self.list_change_ended(pending.target, pending.list, pending.list_name, outcome);
+                match (&mut pending.target, definition) {
+                    (
+                        ListChangeTarget::Create {
+                            then_add: Some(chat),
+                            ..
+                        },
+                        Some(definition),
+                    ) if outcome == ListChangeOutcome::Confirmed => {
+                        pending.target = ListChangeTarget::Created {
+                            id: std::mem::take(chat),
+                            definition,
+                        };
+                        if let Some(client) = &self.custom_lists.client {
+                            self.custom_lists.follow_ups.push(CreationFollowUp {
+                                pending,
+                                client: client.clone(),
+                            });
+                        } else {
+                            self.list_change_ended(
+                                pending.target,
+                                pending.list,
+                                pending.list_name,
+                                ListChangeOutcome::Unavailable,
+                            );
+                        }
+                    }
+                    _ => {
+                        self.list_change_ended(
+                            pending.target,
+                            pending.list,
+                            pending.list_name,
+                            outcome,
+                        );
+                    }
+                }
             } else {
                 position += 1;
             }
@@ -528,10 +903,23 @@ impl Worker {
     /// Requests of an earlier session or connection are forgotten, and their
     /// late answers will be dropped.
     pub(super) fn invalidate_list_changes(&mut self) {
-        if !self.custom_lists.pending.is_empty() {
-            self.custom_lists.pending.clear();
-            if self.custom_lists.stored.is_some() {
-                self.emit_custom_lists();
+        let follow_ups = std::mem::take(&mut self.custom_lists.follow_ups);
+        let pending = std::mem::take(&mut self.custom_lists.pending);
+        if !pending.is_empty() && self.custom_lists.stored.is_some() {
+            self.emit_custom_lists();
+        }
+        for pending in follow_ups
+            .into_iter()
+            .map(|follow_up| follow_up.pending)
+            .chain(pending)
+        {
+            if matches!(pending.target, ListChangeTarget::Created { .. }) {
+                self.list_change_ended(
+                    pending.target,
+                    pending.list,
+                    pending.list_name,
+                    ListChangeOutcome::Unavailable,
+                );
             }
         }
     }
@@ -548,6 +936,8 @@ impl Worker {
                 name: Some(label.name.clone()).filter(|name| !name.is_empty()),
                 chats: view.chats_for_label(&label.id).cloned().collect(),
                 editable: label.is_custom() && label.is_immutable != Some(true),
+                color: label.color,
+                order_index: label.order_index,
             })
             .collect();
         if self.custom_lists.stored.as_ref() != Some(&lists) {
@@ -613,12 +1003,12 @@ impl Worker {
                 .pending
                 .iter()
                 .filter(|pending| pending.list == list)
-                .filter_map(|pending| match &pending.target {
-                    ListChangeTarget::Chat {
-                        kind: pending_kind,
-                        id,
-                    } if *pending_kind == kind => Some(self.canonical_str(id)),
-                    _ => None,
+                .filter_map(|pending| {
+                    pending
+                        .target
+                        .membership()
+                        .filter(|(pending_kind, _)| *pending_kind == kind)
+                        .map(|(_, id)| self.canonical_str(id))
                 })
                 .collect(),
         )
@@ -1286,6 +1676,8 @@ mod tests {
         custom: bool,
         immutable: bool,
         members: &'a [&'a str],
+        color: Option<i32>,
+        order: Option<i32>,
     }
 
     const SATURDAY: ListSpec<'static> = ListSpec {
@@ -1294,6 +1686,8 @@ mod tests {
         custom: true,
         immutable: false,
         members: &[MEMBER],
+        color: None,
+        order: None,
     };
 
     fn catalog_recovery(version: u64, specs: &[&ListSpec<'_>]) -> wa::SyncdSnapshotRecovery {
@@ -1308,6 +1702,8 @@ mod tests {
             });
             edit.name = Some(spec.name.into());
             edit.is_immutable = Some(spec.immutable);
+            edit.color = spec.color;
+            edit.order_index = spec.order;
             records.push(list_record(
                 format!(r#"["label_edit","{}"]"#, spec.id).as_bytes(),
                 label,
@@ -1335,6 +1731,7 @@ mod tests {
         calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
         writes: Arc<std::sync::Mutex<Vec<RecordedWrite>>>,
         deletions: Arc<std::sync::Mutex<Vec<String>>>,
+        labels: Arc<std::sync::Mutex<Vec<ChatLabel>>>,
         result: Arc<std::sync::Mutex<fn() -> LabelWriteResult>>,
         gate: Option<Arc<tokio::sync::Notify>>,
         scope_withdrawal: Arc<whatsapp_rust::wacore::runtime::ShutdownNotifier>,
@@ -1346,6 +1743,7 @@ mod tests {
                 calls: Default::default(),
                 writes: Default::default(),
                 deletions: Default::default(),
+                labels: Default::default(),
                 result: Arc::new(std::sync::Mutex::new(|| Ok(LabelWriteOutcome::Synced))),
                 gate: None,
                 scope_withdrawal: Default::default(),
@@ -1398,6 +1796,10 @@ mod tests {
                             fake.deletions.lock().unwrap().push(list);
                             None
                         }
+                        ListWrite::WriteLabel(label) => {
+                            fake.labels.lock().unwrap().push(label);
+                            None
+                        }
                     };
                     if let Some((kind, list, mut jids)) = membership {
                         jids.sort();
@@ -1435,6 +1837,13 @@ mod tests {
         Catalog(Option<Vec<ListSummary>>),
         Addition(String, String, Option<String>, ListChangeOutcome),
         Removal(String, String, Option<String>, ListChangeOutcome),
+        Creation {
+            list: String,
+            name: String,
+            outcome: ListChangeOutcome,
+            chat: Option<String>,
+            added: Option<ListChangeOutcome>,
+        },
     }
 
     fn told(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Told> {
@@ -1470,6 +1879,19 @@ mod tests {
                     list_name,
                     outcome,
                 } => Some(Told::Removal(chat, list, list_name, outcome)),
+                Event::CustomListCreation {
+                    list,
+                    list_name,
+                    outcome,
+                    chat,
+                    added,
+                } => Some(Told::Creation {
+                    list,
+                    name: list_name,
+                    outcome,
+                    chat,
+                    added,
+                }),
                 _ => None,
             })
             .collect()
@@ -1479,7 +1901,7 @@ mod tests {
         told.iter()
             .filter_map(|event| match event {
                 Told::Addition(chat, list, _, outcome) => Some((&**chat, &**list, *outcome)),
-                Told::Catalog(_) | Told::Removal(..) => None,
+                Told::Catalog(_) | Told::Removal(..) | Told::Creation { .. } => None,
             })
             .collect()
     }
@@ -1488,7 +1910,7 @@ mod tests {
         told.iter()
             .filter_map(|event| match event {
                 Told::Removal(chat, list, _, outcome) => Some((&**chat, &**list, *outcome)),
-                Told::Catalog(_) | Told::Addition(..) => None,
+                Told::Catalog(_) | Told::Addition(..) | Told::Creation { .. } => None,
             })
             .collect()
     }
@@ -3333,4 +3755,6 @@ mod tests {
         );
         assert!(fake.calls().is_empty());
     }
+
+    mod creation;
 }

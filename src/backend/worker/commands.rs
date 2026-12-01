@@ -679,6 +679,19 @@ impl Worker {
                 )
                 .await;
             }
+            Command::CreateList { name, then_add } => {
+                let name = crate::model::list_name::normalized(&name).to_owned();
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Create {
+                        name: name.clone(),
+                        color: None,
+                        then_add,
+                    },
+                    String::new(),
+                    name,
+                )
+                .await;
+            }
             Command::RefreshCustomLists { reply } => {
                 let synced = self.status.is_connected()
                     && tokio::time::timeout(Duration::from_secs(4), self.refresh_custom_lists())

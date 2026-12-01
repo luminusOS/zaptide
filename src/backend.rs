@@ -697,6 +697,12 @@ pub enum Command {
         list_name: String,
         confirmed_name: Option<String>,
     },
+    /// Creates an editable custom list and, when `then_add` is set, adds that
+    /// chat once the committed projection shows the new list.
+    CreateList {
+        name: String,
+        then_add: Option<ChatId>,
+    },
     /// Rereads this account's committed list projection without network I/O.
     RefreshCustomLists {
         reply: mpsc::Sender<bool>,
@@ -838,6 +844,15 @@ pub enum Event {
         list: String,
         list_name: Option<String>,
         outcome: crate::model::ListChangeOutcome,
+    },
+    /// A creation request ended. `chat` and `added` are set when the request
+    /// also asked to add that chat; `added` stays `None` if it was never sent.
+    CustomListCreation {
+        list: String,
+        list_name: String,
+        outcome: crate::model::ListChangeOutcome,
+        chat: Option<ChatId>,
+        added: Option<crate::model::ListChangeOutcome>,
     },
     ChatIdentity {
         alias: ChatId,

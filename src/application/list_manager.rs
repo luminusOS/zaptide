@@ -17,6 +17,7 @@ pub enum ListManagerAction {
         id: String,
         confirmed_name: Option<String>,
     },
+    NewList,
     RefreshFinished(bool),
 }
 
@@ -29,7 +30,8 @@ struct ListRow {
     membership_pending: bool,
 }
 
-type RenderedCatalogue = (bool, Option<Vec<ListRow>>);
+/// Whether the account is connected, the name being created and the rows.
+type RenderedCatalogue = (bool, Option<String>, Option<Vec<ListRow>>);
 
 pub(super) struct ListManager {
     account: AccountId,
@@ -37,10 +39,13 @@ pub(super) struct ListManager {
     origin: gtk::MenuButton,
     body: gtk::Box,
     error: adw::Banner,
+    toasts: adw::ToastOverlay,
+    toast: Option<adw::Toast>,
     refresh_status: gtk::Label,
     refreshing: bool,
     close: gtk::Button,
     retry: Option<gtk::Button>,
+    new_list: Option<gtk::Widget>,
     delete_buttons: Vec<(usize, gtk::Button)>,
     rendered: Option<RenderedCatalogue>,
 }
@@ -90,7 +95,9 @@ impl ListManager {
         close.update_property(&[gtk::accessible::Property::Label(&close_label)]);
         header.pack_end(&close);
         toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&content));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&content));
+        toolbar.set_content(Some(&toasts));
         let dialog = adw::Dialog::builder()
             .title(gettext("Lists"))
             .content_width(400)
@@ -116,10 +123,13 @@ impl ListManager {
             origin,
             body,
             error,
+            toasts,
+            toast: None,
             refresh_status,
             refreshing: false,
             close,
             retry: None,
+            new_list: None,
             delete_buttons: Vec::new(),
             rendered: None,
         }
@@ -129,8 +139,10 @@ impl ListManager {
         &mut self,
         catalogue: Option<&[CustomChatList]>,
         connected: bool,
+        creating: Option<&str>,
         sender: &ComponentSender<NativeApplication>,
     ) {
+        let creating = creating.map(str::to_owned);
         let rows = catalogue.map(|lists| {
             let mut lists: Vec<_> = lists.iter().filter(|list| list.editable).collect();
             lists.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
@@ -149,14 +161,14 @@ impl ListManager {
         if self
             .rendered
             .as_ref()
-            .is_some_and(|(was_connected, previous)| {
-                *was_connected == connected && previous == &rows
+            .is_some_and(|(was_connected, was_creating, previous)| {
+                *was_connected == connected && *was_creating == creating && previous == &rows
             })
         {
             return;
         }
         let focus = self.dialog.focus();
-        let focused_row = self.rendered.as_ref().and_then(|(_, rows)| {
+        let focused_row = self.rendered.as_ref().and_then(|(_, _, rows)| {
             let rows = rows.as_ref()?;
             let (index, _) = self
                 .delete_buttons
@@ -168,17 +180,34 @@ impl ListManager {
             .retry
             .as_ref()
             .is_some_and(|button| focus.as_ref() == Some(button.upcast_ref()));
+        let new_list_focused = self.new_list.as_ref().is_some_and(|button| {
+            focus
+                .as_ref()
+                .is_some_and(|focus| focus == button || focus.is_ancestor(button))
+        });
         self.retry = None;
+        self.new_list = None;
         self.delete_buttons.clear();
         let previous = self.body.first_child();
-        if let Some(rows) = rows.as_ref().filter(|rows| !rows.is_empty()) {
-            let view = self.list_view(rows, connected, sender);
+        let can_create = connected && rows.is_some() && creating.is_none();
+        if let Some(rows) = rows
+            .as_ref()
+            .filter(|rows| !rows.is_empty() || creating.is_some())
+        {
+            let view = self.list_view(rows, connected, creating.as_deref(), can_create, sender);
             self.body.append(&view);
         } else {
-            let status = self.status_page(rows.is_some(), connected, sender);
+            let status = self.status_page(rows.is_some(), connected, can_create, sender);
             self.body.append(&status);
         }
-        if focused_row.is_some() || retry_focused {
+        if new_list_focused {
+            let target = self
+                .new_list
+                .as_ref()
+                .filter(|button| button.is_sensitive())
+                .map_or(self.close.upcast_ref::<gtk::Widget>(), |button| button);
+            target.grab_focus();
+        } else if focused_row.is_some() || retry_focused {
             let (previous_index, surviving_index) = focused_row.map_or((0, None), |(index, id)| {
                 (
                     index,
@@ -201,13 +230,14 @@ impl ListManager {
         if let Some(previous) = previous {
             self.body.remove(&previous);
         }
-        self.rendered = Some((connected, rows));
+        self.rendered = Some((connected, creating, rows));
     }
 
     fn status_page(
         &mut self,
         empty: bool,
         connected: bool,
+        can_create: bool,
         sender: &ComponentSender<NativeApplication>,
     ) -> adw::StatusPage {
         let status = adw::StatusPage::builder().vexpand(true).build();
@@ -216,8 +246,20 @@ impl ListManager {
             status.set_icon_name(Some("view-list-bullet-symbolic"));
             status.set_title(&gettext("No custom lists"));
             status.set_description(Some(&gettext(
-                "Lists you create in WhatsApp on your phone will show up here.",
+                "Create a list to organize your chats. Lists from your phone appear here too.",
             )));
+            let create = gtk::Button::with_label(&gettext("New list"));
+            create.set_halign(gtk::Align::Center);
+            create.set_sensitive(can_create);
+            create.add_css_class("suggested-action");
+            create.add_css_class("pill");
+            let sender = sender.clone();
+            let dialog = self.dialog.downgrade();
+            create.connect_clicked(move |_| {
+                send_action(&sender, &dialog, ListManagerAction::NewList)
+            });
+            status.set_child(Some(&create));
+            self.new_list = Some(create.upcast());
         } else {
             status.set_icon_name(Some("dialog-warning-symbolic"));
             status.set_title(&gettext("Lists unavailable"));
@@ -248,6 +290,8 @@ impl ListManager {
         &mut self,
         rows: &[ListRow],
         connected: bool,
+        creating: Option<&str>,
+        can_create: bool,
         sender: &ComponentSender<NativeApplication>,
     ) -> gtk::ScrolledWindow {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -330,6 +374,33 @@ impl ListManager {
             }
             list.append(&entry);
         }
+        if let Some(name) = creating {
+            let entry = adw::ActionRow::builder()
+                .title(name)
+                .subtitle(gettext("Creating…"))
+                .use_markup(false)
+                .build();
+            entry.set_focusable(false);
+            entry
+                .upcast_ref::<gtk::Widget>()
+                .update_state(&[gtk::accessible::State::Busy(true)]);
+            let spinner = adw::Spinner::new();
+            spinner.set_valign(gtk::Align::Center);
+            entry.add_prefix(&spinner);
+            list.append(&entry);
+        }
+        let new_list = adw::ButtonRow::builder()
+            .title(gettext("New list"))
+            .start_icon_name("list-add-symbolic")
+            .sensitive(can_create)
+            .build();
+        new_list.add_css_class("suggested-action");
+        let sender = sender.clone();
+        let dialog = self.dialog.downgrade();
+        new_list
+            .connect_activated(move |_| send_action(&sender, &dialog, ListManagerAction::NewList));
+        list.append(&new_list);
+        self.new_list = Some(new_list.upcast());
         content.append(&list);
         gtk::ScrolledWindow::builder()
             .vexpand(true)
@@ -371,6 +442,7 @@ impl NativeApplication {
         manager.sync(
             self.custom_lists.as_deref(),
             self.link.is_connected(),
+            self.list_creating.as_deref(),
             sender,
         );
         manager.dialog.present(Some(&self.window));
@@ -382,6 +454,7 @@ impl NativeApplication {
             manager.sync(
                 self.custom_lists.as_deref(),
                 self.link.is_connected(),
+                self.list_creating.as_deref(),
                 sender,
             );
         }
@@ -498,6 +571,7 @@ impl NativeApplication {
                     });
                 }
             }
+            ListManagerAction::NewList => self.open_list_name_dialog(None, sender),
             ListManagerAction::Close | ListManagerAction::RefreshFinished(_) => unreachable!(),
         }
     }
@@ -509,6 +583,27 @@ impl NativeApplication {
             .find(|list| list.id == id && delete_enabled(list))
     }
 
+    /// In the Lists dialog when it is open, where a toast stays with the list
+    /// it is about; in the window otherwise.
+    pub(super) fn show_list_creation_message(&mut self, message: String) {
+        let toast = super::list_name_dialog::creation_toast(&message);
+        let Some(manager) = self.list_manager.as_mut() else {
+            self.present_list_toast(toast);
+            if let Some(content) = self.window.content() {
+                content.announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            }
+            return;
+        };
+        if let Some(previous) = manager.toast.take() {
+            previous.dismiss();
+        }
+        manager.toasts.add_toast(toast.clone());
+        manager.toast = Some(toast);
+        manager
+            .body
+            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+    }
+
     pub(super) fn show_list_deletion_outcome(
         &mut self,
         list_name: Option<&str>,
@@ -517,7 +612,9 @@ impl NativeApplication {
         let name = list_display_name(list_name);
         let message = match outcome {
             ListChangeOutcome::Confirmed => gettext("“{list}” is no longer in your lists"),
-            ListChangeOutcome::Rejected => gettext("Could not delete “{list}”"),
+            ListChangeOutcome::Rejected
+            | ListChangeOutcome::NameTaken
+            | ListChangeOutcome::Conflict => gettext("Could not delete “{list}”"),
             ListChangeOutcome::Unavailable => {
                 gettext("Could not delete “{list}”: the list is unavailable")
             }

@@ -14,6 +14,7 @@ mod contacts;
 mod deletion;
 mod encryption;
 mod identity;
+mod lists;
 mod secrets;
 pub(crate) use encryption::{
     Database as EncryptedDatabase, device_store_key, key_literal as sqlcipher_key_literal,

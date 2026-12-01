@@ -23,6 +23,7 @@ mod icons;
 mod link_page;
 mod linking;
 mod list_manager;
+mod list_name_dialog;
 mod lists;
 mod motion;
 mod pins;
@@ -556,6 +557,9 @@ pub struct NativeApplication {
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
     list_manager: Option<list_manager::ListManager>,
+    list_name_dialog: Option<list_name_dialog::ListNameDialog>,
+    /// The name of the list a creation request is waiting on.
+    list_creating: Option<String>,
     list_change_toast: Option<adw::Toast>,
     selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
@@ -835,6 +839,12 @@ pub enum Input {
         list: String,
         list_name: String,
     },
+    /// The "New list…" entry of the chat menu: creates a list and adds the chat.
+    NewListForChat(ChatTarget),
+    ListNameAction(
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        list_name_dialog::ListNameAction,
+    ),
     OpenListManager(
         crate::account::AccountId,
         gtk::glib::SendWeakRef<gtk::MenuButton>,
@@ -1578,6 +1588,8 @@ impl SimpleComponent for NativeApplication {
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
             list_manager: None,
+            list_name_dialog: None,
+            list_creating: None,
             list_change_toast: None,
             selected_custom_list: None,
             chat_ids: Vec::new(),

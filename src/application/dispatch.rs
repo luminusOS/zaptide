@@ -1376,6 +1376,16 @@ impl NativeApplication {
                 list,
                 list_name,
             } => self.remove_chat_from_list(target, list, list_name),
+            Input::NewListForChat(target) => {
+                if self.targeted_chat(&target).is_some() {
+                    self.open_list_name_dialog(Some(target), &sender);
+                }
+            }
+            Input::ListNameAction(dialog, action) => {
+                if let Some(dialog) = dialog.upgrade() {
+                    self.handle_list_name_action(dialog, action, &sender);
+                }
+            }
             Input::OpenListManager(account, button) => {
                 if let Some(button) = button.upgrade() {
                     self.open_list_manager(account, button, &sender);
