@@ -809,6 +809,7 @@ pub async fn run(
     }
     worker.end_call_for_shutdown().await;
     let _ = worker.stop_bot().await;
+    worker.wait_for_list_recovery().await;
 }
 
 /// Delivers SDK events to a fixture worker as `whatsapp-rust` would after it
@@ -1077,6 +1078,7 @@ struct Worker {
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
     custom_lists: custom_lists::CustomLists,
+    list_recovery_task: Option<tokio::task::JoinHandle<()>>,
     #[cfg(test)]
     offline_fixture: bool,
     wa_sender: mpsc::UnboundedSender<RuntimeEvent>,
@@ -1286,6 +1288,7 @@ impl Worker {
             client: None,
             handle: None,
             custom_lists: Default::default(),
+            list_recovery_task: None,
             #[cfg(test)]
             offline_fixture: false,
             wa_sender,
@@ -1387,6 +1390,7 @@ impl Worker {
                 self.retry_deferred_downloads(Instant::now()).await;
                 self.reveal_unconfirmed_after_grace();
                 self.reread_custom_lists_on_tick().await;
+                self.recover_custom_lists_on_tick().await;
                 self.refresh_legacy_preferences();
                 self.expire_older_requests();
                 self.retry_avatars();
@@ -1636,6 +1640,7 @@ impl Worker {
             log::info!("link: {}", status.log_label());
             self.invalidate_list_changes();
             self.status = status.clone();
+            self.recovery_status_changed();
             self.emit(Event::Link(status));
         }
     }

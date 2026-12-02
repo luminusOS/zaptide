@@ -176,9 +176,10 @@ bound archive and deletion requests sent to the phone.
 
 The worker reads `client.labels().view()`, the SDK's persisted projection.
 Only a `Synced` view replaces the catalogue: `Uninitialized` and `Partial`
-leave the previous catalogue untouched. `Event::CustomLists(None)` means no baseline is
-known, which is not an empty catalogue. The sidebar shows no placeholder for
-`None` and the "No custom lists" note only for a confirmed empty catalogue.
+leave the previous catalogue untouched. `Event::CustomLists(None)` means no
+baseline is known. With `CustomListsUpdating(true)`, the filter popover and
+Lists dialog show progress instead of suggesting the catalogue is empty.
+"No custom lists" appears only for a confirmed empty catalogue.
 
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
@@ -330,15 +331,40 @@ runs only while the status is `Connected` and a client is set, and
 rereads in the worker does not guarantee the order in which they observe
 SDK commits.
 
-ZapTide does not call `labels().rebuild()` automatically. The SDK resets
-the local `regular` collection (deleting its version and MACs) before
-requesting a snapshot. The public API cannot make that reset conditional
-on the baseline still being absent. A store that stays `Uninitialized` or
-`Partial` therefore keeps the filter hidden until the SDK's own sync
-completes it. **Try again** in the Lists dialog rereads the local projection,
-without downloading or rebuilding the collection. The dialog reports the
-start and result of that bounded read even if the catalogue does not change.
-Closing the dialog or switching accounts discards its feedback.
+An already linked account whose device store has a `regular` baseline but
+no label metadata cannot complete the projection with incremental patches.
+The worker can ask for a snapshot via `labels().rebuild()`. It must prove the
+account at the reads and before starting, be connected for at least 30
+seconds, and read the same `Uninitialized` state at least twice, 30 seconds
+apart. For `Partial`, the same version must persist for at least 90 seconds.
+It does not start during history sync, the first session after pairing, or
+while a list write or follow-up is pending. A rebuild also blocks new list
+writes. The SDK resets the local collection's version and MACs before asking
+for the snapshot. The final local read rules out an already verified baseline,
+but it cannot make the reset atomic with that read.
+
+Reserve an attempt in the account archive's `custom_lists_recovery` metadata
+before spawning the rebuild. Allow one start per connection, at most three
+attempts before a verified baseline, with at least six hours before the second
+and 24 hours before the third. `NotConnected` restores the saved budget but
+does not permit another start on that connection. A server refusal or an
+unreadable record blocks further recovery. A verified baseline resets the
+budget unless the server has refused the collection.
+
+Never cancel the SDK future, including when the UI stops showing progress
+after 120 seconds. On shutdown, stop the client and let the rebuild finish
+before retiring its runtime or erasing the session store. Completion checks
+the session generation, request and client identity before reading or changing
+account state. During recovery and for 15 seconds after completion, discard
+full-sync call-log and link-preview events and coalesce label events into a
+local reread. This avoids restoring deleted chats or overwriting a local
+preference. The SDK does not identify which snapshot an event came from and
+cannot guarantee delivery within that window.
+
+**Try again** always rereads the local projection without requesting a
+snapshot. The dialog reports the start and result of that bounded read even
+if the catalogue does not change. Closing the dialog or switching accounts
+discards its feedback.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
 That is not the phone's order, which the SDK exposes as `order_index`. ZapTide

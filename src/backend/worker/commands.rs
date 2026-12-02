@@ -720,6 +720,10 @@ impl Worker {
                 done: Done::ListChangeFinished { request, reconcile },
                 ..
             }) => self.list_change_finished(request, reconcile).await,
+            Command::Completed(Completion {
+                done: Done::ListRecoveryFinished { token, verdict },
+                ..
+            }) => self.list_recovery_finished(token, verdict).await,
             Command::SetMuted(chat, until) => {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);

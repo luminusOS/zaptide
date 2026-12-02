@@ -34,6 +34,7 @@ mod row;
 mod stars;
 #[allow(unused_imports)]
 pub use expiry::ExpiredMessage;
+pub use lists::{ListRecovery, RecoveryOutcome};
 pub use pins::PinnedMessage;
 pub use polls::PollVote;
 pub use remote_deletions::{RemoteDeletion, RemoteDeletionKind};

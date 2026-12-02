@@ -208,6 +208,20 @@ impl Completion {
     }
 }
 
+/// How the SDK's request for a fresh list snapshot ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListRecoveryVerdict {
+    /// The snapshot was applied and the projection is verified.
+    Complete,
+    /// The request ran but did not leave the lists verified.
+    Incomplete,
+    /// The server refuses the collection.
+    Refused,
+    /// There was no usable connection, so nothing was asked.
+    NotConnected,
+    Failed,
+}
+
 #[derive(Clone, Debug)]
 pub enum Done {
     /// Internal uploaded attachment ready for archiving and sending.
@@ -402,6 +416,11 @@ pub enum Done {
     ListChangeFinished {
         request: u64,
         reconcile: bool,
+    },
+    /// Internal end of the snapshot request that recovers the lists.
+    ListRecoveryFinished {
+        token: u64,
+        verdict: ListRecoveryVerdict,
     },
     /// Internal account about-text result.
     MeInfo {
@@ -837,6 +856,9 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// `None` means the account's list baseline is unknown.
     CustomLists(Option<Vec<crate::model::CustomChatList>>),
+    /// The worker is fetching the account's lists from WhatsApp, or is about
+    /// to. Only meaningful while the catalogue is unknown.
+    CustomListsUpdating(bool),
     /// A request to change a list's chats ended. `list_name` is the name the
     /// request carried, kept for feedback after the list may be gone.
     CustomListChange {

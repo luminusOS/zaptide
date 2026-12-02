@@ -1,5 +1,6 @@
 use super::list_allocation;
 use super::*;
+mod recovery;
 use crate::model::list_name::{self, ListNameProblem};
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
 use std::collections::{BTreeMap, VecDeque};
@@ -15,6 +16,7 @@ pub(super) struct CustomLists {
     last_request: u64,
     pending: Vec<PendingListChange>,
     follow_ups: VecDeque<CreationFollowUp>,
+    recovery: recovery::Recovery,
     #[cfg(test)]
     writer: Option<ListWriter>,
     #[cfg(test)]
@@ -295,16 +297,19 @@ impl Worker {
             return false;
         };
         if !self.custom_list_account_proven(&client) {
+            self.reset_label_observation();
             return false;
         }
         let synced = match client.labels().view().await {
             Ok(view) => self.update_custom_lists(&client, view).await,
             Err(_) => {
+                self.reset_label_observation();
                 log::warn!("could not read the persisted custom lists");
                 false
             }
         };
         self.start_follow_ups().await;
+        self.refresh_lists_updating();
         synced
     }
 
@@ -337,6 +342,7 @@ impl Worker {
     ) -> Result<(), ListChangeOutcome> {
         let unavailable = ListChangeOutcome::Unavailable;
         if !self.status.is_connected()
+            || self.custom_lists.recovery.in_progress()
             || !self
                 .custom_lists
                 .client
@@ -447,6 +453,7 @@ impl Worker {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         };
         if !matches!(self.status, LinkStatus::Connected)
+            || self.custom_lists.recovery.in_progress()
             || !self.custom_list_account_proven(&client)
         {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
@@ -877,7 +884,12 @@ impl Worker {
     }
 
     async fn update_custom_lists(&mut self, client: &Client, view: ChatLabelsView) -> bool {
-        if !self.custom_list_account_proven(client) || !self.apply_custom_list_view(view) {
+        if !self.custom_list_account_proven(client) {
+            self.reset_label_observation();
+            return false;
+        }
+        self.note_label_baseline(client, &view).await;
+        if !self.apply_custom_list_view(view) {
             return false;
         }
         let mut position = 0;
@@ -1101,6 +1113,8 @@ impl Worker {
     pub(super) fn clear_custom_lists(&mut self) {
         let previous = std::mem::take(&mut self.custom_lists);
         self.custom_lists.last_request = previous.last_request;
+        let was_updating = previous.recovery.was_updating();
+        self.custom_lists.recovery = previous.recovery.cleared();
         #[cfg(test)]
         {
             self.custom_lists.writer = previous.writer;
@@ -1108,6 +1122,9 @@ impl Worker {
         }
         if previous.stored.is_some() {
             self.emit_custom_lists();
+        }
+        if was_updating {
+            self.emit(Event::CustomListsUpdating(false));
         }
     }
 }
@@ -3837,5 +3854,6 @@ mod tests {
     }
 
     mod creation;
+    mod recovery;
     mod rename;
 }
