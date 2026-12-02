@@ -193,7 +193,7 @@ impl NativeApplication {
         view.set_empty_list_name(list_name.as_deref());
     }
 
-    fn sync_sidebar(&self) {
+    pub(super) fn sync_sidebar(&self) {
         let state = SidebarState {
             search_resets: self.search_resets,
             filters: self.chat_filters,
@@ -206,6 +206,7 @@ impl NativeApplication {
                 choices.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
                 choices
             }),
+            lists_updating: self.lists_updating,
             selected_list: self.selected_custom_list.clone(),
             selected_list_empty: self.chat_projection.list_filter_is_empty(),
             archived: self.showing_archived(),

@@ -66,6 +66,7 @@ pub(super) fn handle_backend_ready(
                     app.notifications.clear_account(account);
                     app.chat_snapshots.clear();
                     app.custom_lists = None;
+                    app.lists_updating = false;
                     app.contacts.clear();
                     app.avatars.clear();
                     app.drafts.clear();
@@ -118,6 +119,11 @@ pub(super) fn handle_backend_ready(
                         .set_selected(gtk::INVALID_LIST_POSITION);
                 }
                 app.chats_dirty = true;
+            }
+            Event::CustomListsUpdating(updating) => {
+                app.lists_updating = updating;
+                app.sync_list_manager(&sender);
+                app.sync_sidebar();
             }
             Event::CustomListChange {
                 kind,

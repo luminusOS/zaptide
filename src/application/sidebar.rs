@@ -15,6 +15,7 @@ pub(super) struct SidebarState {
     pub(super) filters: crate::native_chat_list::ChatListFilters,
     pub(super) list_account: Option<crate::account::AccountId>,
     pub(super) custom_lists: Option<Vec<(String, Option<String>)>>,
+    pub(super) lists_updating: bool,
     pub(super) selected_list: Option<String>,
     pub(super) selected_list_empty: bool,
     pub(super) archived: bool,
@@ -36,6 +37,7 @@ impl Default for SidebarState {
             filters: Default::default(),
             list_account: None,
             custom_lists: None,
+            lists_updating: false,
             selected_list: None,
             selected_list_empty: false,
             archived: false,
@@ -349,6 +351,14 @@ impl SimpleComponent for Sidebar {
                                     set_label: &gettext("No custom lists"),
                                     #[watch]
                                     set_visible: model.state.custom_lists.as_ref().is_some_and(Vec::is_empty),
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("Updating lists…"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.is_none() && model.state.lists_updating,
                                 },
                                 #[name = "manage_lists"]
                                 append = &gtk::Button {

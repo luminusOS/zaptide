@@ -22,6 +22,7 @@ pub(super) struct AccountSession {
     pub(super) syncing: bool,
     pub(super) chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
     pub(super) custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    pub(super) lists_updating: bool,
     pub(super) contacts: std::collections::HashMap<String, crate::model::Contact>,
     pub(super) avatars: std::collections::HashMap<String, std::path::PathBuf>,
     pub(super) avatar_requests: std::collections::HashSet<String>,
@@ -57,6 +58,7 @@ impl AccountSession {
             syncing: false,
             chat_snapshots: Vec::new(),
             custom_lists: None,
+            lists_updating: false,
             contacts: Default::default(),
             avatars: Default::default(),
             avatar_requests: Default::default(),
@@ -585,6 +587,7 @@ impl NativeApplication {
         std::mem::swap(&mut self.syncing, &mut session.syncing);
         std::mem::swap(&mut self.chat_snapshots, &mut session.chat_snapshots);
         std::mem::swap(&mut self.custom_lists, &mut session.custom_lists);
+        std::mem::swap(&mut self.lists_updating, &mut session.lists_updating);
         std::mem::swap(&mut self.contacts, &mut session.contacts);
         std::mem::swap(&mut self.avatars, &mut session.avatars);
         std::mem::swap(&mut self.avatar_requests, &mut session.avatar_requests);
@@ -872,6 +875,7 @@ pub(super) fn apply_hidden_event(
                 session.account_known = false;
                 session.chat_snapshots.clear();
                 session.custom_lists = None;
+                session.lists_updating = false;
                 session.contacts.clear();
                 session.avatars.clear();
                 session.avatar_requests.clear();
@@ -891,6 +895,7 @@ pub(super) fn apply_hidden_event(
             session.chat_snapshots = chats.into_iter().map(std::rc::Rc::new).collect()
         }
         Event::CustomLists(lists) => session.custom_lists = lists,
+        Event::CustomListsUpdating(updating) => session.lists_updating = updating,
         Event::ChatIdentity { alias, canonical } => {
             session.contacts.remove(&alias);
             if let Some(draft) = session.drafts.remove(&alias) {

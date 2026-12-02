@@ -556,6 +556,7 @@ pub struct NativeApplication {
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    lists_updating: bool,
     list_manager: Option<list_manager::ListManager>,
     list_name_dialog: Option<list_name_dialog::ListNameDialog>,
     /// The name of the list a creation request is waiting on.
@@ -1587,6 +1588,7 @@ impl SimpleComponent for NativeApplication {
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
+            lists_updating: false,
             list_manager: None,
             list_name_dialog: None,
             list_creating: None,

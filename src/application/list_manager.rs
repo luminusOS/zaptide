@@ -40,8 +40,13 @@ enum RowAction {
     Delete,
 }
 
-/// Whether the account is connected, the name being created and the rows.
-type RenderedCatalogue = (bool, Option<String>, Option<Vec<ListRow>>);
+#[derive(PartialEq, Eq)]
+struct RenderedCatalogue {
+    connected: bool,
+    updating: bool,
+    creating: Option<String>,
+    rows: Option<Vec<ListRow>>,
+}
 
 pub(super) struct ListManager {
     account: AccountId,
@@ -170,6 +175,7 @@ impl ListManager {
         &mut self,
         catalogue: Option<&[CustomChatList]>,
         connected: bool,
+        updating: bool,
         creating: Option<&str>,
         is_foreground: bool,
         sender: &ComponentSender<NativeApplication>,
@@ -192,18 +198,28 @@ impl ListManager {
                 })
                 .collect::<Vec<_>>()
         });
-        if self
-            .rendered
-            .as_ref()
-            .is_some_and(|(was_connected, was_creating, previous)| {
-                *was_connected == connected && *was_creating == creating && previous == &rows
-            })
-        {
+        let updating = updating && rows.is_none();
+        let next = RenderedCatalogue {
+            connected,
+            updating,
+            creating,
+            rows,
+        };
+        if self.rendered.as_ref() == Some(&next) {
             return;
         }
+        let RenderedCatalogue { rows, creating, .. } = &next;
+        let was_updating = self
+            .rendered
+            .as_ref()
+            .is_some_and(|previous| previous.updating);
+        if updating && !was_updating {
+            self.refresh_status.set_visible(false);
+            self.refreshing = false;
+        }
         let focus = is_foreground.then(|| self.dialog.focus()).flatten();
-        let focused_row = self.rendered.as_ref().and_then(|(_, _, rows)| {
-            let rows = rows.as_ref()?;
+        let focused_row = self.rendered.as_ref().and_then(|previous| {
+            let rows = previous.rows.as_ref()?;
             let (index, action, _) = self
                 .row_buttons
                 .iter()
@@ -231,8 +247,23 @@ impl ListManager {
             let view = self.list_view(rows, connected, creating.as_deref(), can_create, sender);
             self.body.append(&view);
         } else {
-            let status = self.status_page(rows.is_some(), connected, can_create, sender);
+            let status = self.status_page(rows.is_some(), connected, can_create, updating, sender);
+            if updating && self.rendered.is_none() {
+                let announced = std::cell::Cell::new(false);
+                status.connect_map(move |status| {
+                    if !announced.replace(true) {
+                        status
+                            .upcast_ref::<gtk::Widget>()
+                            .announce(&status.title(), gtk::AccessibleAnnouncementPriority::Low);
+                    }
+                });
+            }
             self.body.append(&status);
+            if is_foreground && self.rendered.is_some() && updating != was_updating {
+                status
+                    .upcast_ref::<gtk::Widget>()
+                    .announce(&status.title(), gtk::AccessibleAnnouncementPriority::Low);
+            }
         }
         let deferred_rename = focus
             .as_ref()
@@ -267,7 +298,7 @@ impl ListManager {
         if let Some(previous) = previous {
             self.body.remove(&previous);
         }
-        self.rendered = Some((connected, creating, rows));
+        self.rendered = Some(next);
     }
 
     fn focus_row_action(&self, index: usize, action: RowAction) {
@@ -310,6 +341,7 @@ impl ListManager {
         empty: bool,
         connected: bool,
         can_create: bool,
+        updating: bool,
         sender: &ComponentSender<NativeApplication>,
     ) -> adw::StatusPage {
         let status = adw::StatusPage::builder().vexpand(true).build();
@@ -332,6 +364,21 @@ impl ListManager {
             });
             status.set_child(Some(&create));
             self.new_list = Some(create.upcast());
+        } else if updating {
+            let spinner = adw::Spinner::builder()
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .halign(gtk::Align::Center)
+                .width_request(32)
+                .height_request(32)
+                .build();
+            status.set_child(Some(&spinner));
+            status.set_title(&gettext("Updating lists…"));
+            status.set_description(Some(&gettext(
+                "ZapTide is getting your lists from WhatsApp. This can take a moment.",
+            )));
+            status
+                .upcast_ref::<gtk::Widget>()
+                .update_state(&[gtk::accessible::State::Busy(true)]);
         } else {
             status.set_icon_name(Some("dialog-warning-symbolic"));
             status.set_title(&gettext("Lists unavailable"));
@@ -544,6 +591,7 @@ impl NativeApplication {
         manager.sync(
             self.custom_lists.as_deref(),
             self.link.is_connected(),
+            self.lists_updating,
             self.list_creating.as_deref(),
             false,
             sender,
@@ -557,6 +605,7 @@ impl NativeApplication {
             manager.sync(
                 self.custom_lists.as_deref(),
                 self.link.is_connected(),
+                self.lists_updating,
                 self.list_creating.as_deref(),
                 self.window.visible_dialog().as_ref() == Some(&manager.dialog),
                 sender,
@@ -590,7 +639,9 @@ impl NativeApplication {
             return;
         }
         if let ListManagerAction::RefreshFinished(synced) = action {
-            manager.set_refresh_status(Some(synced));
+            if manager.refreshing {
+                manager.set_refresh_status(Some(synced));
+            }
             return;
         }
         if !self.link.is_connected() {
@@ -603,7 +654,7 @@ impl NativeApplication {
                 }
             }
             ListManagerAction::Refresh => {
-                if manager.refreshing {
+                if manager.refreshing || manager.retry.is_none() {
                     return;
                 }
                 let (reply, mut result) = tokio::sync::mpsc::channel(1);
@@ -706,7 +757,7 @@ impl NativeApplication {
             let rows = manager
                 .rendered
                 .as_ref()
-                .and_then(|(_, _, rows)| rows.as_deref());
+                .and_then(|previous| previous.rows.as_deref());
             let (target, pending) = manager.rename_focus_target(rows, id);
             manager.focus_rename_target(id.to_owned(), target, pending && self.link.is_connected());
         }

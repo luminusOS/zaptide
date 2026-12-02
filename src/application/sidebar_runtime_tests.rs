@@ -1274,6 +1274,84 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         saturday_button().has_focus(),
         "focus follows the available action"
     );
+    let (updating, description) = match lang.as_str() {
+        "en" => (
+            "Updating lists…",
+            "ZapTide is getting your lists from WhatsApp. This can take a moment.",
+        ),
+        "pt_BR" => (
+            "Atualizando as listas…",
+            "O ZapTide está obtendo suas listas do WhatsApp. Isso pode levar um momento.",
+        ),
+        "es" => (
+            "Actualizando las listas…",
+            "ZapTide está obteniendo tus listas de WhatsApp. Esto puede tardar un momento.",
+        ),
+        "tr_TR" => (
+            "Listeler güncelleniyor…",
+            "ZapTide listelerinizi WhatsApp’tan alıyor. Bu işlem biraz sürebilir.",
+        ),
+        _ => unreachable!(),
+    };
+    let retry_label = translated("Try again");
+    let retry_button = || {
+        lookup(&|widget| {
+            widget
+                .downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(retry_label.as_str()))
+        })
+    };
+    let progress = || {
+        lookup(&|widget| {
+            widget
+                .downcast_ref::<libadwaita::StatusPage>()
+                .is_some_and(|page| page.title() == updating)
+        })
+    };
+    deliver(Event::CustomLists(None));
+    wait_until("unavailable before automatic recovery", || {
+        sees(unavailable)
+    });
+    tab_to(&retry_button().expect("local retry is available"));
+    deliver(Event::CustomListsUpdating(true));
+    wait_for_frames(&window, 4);
+    let page = progress().expect("the Lists dialog must reflect automatic recovery");
+    assert!(sees(description));
+    assert!(retry_button().is_none());
+    assert!(gtk::test_accessible_has_state(
+        &page,
+        gtk::AccessibleState::Busy
+    ));
+    assert!(
+        close().has_focus(),
+        "removing Retry must move focus to Close"
+    );
+    capture("updating");
+    deliver(Event::CustomListsUpdating(true));
+    wait_for_frames(&window, 3);
+    assert_eq!(
+        progress().as_ref(),
+        Some(&page),
+        "identical progress must not rerender"
+    );
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("timeout shows unavailable again", || sees(unavailable));
+    assert!(close().has_focus(), "timeout must not move focus");
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("next progress", || sees(updating));
+    deliver(catalog(false));
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("verified catalogue replaces progress", || {
+        sees("Saturday, 8h")
+    });
+    assert!(close().has_focus(), "verified rows must not move focus");
+    deliver(Event::CustomLists(None));
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("progress before an empty snapshot", || sees(updating));
+    deliver(Event::CustomLists(Some(vec![])));
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("verified empty catalogue replaces progress", || sees(empty));
+    assert!(close().has_focus(), "empty catalogue must not move focus");
     key("Escape");
     wait_until("Lists dialog closes on Escape", || {
         window.visible_dialog().is_none() && app.model().list_manager.is_none()
@@ -1284,10 +1362,41 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         filter_focus == *filters.upcast_ref::<gtk::Widget>() || filter_focus.is_ancestor(&filters)
     );
     deliver(Event::CustomLists(None));
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("sidebar observes recovery", || app.model().lists_updating);
+    key("Return");
+    let popover = filters.popover().unwrap();
+    wait_until("filters show the recovery state", || {
+        popover.is_mapped() && sees(updating)
+    });
+    assert!(!sees(empty));
+    capture("filters-updating");
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("filters stop showing progress", || !sees(updating));
+    assert!(!sees(empty));
+    key("Escape");
+    wait_until("filters close", || !popover.is_mapped());
     wait_until("sidebar receives the unavailable catalogue", || {
         app.model().custom_lists.is_none()
     });
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("recovery is already running before opening Lists", || {
+        app.model().lists_updating
+    });
     open(false);
+    wait_until("Lists opens directly in the progress state", || {
+        progress().is_some()
+    });
+    let page = progress().unwrap();
+    assert!(gtk::test_accessible_has_state(
+        &page,
+        gtk::AccessibleState::Busy
+    ));
+    assert!(retry_button().is_none());
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("the newly opened dialog leaves progress", || {
+        retry_button().is_some()
+    });
     let retry = lookup(&|widget| {
         widget.downcast_ref::<gtk::Button>().is_some_and(|button| {
             button.label().as_deref() == Some(translated("Try again").as_str())
