@@ -130,7 +130,8 @@ jobs:
             if [[ "$test" == 'application::sidebar_runtime_tests::custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list' ||
                   "$test" == 'application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state' ||
                   "$test" == 'application::sidebar_runtime_tests::manage_lists_deletes_only_after_confirmation_and_synced_catalogue' ||
-                  "$test" == 'application::sidebar_runtime_tests::new_list_dialog_creates_from_the_manager_and_the_chat_menu' ]]; then
+                  "$test" == 'application::sidebar_runtime_tests::new_list_dialog_creates_from_the_manager_and_the_chat_menu' ||
+                  "$test" == 'application::sidebar_runtime_tests::rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id' ]]; then
               a11y=test
             fi
             GTK_A11Y="$a11y" timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
