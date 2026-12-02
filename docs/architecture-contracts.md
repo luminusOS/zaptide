@@ -346,15 +346,18 @@ for the snapshot. The final local read rules out an already verified baseline,
 but it cannot make the reset atomic with that read.
 
 Reserve an attempt in the account archive's `custom_lists_recovery` metadata
-before spawning the rebuild. Allow one start per connection, at most three
+before letting the task call rebuild. Allow one start per connection, at most three
 attempts before a verified baseline, with at least six hours before the second
-and 24 hours before the third. `NotConnected` restores the saved budget but
-does not permit another start on that connection. A server refusal or an
+and 24 hours before the third. Only `NotAdmitted`, a refusal before entering
+the SDK, restores the saved budget and does not permit another start on that
+connection. `NotConnected` returned by the SDK can leave the baseline erased
+even if no IQ was sent; it spends the attempt. A server refusal or an
 unreadable record blocks further recovery. A verified baseline resets the
 budget unless the server has refused the collection.
 
-Recheck the worker connection epoch and a guarded SDK read before calling
-rebuild. The SDK has no guarded rebuild entry point: its public rebuild can
+Retain the original SDK guard from validation through the final guarded read
+and recheck the worker connection epoch before calling rebuild. The SDK has
+no guarded rebuild entry point: its public rebuild can
 wait for a replacement connection before capturing its own generation.
 Rechecking narrows this race but cannot bind the actual request to the
 connection that passed the stability check.
@@ -366,11 +369,14 @@ the session generation, request and client identity before reading or changing
 account state. During recovery and for 15 seconds after completion, discard
 full-sync call-log and link-preview events and coalesce label events into a
 single local reread per maintenance tick. Both mutation types belong to
-`regular` at the pinned SDK revision. While a recorded recovery has not been
-verified, suppress those `regular` replays even on a later connection. This
-avoids restoring deleted chats or overwriting a local preference when the SDK
-resumes an interrupted rebuild. The SDK does not identify the specific
-snapshot and cannot guarantee that its events arrive in the quiet window.
+`regular` at the pinned SDK revision. When a pending recovery first verifies
+the projection, renew the quiet window for events already queued. Outside
+the window, a full-sync call can enrich an existing chat but cannot create
+one, since the archive cannot distinguish deleted chats from unknown chats.
+A full-sync preference may seed an unset value but cannot replace a local
+edit or saved preference. Live changes still apply. The SDK does not
+identify which snapshot emitted the events or guarantee their arrival in
+the quiet window.
 
 **Try again** always rereads the local projection without requesting a
 snapshot. The dialog reports the start and result of that bounded read even

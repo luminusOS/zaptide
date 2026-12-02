@@ -214,6 +214,11 @@ impl Worker {
         else {
             return;
         };
+        // The archive has no way to distinguish an unknown chat from a
+        // deleted one. Snapshot history may enrich, but not create, a chat.
+        if sync.from_full_sync && !self.archive.chat(&chat).is_ok_and(|chat| chat.is_some()) {
+            return;
+        }
         let started_at = record
             .start_time
             .filter(|time| *time > 0)

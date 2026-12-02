@@ -238,7 +238,7 @@ impl ListRecoveryVerdict {
             Self::Complete => RecoveryOutcome::Complete,
             Self::Incomplete => RecoveryOutcome::Incomplete,
             Self::Refused => RecoveryOutcome::Refused,
-            Self::NotConnected | Self::Failed => RecoveryOutcome::Failed,
+            Self::NotAdmitted | Self::NotConnected | Self::Failed => RecoveryOutcome::Failed,
         }
     }
 
@@ -247,6 +247,7 @@ impl ListRecoveryVerdict {
             Self::Complete => "complete",
             Self::Incomplete => "incomplete",
             Self::Refused => "refused",
+            Self::NotAdmitted => "not_admitted",
             Self::NotConnected => "not_connected",
             Self::Failed => "failed",
         }
@@ -256,17 +257,19 @@ impl ListRecoveryVerdict {
 /// Asks the SDK for a fresh snapshot and reduces what comes back to a verdict.
 /// The report names and identifies nothing in a way the log may keep, so none
 /// of it leaves this function.
-async fn rebuild_labels(client: &Client, admission: &AtomicBool) -> ListRecoveryVerdict {
-    let labels = client.labels();
-    let Ok(guard) = labels.guard() else {
-        return ListRecoveryVerdict::NotConnected;
-    };
-    if guard.view().await.is_err() || !admission.load(Ordering::Acquire) {
-        return ListRecoveryVerdict::NotConnected;
+async fn rebuild_labels(
+    client: &Client,
+    guard: &GuardedLabels<'_>,
+    admission: &AtomicBool,
+) -> ListRecoveryVerdict {
+    if !guard.view().await.is_ok_and(|view| !view.is_synced()) || !admission.load(Ordering::Acquire)
+    {
+        return ListRecoveryVerdict::NotAdmitted;
     }
-    // The pinned SDK cannot pass this guard into rebuild. Do not cancel the
-    // unbound request once polled: it may already be applying a snapshot.
-    let result = labels.rebuild().await;
+    // The pinned SDK waits for connectivity before capturing its own scope.
+    // It can still cross connections here, and can return NotConnected after
+    // clearing the version but before sending. Never cancel after entry.
+    let result = client.labels().rebuild().await;
     if guard.view().await.is_err() || !admission.load(Ordering::Acquire) {
         log::info!(target: "zaptide::lists", "lists: connection changed during unbound recovery");
     }
@@ -489,9 +492,7 @@ impl Worker {
         match baseline {
             Baseline::Synced(_) if !recovery.in_progress() => {
                 if was_pending {
-                    recovery
-                        .replay_until
-                        .get_or_insert_with(|| recovery.clock.elapsed() + REPLAY_QUIET);
+                    recovery.replay_until = Some(recovery.clock.elapsed() + REPLAY_QUIET);
                 }
                 self.forget_recovery_history();
             }
@@ -637,20 +638,65 @@ impl Worker {
         {
             return;
         }
-        let labels = client.labels();
+        let (view_reply, validated_view) = oneshot::channel();
+        let (admit, permit) = oneshot::channel::<u64>();
+        let guarded_client = client.clone();
+        let admission = self.custom_lists.recovery.admission.clone();
+        let commands = self.commands.clone();
+        let generation = self.session_generation;
         #[cfg(test)]
-        let synthetic = self.custom_lists.recovery.rebuild.is_some();
-        #[cfg(not(test))]
-        let synthetic = false;
-        let view = if synthetic {
-            labels.view().await
-        } else {
-            match labels.guard() {
-                Ok(guard) => guard.view().await,
-                Err(error) => Err(error),
+        let rebuild = self.custom_lists.recovery.rebuild.clone();
+        #[cfg(test)]
+        let withdrawal = self.custom_lists.withdrawal.clone();
+        // The guard borrows the client, so both live in this task from the
+        // validation read through admission. The worker reserves first.
+        let task = tokio::spawn(async move {
+            let labels = guarded_client.labels();
+            #[cfg(test)]
+            let synthetic = rebuild.is_some();
+            #[cfg(not(test))]
+            let synthetic = false;
+            let guard = if synthetic {
+                None
+            } else {
+                let Ok(guard) = labels.guard() else { return };
+                Some(guard)
+            };
+            let view = match &guard {
+                Some(guard) => guard.view().await,
+                None => labels.view().await,
+            };
+            let Ok(view) = view else { return };
+            if view_reply.send(view).is_err() {
+                return;
             }
-        };
-        let Ok(view) = view else {
+            let Ok(token) = permit.await else { return };
+            let verdict = if !admission.load(Ordering::Acquire) {
+                ListRecoveryVerdict::NotAdmitted
+            } else if let Some(guard) = &guard {
+                rebuild_labels(&guarded_client, guard, &admission).await
+            } else {
+                #[cfg(test)]
+                {
+                    match rebuild {
+                        Some(rebuild)
+                            if withdrawal.as_ref().is_none_or(|signal| !signal.is_fired()) =>
+                        {
+                            rebuild(guarded_client).await
+                        }
+                        _ => ListRecoveryVerdict::NotAdmitted,
+                    }
+                }
+                #[cfg(not(test))]
+                ListRecoveryVerdict::NotAdmitted
+            };
+            let _ = Completion {
+                generation,
+                done: Done::ListRecoveryFinished { token, verdict },
+            }
+            .send(&commands);
+        });
+        let Ok(view) = validated_view.await else {
             self.reset_label_observation();
             return;
         };
@@ -706,31 +752,8 @@ impl Worker {
             watch.baseline.label()
         );
         log_archive_counts(&self.archive, "before");
-        #[cfg(test)]
-        let rebuild = recovery.rebuild.clone();
-        let admission = recovery.admission.clone();
-        let commands = self.commands.clone();
-        let generation = self.session_generation;
-        let task = tokio::spawn(async move {
-            let verdict = if !admission.load(Ordering::Acquire) {
-                ListRecoveryVerdict::NotConnected
-            } else {
-                #[cfg(test)]
-                let verdict = match rebuild {
-                    Some(rebuild) => rebuild(client).await,
-                    None => rebuild_labels(&client, &admission).await,
-                };
-                #[cfg(not(test))]
-                let verdict = rebuild_labels(&client, &admission).await;
-                verdict
-            };
-            let _ = Completion {
-                generation,
-                done: Done::ListRecoveryFinished { token, verdict },
-            }
-            .send(&commands);
-        });
         self.list_recovery_task = Some(task);
+        let _ = admit.send(token);
         self.refresh_lists_updating();
     }
 
@@ -748,14 +771,14 @@ impl Worker {
             .client
             .as_ref()
             .is_some_and(|client| Arc::ptr_eq(client, &running.client));
-        if current {
+        if current && verdict != ListRecoveryVerdict::NotAdmitted {
             recovery.replay_until = Some(recovery.clock.elapsed() + REPLAY_QUIET);
         }
         if !current || !self.custom_list_account_proven(&running.client) {
             self.reset_label_observation();
             return;
         }
-        let recorded = if verdict == ListRecoveryVerdict::NotConnected {
+        let recorded = if verdict == ListRecoveryVerdict::NotAdmitted {
             running.previous
         } else {
             ListRecovery {
@@ -798,8 +821,7 @@ impl Worker {
     /// overwrite settings the account holder changed here.
     pub(in crate::backend::worker) fn drops_replayed_mutation(&self, from_full_sync: bool) -> bool {
         // At the pinned SDK revision both mutation schemas belong to Regular.
-        from_full_sync
-            && (self.custom_lists.recovery.replay_active() || self.recovery_snapshot_pending())
+        from_full_sync && self.custom_lists.recovery.replay_active()
     }
 
     fn recovery_snapshot_pending(&self) -> bool {

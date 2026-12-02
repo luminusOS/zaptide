@@ -97,6 +97,7 @@ use crate::archive::Archive;
 use crate::link_preview;
 
 const PAGE: usize = 60;
+const LOCAL_LINK_PREVIEWS: &str = "link_previews_locally_set";
 use crate::model::{
     Chat, ChatId, ChatKind, Contact, Content, Delivery, LinkPreview, Media, MentionRef, Message,
     Quoted, Reaction,

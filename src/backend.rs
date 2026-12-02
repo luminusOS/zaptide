@@ -217,7 +217,9 @@ pub enum ListRecoveryVerdict {
     Incomplete,
     /// The server refuses the collection.
     Refused,
-    /// There was no usable connection, so nothing was asked.
+    /// The worker rejected the request before calling the SDK.
+    NotAdmitted,
+    /// The SDK reported a disconnect. The collection may already be reset.
     NotConnected,
     Failed,
 }

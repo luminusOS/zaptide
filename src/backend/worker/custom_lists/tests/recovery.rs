@@ -405,12 +405,11 @@ async fn lost_account_proof_still_quiets_replay_from_the_same_client() {
     assert!(r.fixture.published().is_empty());
     assert!(r.fixture.worker.drops_replayed_mutation(true));
     r.tick(Duration::from_secs(15)).await;
-    assert!(
-        r.fixture.worker.drops_replayed_mutation(true),
-        "time alone does not verify an unfinished recovery"
-    );
+    assert!(!r.fixture.worker.drops_replayed_mutation(true));
+    assert_eq!(r.record().outcome, RecoveryOutcome::Started);
     r.fixture.worker.identity.me_pn = Some(ARCHIVE_ACCOUNT.into());
     assert!(r.fixture.worker.refresh_custom_lists().await);
+    assert!(r.fixture.worker.drops_replayed_mutation(true));
     r.tick(Duration::from_secs(15)).await;
     assert!(!r.fixture.worker.drops_replayed_mutation(true));
 }
@@ -527,13 +526,14 @@ async fn a_new_link_and_a_refused_snapshot_do_not_start_on_reconnect() {
 }
 
 #[tokio::test]
-async fn a_connection_that_never_reaches_the_server_restores_the_budget_but_not_the_epoch() {
+async fn a_disconnect_returned_by_the_sdk_spends_the_attempt_even_if_the_version_survives() {
     let mut r = RecoveryFixture::new(ListRecoveryVerdict::NotConnected).await;
     r.start().await;
     r.finish().await;
-    assert_eq!(r.record(), ListRecovery::default());
+    assert_eq!(r.record().attempts, 1);
+    assert_eq!(r.record().outcome, RecoveryOutcome::Failed);
     r.observe_again().await;
-    assert_eq!(r.record(), ListRecovery::default());
+    assert_eq!(r.record().attempts, 1);
     assert_eq!(r.count(), 1);
 }
 
@@ -565,9 +565,244 @@ fn preference_event(from_full_sync: bool) -> RuntimeEvent {
 }
 
 #[tokio::test]
+async fn round3_sdk_not_connected_after_stand_down_keeps_the_attempt_and_protects_late_replay() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::NotConnected).await;
+    r.fixture.worker.client = None;
+    r.fixture
+        .worker
+        .handle_command(Command::SetLinkPreviews(true))
+        .await;
+    r.fixture
+        .worker
+        .archive
+        .ensure_chat(NEW_CHAT, "Deleted before recovery")
+        .unwrap();
+    r.fixture
+        .worker
+        .archive
+        .delete_chat(NEW_CHAT, i64::MAX)
+        .unwrap();
+    r.start().await;
+    r.store.delete_version(REGULAR).await.unwrap();
+    r.finish().await;
+    r.fixture.worker.set_status(LinkStatus::Connecting);
+    r.tick(Duration::from_secs(120)).await;
+    r.reconnect();
+    r.fixture.events.try_iter().for_each(drop);
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    let chat = r.fixture.worker.archive.chat(NEW_CHAT).unwrap();
+    let preferences: Vec<_> = r
+        .fixture
+        .events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::LinkPreviewsChanged(enabled) => Some(enabled),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        (r.record().attempts, chat.map(|chat| chat.name), preferences),
+        (1, None, vec![]),
+        "an SDK-side disconnect can stand the version down even without a sent IQ"
+    );
+}
+
+#[tokio::test]
+async fn round3_synced_read_before_maintenance_renews_quiet_for_queued_events() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    r.start().await;
+    r.finish().await;
+    r.fixture.worker.set_status(LinkStatus::Connecting);
+    r.tick(Duration::from_secs(120)).await;
+    r.reconnect();
+    r.fixture.commit_catalog(42, &[&SATURDAY]).await;
+    r.fixture
+        .worker
+        .archive
+        .ensure_chat(NEW_CHAT, "Existing conversation")
+        .unwrap();
+    for event in [call_event(NEW_CHAT, true), preference_event(true)] {
+        r.fixture.worker.wa_sender.send(event).unwrap();
+    }
+    assert!(r.fixture.worker.refresh_custom_lists().await);
+    r.fixture.events.try_iter().for_each(drop);
+    for _ in 0..2 {
+        let event = r.fixture.worker.wa_events.try_recv().unwrap();
+        r.fixture.worker.handle_runtime_event(event).await;
+    }
+    assert!(
+        r.fixture.worker.archive.calls(1).unwrap().is_empty()
+            && !r
+                .fixture
+                .events
+                .try_iter()
+                .any(|e| matches!(e, Event::LinkPreviewsChanged(false))),
+        "the first verified read must reopen the quiet window for queued replay"
+    );
+    r.tick(Duration::from_secs(15)).await;
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    assert_eq!(
+        r.fixture.worker.archive.calls(1).unwrap()[0].id,
+        "synthetic-replay",
+        "a legitimate event is no longer quiet after the renewed window"
+    );
+}
+
+#[tokio::test]
+async fn round3_pending_recovery_does_not_discard_ordinary_full_sync() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    r.start().await;
+    r.finish().await;
+    r.tick(Duration::from_secs(120)).await;
+    r.fixture
+        .worker
+        .archive
+        .ensure_chat(NEW_CHAT, "Existing conversation")
+        .unwrap();
+    r.fixture.events.try_iter().for_each(drop);
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    let calls = r.fixture.worker.archive.calls(1).unwrap();
+    assert_eq!(
+        calls
+            .first()
+            .map(|call| (call.chat.as_str(), call.id.as_str())),
+        Some((NEW_CHAT, "synthetic-replay"))
+    );
+    assert!(
+        r.fixture
+            .events
+            .try_iter()
+            .any(|event| matches!(event, Event::LinkPreviewsChanged(false)))
+    );
+}
+
+#[tokio::test]
+async fn round3_old_history_cannot_undo_local_state_outside_any_recovery_window() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    r.fixture.worker.client = None;
+    r.fixture
+        .worker
+        .handle_command(Command::SetLinkPreviews(true))
+        .await;
+    r.fixture
+        .worker
+        .archive
+        .ensure_chat(NEW_CHAT, "Deleted conversation")
+        .unwrap();
+    r.fixture
+        .worker
+        .archive
+        .delete_chat(NEW_CHAT, i64::MAX)
+        .unwrap();
+    r.fixture.worker.archive =
+        Archive::open_encrypted_for_test(&r.archive_path, &[19; 32]).unwrap();
+    r.fixture.events.try_iter().for_each(drop);
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    let chat = r.fixture.worker.archive.chat(NEW_CHAT).unwrap();
+    let preferences: Vec<_> = r
+        .fixture
+        .events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::LinkPreviewsChanged(enabled) => Some(enabled),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((chat.map(|chat| chat.name), preferences), (None, vec![]));
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(false))
+        .await;
+    assert!(
+        r.fixture
+            .events
+            .try_iter()
+            .any(|e| matches!(e, Event::LinkPreviewsChanged(false)))
+    );
+}
+
+#[tokio::test]
+async fn round3_snapshot_cannot_replace_a_preexisting_saved_preference() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    let path = r.fixture.worker.dirs.account_settings_file();
+    crate::account::AccountSettings {
+        link_previews: true,
+        ..Default::default()
+    }
+    .save(&path)
+    .unwrap();
+    r.fixture.events.try_iter().for_each(drop);
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    assert!(
+        !r.fixture
+            .events
+            .try_iter()
+            .any(|event| matches!(event, Event::LinkPreviewsChanged(false))),
+        "a snapshot cannot replace a preference saved before this process started"
+    );
+}
+
+#[tokio::test]
+async fn round3_retired_sdk_socket_is_rejected_before_worker_disconnect_arrives() {
+    use whatsapp_rust::wacore::runtime::ShutdownNotifier;
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    let original = ShutdownNotifier::default();
+    r.fixture.worker.custom_lists.withdrawal = Some(original.subscribe());
+    r.observe_again().await;
+    assert_eq!(r.record().outcome, RecoveryOutcome::Started);
+    original.notify();
+    let replacement = ShutdownNotifier::default();
+    r.fixture.worker.custom_lists.withdrawal = Some(replacement.subscribe());
+    assert!(r.fixture.worker.status.is_connected());
+    r.finish().await;
+    assert_eq!(
+        (
+            r.count(),
+            r.record(),
+            r.store
+                .get_version(REGULAR)
+                .await
+                .unwrap()
+                .map(|v| v.version)
+        ),
+        (0, ListRecovery::default(), Some(41)),
+        "the still-connected worker must not substitute the replacement socket guard"
+    );
+}
+
+#[tokio::test]
 async fn round2_failed_rebuild_replay_is_contained_on_a_later_reconnect() {
     let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
     let worker = &mut r.fixture.worker;
+    worker.client = None;
+    worker.handle_command(Command::SetLinkPreviews(true)).await;
     worker
         .archive
         .ensure_chat(NEW_CHAT, "Removed conversation")
@@ -617,9 +852,9 @@ async fn round2_failed_rebuild_replay_is_contained_on_a_later_reconnect() {
         .worker
         .handle_runtime_event(preference_event(true))
         .await;
-    assert!(r.fixture.worker.archive.chat(NEW_CHAT).unwrap().is_some());
+    assert!(r.fixture.worker.archive.chat(NEW_CHAT).unwrap().is_none());
     assert!(
-        r.fixture
+        !r.fixture
             .events
             .try_iter()
             .any(|e| matches!(e, Event::LinkPreviewsChanged(false)))
@@ -710,7 +945,7 @@ async fn snapshot_replay_does_not_restore_deleted_chats_or_overwrite_preferences
         .worker
         .handle_runtime_event(preference_event(true))
         .await;
-    assert!(r.fixture.worker.archive.chat(NEW_CHAT).unwrap().is_some());
+    assert!(r.fixture.worker.archive.chat(NEW_CHAT).unwrap().is_none());
     assert!(
         r.fixture
             .events

@@ -207,7 +207,8 @@ impl Worker {
                 });
             }
             E::DisableLinkPreviewsUpdate(update)
-                if !self.drops_replayed_mutation(update.from_full_sync) =>
+                if !update.from_full_sync
+                    || (!self.drops_replayed_mutation(true) && self.can_seed_link_previews()) =>
             {
                 self.emit(Event::LinkPreviewsChanged(!update.previews_disabled));
             }
@@ -477,6 +478,26 @@ impl Worker {
             }
             _ => {}
         }
+    }
+}
+
+impl Worker {
+    fn can_seed_link_previews(&self) -> bool {
+        // A snapshot timestamp can be the time of receipt. Use a full sync
+        // only to seed the preference, never to replace a saved local value.
+        self.archive
+            .meta(LOCAL_LINK_PREVIEWS)
+            .is_ok_and(|value| value.is_none())
+            && self
+                .dirs
+                .account_settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
+            && self
+                .dirs
+                .settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
     }
 }
 
