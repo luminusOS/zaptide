@@ -803,13 +803,7 @@ pub async fn run(
     let mut tick = tokio::time::interval(Duration::from_secs(5));
 
     while worker.turn(&mut inbox, &mut tick).await {}
-    worker.drain_shutdown_events().await;
-    if !worker.deferred_incoming.is_empty() {
-        log::warn!("incoming messages awaiting archive recovery need history replay after restart");
-    }
-    worker.end_call_for_shutdown().await;
-    let _ = worker.stop_bot().await;
-    worker.wait_for_list_recovery().await;
+    worker.finish_shutdown().await;
 }
 
 /// Delivers SDK events to a fixture worker as `whatsapp-rust` would after it
@@ -1218,6 +1212,18 @@ impl Batch<'_> {
 }
 
 impl Worker {
+    async fn finish_shutdown(&mut self) {
+        self.drain_shutdown_events().await;
+        if !self.deferred_incoming.is_empty() {
+            log::warn!(
+                "incoming messages awaiting archive recovery need history replay after restart"
+            );
+        }
+        self.end_call_for_shutdown().await;
+        let _ = self.stop_bot().await;
+        self.wait_for_list_recovery().await;
+    }
+
     fn new(parts: WorkerParts) -> Self {
         let WorkerParts {
             dirs,
@@ -1389,8 +1395,7 @@ impl Worker {
                 self.retry_deferred_incoming();
                 self.retry_deferred_downloads(Instant::now()).await;
                 self.reveal_unconfirmed_after_grace();
-                self.reread_custom_lists_on_tick().await;
-                self.recover_custom_lists_on_tick().await;
+                self.maintain_custom_lists().await;
                 self.refresh_legacy_preferences();
                 self.expire_older_requests();
                 self.retry_avatars();

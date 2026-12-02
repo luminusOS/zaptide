@@ -114,8 +114,7 @@ impl RecoveryFixture {
     async fn tick(&mut self, by: Duration) {
         let worker = &mut self.fixture.worker;
         worker.custom_lists.recovery.clock.advance(by);
-        worker.reread_custom_lists_on_tick().await;
-        worker.recover_custom_lists_on_tick().await;
+        worker.maintain_custom_lists().await;
     }
 
     async fn observe_again(&mut self) {
@@ -243,6 +242,25 @@ async fn the_ui_deadline_is_not_a_rebuild_deadline_even_across_reconnect() {
 }
 
 #[tokio::test]
+async fn round2_reconnect_before_task_admission_does_not_send_on_the_new_connection() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    r.observe_again().await;
+    assert_eq!(r.record().outcome, RecoveryOutcome::Started);
+    r.reconnect();
+    r.finish().await;
+    assert_eq!(
+        r.count(),
+        0,
+        "the new connection never passed the stability gate"
+    );
+    assert_eq!(r.record(), ListRecovery::default());
+    assert_eq!(
+        r.store.get_version(REGULAR).await.unwrap().unwrap().version,
+        41
+    );
+}
+
+#[tokio::test]
 async fn a_late_completion_cannot_write_to_the_new_account_or_client() {
     for change_generation in [false, true] {
         let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
@@ -262,6 +280,122 @@ async fn a_late_completion_cannot_write_to_the_new_account_or_client() {
 }
 
 #[tokio::test]
+async fn completion_generation_token_and_client_are_independent_fences() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    r.start().await;
+    let Command::Completed(Completion {
+        generation,
+        done: Done::ListRecoveryFinished { token, verdict },
+    }) = r.completion().await
+    else {
+        panic!("expected the recovery completion");
+    };
+    for (generation, token) in [(generation + 1, token), (generation, token + 1)] {
+        r.fixture
+            .worker
+            .handle_command(Command::Completed(Completion {
+                generation,
+                done: Done::ListRecoveryFinished { token, verdict },
+            }))
+            .await;
+        assert_eq!(r.record().outcome, RecoveryOutcome::Started);
+        assert!(r.fixture.worker.custom_lists.recovery.in_progress());
+    }
+    let same_account_client = offline_client(r.store.clone()).await;
+    assert!(
+        r.fixture
+            .worker
+            .custom_list_account_proven(&same_account_client)
+    );
+    assert!(!Arc::ptr_eq(&r.fixture.client, &same_account_client));
+    r.fixture.worker.custom_lists.client = Some(same_account_client);
+    r.fixture
+        .worker
+        .handle_command(Command::Completed(Completion {
+            generation,
+            done: Done::ListRecoveryFinished { token, verdict },
+        }))
+        .await;
+    assert_eq!(
+        r.record().outcome,
+        RecoveryOutcome::Started,
+        "a replacement client with the same identity cannot own the completion"
+    );
+    assert!(r.fixture.published().is_empty());
+}
+
+#[tokio::test]
+async fn worker_shutdown_joins_without_cancelling_an_admitted_recovery() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
+    r.start().await;
+    r.fixture.worker.commands.send(Command::Shutdown).unwrap();
+    while r
+        .fixture
+        .worker
+        .turn(&mut r.fixture.inbox, &mut r.fixture.tick)
+        .await
+    {}
+
+    let mut shutdown = std::pin::pin!(r.fixture.worker.finish_shutdown());
+    std::future::poll_fn(|cx| {
+        assert!(
+            shutdown.as_mut().poll(cx).is_pending(),
+            "shutdown returned while the snapshot was still in progress"
+        );
+        std::task::Poll::Ready(())
+    })
+    .await;
+    r.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .unwrap();
+    assert!(r.fixture.client.labels().view().await.unwrap().is_synced());
+}
+
+#[tokio::test]
+async fn worker_logout_waits_before_erasing_the_device_store() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
+    r.fixture.worker.dirs.state = r.fixture.dir.path().to_path_buf();
+    r.start().await;
+    let path = r.fixture.worker.dirs.session_db();
+    assert!(path.exists());
+    let event = wa_events::LoggedOut::builder()
+        .on_connect(false)
+        .reason(wa_events::ConnectFailureReason::LoggedOut)
+        .build();
+    let mut logout = std::pin::pin!(
+        r.fixture
+            .worker
+            .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+                wa_events::Event::LoggedOut(Box::new(event))
+            ),))
+    );
+    std::future::poll_fn(|cx| {
+        assert!(
+            logout.as_mut().poll(cx).is_pending(),
+            "logout returned before the snapshot finished"
+        );
+        std::task::Poll::Ready(())
+    })
+    .await;
+    assert!(
+        path.exists(),
+        "logout erased the store while it was still in use"
+    );
+    r.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), logout)
+        .await
+        .unwrap();
+    assert!(!path.exists());
+    assert!(
+        r.fixture
+            .events
+            .try_iter()
+            .any(|e| matches!(e, Event::Link(LinkStatus::LoggedOut)))
+    );
+}
+
+#[tokio::test]
 async fn lost_account_proof_still_quiets_replay_from_the_same_client() {
     let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
     r.start().await;
@@ -270,6 +404,13 @@ async fn lost_account_proof_still_quiets_replay_from_the_same_client() {
     assert_eq!(r.record().outcome, RecoveryOutcome::Started);
     assert!(r.fixture.published().is_empty());
     assert!(r.fixture.worker.drops_replayed_mutation(true));
+    r.tick(Duration::from_secs(15)).await;
+    assert!(
+        r.fixture.worker.drops_replayed_mutation(true),
+        "time alone does not verify an unfinished recovery"
+    );
+    r.fixture.worker.identity.me_pn = Some(ARCHIVE_ACCOUNT.into());
+    assert!(r.fixture.worker.refresh_custom_lists().await);
     r.tick(Duration::from_secs(15)).await;
     assert!(!r.fixture.worker.drops_replayed_mutation(true));
 }
@@ -421,6 +562,87 @@ fn preference_event(from_full_sync: bool) -> RuntimeEvent {
             .from_full_sync(from_full_sync)
             .build(),
     )))
+}
+
+#[tokio::test]
+async fn round2_failed_rebuild_replay_is_contained_on_a_later_reconnect() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Failed).await;
+    let worker = &mut r.fixture.worker;
+    worker
+        .archive
+        .ensure_chat(NEW_CHAT, "Removed conversation")
+        .unwrap();
+    worker.archive.delete_chat(NEW_CHAT, i64::MAX).unwrap();
+    r.start().await;
+    r.finish().await;
+    assert!(r.store.get_version(REGULAR).await.unwrap().is_none());
+    r.fixture.worker.set_status(LinkStatus::Connecting);
+    r.tick(Duration::from_secs(120)).await;
+    r.reconnect();
+    r.fixture.events.try_iter().for_each(drop);
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    let deleted_chat = r.fixture.worker.archive.chat(NEW_CHAT).unwrap();
+    let preference_changes: Vec<_> = r
+        .fixture
+        .events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::LinkPreviewsChanged(enabled) => Some(enabled),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        (
+            deleted_chat.as_ref().map(|chat| chat.name.as_str()),
+            preference_changes
+        ),
+        (None, vec![]),
+        "resumed recovery must not recreate the deleted conversation or overwrite the local preference"
+    );
+    r.fixture.commit_catalog(42, &[&SATURDAY]).await;
+    assert!(r.fixture.worker.refresh_custom_lists().await);
+    r.tick(Duration::from_secs(15)).await;
+    r.fixture
+        .worker
+        .handle_runtime_event(call_event(NEW_CHAT, true))
+        .await;
+    r.fixture
+        .worker
+        .handle_runtime_event(preference_event(true))
+        .await;
+    assert!(r.fixture.worker.archive.chat(NEW_CHAT).unwrap().is_some());
+    assert!(
+        r.fixture
+            .events
+            .try_iter()
+            .any(|e| matches!(e, Event::LinkPreviewsChanged(false)))
+    );
+}
+
+#[tokio::test]
+async fn round2_periodic_and_dirty_replay_deadlines_read_only_once() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
+    r.start().await;
+    r.finish().await;
+    r.fixture
+        .worker
+        .handle_runtime_event(label_event("synthetic"))
+        .await;
+    let before = r.fixture.worker.custom_lists.refreshes;
+    r.fixture.worker.custom_lists.ticks_since_read = REREAD_EVERY_TICKS - 1;
+    r.tick(Duration::from_secs(15)).await;
+    assert_eq!(
+        r.fixture.worker.custom_lists.refreshes - before,
+        1,
+        "one local view per maintenance tick"
+    );
 }
 
 #[tokio::test]

@@ -18,6 +18,8 @@ pub(super) struct CustomLists {
     follow_ups: VecDeque<CreationFollowUp>,
     recovery: recovery::Recovery,
     #[cfg(test)]
+    refreshes: usize,
+    #[cfg(test)]
     writer: Option<ListWriter>,
     #[cfg(test)]
     withdrawal: Option<whatsapp_rust::wacore::runtime::ShutdownSignal>,
@@ -300,6 +302,10 @@ impl Worker {
             self.reset_label_observation();
             return false;
         }
+        #[cfg(test)]
+        {
+            self.custom_lists.refreshes += 1;
+        }
         let synced = match client.labels().view().await {
             Ok(view) => self.update_custom_lists(&client, view).await,
             Err(_) => {
@@ -417,13 +423,19 @@ impl Worker {
     /// such as a snapshot that removes every list. A connected, validated
     /// session therefore rereads the local projection every few ticks. It
     /// never asks the server for anything.
-    pub(super) async fn reread_custom_lists_on_tick(&mut self) {
+    pub(super) async fn maintain_custom_lists(&mut self) {
+        self.reread_custom_lists_on_tick().await;
+        self.recover_custom_lists_on_tick().await;
+    }
+
+    async fn reread_custom_lists_on_tick(&mut self) {
         if self.custom_lists.client.is_none() || !matches!(self.status, LinkStatus::Connected) {
             self.custom_lists.ticks_since_read = 0;
             return;
         }
         self.custom_lists.ticks_since_read += 1;
-        if self.custom_lists.ticks_since_read < REREAD_EVERY_TICKS {
+        let replay_dirty = self.take_expired_replay_reread();
+        if !replay_dirty && self.custom_lists.ticks_since_read < REREAD_EVERY_TICKS {
             return;
         }
         self.custom_lists.ticks_since_read = 0;

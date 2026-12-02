@@ -9,6 +9,7 @@
 use super::*;
 use crate::archive::{ListRecovery, RecoveryOutcome};
 use crate::backend::ListRecoveryVerdict;
+use std::sync::atomic::{AtomicBool, Ordering};
 use whatsapp_rust::store::{AppSyncStore, SqliteStore};
 use whatsapp_rust::wacore::types::labels::ChatLabelsSyncState;
 
@@ -255,12 +256,21 @@ impl ListRecoveryVerdict {
 /// Asks the SDK for a fresh snapshot and reduces what comes back to a verdict.
 /// The report names and identifies nothing in a way the log may keep, so none
 /// of it leaves this function.
-async fn rebuild_labels(client: &Client) -> ListRecoveryVerdict {
+async fn rebuild_labels(client: &Client, admission: &AtomicBool) -> ListRecoveryVerdict {
     let labels = client.labels();
-    if labels.guard().is_err() {
+    let Ok(guard) = labels.guard() else {
+        return ListRecoveryVerdict::NotConnected;
+    };
+    if guard.view().await.is_err() || !admission.load(Ordering::Acquire) {
         return ListRecoveryVerdict::NotConnected;
     }
-    match labels.rebuild().await {
+    // The pinned SDK cannot pass this guard into rebuild. Do not cancel the
+    // unbound request once polled: it may already be applying a snapshot.
+    let result = labels.rebuild().await;
+    if guard.view().await.is_err() || !admission.load(Ordering::Acquire) {
+        log::info!(target: "zaptide::lists", "lists: connection changed during unbound recovery");
+    }
+    match result {
         Ok(rebuild) if rebuild.is_complete() => ListRecoveryVerdict::Complete,
         Ok(rebuild) if !rebuild.report.fatal.is_empty() => ListRecoveryVerdict::Refused,
         Ok(_) => ListRecoveryVerdict::Incomplete,
@@ -341,6 +351,7 @@ pub(super) struct Recovery {
     store: Option<SqliteStore>,
     watch: Option<Watch>,
     connected_since: Option<Duration>,
+    admission: Arc<AtomicBool>,
     /// Counts connections that reached `Connected`. One attempt at most each.
     epoch: u64,
     attempted_epoch: Option<u64>,
@@ -364,9 +375,11 @@ impl Recovery {
     /// What survives an account or client change. A late completion of an
     /// abandoned request must never match a later token, so the counter stays.
     pub(super) fn cleared(self) -> Self {
+        self.admission.store(false, Ordering::Release);
         Self {
             clock: self.clock,
             connected_since: self.connected_since,
+            admission: Arc::new(AtomicBool::new(self.connected_since.is_some())),
             epoch: self.epoch,
             paired_this_session: self.paired_this_session,
             next_token: self.next_token,
@@ -468,11 +481,20 @@ impl Worker {
     }
 
     fn observe_label_baseline(&mut self, baseline: Baseline) {
+        let was_pending =
+            matches!(baseline, Baseline::Synced(_)) && self.recovery_snapshot_pending();
         let recovery = &mut self.custom_lists.recovery;
         let watch = Watch::seen(recovery.watch, baseline, recovery.clock.elapsed());
         recovery.watch = Some(watch);
         match baseline {
-            Baseline::Synced(_) if !recovery.in_progress() => self.forget_recovery_history(),
+            Baseline::Synced(_) if !recovery.in_progress() => {
+                if was_pending {
+                    recovery
+                        .replay_until
+                        .get_or_insert_with(|| recovery.clock.elapsed() + REPLAY_QUIET);
+                }
+                self.forget_recovery_history();
+            }
             Baseline::Synced(_) => {}
             Baseline::Unrecognized => {}
             Baseline::Uninitialized(_) | Baseline::Partial(_) => {
@@ -521,9 +543,11 @@ impl Worker {
             if recovery.connected_since.is_none() {
                 recovery.connected_since = Some(recovery.clock.elapsed());
                 recovery.epoch += 1;
+                recovery.admission = Arc::new(AtomicBool::new(true));
             }
             return;
         }
+        recovery.admission.store(false, Ordering::Release);
         recovery.connected_since = None;
         recovery.watch = None;
         recovery.logged_watch = None;
@@ -583,7 +607,6 @@ impl Worker {
 
     /// Runs on the worker tick, after the local reread.
     pub(in crate::backend::worker) async fn recover_custom_lists_on_tick(&mut self) {
-        self.close_replay_window().await;
         if self.custom_lists.client.is_none() {
             return;
         }
@@ -614,7 +637,20 @@ impl Worker {
         {
             return;
         }
-        let Ok(view) = client.labels().view().await else {
+        let labels = client.labels();
+        #[cfg(test)]
+        let synthetic = self.custom_lists.recovery.rebuild.is_some();
+        #[cfg(not(test))]
+        let synthetic = false;
+        let view = if synthetic {
+            labels.view().await
+        } else {
+            match labels.guard() {
+                Ok(guard) => guard.view().await,
+                Err(error) => Err(error),
+            }
+        };
+        let Ok(view) = view else {
             self.reset_label_observation();
             return;
         };
@@ -672,16 +708,22 @@ impl Worker {
         log_archive_counts(&self.archive, "before");
         #[cfg(test)]
         let rebuild = recovery.rebuild.clone();
+        let admission = recovery.admission.clone();
         let commands = self.commands.clone();
         let generation = self.session_generation;
         let task = tokio::spawn(async move {
-            #[cfg(test)]
-            let verdict = match rebuild {
-                Some(rebuild) => rebuild(client).await,
-                None => rebuild_labels(&client).await,
+            let verdict = if !admission.load(Ordering::Acquire) {
+                ListRecoveryVerdict::NotConnected
+            } else {
+                #[cfg(test)]
+                let verdict = match rebuild {
+                    Some(rebuild) => rebuild(client).await,
+                    None => rebuild_labels(&client, &admission).await,
+                };
+                #[cfg(not(test))]
+                let verdict = rebuild_labels(&client, &admission).await;
+                verdict
             };
-            #[cfg(not(test))]
-            let verdict = rebuild_labels(&client).await;
             let _ = Completion {
                 generation,
                 done: Done::ListRecoveryFinished { token, verdict },
@@ -755,7 +797,21 @@ impl Worker {
     /// whole collection, and acting on it would revive deleted chats and
     /// overwrite settings the account holder changed here.
     pub(in crate::backend::worker) fn drops_replayed_mutation(&self, from_full_sync: bool) -> bool {
-        from_full_sync && self.custom_lists.recovery.replay_active()
+        // At the pinned SDK revision both mutation schemas belong to Regular.
+        from_full_sync
+            && (self.custom_lists.recovery.replay_active() || self.recovery_snapshot_pending())
+    }
+
+    fn recovery_snapshot_pending(&self) -> bool {
+        let recovery = &self.custom_lists.recovery;
+        !matches!(
+            recovery.watch.map(|watch| watch.baseline),
+            Some(Baseline::Synced(_))
+        ) && !recovery.record_cleared
+            && self
+                .archive
+                .list_recovery()
+                .is_ok_and(|record| record.attempts != 0)
     }
 
     /// Holds a label event for one reread at the end of the window.
@@ -768,21 +824,17 @@ impl Worker {
         false
     }
 
-    async fn close_replay_window(&mut self) {
+    pub(super) fn take_expired_replay_reread(&mut self) -> bool {
         let recovery = &mut self.custom_lists.recovery;
-        if recovery.running.is_some() {
-            return;
-        }
-        let Some(until) = recovery.replay_until else {
-            return;
-        };
-        if recovery.clock.elapsed() < until {
-            return;
+        if recovery.running.is_some()
+            || recovery
+                .replay_until
+                .is_none_or(|until| recovery.clock.elapsed() < until)
+        {
+            return false;
         }
         recovery.replay_until = None;
-        if std::mem::take(&mut recovery.replay_dirty) {
-            self.refresh_custom_lists().await;
-        }
+        std::mem::take(&mut recovery.replay_dirty)
     }
 
     pub(in crate::backend::worker) async fn wait_for_list_recovery(&mut self) {
@@ -1060,25 +1112,21 @@ mod tests {
 
     #[test]
     fn a_thousand_ticks_after_a_failure_never_start_again() {
-        let mut starts = 0;
         for tick in 0..1_000u64 {
             let facts = Facts {
                 now: secs(1_000 + tick * 5),
-                unix: 2_000_000 + tick * 5,
+                unix: 2_000_000 + 6 * HOUR + tick * 5,
                 attempted_this_epoch: true,
                 record: after(1, 2_000_000, RecoveryOutcome::Failed),
                 ..ready()
             };
-            starts += usize::from(decide(&facts) == Decision::Start);
+            assert_eq!(decide(&facts), Decision::Hold(Reason::Epoch));
+            let next_connection = Facts {
+                attempted_this_epoch: false,
+                ..facts
+            };
+            assert_eq!(decide(&next_connection), Decision::Start);
         }
-        assert_eq!(starts, 0);
-        let next_connection = Facts {
-            now: secs(1_000 + 1_000 * 5),
-            unix: 2_000_000 + 1_000 * 5,
-            record: after(1, 2_000_000, RecoveryOutcome::Failed),
-            ..ready()
-        };
-        assert_eq!(decide(&next_connection), Decision::Hold(Reason::Gap));
     }
 
     #[test]
