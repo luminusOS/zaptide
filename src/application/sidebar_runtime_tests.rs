@@ -1328,6 +1328,551 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
 
 #[test]
 #[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
+    use crate::{
+        backend::Command,
+        i18n::gettext as translated,
+        model::{CustomChatList, ListChangeOutcome},
+    };
+
+    fn find(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        if !widget.is_mapped() {
+            return None;
+        }
+        if predicate(widget) {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find(&current, predicate) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let lang = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    use crate::settings::Language;
+    let (language, title, action, rename_saturday) = match lang.as_str() {
+        "en" => (
+            Language::English,
+            "Rename list",
+            "Rename",
+            "Rename “Saturday, 10h”",
+        ),
+        "pt_BR" => (
+            Language::PortugueseBrazil,
+            "Renomear lista",
+            "Renomear",
+            "Renomear “Saturday, 10h”",
+        ),
+        "es" => (
+            Language::Spanish,
+            "Cambiar nombre de la lista",
+            "Renombrar",
+            "Renombrar «Saturday, 10h»",
+        ),
+        "tr_TR" => (
+            Language::Turkish,
+            "Listeyi yeniden adlandır",
+            "Yeniden adlandır",
+            "“Saturday, 10h” listesini yeniden adlandır",
+        ),
+        _ => panic!("unsupported locale: {lang}"),
+    };
+    let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&catalogs, language);
+    if lang != "en" {
+        for msgid in [
+            "Renaming…",
+            "Connect to WhatsApp to rename a list.",
+            "Wait for your lists to sync before renaming a list.",
+            "This list is no longer available.",
+            "This list changed. Close this dialog and open Rename again.",
+            "Wait for this list to finish syncing.",
+            "Renamed “{list}”",
+            "Couldn’t rename “{list}”. Try again.",
+            "Couldn’t rename “{list}”. Check that the list is available.",
+        ] {
+            assert_ne!(translated(msgid), msgid, "{lang} lacks {msgid:?}");
+        }
+    }
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.RenameListTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    let (mut backend, events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.set_title(Some("ZapTide Rename List Fixture"));
+    window.present();
+    let deliver = |event| send_event(&events, &notifier, event);
+    let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
+    let member = chats[0].id.clone();
+    let catalog = |name: &str, neighbor: &str| {
+        Event::CustomLists(Some(vec![
+            CustomChatList {
+                id: "009:opaque".into(),
+                name: Some(name.into()),
+                members: std::sync::Arc::new([member.clone()].into()),
+                editable: true,
+                ..Default::default()
+            },
+            CustomChatList {
+                id: "neighbor".into(),
+                name: Some(neighbor.into()),
+                editable: true,
+                ..Default::default()
+            },
+        ]))
+    };
+    deliver(Event::Link(LinkStatus::Connected));
+    deliver(Event::Chats(chats));
+    deliver(catalog("Saturday, 10h", "Friday, 14h"));
+    wait_until("initial rows and catalogue", || {
+        app.model().chats.len() == 2 && app.model().custom_lists.is_some()
+    });
+    let account = app.model().active_account;
+    app.emit(Input::FilterCustomList(account, Some("009:opaque".into())));
+    wait_until("active list filters chats", || app.model().chats.len() == 1);
+
+    let key = |name: &str| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+    let tab_to = |target: &gtk::Widget| {
+        for _ in 0..16 {
+            if gtk::prelude::RootExt::focus(&window)
+                .is_some_and(|focus| focus == *target || focus.is_ancestor(target))
+            {
+                return;
+            }
+            key("Tab");
+            wait_for_frames(&window, 2);
+        }
+        panic!(
+            "Tab cannot reach the requested control: {}",
+            describe_focus(&window)
+        );
+    };
+    let lookup = |predicate: &dyn Fn(&gtk::Widget) -> bool| find(window.upcast_ref(), &predicate);
+    let filters = lookup(&|w| {
+        w.downcast_ref::<gtk::MenuButton>()
+            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+    })
+    .and_downcast::<gtk::MenuButton>()
+    .expect("filters button");
+    tab_to(filters.upcast_ref());
+    key("Return");
+    let popover = filters.popover().unwrap();
+    wait_until("filter popover maps", || popover.is_mapped());
+    let manage = find(popover.upcast_ref(), &|w| {
+        w.is::<gtk::Button>()
+            && find(w, &|child| {
+                child
+                    .downcast_ref::<gtk::Label>()
+                    .is_some_and(|label| label.text() == translated("Manage lists"))
+            })
+            .is_some()
+    })
+    .expect("Manage lists from the filters popover");
+    tab_to(&manage);
+    key("Return");
+    wait_until("Lists dialog maps", || window.visible_dialog().is_some());
+    let manager = window.visible_dialog().unwrap();
+    let pencil = || {
+        let find_pencil = || {
+            find(manager.upcast_ref(), &|w| {
+                w.tooltip_text().as_deref() == Some(rename_saturday)
+            })
+        };
+        wait_until("the current list has a contextual rename action", || {
+            find_pencil().is_some()
+        });
+        find_pencil().unwrap()
+    };
+    let open_focused = |expected: &str| {
+        key("Return");
+        wait_until("Rename list is visible", || {
+            window
+                .visible_dialog()
+                .is_some_and(|dialog| dialog.title() == title)
+        });
+        wait_for_frames(&window, 2);
+        let dialog = window.visible_dialog().unwrap();
+        let entry = find(dialog.upcast_ref(), &|w| w.is::<libadwaita::EntryRow>())
+            .and_downcast::<libadwaita::EntryRow>()
+            .expect("name entry");
+        let button = find(dialog.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|b| b.label().as_deref() == Some(action))
+        })
+        .expect("Rename button");
+        let editable = entry.delegate().and_downcast::<gtk::Text>().unwrap();
+        assert!(
+            editable.has_focus(),
+            "native focus must land in the editable"
+        );
+        assert_eq!(
+            editable.selection_bounds(),
+            Some((0, expected.chars().count() as i32))
+        );
+        assert_eq!(entry.text(), expected);
+        assert!(button.is_sensitive());
+        (entry, button)
+    };
+    let open = || {
+        let pencil = pencil();
+        assert!(gtk::test_accessible_has_property(
+            &pencil,
+            gtk::AccessibleProperty::Label
+        ));
+        tab_to(&pencil);
+        open_focused("Saturday, 10h")
+    };
+    let label = |text: &str| {
+        lookup(&|w| {
+            w.downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == text)
+        })
+        .and_downcast::<gtk::Label>()
+    };
+    let type_name = |name: &str| {
+        for character in name.chars() {
+            let keysym = match character {
+                ' ' => "space".into(),
+                ',' => "comma".into(),
+                'A'..='Z' => format!("Shift+{}", character.to_ascii_lowercase()),
+                _ => character.to_string(),
+            };
+            key(&keysym);
+        }
+        wait_for_frames(&window, 2);
+    };
+    let rename = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::RenameList {
+                    list,
+                    list_name,
+                    expected_name,
+                    name,
+                } => Some((list, list_name, expected_name, name)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let capture = |name| {
+        if let Some(dir) = std::env::var_os("ZAPTIDE_TEST_CAPTURE_DIR") {
+            wait_for_frames(&window, 2);
+            let path = std::path::PathBuf::from(dir).join(format!("rename-{name}-{lang}.png"));
+            assert!(
+                std::process::Command::new("import")
+                    .args(["-window", "ZapTide Rename List Fixture"])
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    };
+
+    let Event::CustomLists(Some(mut locked)) = catalog("Saturday, 10h", "Friday, 14h") else {
+        unreachable!()
+    };
+    locked[0].pending_creation_add = true;
+    deliver(Event::CustomLists(Some(locked)));
+    wait_until("creation continuation disables the matching pencil", || {
+        !pencil().is_sensitive()
+    });
+    deliver(catalog("Saturday, 10h", "Friday, 14h"));
+    wait_until("settlement re-enables the pencil", || {
+        pencil().is_sensitive()
+    });
+    let (entry, submit) = open();
+    let count = label("13/25").unwrap();
+    assert!(editable_described_by(&entry, &count, None));
+    let spoken = translated("{count} of {max} characters")
+        .replace("{count}", "13")
+        .replace("{max}", "25");
+    assert!(accessible_label_is(&count, &spoken));
+    capture("prefilled");
+    deliver(catalog("Saturday, 10h", "Sunday, 9h"));
+    wait_until("the neighbor moves after the edited list", || {
+        label("Sunday, 9h").is_some()
+    });
+    key("Escape");
+    wait_until("Escape closes the name dialog", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    wait_for_frames(&window, 2);
+    assert!(
+        pencil().has_focus(),
+        "Escape returns focus to the same list after rows reorder"
+    );
+    assert!(rename(&mut commands).is_empty());
+    assert!(!submit.is_mapped());
+
+    open();
+    key("Return");
+    wait_until("unchanged name closes without a write", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    assert!(rename(&mut commands).is_empty());
+
+    let (entry, submit) = open();
+    type_name("Sunday, 9h");
+    assert_eq!(entry.text(), "Sunday, 9h");
+    let duplicate =
+        translated("A list named “{list}” already exists.").replace("{list}", "Sunday, 9h");
+    assert!(!submit.is_sensitive());
+    assert!(editable_described_by(
+        &entry,
+        &label("10/25").unwrap(),
+        Some(&label(&duplicate).unwrap())
+    ));
+    capture("duplicate");
+    key("Return");
+    wait_for_frames(&window, 2);
+    assert!(rename(&mut commands).is_empty());
+
+    key("Home");
+    key("Shift+End");
+    let long = "Weekend soccer team plansx";
+    type_name(long);
+    assert_eq!(entry.text(), long, "invalid input is never truncated");
+    assert!(!submit.is_sensitive());
+    assert!(label("26/25").is_some());
+    key("BackSpace");
+    wait_until("25 characters enables Rename", || submit.is_sensitive());
+    deliver(Event::Link(LinkStatus::Disconnected {
+        reason: "synthetic".into(),
+    }));
+    wait_until("offline disables Rename", || !submit.is_sensitive());
+    key("Return");
+    wait_for_frames(&window, 2);
+    assert!(rename(&mut commands).is_empty());
+    assert_eq!(entry.text(), "Weekend soccer team plans");
+    deliver(Event::Link(LinkStatus::Connected));
+    deliver(Event::CustomLists(None));
+    wait_until("catalogue missing", || app.model().custom_lists.is_none());
+    assert!(!submit.is_sensitive());
+    assert_eq!(entry.text(), "Weekend soccer team plans");
+    deliver(catalog("Saturday, 10h", "Sunday, 9h"));
+    wait_until("the draft is usable on reconnect", || submit.is_sensitive());
+    assert!(
+        entry
+            .delegate()
+            .and_downcast::<gtk::Text>()
+            .unwrap()
+            .has_focus(),
+        "reconnecting moved focus: {}",
+        describe_focus(&window)
+    );
+    key("Return");
+    wait_until("the application submits the rename", || {
+        !submit.is_sensitive()
+    });
+    assert_eq!(
+        rename(&mut commands),
+        [(
+            "009:opaque".into(),
+            "Saturday, 10h".into(),
+            Some("Saturday, 10h".into()),
+            "Weekend soccer team plans".into(),
+        )]
+    );
+    let result = |name: &str, outcome| Event::CustomListRename {
+        list: "009:opaque".into(),
+        list_name: "Saturday, 10h".into(),
+        name: name.into(),
+        outcome,
+    };
+    let pending_catalog = |name: &str| {
+        let Event::CustomLists(Some(mut lists)) = catalog("Saturday, 10h", "Sunday, 9h") else {
+            unreachable!()
+        };
+        lists[0].pending_rename = Some(name.into());
+        Event::CustomLists(Some(lists))
+    };
+    deliver(result(
+        "Weekend soccer team plans",
+        ListChangeOutcome::Unavailable,
+    ));
+    wait_until(
+        "a preflight failure lets the user edit the existing draft",
+        || submit.is_sensitive(),
+    );
+    assert_eq!(entry.text(), "Weekend soccer team plans");
+    key("Return");
+    wait_until("the application submits the corrected request", || {
+        !submit.is_sensitive()
+    });
+    assert_eq!(rename(&mut commands).len(), 1);
+    deliver(pending_catalog("Weekend soccer team plans"));
+    wait_until("accepted command returns to the manager", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    let pending = translated("Renaming…");
+    let row = find(manager.upcast_ref(), &|w| {
+        w.downcast_ref::<libadwaita::ActionRow>()
+            .is_some_and(|row| {
+                row.title() == "Saturday, 10h"
+                    && row
+                        .subtitle()
+                        .is_some_and(|subtitle| subtitle.contains(&pending))
+            })
+    })
+    .expect("pending change keeps showing the confirmed name");
+    assert!(gtk::test_accessible_has_state(
+        &row,
+        gtk::AccessibleState::Busy
+    ));
+    assert!(!pencil().is_sensitive());
+    assert!(
+        find(&row, &|w| w.downcast_ref::<gtk::Button>().is_some_and(
+            |button| {
+                button.icon_name().as_deref() == Some("user-trash-symbolic")
+                    && !button.is_sensitive()
+            }
+        ))
+        .is_some()
+    );
+    capture("pending");
+    let close = find(manager.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
+    })
+    .expect("manager Close");
+    let pending_focus = close.has_focus();
+    deliver(catalog("Saturday, 10h", "Sunday, 9h"));
+    deliver(result(
+        "Weekend soccer team plans",
+        ListChangeOutcome::Rejected,
+    ));
+    let failed =
+        translated("Couldn’t rename “{list}”. Try again.").replace("{list}", "Saturday, 10h");
+    wait_until("a failed write is visible in the Lists dialog", || {
+        label(&failed).is_some()
+    });
+    capture("failed");
+    assert_eq!(
+        (pending_focus, pencil().has_focus()),
+        (true, true),
+        "pending must focus Close and rejection must restore the original pencil: {}",
+        describe_focus(&window)
+    );
+
+    app.emit(Input::FilterCustomList(account, Some("009:opaque".into())));
+    wait_until("reselect the list after the catalogue returns", || {
+        app.model().chats.len() == 1
+    });
+    let (_, submit) = open_focused("Saturday, 10h");
+    type_name("Monday");
+    key("Return");
+    wait_until("the application submits the second rename", || {
+        !submit.is_sensitive()
+    });
+    assert_eq!(rename(&mut commands).len(), 1);
+    deliver(pending_catalog("Monday"));
+    deliver(catalog("Monday", "Sunday, 9h"));
+    deliver(result("Monday", ListChangeOutcome::Confirmed));
+    let showing = translated("Showing list: {list}").replace("{list}", "Monday");
+    wait_until(
+        "the manager and active filter use the committed name",
+        || label("Monday").is_some() && label(&showing).is_some(),
+    );
+    assert_eq!(
+        app.model().selected_custom_list.as_deref(),
+        Some("009:opaque")
+    );
+    assert_eq!(app.model().chats.len(), 1);
+
+    let original = "Weekend soccer team plans";
+    assert_eq!(original.chars().count(), 25);
+    deliver(catalog(original, "Sunday, 9h"));
+    let contextual = translated("Rename “{list}”").replace("{list}", original);
+    let original_pencil = || {
+        find(manager.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(&contextual)
+        })
+    };
+    wait_until("the 25-character original name is shown", || {
+        original_pencil().is_some()
+    });
+    tab_to(&original_pencil().unwrap());
+    let (_, submit) = open_focused(original);
+    type_name("Draft");
+    key("Return");
+    wait_until("the long-name list submits", || !submit.is_sensitive());
+    assert_eq!(
+        rename(&mut commands),
+        [(
+            "009:opaque".into(),
+            original.into(),
+            Some(original.into()),
+            "Draft".into()
+        )]
+    );
+    let Event::CustomLists(Some(mut lists)) = catalog(original, "Sunday, 9h") else {
+        unreachable!()
+    };
+    lists[0].pending_rename = Some("Draft".into());
+    deliver(Event::CustomLists(Some(lists)));
+    wait_until("the long-name rename is pending", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    assert!(close.has_focus());
+    let other_tooltip = translated("Rename “{list}”").replace("{list}", "Sunday, 9h");
+    let other_pencil = || {
+        find(manager.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(&other_tooltip)
+        })
+        .unwrap()
+    };
+    tab_to(&other_pencil());
+    deliver(catalog(original, "Sunday, 9h"));
+    deliver(Event::CustomListRename {
+        list: "009:opaque".into(),
+        list_name: original.into(),
+        name: "Draft".into(),
+        outcome: ListChangeOutcome::Rejected,
+    });
+    let long_failure =
+        translated("Couldn’t rename “{list}”. Try again.").replace("{list}", original);
+    wait_until("the long-name toast has an allocation", || {
+        label(&long_failure).is_some_and(|l| l.width() > 0 && l.height() > 0)
+    });
+    assert!(
+        other_pencil().has_focus(),
+        "settlement must not steal focus after native Tab"
+    );
+    let toast = label(&long_failure).unwrap();
+    assert_eq!(toast.text(), long_failure);
+    let layout = toast.layout();
+    assert!(!layout.is_ellipsized());
+    let (ink, _) = layout.pixel_extents();
+    let (x, y) = toast.layout_offsets();
+    assert!(x + ink.x() >= 0 && x + ink.x() + ink.width() <= toast.width());
+    assert!(y + ink.y() >= 0 && y + ink.y() + ink.height() <= toast.height());
+    capture("long-original-failed");
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
 fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     use crate::{
         backend::Command,

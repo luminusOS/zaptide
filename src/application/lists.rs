@@ -184,6 +184,8 @@ mod tests {
                     .collect::<HashSet<_>>(),
             ),
             pending_delete: false,
+            pending_rename: None,
+            pending_creation_add: false,
         }
     }
 

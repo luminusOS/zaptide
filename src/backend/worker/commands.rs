@@ -692,6 +692,22 @@ impl Worker {
                 )
                 .await;
             }
+            Command::RenameList {
+                list,
+                list_name,
+                expected_name,
+                name,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Rename {
+                        expected_name,
+                        name: crate::model::list_name::normalized(&name).to_owned(),
+                    },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
             Command::RefreshCustomLists { reply } => {
                 let synced = self.status.is_connected()
                     && tokio::time::timeout(Duration::from_secs(4), self.refresh_custom_lists())

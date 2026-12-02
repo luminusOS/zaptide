@@ -187,7 +187,7 @@ device store's phone number (PN) and LID. A field is comparable only if both
 sides know it. The worker reads the projection only if at least one
 comparable field matches and no comparable field differs.
 
-A list write adds or removes a chat, deletes the list, or creates one. It requires
+A list write adds or removes a chat, deletes, creates or renames a list. It requires
 a connected worker, a fresh `Synced` read bracketed by account checks, and an
 editable custom destination in that read. For membership changes, the worker
 resolves chat aliases and checks the account's archive before sending. Missing
@@ -203,7 +203,10 @@ kind. Learning an alias republishes the catalogue when it changes a member or
 pending chat's canonical ID. While a request is pending, the same canonical
 pair accepts no second membership request. A pending deletion excludes all
 writes to its list, and a deletion cannot start while a membership change
-for that list is pending. The SDK reply alone never confirms a request.
+for that list is pending. Rename and deletion exclude each other on the
+same list. A second rename of that list cannot start while one is pending.
+Membership changes use separate mutation keys and can proceed during a
+rename. The SDK reply alone never confirms a request.
 A `Synced` read through that request's original SDK guard must show the chat
 present for an addition, the chat absent for a removal, or the list absent
 for a deletion. An account-verified read without that guard can still update
@@ -267,7 +270,7 @@ order index is one past the highest in the view, or unset when no list has
 one. The name is trimmed. The dialog and the worker share one rule
 (`model::list_name`): it must not be empty, must have at most 25
 characters (a provisional limit that no SDK source defines) and must not
-match another list's name, or a pending creation, after trimming and
+match another list's name, or a pending creation or rename, after trimming and
 lowercasing. A worker that finds an empty or long name rejects the request;
 a repeated name ends as `NameTaken`. Both end without a write.
 
@@ -287,6 +290,33 @@ the definition. If the guard is withdrawn or the definition changes, the
 worker does not start or retry the addition. Once the list is confirmed,
 it reports any unconfirmed addition as a partial result. It does not
 delete the list or reverse a write.
+
+A rename compares the original raw name (including the absence of a name)
+with the current definition in a fresh `Synced` view from the captured
+guard. It applies the shared name rules without comparing the list to
+itself, so a case-only rename is allowed. An unchanged name sends nothing.
+The worker clones the full `ChatLabel` and replaces only `name`. This
+preserves opaque IDs, colour, order, type and the presence of optional
+metadata. The SDK sets the action timestamp. Memberships are not rewritten.
+
+Only a `Synced` read through the original guard can settle the rename. The
+requested name on the same editable ID confirms; a missing or now
+uneditable list ends the request as unavailable. Any other name leaves the
+request pending until the expected projection appears or the connection
+changes. The filter keeps its ID and membership, and takes its label from
+the committed catalogue rather than the pending request.
+
+The comparison before dispatch is local. The SDK sends a full upsert, not
+a server-side compare-and-swap, and does not repeat that comparison during
+conflict recovery. A simultaneous definition change can be overwritten or
+can replace the rename, including metadata the other device changed after
+the read. ZapTide does not resend based on a stale connection, a
+`SyncPending` reply or a timeout.
+
+The queued and in-flight create-and-add continuation blocks rename of its
+list until it settles. It checks the original definition even when the
+membership already appears. A normal membership operation does not block
+rename.
 
 The SDK has no post-commit notification for the projection. The worker
 rereads it on `LabelEditUpdate`, `LabelAssociationUpdate`,
