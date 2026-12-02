@@ -1,7 +1,7 @@
 use super::{Input, NativeApplication, sidebar::list_display_name};
 use crate::{
     account::AccountId,
-    backend::Command,
+    backend::{Command, ListRefreshOutcome},
     i18n::{gettext, ngettext, pgettext},
     model::{CustomChatList, ListChangeOutcome},
 };
@@ -20,7 +20,7 @@ pub enum ListManagerAction {
         confirmed_name: Option<String>,
     },
     NewList,
-    RefreshFinished(bool),
+    RefreshFinished(ListRefreshOutcome),
 }
 
 #[derive(PartialEq, Eq)]
@@ -87,6 +87,22 @@ fn send_action(
     action: ListManagerAction,
 ) {
     sender.input(Input::ListManagerAction(dialog.clone().into(), action));
+}
+
+#[cfg(test)]
+thread_local! {
+    static LIST_ANNOUNCEMENTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+pub(super) fn take_list_announcements() -> Vec<String> {
+    LIST_ANNOUNCEMENTS.with_borrow_mut(std::mem::take)
+}
+
+pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
+    #[cfg(test)]
+    LIST_ANNOUNCEMENTS.with_borrow_mut(|messages| messages.push(message.to_owned()));
+    widget.announce(message, gtk::AccessibleAnnouncementPriority::Low);
 }
 
 impl ListManager {
@@ -214,6 +230,7 @@ impl ListManager {
             .as_ref()
             .is_some_and(|previous| previous.updating);
         if updating && !was_updating {
+            self.error.set_revealed(false);
             self.refresh_status.set_visible(false);
             self.refreshing = false;
         }
@@ -252,17 +269,17 @@ impl ListManager {
                 let announced = std::cell::Cell::new(false);
                 status.connect_map(move |status| {
                     if !announced.replace(true) {
-                        status
-                            .upcast_ref::<gtk::Widget>()
-                            .announce(&status.title(), gtk::AccessibleAnnouncementPriority::Low);
+                        announce_list_status(status.upcast_ref(), &status.title());
                     }
                 });
             }
             self.body.append(&status);
-            if is_foreground && self.rendered.is_some() && updating != was_updating {
-                status
-                    .upcast_ref::<gtk::Widget>()
-                    .announce(&status.title(), gtk::AccessibleAnnouncementPriority::Low);
+            if is_foreground
+                && self.rendered.is_some()
+                && updating != was_updating
+                && rows.is_none()
+            {
+                announce_list_status(status.upcast_ref(), &status.title());
             }
         }
         let deferred_rename = focus
@@ -297,6 +314,9 @@ impl ListManager {
         // Transfer focus before unparenting the widget that currently owns it.
         if let Some(previous) = previous {
             self.body.remove(&previous);
+        }
+        if is_foreground && was_updating && rows.as_ref().is_some_and(|rows| !rows.is_empty()) {
+            announce_list_status(self.body.upcast_ref(), &gettext("Lists updated"));
         }
         self.rendered = Some(next);
     }
@@ -374,7 +394,7 @@ impl ListManager {
             status.set_child(Some(&spinner));
             status.set_title(&gettext("Updating lists…"));
             status.set_description(Some(&gettext(
-                "ZapTide is getting your lists from WhatsApp. This can take a moment.",
+                "ZapTide checks this device first and requests lists from WhatsApp if needed.",
             )));
             status
                 .upcast_ref::<gtk::Widget>()
@@ -558,12 +578,15 @@ impl ListManager {
         button
     }
 
-    fn set_refresh_status(&mut self, result: Option<bool>) {
+    fn set_refresh_status(&mut self, result: Option<ListRefreshOutcome>) {
         self.refreshing = result.is_none();
         let message = match result {
             None => gettext("Checking lists on this device…"),
-            Some(true) => gettext("Checked lists on this device"),
-            Some(false) => gettext("Could not check lists on this device"),
+            Some(ListRefreshOutcome::Synced) => gettext("Checked lists on this device"),
+            Some(ListRefreshOutcome::Unavailable) => {
+                gettext("The lists are still unavailable on this device")
+            }
+            Some(ListRefreshOutcome::Failed) => gettext("Could not check lists on this device"),
         };
         self.refresh_status.set_label(&message);
         self.refresh_status.set_visible(true);
@@ -664,14 +687,18 @@ impl NativeApplication {
                     let sender = sender.clone();
                     let dialog = dialog.downgrade();
                     relm4::spawn_local(async move {
-                        let synced = tokio::select! {
-                            result = result.recv() => result.unwrap_or(false),
-                            () = gtk::glib::timeout_future_seconds(5) => false,
+                        let outcome = tokio::select! {
+                            result = result.recv() => result.unwrap_or(ListRefreshOutcome::Failed),
+                            () = gtk::glib::timeout_future_seconds(5) => ListRefreshOutcome::Failed,
                         };
-                        send_action(&sender, &dialog, ListManagerAction::RefreshFinished(synced));
+                        send_action(
+                            &sender,
+                            &dialog,
+                            ListManagerAction::RefreshFinished(outcome),
+                        );
                     });
                 } else {
-                    manager.set_refresh_status(Some(false));
+                    manager.set_refresh_status(Some(ListRefreshOutcome::Failed));
                 }
             }
             ListManagerAction::ConfirmDelete(id) => {

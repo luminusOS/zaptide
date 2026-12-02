@@ -179,7 +179,9 @@ Only a `Synced` view replaces the catalogue: `Uninitialized` and `Partial`
 leave the previous catalogue untouched. `Event::CustomLists(None)` means no
 baseline is known. With `CustomListsUpdating(true)`, the filter popover and
 Lists dialog show progress instead of suggesting the catalogue is empty.
-"No custom lists" appears only for a confirmed empty catalogue.
+"No custom lists" appears only for a confirmed empty catalogue. A verified
+catalogue ends progress even if the final `false` is lost. An open surface
+announces the arrival of a populated catalogue once without moving focus.
 
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
@@ -351,20 +353,30 @@ does not permit another start on that connection. A server refusal or an
 unreadable record blocks further recovery. A verified baseline resets the
 budget unless the server has refused the collection.
 
+Recheck the worker connection epoch and a guarded SDK read before calling
+rebuild. The SDK has no guarded rebuild entry point: its public rebuild can
+wait for a replacement connection before capturing its own generation.
+Rechecking narrows this race but cannot bind the actual request to the
+connection that passed the stability check.
+
 Never cancel the SDK future, including when the UI stops showing progress
 after 120 seconds. On shutdown, stop the client and let the rebuild finish
 before retiring its runtime or erasing the session store. Completion checks
 the session generation, request and client identity before reading or changing
 account state. During recovery and for 15 seconds after completion, discard
 full-sync call-log and link-preview events and coalesce label events into a
-local reread. This avoids restoring deleted chats or overwriting a local
-preference. The SDK does not identify which snapshot an event came from and
-cannot guarantee delivery within that window.
+single local reread per maintenance tick. Both mutation types belong to
+`regular` at the pinned SDK revision. While a recorded recovery has not been
+verified, suppress those `regular` replays even on a later connection. This
+avoids restoring deleted chats or overwriting a local preference when the SDK
+resumes an interrupted rebuild. The SDK does not identify the specific
+snapshot and cannot guarantee that its events arrive in the quiet window.
 
 **Try again** always rereads the local projection without requesting a
 snapshot. The dialog reports the start and result of that bounded read even
-if the catalogue does not change. Closing the dialog or switching accounts
-discards its feedback.
+if the catalogue does not change. A successful read of an unavailable
+projection is distinct from a failed check. Closing the dialog or switching
+accounts discards its feedback.
 
 The sidebar lists custom lists by name, then by id, with unnamed lists first.
 That is not the phone's order, which the SDK exposes as `order_index`. ZapTide

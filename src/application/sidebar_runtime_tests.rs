@@ -1232,7 +1232,9 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         })
     };
     let checking = translated("Checking lists on this device…");
-    let still_unavailable = translated("Could not check lists on this device");
+    let could_not_check = translated("Could not check lists on this device");
+    let still_unavailable = translated("The lists are still unavailable on this device");
+    let mut recovery_failures = Vec::new();
     tab_to(&retry);
     key("space");
     wait_until("retry has pending feedback", || sees(&checking));
@@ -1244,21 +1246,25 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         take_retry().is_none(),
         "repeated activation cannot queue a read"
     );
-    reply.try_send(false).unwrap();
-    wait_until("unchanged projection still finishes retry", || {
-        sees(unavailable) && sees(&still_unavailable) && !sees(&checking)
-    });
+    reply
+        .try_send(crate::backend::ListRefreshOutcome::Unavailable)
+        .unwrap();
+    wait_until("local reread finishes", || !sees(&checking));
+    assert!(sees(unavailable));
+    if !sees(&still_unavailable) || sees(&could_not_check) {
+        recovery_failures.push("a readable unavailable projection was reported as an I/O error");
+    }
     capture("retry-final");
     assert!(retry.has_focus());
     key("space");
     wait_until("retry is pending again", || sees(&checking));
     let hung_reply = take_retry().expect("retry without a response");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(7);
-    while !sees(&still_unavailable) && std::time::Instant::now() < deadline {
+    while !sees(&could_not_check) && std::time::Instant::now() < deadline {
         wait_for_frames(&window, 1);
     }
     assert!(
-        sees(&still_unavailable),
+        sees(&could_not_check),
         "retry without a reply must time out"
     );
     assert!(hung_reply.is_closed());
@@ -1266,7 +1272,9 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("retry can restart after timing out", || sees(&checking));
     let reply = take_retry().expect("retry after timeout");
     deliver(catalog(false));
-    reply.try_send(true).unwrap();
+    reply
+        .try_send(crate::backend::ListRefreshOutcome::Synced)
+        .unwrap();
     wait_until("successful local read reports its result", || {
         sees("Saturday, 8h") && sees(&translated("Checked lists on this device"))
     });
@@ -1277,19 +1285,19 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     let (updating, description) = match lang.as_str() {
         "en" => (
             "Updating lists…",
-            "ZapTide is getting your lists from WhatsApp. This can take a moment.",
+            "ZapTide checks this device first and requests lists from WhatsApp if needed.",
         ),
         "pt_BR" => (
             "Atualizando as listas…",
-            "O ZapTide está obtendo suas listas do WhatsApp. Isso pode levar um momento.",
+            "O ZapTide verifica este dispositivo primeiro e solicita as listas ao WhatsApp se necessário.",
         ),
         "es" => (
             "Actualizando las listas…",
-            "ZapTide está obteniendo tus listas de WhatsApp. Esto puede tardar un momento.",
+            "ZapTide comprueba primero este dispositivo y solicita las listas a WhatsApp si es necesario.",
         ),
         "tr_TR" => (
             "Listeler güncelleniyor…",
-            "ZapTide listelerinizi WhatsApp’tan alıyor. Bu işlem biraz sürebilir.",
+            "ZapTide önce bu cihazı kontrol eder ve gerekirse listeleri WhatsApp’tan ister.",
         ),
         _ => unreachable!(),
     };
@@ -1316,7 +1324,12 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     deliver(Event::CustomListsUpdating(true));
     wait_for_frames(&window, 4);
     let page = progress().expect("the Lists dialog must reflect automatic recovery");
-    assert!(sees(description));
+    if !sees(description) {
+        recovery_failures.push("the description did not distinguish waiting from requesting");
+    }
+    if sees(&confirmed) {
+        recovery_failures.push("a stale deletion banner remained during recovery");
+    }
     assert!(retry_button().is_none());
     assert!(gtk::test_accessible_has_state(
         &page,
@@ -1326,7 +1339,9 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         close().has_focus(),
         "removing Retry must move focus to Close"
     );
-    capture("updating");
+    use super::list_manager::take_list_announcements;
+    let completed = translated("Lists updated");
+    take_list_announcements();
     deliver(Event::CustomListsUpdating(true));
     wait_for_frames(&window, 3);
     assert_eq!(
@@ -1334,18 +1349,33 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         Some(&page),
         "identical progress must not rerender"
     );
+    assert!(
+        take_list_announcements().is_empty(),
+        "duplicate progress was announced"
+    );
     deliver(Event::CustomListsUpdating(false));
     wait_until("timeout shows unavailable again", || sees(unavailable));
     assert!(close().has_focus(), "timeout must not move focus");
     deliver(Event::CustomListsUpdating(true));
     wait_until("next progress", || sees(updating));
+    take_list_announcements();
     deliver(catalog(false));
-    deliver(Event::CustomListsUpdating(false));
     wait_until("verified catalogue replaces progress", || {
         sees("Saturday, 8h")
     });
+    deliver(catalog(false));
+    wait_for_frames(&window, 3);
+    if take_list_announcements() != [completed.clone()] {
+        recovery_failures.push("the open Lists dialog did not announce completion exactly once");
+    }
     assert!(close().has_focus(), "verified rows must not move focus");
     deliver(Event::CustomLists(None));
+    wait_for_frames(&window, 3);
+    if sees(updating) {
+        recovery_failures
+            .push("losing the final false left progress running after a verified catalogue");
+    }
+    deliver(Event::CustomListsUpdating(false));
     deliver(Event::CustomListsUpdating(true));
     wait_until("progress before an empty snapshot", || sees(updating));
     deliver(Event::CustomLists(Some(vec![])));
@@ -1371,11 +1401,36 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     });
     assert!(!sees(empty));
     capture("filters-updating");
+    let manage_button = find(popover.upcast_ref(), &|widget| {
+        widget.is::<gtk::Button>()
+            && widget
+                .first_child()
+                .and_then(|child| child.first_child())
+                .and_downcast::<gtk::Label>()
+                .is_some_and(|label| label.text() == manage)
+    })
+    .expect("Manage lists control in the open filters popover");
+    tab_to(&manage_button);
+    wait_for_frames(&window, 3);
+    let popover_focus = gtk::prelude::RootExt::focus(&window);
+    assert!(focus_is(&manage_button));
+    take_list_announcements();
+    deliver(catalog(false));
+    wait_until("verified rows in the open popover", || !sees(updating));
     deliver(Event::CustomListsUpdating(false));
-    wait_until("filters stop showing progress", || !sees(updating));
+    deliver(catalog(false));
+    wait_for_frames(&window, 3);
+    if take_list_announcements() != [completed] {
+        recovery_failures.push("the open popover did not announce completion exactly once");
+    }
+    if gtk::prelude::RootExt::focus(&window) != popover_focus {
+        eprintln!("focus after filters completed: {}", describe_focus(&window));
+        recovery_failures.push("popover recovery moved keyboard focus");
+    }
     assert!(!sees(empty));
     key("Escape");
     wait_until("filters close", || !popover.is_mapped());
+    deliver(Event::CustomLists(None));
     wait_until("sidebar receives the unavailable catalogue", || {
         app.model().custom_lists.is_none()
     });
@@ -1393,6 +1448,15 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         gtk::AccessibleState::Busy
     ));
     assert!(retry_button().is_none());
+    assert!(!sees(&confirmed));
+    capture("updating");
+    key("Escape");
+    wait_until("Escape closes Lists without canceling the update", || {
+        window.visible_dialog().is_none()
+    });
+    assert!(app.model().lists_updating);
+    open(false);
+    wait_until("reopen while still updating", || progress().is_some());
     deliver(Event::CustomListsUpdating(false));
     wait_until("the newly opened dialog leaves progress", || {
         retry_button().is_some()
@@ -1409,6 +1473,10 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         sees(&checking)
     });
     let old_reply = take_retry().expect("old account local read");
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("the old account is updating at switch", || {
+        progress().is_some()
+    });
     let second = {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
@@ -1426,13 +1494,20 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     });
     open(false);
     assert!(sees(unavailable));
+    assert!(!app.model().lists_updating);
     assert!(
-        old_reply.try_send(true).is_ok(),
+        old_reply
+            .try_send(crate::backend::ListRefreshOutcome::Synced)
+            .is_ok(),
         "simulate a late old-account reply"
     );
     wait_for_frames(&window, 3);
     assert!(!sees(&translated("Checked lists on this device")));
     window.destroy();
+    assert!(
+        recovery_failures.is_empty(),
+        "round 2 UX regressions: {recovery_failures:?}"
+    );
 }
 
 #[test]

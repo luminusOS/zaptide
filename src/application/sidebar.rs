@@ -69,6 +69,7 @@ pub(super) struct Sidebar {
     list_filter: adw::ComboRow,
     list_selection_handler: gtk::glib::SignalHandlerId,
     list_choices: ListChoices,
+    filters_popover: Option<gtk::Popover>,
 }
 
 type ListChoices =
@@ -527,6 +528,7 @@ impl SimpleComponent for Sidebar {
             list_filter: list_filter.clone(),
             list_choices,
             list_selection_handler,
+            filters_popover: None,
         };
         model.sync_list_filter(&model.state, true);
         let list_filter = &list_filter;
@@ -601,6 +603,7 @@ impl SimpleComponent for Sidebar {
         let chat_coordinates = super::sidebar_coordinates::SidebarCoordinates::new(chat_view);
         let calls_view = &init.calls_view;
         let widgets = view_output!();
+        model.filters_popover = widgets.filters_button.popover();
         let filters = widgets.filters_button.downgrade();
         let choices = model.list_choices.clone();
         widgets.manage_lists.connect_clicked(move |_| {
@@ -628,6 +631,21 @@ impl SimpleComponent for Sidebar {
                     || state.custom_lists != self.state.custom_lists;
                 if choices_changed || state.selected_list != self.state.selected_list {
                     self.sync_list_filter(&state, choices_changed);
+                }
+                if self.state.list_account == state.list_account
+                    && self.state.lists_updating
+                    && self.state.custom_lists.is_none()
+                    && state
+                        .custom_lists
+                        .as_ref()
+                        .is_some_and(|lists| !lists.is_empty())
+                    && let Some(popover) = &self.filters_popover
+                    && popover.is_mapped()
+                {
+                    super::list_manager::announce_list_status(
+                        popover.upcast_ref(),
+                        &gettext("Lists updated"),
+                    );
                 }
                 self.state = state;
             }

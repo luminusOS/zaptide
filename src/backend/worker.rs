@@ -90,8 +90,8 @@ use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_
 use protocol::{base_message, classify};
 
 use super::{
-    Command, Completion, Done, DownloadFailure, Event, LinkStatus, PageKey, Wake,
-    read_sync::ReadSync,
+    Command, Completion, Done, DownloadFailure, Event, LinkStatus, ListRefreshOutcome, PageKey,
+    Wake, read_sync::ReadSync,
 };
 use crate::archive::Archive;
 use crate::link_preview;

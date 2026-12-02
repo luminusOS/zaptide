@@ -222,6 +222,13 @@ pub enum ListRecoveryVerdict {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListRefreshOutcome {
+    Synced,
+    Unavailable,
+    Failed,
+}
+
 #[derive(Clone, Debug)]
 pub enum Done {
     /// Internal uploaded attachment ready for archiving and sending.
@@ -731,7 +738,7 @@ pub enum Command {
     },
     /// Rereads this account's committed list projection without network I/O.
     RefreshCustomLists {
-        reply: mpsc::Sender<bool>,
+        reply: mpsc::Sender<ListRefreshOutcome>,
     },
     /// Detaches pending UI feedback when this account leaves the screen.
     ForgetPendingListChanges,

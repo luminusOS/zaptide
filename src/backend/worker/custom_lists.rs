@@ -295,28 +295,42 @@ impl Worker {
     /// Reads the SDK's persisted projection; returns whether it was a
     /// verified, complete baseline.
     pub(super) async fn refresh_custom_lists(&mut self) -> bool {
+        self.read_custom_lists().await == ListRefreshOutcome::Synced
+    }
+
+    pub(super) async fn read_custom_lists(&mut self) -> ListRefreshOutcome {
         let Some(client) = self.custom_lists.client.clone() else {
-            return false;
+            return ListRefreshOutcome::Failed;
         };
         if !self.custom_list_account_proven(&client) {
             self.reset_label_observation();
-            return false;
+            return ListRefreshOutcome::Failed;
         }
         #[cfg(test)]
         {
             self.custom_lists.refreshes += 1;
         }
-        let synced = match client.labels().view().await {
-            Ok(view) => self.update_custom_lists(&client, view).await,
+        let outcome = match client.labels().view().await {
+            Ok(view) if self.custom_list_account_proven(&client) => {
+                if self.update_custom_lists(&client, view).await {
+                    ListRefreshOutcome::Synced
+                } else {
+                    ListRefreshOutcome::Unavailable
+                }
+            }
+            Ok(_) => {
+                self.reset_label_observation();
+                ListRefreshOutcome::Failed
+            }
             Err(_) => {
                 self.reset_label_observation();
                 log::warn!("could not read the persisted custom lists");
-                false
+                ListRefreshOutcome::Failed
             }
         };
         self.start_follow_ups().await;
         self.refresh_lists_updating();
-        synced
+        outcome
     }
 
     /// Starts the additions that wait for a list that is now confirmed. Only
@@ -2239,7 +2253,7 @@ mod tests {
             .worker
             .handle_command(Command::RefreshCustomLists { reply })
             .await;
-        assert_eq!(result.try_recv(), Ok(true));
+        assert_eq!(result.try_recv(), Ok(ListRefreshOutcome::Synced));
         assert!(fixture.events.try_iter().next().is_none());
         fixture.worker.identity.me_pn = Some("15550009999@s.whatsapp.net".into());
         let (reply, mut result) = mpsc::channel(1);
@@ -2247,9 +2261,28 @@ mod tests {
             .worker
             .handle_command(Command::RefreshCustomLists { reply })
             .await;
-        assert_eq!(result.try_recv(), Ok(false));
+        assert_eq!(result.try_recv(), Ok(ListRefreshOutcome::Failed));
         assert!(fixture.events.try_iter().next().is_none());
         assert!(fake.deletions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn round2_manual_refresh_distinguishes_unknown_projection_from_failed_verification() {
+        let mut fixture = Fixture::new(ARCHIVE_ACCOUNT, None).await;
+        fixture.worker.set_status(LinkStatus::Connected);
+        let (reply, mut readable) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        fixture.worker.identity.me_pn = Some(OTHER_ACCOUNT.into());
+        let (reply, mut failed) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(readable.try_recv(), Ok(ListRefreshOutcome::Unavailable));
+        assert_eq!(failed.try_recv(), Ok(ListRefreshOutcome::Failed));
     }
 
     #[tokio::test]

@@ -108,6 +108,9 @@ pub(super) fn handle_backend_ready(
             }
             Event::CustomLists(lists) => {
                 let had_selected_list = app.selected_custom_list.is_some();
+                if lists.is_some() {
+                    app.lists_updating = false;
+                }
                 app.custom_lists = lists;
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
@@ -121,7 +124,7 @@ pub(super) fn handle_backend_ready(
                 app.chats_dirty = true;
             }
             Event::CustomListsUpdating(updating) => {
-                app.lists_updating = updating;
+                app.lists_updating = updating && app.custom_lists.is_none();
                 app.sync_list_manager(&sender);
                 app.sync_sidebar();
             }

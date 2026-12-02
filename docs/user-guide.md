@@ -275,6 +275,8 @@ account never received a complete copy, it can request one from WhatsApp
 automatically. The filter popover and the Lists dialog show **Updating lists…**
 while recovery is under way. If the dialog shows **Lists unavailable**,
 **Try again** checks only the local copy. It never requests another download.
+The dialog distinguishes lists that are still unavailable from a check that
+could not be completed.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.

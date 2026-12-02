@@ -709,11 +709,14 @@ impl Worker {
                 .await;
             }
             Command::RefreshCustomLists { reply } => {
-                let synced = self.status.is_connected()
-                    && tokio::time::timeout(Duration::from_secs(4), self.refresh_custom_lists())
+                let outcome = if self.status.is_connected() {
+                    tokio::time::timeout(Duration::from_secs(4), self.read_custom_lists())
                         .await
-                        .unwrap_or(false);
-                let _ = reply.try_send(synced);
+                        .unwrap_or(ListRefreshOutcome::Failed)
+                } else {
+                    ListRefreshOutcome::Failed
+                };
+                let _ = reply.try_send(outcome);
             }
             Command::ForgetPendingListChanges => self.invalidate_list_changes(),
             Command::Completed(Completion {
