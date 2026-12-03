@@ -3830,8 +3830,18 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
     ));
     wait_until("list manager", || app.model().list_manager.is_some());
     wait_for_frames(&window, 2);
+    wait_until("list manager dot allocation", || {
+        find(window.upcast_ref(), &|widget| {
+            widget.is::<gtk::Image>()
+                && widget.has_css_class("zaptide-list-dot")
+                && widget.is_mapped()
+                && widget.width() > 0
+                && widget.height() > 0
+        })
+        .is_some()
+    });
     let dot = find(window.upcast_ref(), &|widget| {
-        widget.has_css_class("zaptide-list-dot")
+        widget.is::<gtk::Image>() && widget.has_css_class("zaptide-list-dot") && widget.is_mapped()
     })
     .expect("list manager dot");
     assert!(dot.has_css_class("zaptide-list-color-0"));
@@ -3856,7 +3866,11 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
     for (actual, expected) in center.into_iter().zip([10_u8, 124, 255]) {
         assert!((i16::from(actual) - i16::from(expected)).abs() <= 2);
     }
-    native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Escape");
+    if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+        native_wayland_key(0xff1b);
+    } else {
+        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Escape");
+    }
     wait_until("list manager closes", || app.model().list_manager.is_none());
     send_event(&events, &notifier, catalogue(Some(0)));
     wait_until("neutral list update", || {
