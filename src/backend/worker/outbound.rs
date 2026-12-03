@@ -1550,6 +1550,9 @@ impl Worker {
     }
 
     pub(super) fn set_link_previews(&self, enabled: bool) {
+        if self.archive.set_meta(LOCAL_LINK_PREVIEWS, "1").is_err() {
+            log::warn!("could not record the local link-preview override");
+        }
         let Some(client) = self.client.clone() else {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;

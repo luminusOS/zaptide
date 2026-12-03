@@ -120,14 +120,16 @@ impl RelmListItem for ChatRow {
         while let Some(child) = widgets.list_labels.first_child() {
             widgets.list_labels.remove(&child);
         }
-        for name in &self.list_labels {
+        for tag in &self.list_labels {
             let label = gtk::Label::builder()
-                .label(name)
-                .tooltip_text(name)
+                .label(&tag.name)
+                .tooltip_text(&tag.name)
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .max_width_chars(28)
                 .css_classes(["zaptide-list-chip"])
                 .build();
+            label.add_css_class(crate::model::list_color::list_color_class(tag.slot));
+            label.update_property(&[gtk::accessible::Property::Label(&tag.name)]);
             widgets.list_labels.append(&label);
         }
         widgets

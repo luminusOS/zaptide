@@ -67,6 +67,191 @@ fn row_ids(model: &NativeApplication) -> Vec<String> {
         .collect()
 }
 
+fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
+    let mut result = Vec::new();
+    let mut child = wrap.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if let Ok(button) = widget.downcast::<gtk::ToggleButton>() {
+            result.push(button);
+        }
+    }
+    result
+}
+
+fn find_filter_button(widget: &gtk::Widget) -> Option<gtk::MenuButton> {
+    if let Some(button) = widget.downcast_ref::<gtk::MenuButton>()
+        && button.icon_name().as_deref() == Some("zaptide-filter-symbolic")
+    {
+        return Some(button.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(button) = find_filter_button(&current) {
+            return Some(button);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
+fn run_filter_atspi_probe(selected: bool) {
+    let Ok(probe) = std::env::var("ZAPTIDE_TEST_FILTER_ATSPI") else {
+        return;
+    };
+    let mut child = std::process::Command::new("python3")
+        .arg(probe)
+        .arg(if selected { "selected" } else { "unselected" })
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "filter AT-SPI probe timed out");
+        gtk::glib::MainContext::default().iteration(false);
+    };
+    assert!(status.success(), "filter AT-SPI probe failed");
+}
+
+fn native_wayland_key(keysym: u32) {
+    assert_eq!(
+        std::env::var("ZAPTIDE_TEST_PRIVATE_WAYLAND").as_deref(),
+        Ok("1")
+    );
+    let script = r#"
+import sys, time
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+name = 'org.gnome.Mutter.RemoteDesktop'
+def call(path, interface, method, args=None):
+    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
+path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
+interface = name + '.Session'
+call(path, interface, 'Start')
+for pressed in (True, False):
+    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
+    time.sleep(.15)
+time.sleep(.3)
+for pressed in (True, False):
+    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (int(sys.argv[1]), pressed)))
+    time.sleep(.15)
+time.sleep(.3)
+call(path, interface, 'Stop')
+"#;
+    let mut process = std::process::Command::new("python3")
+        .args(["-c", script, &keysym.to_string()])
+        .spawn()
+        .expect("Mutter RemoteDesktop");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = process.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "Wayland keyboard timed out");
+        gtk::glib::MainContext::default().iteration(false);
+    };
+    assert!(status.success(), "Wayland keyboard injection failed");
+}
+
+struct WaylandKeyboardGuard(std::process::Child);
+
+impl WaylandKeyboardGuard {
+    fn new() -> Self {
+        use std::io::BufRead;
+        use std::process::Stdio;
+
+        let script = r#"
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+name = 'org.gnome.Mutter.RemoteDesktop'
+def call(path, interface, method, args=None):
+    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
+path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
+interface = name + '.Session'
+call(path, interface, 'Start')
+for pressed in (True, False):
+    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
+print('ready', flush=True)
+sys.stdin.read()
+call(path, interface, 'Stop')
+"#;
+        let mut child = std::process::Command::new("python3")
+            .args(["-c", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start virtual keyboard");
+        let mut ready = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .expect("read virtual keyboard status");
+        assert_eq!(ready.trim(), "ready");
+        Self(child)
+    }
+}
+
+impl Drop for WaylandKeyboardGuard {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.wait();
+    }
+}
+
+fn native_wayland_click(popover: &gtk::Popover, target: &impl IsA<gtk::Widget>) {
+    let surface = popover.native().unwrap().surface().unwrap();
+    let popup = surface.dynamic_cast::<gtk::gdk::Popup>().unwrap();
+    let bounds = target.as_ref().compute_bounds(popover).unwrap();
+    let x = f64::from(popup.position_x()) + f64::from(bounds.x() + bounds.width() / 2.0);
+    let y = f64::from(popup.position_y()) + f64::from(bounds.y() + bounds.height() / 2.0);
+    eprintln!(
+        "POINTER x={x} y={y} popup=({}, {}) bounds={bounds:?}",
+        popup.position_x(),
+        popup.position_y()
+    );
+    native_wayland_click_coordinates(x, y);
+}
+
+fn native_wayland_click_coordinates(x: f64, y: f64) {
+    let script = r#"
+import sys, time
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+name = 'org.gnome.Mutter.RemoteDesktop'
+def call(path, interface, method, args=None):
+    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
+path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
+interface = name + '.Session'
+call(path, interface, 'Start')
+for pressed in (True, False):
+    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
+    time.sleep(.15)
+for x,y in [(-10000.,-10000.),(-10000.,-10000.),(float(sys.argv[1]),float(sys.argv[2]))]:
+    call(path, interface, 'NotifyPointerMotionRelative', GLib.Variant('(dd)', (x,y)))
+    time.sleep(.25)
+for state in (True,False):
+    call(path, interface, 'NotifyPointerButton', GLib.Variant('(ib)', (272,state)))
+    time.sleep(.2)
+time.sleep(.3)
+call(path, interface, 'Stop')
+"#;
+    let mut child = std::process::Command::new("python3")
+        .args(["-c", script, &x.to_string(), &y.to_string()])
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(Instant::now() < deadline, "pointer injection timed out");
+        gtk::glib::MainContext::default().iteration(false);
+    }
+}
+
 #[test]
 #[ignore = "requires private Xvfb, Python, X11 and XTest"]
 fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
@@ -284,7 +469,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     ));
     let combo = app.model().sidebar.model().list_filter_widget();
     wait_until("watch delivers SQLite list to dropdown", || {
-        combo.model().is_some_and(|model| model.n_items() == 2)
+        list_filter_buttons(&combo).len() == 1
     });
     let list_view = app.model().chats.view.clone();
     wait_until("the committed list appears on the member row", || {
@@ -296,7 +481,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     app.emit(Input::Filter(ChatFilterInput::Unread(true)));
     app.emit(Input::SearchChats("class".into()));
     wait_until("unread search", || row_ids(&app.model()) == [MEMBER, OTHER]);
-    combo.set_selected(1);
+    list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("list intersects unread, search and archive filters", || {
         row_ids(&app.model()) == [MEMBER]
     });
@@ -329,7 +514,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     ));
     wait_until(
         "snapshot removal without label event restores filtered rows",
-        || row_ids(&app.model()) == [MEMBER, OTHER] && combo.selected() == 0,
+        || row_ids(&app.model()) == [MEMBER, OTHER] && list_filter_buttons(&combo).is_empty(),
     );
     assert!(app.model().selected_custom_list.is_none());
     assert!(app.model().open_chat.active_chat.is_none());
@@ -370,9 +555,9 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         &[MEMBER],
     ));
     wait_until("first account list returns", || {
-        combo.model().is_some_and(|model| model.n_items() == 2)
+        list_filter_buttons(&combo).len() == 1
     });
-    combo.set_selected(1);
+    list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("reselected first account filter", || {
         app.model().selected_custom_list.as_deref() == Some("shared")
     });
@@ -406,18 +591,15 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     app.emit(Input::SwitchAccount(second));
     wait_until("second SQLite list appears unselected", || {
         app.model().active_account == second
-            && combo.selected() == 0
-            && combo
-                .model()
-                .and_downcast::<gtk::StringList>()
-                .and_then(|model| model.string(1))
-                .as_deref()
-                == Some("Second account list")
+            && list_filter_buttons(&combo).first().is_some_and(|button| {
+                !button.is_active()
+                    && button.tooltip_text().as_deref() == Some("Second account list")
+            })
     });
     app.emit(Input::FilterCustomList(first, Some("shared".into())));
     wait_for_frames(&window, 2);
     assert!(app.model().selected_custom_list.is_none());
-    combo.set_selected(1);
+    list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("second catalogue selected", || {
         app.model().selected_custom_list.as_deref() == Some("shared")
     });
@@ -690,18 +872,55 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     use crate::model::CustomChatList;
     use std::sync::Arc;
 
+    if let Ok(code) = std::env::var("ZAPTIDE_TEST_FILTER_LOCALE") {
+        let language = match code.as_str() {
+            "en" => crate::settings::Language::English,
+            "pt_BR" => crate::settings::Language::PortugueseBrazil,
+            "es" => crate::settings::Language::Spanish,
+            "tr_TR" => crate::settings::Language::Turkish,
+            _ => panic!("unsupported language"),
+        };
+        crate::i18n::select_catalog_for_test(
+            std::path::Path::new(&std::env::var("ZAPTIDE_TEST_LOCALE_DIR").unwrap()),
+            language,
+        );
+    }
     let data = tempfile::tempdir().unwrap();
     let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListFilterTest");
     relm4::main_application()
         .register(None::<&gtk::gio::Cancellable>)
         .unwrap();
+    if std::env::var_os("ZAPTIDE_TEST_FILTER_RTL").is_some() {
+        gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    }
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
     let app = NativeApplication::builder().launch(Init {
         dirs: AppDirs::under(data.path()),
     });
+    if let Ok(theme) = std::env::var("ZAPTIDE_TEST_FILTER_THEME") {
+        let scheme = match theme.as_str() {
+            "light" => adw::ColorScheme::ForceLight,
+            "dark" => adw::ColorScheme::ForceDark,
+            _ => panic!("invalid fixture theme"),
+        };
+        adw::StyleManager::default().set_color_scheme(scheme);
+        assert_eq!(adw::StyleManager::default().is_dark(), theme == "dark");
+    }
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
+    if std::env::var_os("ZAPTIDE_TEST_FILTER_LOCALE").is_some() {
+        window.set_default_size(420, 720);
+    }
+    if std::env::var_os("ADW_DEBUG_HIGH_CONTRAST").is_some() {
+        assert!(adw::StyleManager::default().is_high_contrast());
+    }
+    if std::env::var_os("ZAPTIDE_TEST_WAYLAND_POINTER").is_some()
+        || std::env::var_os("ZAPTIDE_TEST_MANAGER_POINTER_FIRST").is_some()
+        || std::env::var_os("ZAPTIDE_TEST_FILTER_NAVIGATION").is_some()
+    {
+        window.fullscreen();
+    }
     window.present();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
     let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
@@ -710,6 +929,457 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     wait_until("initial unfiltered chats", || app.model().chats.len() == 2);
     assert!(app.model().custom_lists.is_none());
 
+    let board_lists = [
+        ("one", "Saturday, 8h", 1),
+        ("two", "Saturday, 10h", 2),
+        ("three", "Sunday, 9h", 3),
+        ("four", "Friday, 14h", 4),
+    ];
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(
+            board_lists
+                .iter()
+                .map(|(id, name, color)| CustomChatList {
+                    id: (*id).into(),
+                    name: Some((*name).into()),
+                    color: Some(*color),
+                    members: Arc::new([member.clone()].into()),
+                    ..Default::default()
+                })
+                .collect(),
+        )),
+    );
+    let combo = app.model().sidebar.model().list_filter_widget();
+    wait_until("four list pills", || list_filter_buttons(&combo).len() == 4);
+    for (index, (_, name, _)) in board_lists.iter().enumerate() {
+        let button = &list_filter_buttons(&combo)[index];
+        assert_eq!(button.tooltip_text().as_deref(), Some(*name));
+        assert!(
+            button
+                .child()
+                .unwrap()
+                .first_child()
+                .unwrap()
+                .has_css_class(&format!("zaptide-list-color-{index}"))
+        );
+    }
+    if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+        let _keyboard = WaylandKeyboardGuard::new();
+        if !window.is_active() {
+            native_wayland_click_coordinates(800.0, 500.0);
+        }
+        wait_until("Wayland window is active", || window.is_active());
+        let filters = find_filter_button(window.upcast_ref()).expect("filter button");
+        filters.popup();
+        let popover = filters.popover().unwrap();
+        wait_until("filter popover mapped", || {
+            popover.is_mapped() && combo.width() > 0
+        });
+        let reference = if std::env::var_os("ZAPTIDE_TEST_ATSPI_REFERENCE").is_some() {
+            let button = gtk::Button::with_label("Accessibility reference button");
+            assert!(button.is_sensitive());
+            let content = popover.child().unwrap().downcast::<gtk::Box>().unwrap();
+            content.append(&button);
+            Some(button)
+        } else {
+            None
+        };
+        wait_for_frames(&window, 3);
+        let buttons = list_filter_buttons(&combo);
+        let first = buttons[0].compute_bounds(&combo).unwrap();
+        let second = buttons[1].compute_bounds(&combo).unwrap();
+        if std::env::var_os("ZAPTIDE_TEST_FILTER_RTL").is_some() {
+            assert_eq!(combo.direction(), gtk::TextDirection::Rtl);
+            assert!(
+                first.x() > second.x(),
+                "RTL must lay out lists from right to left"
+            );
+        } else {
+            assert!(
+                first.x() < second.x(),
+                "LTR must lay out lists from left to right"
+            );
+        }
+        run_filter_atspi_probe(false);
+        if let Some(path) = std::env::var_os("ZAPTIDE_TEST_FILTER_CAPTURE") {
+            let paintable = gtk::WidgetPaintable::new(Some(&popover));
+            let frame = gtk::Snapshot::new();
+            paintable.snapshot(
+                &frame,
+                f64::from(popover.width()),
+                f64::from(popover.height()),
+            );
+            popover
+                .native()
+                .unwrap()
+                .renderer()
+                .unwrap()
+                .render_texture(frame.to_node().unwrap(), None)
+                .save_to_png(path)
+                .unwrap();
+        }
+        if std::env::var_os("ZAPTIDE_TEST_MANAGER_POINTER_FIRST").is_some() {
+            let manage = popover
+                .child()
+                .unwrap()
+                .last_child()
+                .unwrap()
+                .downcast::<gtk::Button>()
+                .unwrap();
+            assert_eq!(
+                manage
+                    .first_child()
+                    .unwrap()
+                    .first_child()
+                    .unwrap()
+                    .downcast::<gtk::Label>()
+                    .unwrap()
+                    .text(),
+                "Manage lists"
+            );
+            native_wayland_click(&popover, &manage);
+            wait_until("pointer opens list manager", || {
+                app.model().list_manager.is_some()
+            });
+            native_wayland_key(0xff1b);
+            wait_until("pointer list manager closes", || {
+                app.model().list_manager.is_none()
+            });
+            filters.popup();
+            wait_until("filter popover reopens after manager", || {
+                popover.is_mapped()
+            });
+        }
+        if std::env::var_os("ZAPTIDE_TEST_WAYLAND_POINTER").is_some() {
+            let first = list_filter_buttons(&combo).remove(0);
+            native_wayland_click(&popover, &first);
+            wait_until("pointer selects list", || {
+                app.model().selected_custom_list.is_some()
+            });
+            native_wayland_click(&popover, &first);
+            wait_until("pointer clears list", || {
+                app.model().selected_custom_list.is_none()
+            });
+            let create = combo
+                .last_child()
+                .unwrap()
+                .downcast::<gtk::Button>()
+                .unwrap();
+            native_wayland_click(&popover, &create);
+            wait_until("pointer opens new list", || {
+                app.model().list_name_dialog.is_some()
+            });
+            app.model()
+                .list_name_dialog
+                .as_ref()
+                .unwrap()
+                .dialog
+                .close();
+            wait_until("pointer list dialog closes", || {
+                app.model().list_name_dialog.is_none()
+            });
+            filters.popup();
+            wait_until("filter popover reopens", || popover.is_mapped());
+            wait_for_frames(&window, 20);
+            let manage = popover
+                .child()
+                .unwrap()
+                .last_child()
+                .unwrap()
+                .downcast::<gtk::Button>()
+                .unwrap();
+            assert_eq!(
+                manage
+                    .first_child()
+                    .unwrap()
+                    .first_child()
+                    .unwrap()
+                    .downcast::<gtk::Label>()
+                    .unwrap()
+                    .text(),
+                "Manage lists"
+            );
+            native_wayland_click(&popover, &manage);
+            wait_until("pointer opens list manager", || {
+                app.model().list_manager.is_some()
+            });
+            native_wayland_key(0xff1b);
+            wait_until("pointer list manager closes", || {
+                app.model().list_manager.is_none()
+            });
+            filters.popup();
+            wait_until("filter popover reopens after manager", || {
+                popover.is_mapped()
+            });
+        }
+        let pill = list_filter_buttons(&combo).remove(0);
+        assert!(pill.grab_focus());
+        wait_for_frames(&window, 2);
+        let capture_state = |name: &str| {
+            let Ok(directory) = std::env::var("ZAPTIDE_TEST_FILTER_STATES") else {
+                return;
+            };
+            let paintable = gtk::WidgetPaintable::new(Some(&popover));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(
+                &snapshot,
+                f64::from(popover.width()),
+                f64::from(popover.height()),
+            );
+            popover
+                .native()
+                .unwrap()
+                .renderer()
+                .unwrap()
+                .render_texture(snapshot.to_node().unwrap(), None)
+                .save_to_png(std::path::Path::new(&directory).join(format!("{name}.png")))
+                .unwrap();
+        };
+        pill.set_state_flags(gtk::StateFlags::FOCUS_VISIBLE, false);
+        wait_for_frames(&window, 20);
+        assert!(pill.state_flags().contains(gtk::StateFlags::FOCUS_VISIBLE));
+        capture_state("focus");
+        pill.unset_state_flags(gtk::StateFlags::FOCUS_VISIBLE);
+        pill.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+        wait_for_frames(&window, 3);
+        capture_state("hover");
+        pill.unset_state_flags(gtk::StateFlags::PRELIGHT);
+        assert!(pill.has_focus());
+        assert!(window.is_active());
+        let controller = gtk::EventControllerKey::new();
+        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let presses = Rc::new(RefCell::new(Vec::new()));
+        let releases = Rc::new(RefCell::new(Vec::new()));
+        let observed = presses.clone();
+        controller.connect_key_pressed(move |_, key, _, _| {
+            observed.borrow_mut().push(key);
+            gtk::glib::Propagation::Proceed
+        });
+        let observed = releases.clone();
+        controller.connect_key_released(move |_, key, _, _| observed.borrow_mut().push(key));
+        pill.add_controller(controller);
+        native_wayland_key(0x20);
+        assert!(presses.borrow().contains(&gtk::gdk::Key::space));
+        assert!(releases.borrow().contains(&gtk::gdk::Key::space));
+        wait_until("Wayland space selects the list", || {
+            app.model().selected_custom_list.as_deref() == Some("one")
+        });
+        wait_for_frames(&window, 3);
+        capture_state("selected");
+        if std::env::var_os("ZAPTIDE_TEST_FILTER_NAVIGATION").is_some() {
+            eprintln!(
+                "before Tab popover mapped={} window active={}",
+                popover.is_mapped(),
+                window.is_active()
+            );
+            native_wayland_key(0xff09);
+            let second = list_filter_buttons(&combo)[1].clone();
+            wait_until("Tab focuses second pill", || {
+                popover.root().and_then(|root| root.focus()) == Some(second.clone().upcast())
+            });
+            wait_for_frames(&window, 20);
+            assert!(pill.is_active());
+            assert!(!pill.has_focus());
+            assert!(window.is_active());
+            assert!(second.has_focus());
+            assert!(
+                second
+                    .state_flags()
+                    .contains(gtk::StateFlags::FOCUS_VISIBLE)
+            );
+            eprintln!(
+                "Tab second pill state={:?} focus={} window-active={} focus-visible={}",
+                second.state_flags(),
+                second.has_focus(),
+                window.is_active(),
+                window.gets_focus_visible()
+            );
+            capture_state("selected-and-focus");
+            for (name, key) in [
+                ("Left", 0xff51),
+                ("Right", 0xff53),
+                ("Up", 0xff52),
+                ("Down", 0xff54),
+            ] {
+                native_wayland_key(key);
+                let focused = popover.root().and_then(|root| root.focus());
+                assert!(window.is_active());
+                eprintln!(
+                    "arrow {name}: focused={:?} selected={:?}",
+                    focused.and_then(|w| w.tooltip_text()),
+                    app.model().selected_custom_list
+                );
+                assert_eq!(app.model().selected_custom_list.as_deref(), Some("one"));
+            }
+            assert!(pill.grab_focus());
+            wait_for_frames(&window, 3);
+        }
+        run_filter_atspi_probe(true);
+        if let Some(button) = reference {
+            popover
+                .child()
+                .unwrap()
+                .downcast::<gtk::Box>()
+                .unwrap()
+                .remove(&button);
+        }
+        native_wayland_key(0x20);
+        wait_until("Wayland space clears the list", || {
+            app.model().selected_custom_list.is_none()
+        });
+        native_wayland_key(0xff0d);
+        assert!(presses.borrow().contains(&gtk::gdk::Key::Return));
+        assert!(releases.borrow().contains(&gtk::gdk::Key::Return));
+        wait_until("Wayland enter selects the list", || {
+            app.model().selected_custom_list.as_deref() == Some("one")
+        });
+        pill.emit_clicked();
+        wait_until("pointer-equivalent click clears the list", || {
+            app.model().selected_custom_list.is_none()
+        });
+        if let Ok(language) = std::env::var("ZAPTIDE_TEST_FILTER_LOCALE") {
+            let expected = match language.as_str() {
+                "en" => "Manage lists",
+                "pt_BR" => "Gerenciar listas",
+                "es" => "Gestionar listas",
+                "tr_TR" => "Listeleri yönet",
+                _ => unreachable!(),
+            };
+            fn contains_text(widget: &gtk::Widget, text: &str) -> bool {
+                if widget
+                    .downcast_ref::<gtk::Label>()
+                    .is_some_and(|label| label.text() == text)
+                {
+                    return true;
+                }
+                let mut child = widget.first_child();
+                while let Some(current) = child {
+                    if contains_text(&current, text) {
+                        return true;
+                    }
+                    child = current.next_sibling();
+                }
+                false
+            }
+            assert!(contains_text(popover.upcast_ref(), expected));
+            assert!(
+                window.width() <= 420,
+                "window wider than requested: {}",
+                window.width()
+            );
+            let lists: Vec<_> = (0..10)
+                .map(|i| CustomChatList {
+                    id: format!("long-{i}"),
+                    name: Some(format!(
+                        "Long synthetic list number {i} — extensão com descrição longa"
+                    )),
+                    members: Arc::default(),
+                    ..Default::default()
+                })
+                .collect();
+            send_event(&events, &notifier, Event::CustomLists(Some(lists)));
+            wait_until("long list pills", || {
+                list_filter_buttons(&combo).len() == 10
+            });
+            let pills = list_filter_buttons(&combo);
+            assert!(pills[0].grab_focus());
+            wait_for_frames(&window, 2);
+            for (index, button) in pills.iter().enumerate().skip(1) {
+                native_wayland_key(0xff09);
+                wait_until(&format!("keyboard reaches list {index}"), || {
+                    popover
+                        .root()
+                        .and_then(|root| root.focus())
+                        .is_some_and(|focused| focused == *button.upcast_ref::<gtk::Widget>())
+                });
+            }
+            let scroller = combo
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .unwrap()
+                .downcast::<gtk::ScrolledWindow>()
+                .unwrap();
+            let adjustment = scroller.vadjustment();
+            assert!(
+                adjustment.upper() > adjustment.page_size(),
+                "long lists must scroll"
+            );
+            assert!(
+                adjustment.value() > 0.0,
+                "keyboard navigation must scroll to later pills"
+            );
+        }
+        if std::env::var_os("ZAPTIDE_TEST_FILTER_COLOR_MATRIX").is_some() {
+            for color in 0..9 {
+                let id = format!("color-{color}");
+                send_event(
+                    &events,
+                    &notifier,
+                    Event::CustomLists(Some(vec![CustomChatList {
+                        id: id.clone(),
+                        name: Some("Contrast sample".into()),
+                        color: if color == 8 { None } else { Some(color + 1) },
+                        members: Arc::default(),
+                        ..Default::default()
+                    }])),
+                );
+                wait_until("color sample", || {
+                    let buttons = list_filter_buttons(&combo);
+                    buttons.len() == 1
+                        && buttons[0]
+                            .child()
+                            .unwrap()
+                            .first_child()
+                            .unwrap()
+                            .has_css_class(&if color == 8 {
+                                "zaptide-list-neutral".to_owned()
+                            } else {
+                                format!("zaptide-list-color-{color}")
+                            })
+                });
+                let button = list_filter_buttons(&combo).remove(0);
+                wait_for_frames(&window, 20);
+                let bounds = button.compute_bounds(&popover).unwrap();
+                eprintln!(
+                    "MATRIX color={color} x={} y={} width={} height={}",
+                    bounds.x(),
+                    bounds.y(),
+                    bounds.width(),
+                    bounds.height()
+                );
+                capture_state(&format!("matrix-{color}-normal"));
+                button.emit_clicked();
+                wait_until("color selection", || {
+                    app.model().selected_custom_list.as_deref() == Some(id.as_str())
+                });
+                wait_for_frames(&window, 20);
+                capture_state(&format!("matrix-{color}-selected"));
+                button.emit_clicked();
+                wait_until("color selection cleared", || {
+                    app.model().selected_custom_list.is_none()
+                });
+                button.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+                wait_for_frames(&window, 20);
+                capture_state(&format!("matrix-{color}-hover"));
+                button.unset_state_flags(gtk::StateFlags::PRELIGHT);
+                assert!(button.grab_focus());
+                button.set_state_flags(
+                    gtk::StateFlags::FOCUSED | gtk::StateFlags::FOCUS_VISIBLE,
+                    false,
+                );
+                wait_for_frames(&window, 20);
+                assert!(
+                    button
+                        .state_flags()
+                        .contains(gtk::StateFlags::FOCUSED | gtk::StateFlags::FOCUS_VISIBLE)
+                );
+                capture_state(&format!("matrix-{color}-focus"));
+                button.unset_state_flags(gtk::StateFlags::FOCUSED | gtk::StateFlags::FOCUS_VISIBLE);
+            }
+        }
+        filters.popdown();
+    }
     send_event(
         &events,
         &notifier,
@@ -721,12 +1391,73 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         }])),
     );
     let combo = app.model().sidebar.model().list_filter_widget();
+    assert!(
+        !combo.upcast_ref::<gtk::Widget>().is::<adw::ComboRow>(),
+        "list filters must use pills instead of a ComboRow"
+    );
     wait_until("list choice", || {
-        combo.model().is_some_and(|model| model.n_items() == 2)
+        let buttons = list_filter_buttons(&combo);
+        buttons.len() == 1 && buttons[0].tooltip_text().as_deref() == Some("Synthetic List")
     });
-    combo.set_selected(1);
+    let pill = list_filter_buttons(&combo).remove(0);
+    assert_eq!(pill.tooltip_text().as_deref(), Some("Synthetic List"));
+    assert!(!pill.is_active());
+    assert!(
+        pill.child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .has_css_class("zaptide-list-dot")
+    );
+    assert!(
+        pill.child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .has_css_class("zaptide-list-neutral")
+    );
+    let create = combo
+        .last_child()
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap();
+    assert!(create.has_css_class("zaptide-list-filter-new"));
+    assert!(create.is_sensitive());
+    create.emit_clicked();
+    wait_until("new list dialog opens from filters", || {
+        app.model().list_name_dialog.is_some()
+    });
+    let dialog = app
+        .model()
+        .list_name_dialog
+        .as_ref()
+        .unwrap()
+        .dialog
+        .clone();
+    dialog.close();
+    wait_until("new list dialog closes", || {
+        app.model().list_name_dialog.is_none()
+    });
+    let filters = find_filter_button(window.upcast_ref()).unwrap();
+    wait_until("focus returns to filters after creating a list", || {
+        filters.has_focus()
+            || gtk::prelude::GtkWindowExt::focus(&window)
+                .is_some_and(|focus| focus.is_ancestor(&filters))
+    });
+    list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("list filters the sidebar", || {
         row_ids(&app.model()) == [member.clone()]
+    });
+    wait_until("selected list pill is accented", || {
+        list_filter_buttons(&combo)[0].has_css_class("accent")
+    });
+    list_filter_buttons(&combo)[0].emit_clicked();
+    wait_until("second click clears the list filter", || {
+        app.model().selected_custom_list.is_none()
+    });
+    list_filter_buttons(&combo)[0].emit_clicked();
+    wait_until("list filter selected again", || {
+        app.model().selected_custom_list.is_some()
     });
     send_event(
         &events,
@@ -741,11 +1472,11 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     wait_until("known list without members shows no chats", || {
         app.model().chats.is_empty()
     });
-    assert_eq!(combo.selected(), 1);
+    assert!(list_filter_buttons(&combo)[0].is_active());
     send_event(&events, &notifier, Event::CustomLists(Some(vec![])));
     wait_until("known empty catalogue removes the list filter", || {
         app.model().custom_lists == Some(vec![])
-            && combo.model().is_some_and(|model| model.n_items() == 1)
+            && list_filter_buttons(&combo).is_empty()
             && app.model().chats.len() == 2
     });
     send_event(
@@ -759,7 +1490,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         }])),
     );
     wait_until("first account list is available again", || {
-        combo.model().is_some_and(|model| model.n_items() == 2)
+        list_filter_buttons(&combo).len() == 1
     });
     let first = app.model().active_account;
     let second = {
@@ -782,10 +1513,9 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     app.emit(Input::SwitchAccount(second));
     wait_until("second account filter state", || {
         app.model().active_account == second
-            && combo
-                .model()
-                .and_downcast::<gtk::StringList>()
-                .is_some_and(|model| model.string(1).as_deref() == Some("Second Account List"))
+            && list_filter_buttons(&combo).first().is_some_and(|button| {
+                button.tooltip_text().as_deref() == Some("Second Account List")
+            })
     });
     app.emit(Input::FilterCustomList(
         first,
@@ -796,11 +1526,9 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     app.emit(Input::SwitchAccount(first));
     wait_until("first account list returns without stale selection", || {
         app.model().active_account == first
-            && combo.selected() == 0
-            && combo
-                .model()
-                .and_downcast::<gtk::StringList>()
-                .is_some_and(|model| model.string(1).as_deref() == Some("Synthetic List"))
+            && list_filter_buttons(&combo).first().is_some_and(|button| {
+                !button.is_active() && button.tooltip_text().as_deref() == Some("Synthetic List")
+            })
             && app.model().chats.len() == 2
     });
     send_event(&events, &notifier, Event::Link(LinkStatus::LoggedOut));
@@ -1232,7 +1960,9 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         })
     };
     let checking = translated("Checking lists on this device…");
-    let still_unavailable = translated("Could not check lists on this device");
+    let could_not_check = translated("Could not check lists on this device");
+    let still_unavailable = translated("The lists are still unavailable on this device");
+    let mut recovery_failures = Vec::new();
     tab_to(&retry);
     key("space");
     wait_until("retry has pending feedback", || sees(&checking));
@@ -1244,21 +1974,25 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         take_retry().is_none(),
         "repeated activation cannot queue a read"
     );
-    reply.try_send(false).unwrap();
-    wait_until("unchanged projection still finishes retry", || {
-        sees(unavailable) && sees(&still_unavailable) && !sees(&checking)
-    });
+    reply
+        .try_send(crate::backend::ListRefreshOutcome::Unavailable)
+        .unwrap();
+    wait_until("local reread finishes", || !sees(&checking));
+    assert!(sees(unavailable));
+    if !sees(&still_unavailable) || sees(&could_not_check) {
+        recovery_failures.push("a readable unavailable projection was reported as an I/O error");
+    }
     capture("retry-final");
     assert!(retry.has_focus());
     key("space");
     wait_until("retry is pending again", || sees(&checking));
     let hung_reply = take_retry().expect("retry without a response");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(7);
-    while !sees(&still_unavailable) && std::time::Instant::now() < deadline {
+    while !sees(&could_not_check) && std::time::Instant::now() < deadline {
         wait_for_frames(&window, 1);
     }
     assert!(
-        sees(&still_unavailable),
+        sees(&could_not_check),
         "retry without a reply must time out"
     );
     assert!(hung_reply.is_closed());
@@ -1266,7 +2000,9 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("retry can restart after timing out", || sees(&checking));
     let reply = take_retry().expect("retry after timeout");
     deliver(catalog(false));
-    reply.try_send(true).unwrap();
+    reply
+        .try_send(crate::backend::ListRefreshOutcome::Synced)
+        .unwrap();
     wait_until("successful local read reports its result", || {
         sees("Saturday, 8h") && sees(&translated("Checked lists on this device"))
     });
@@ -1274,6 +2010,106 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         saturday_button().has_focus(),
         "focus follows the available action"
     );
+    let (updating, description) = match lang.as_str() {
+        "en" => (
+            "Updating lists…",
+            "ZapTide checks this device first and requests lists from WhatsApp if needed.",
+        ),
+        "pt_BR" => (
+            "Atualizando as listas…",
+            "O ZapTide verifica este dispositivo primeiro e solicita as listas ao WhatsApp se necessário.",
+        ),
+        "es" => (
+            "Actualizando las listas…",
+            "ZapTide comprueba primero este dispositivo y solicita las listas a WhatsApp si es necesario.",
+        ),
+        "tr_TR" => (
+            "Listeler güncelleniyor…",
+            "ZapTide önce bu cihazı kontrol eder ve gerekirse listeleri WhatsApp’tan ister.",
+        ),
+        _ => unreachable!(),
+    };
+    let retry_label = translated("Try again");
+    let retry_button = || {
+        lookup(&|widget| {
+            widget
+                .downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(retry_label.as_str()))
+        })
+    };
+    let progress = || {
+        lookup(&|widget| {
+            widget
+                .downcast_ref::<libadwaita::StatusPage>()
+                .is_some_and(|page| page.title() == updating)
+        })
+    };
+    deliver(Event::CustomLists(None));
+    wait_until("unavailable before automatic recovery", || {
+        sees(unavailable)
+    });
+    tab_to(&retry_button().expect("local retry is available"));
+    deliver(Event::CustomListsUpdating(true));
+    wait_for_frames(&window, 4);
+    let page = progress().expect("the Lists dialog must reflect automatic recovery");
+    if !sees(description) {
+        recovery_failures.push("the description did not distinguish waiting from requesting");
+    }
+    if sees(&confirmed) {
+        recovery_failures.push("a stale deletion banner remained during recovery");
+    }
+    assert!(retry_button().is_none());
+    assert!(gtk::test_accessible_has_state(
+        &page,
+        gtk::AccessibleState::Busy
+    ));
+    assert!(
+        close().has_focus(),
+        "removing Retry must move focus to Close"
+    );
+    use super::list_manager::take_list_announcements;
+    let completed = translated("Lists updated");
+    take_list_announcements();
+    deliver(Event::CustomListsUpdating(true));
+    wait_for_frames(&window, 3);
+    assert_eq!(
+        progress().as_ref(),
+        Some(&page),
+        "identical progress must not rerender"
+    );
+    assert!(
+        take_list_announcements().is_empty(),
+        "duplicate progress was announced"
+    );
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("timeout shows unavailable again", || sees(unavailable));
+    assert!(close().has_focus(), "timeout must not move focus");
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("next progress", || sees(updating));
+    take_list_announcements();
+    deliver(catalog(false));
+    wait_until("verified catalogue replaces progress", || {
+        sees("Saturday, 8h")
+    });
+    deliver(catalog(false));
+    wait_for_frames(&window, 3);
+    if take_list_announcements() != [completed.clone()] {
+        recovery_failures.push("the open Lists dialog did not announce completion exactly once");
+    }
+    assert!(close().has_focus(), "verified rows must not move focus");
+    deliver(Event::CustomLists(None));
+    wait_for_frames(&window, 3);
+    if sees(updating) {
+        recovery_failures
+            .push("losing the final false left progress running after a verified catalogue");
+    }
+    deliver(Event::CustomListsUpdating(false));
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("progress before an empty snapshot", || sees(updating));
+    deliver(Event::CustomLists(Some(vec![])));
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("verified empty catalogue replaces progress", || sees(empty));
+    assert!(close().has_focus(), "empty catalogue must not move focus");
     key("Escape");
     wait_until("Lists dialog closes on Escape", || {
         window.visible_dialog().is_none() && app.model().list_manager.is_none()
@@ -1284,10 +2120,75 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         filter_focus == *filters.upcast_ref::<gtk::Widget>() || filter_focus.is_ancestor(&filters)
     );
     deliver(Event::CustomLists(None));
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("sidebar observes recovery", || app.model().lists_updating);
+    key("Return");
+    let popover = filters.popover().unwrap();
+    wait_until("filters show the recovery state", || {
+        popover.is_mapped() && sees(updating)
+    });
+    assert!(!sees(empty));
+    capture("filters-updating");
+    let manage_button = find(popover.upcast_ref(), &|widget| {
+        widget.is::<gtk::Button>()
+            && widget
+                .first_child()
+                .and_then(|child| child.first_child())
+                .and_downcast::<gtk::Label>()
+                .is_some_and(|label| label.text() == manage)
+    })
+    .expect("Manage lists control in the open filters popover");
+    tab_to(&manage_button);
+    wait_for_frames(&window, 3);
+    let popover_focus = gtk::prelude::RootExt::focus(&window);
+    assert!(focus_is(&manage_button));
+    take_list_announcements();
+    deliver(catalog(false));
+    wait_until("verified rows in the open popover", || !sees(updating));
+    deliver(Event::CustomListsUpdating(false));
+    deliver(catalog(false));
+    wait_for_frames(&window, 3);
+    if take_list_announcements() != [completed] {
+        recovery_failures.push("the open popover did not announce completion exactly once");
+    }
+    if gtk::prelude::RootExt::focus(&window) != popover_focus {
+        eprintln!("focus after filters completed: {}", describe_focus(&window));
+        recovery_failures.push("popover recovery moved keyboard focus");
+    }
+    assert!(!sees(empty));
+    key("Escape");
+    wait_until("filters close", || !popover.is_mapped());
+    deliver(Event::CustomLists(None));
     wait_until("sidebar receives the unavailable catalogue", || {
         app.model().custom_lists.is_none()
     });
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("recovery is already running before opening Lists", || {
+        app.model().lists_updating
+    });
     open(false);
+    wait_until("Lists opens directly in the progress state", || {
+        progress().is_some()
+    });
+    let page = progress().unwrap();
+    assert!(gtk::test_accessible_has_state(
+        &page,
+        gtk::AccessibleState::Busy
+    ));
+    assert!(retry_button().is_none());
+    assert!(!sees(&confirmed));
+    capture("updating");
+    key("Escape");
+    wait_until("Escape closes Lists without canceling the update", || {
+        window.visible_dialog().is_none()
+    });
+    assert!(app.model().lists_updating);
+    open(false);
+    wait_until("reopen while still updating", || progress().is_some());
+    deliver(Event::CustomListsUpdating(false));
+    wait_until("the newly opened dialog leaves progress", || {
+        retry_button().is_some()
+    });
     let retry = lookup(&|widget| {
         widget.downcast_ref::<gtk::Button>().is_some_and(|button| {
             button.label().as_deref() == Some(translated("Try again").as_str())
@@ -1300,6 +2201,10 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         sees(&checking)
     });
     let old_reply = take_retry().expect("old account local read");
+    deliver(Event::CustomListsUpdating(true));
+    wait_until("the old account is updating at switch", || {
+        progress().is_some()
+    });
     let second = {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
@@ -1317,12 +2222,121 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     });
     open(false);
     assert!(sees(unavailable));
+    assert!(!app.model().lists_updating);
     assert!(
-        old_reply.try_send(true).is_ok(),
+        old_reply
+            .try_send(crate::backend::ListRefreshOutcome::Synced)
+            .is_ok(),
         "simulate a late old-account reply"
     );
     wait_for_frames(&window, 3);
     assert!(!sees(&translated("Checked lists on this device")));
+    window.destroy();
+    assert!(
+        recovery_failures.is_empty(),
+        "round 2 UX regressions: {recovery_failures:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
+    fn find(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        if predicate(widget) {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find(&current, predicate) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListKeyboardTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let window = app.widget().clone();
+    window.set_title(Some("ZapTide List Keyboard Fixture"));
+    window.set_default_size(960, 640);
+    window.present();
+    let notifier = app.model().notifier.clone();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let first = crate::model::CustomChatList {
+        id: "first".into(),
+        name: Some("First".into()),
+        editable: true,
+        pending_rename: Some("Waiting".into()),
+        ..Default::default()
+    };
+    let second = crate::model::CustomChatList {
+        id: "second".into(),
+        name: Some("Second".into()),
+        editable: true,
+        ..Default::default()
+    };
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![first, second])),
+    );
+    wait_until("catalogue loaded", || app.model().custom_lists.is_some());
+    let filters = find(window.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::MenuButton>()
+            .is_some_and(|b| b.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+    })
+    .unwrap()
+    .downcast::<gtk::MenuButton>()
+    .unwrap();
+    app.emit(Input::OpenListManager(
+        app.model().active_account,
+        filters.downgrade().into(),
+    ));
+    wait_until("manager visible", || window.visible_dialog().is_some());
+    wait_for_frames(&window, 3);
+    let dialog = window.visible_dialog().unwrap();
+    let button = |tooltip: &str| {
+        find(dialog.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(tooltip)
+        })
+        .unwrap()
+    };
+    let first = button("Rename “First”");
+    let second = button("Rename “Second”");
+    assert!(!first.is_sensitive());
+    assert!(second.is_sensitive());
+    let close = find(dialog.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
+    })
+    .unwrap();
+    assert!(close.grab_focus());
+    for _ in 0..16 {
+        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
+        wait_for_frames(&window, 2);
+        if second.has_focus() {
+            break;
+        }
+    }
+    assert!(
+        second.has_focus(),
+        "Tab must reach the second list's enabled Rename: {}",
+        describe_focus(&window)
+    );
     window.destroy();
 }
 
@@ -2600,9 +3614,9 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
     );
     let combo = app.model().sidebar.model().list_filter_widget();
     wait_until("custom list is selectable", || {
-        combo.model().is_some_and(|model| model.n_items() == 2)
+        list_filter_buttons(&combo).len() == 1
     });
-    combo.set_selected(1);
+    list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("custom list filters the sidebar", || {
         row_ids(&app.model()) == [member.clone()]
     });
@@ -2676,6 +3690,453 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
         "{language:?}:\n{}",
         failures.join("\n")
     );
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and GTK_A11Y=test"]
+fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
+    use crate::model::CustomChatList;
+
+    fn find(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        if predicate(widget) {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find(&current, predicate) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    fn capture(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+        let root = window.as_ref();
+        let renderer = root.native().unwrap().renderer().unwrap();
+        let paintable = gtk::WidgetPaintable::new(Some(root));
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, f64::from(root.width()), f64::from(root.height()));
+        renderer
+            .render_texture(snapshot.to_node().unwrap(), None)
+            .save_to_png(path)
+            .unwrap();
+    }
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListColorsFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.present();
+    let chat = "fixture-ana@s.whatsapp.net";
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(chat.into(), "Ana".into())]),
+    );
+    let catalogue = |color| {
+        Event::CustomLists(Some(vec![CustomChatList {
+            id: "list-blue".into(),
+            name: Some("Saturday, 8h".into()),
+            color,
+            members: std::sync::Arc::new([chat.to_owned()].into()),
+            editable: true,
+            ..Default::default()
+        }]))
+    };
+    send_event(&events, &notifier, catalogue(Some(1)));
+    wait_until("synthetic list row", || {
+        row_wrapper(&app.model().chats.view, chat).is_some()
+    });
+    let chip = || {
+        let row = row_wrapper(&app.model().chats.view, chat).unwrap();
+        find(&row, &|widget| widget.has_css_class("zaptide-list-chip"))
+            .expect("list tag")
+            .downcast::<gtk::Label>()
+            .unwrap()
+    };
+    wait_until("synthetic list tag", || {
+        row_wrapper(&app.model().chats.view, chat)
+            .and_then(|row| find(&row, &|widget| widget.has_css_class("zaptide-list-chip")))
+            .is_some()
+    });
+    let blue = chip();
+    assert!(
+        blue.has_css_class("zaptide-list-color-0"),
+        "blue tag has the list color class"
+    );
+    let foreground = blue.color();
+    assert!(
+        foreground.red() > 0.4 && foreground.green() > 0.6 && foreground.blue() > 0.9,
+        "forced dark theme must use the light board-01 foreground: {foreground}"
+    );
+    assert_eq!(blue.text().as_str(), "Saturday, 8h");
+    assert_eq!(blue.tooltip_text().as_deref(), Some("Saturday, 8h"));
+    assert!(accessible_label_is(&blue, "Saturday, 8h"));
+    assert!(include_str!("../../data/style.css").contains("text-transform: uppercase"));
+    wait_for_frames(&window, 2);
+    let image_path = data.path().join("board-01-list-tag.png");
+    capture(&window, &image_path);
+    if let Some(dir) = std::env::var_os("ZAPTIDE_LIST_FIXTURE_SCREENSHOTS") {
+        std::fs::copy(
+            &image_path,
+            std::path::PathBuf::from(dir).join("board-01-list-tag.png"),
+        )
+        .unwrap();
+    }
+    let image = image::open(&image_path).unwrap().to_rgba8();
+    let bounds = blue.compute_bounds(&window).unwrap();
+    let x = bounds.x() as u32;
+    let y = bounds.y() as u32 + 3;
+    let background = image.get_pixel(x - 2, y).0;
+    let tinted = image.get_pixel(x + 10, y).0;
+    for (channel, token) in [10_u8, 124, 255].into_iter().enumerate() {
+        let expected =
+            (f32::from(background[channel]) * 0.78 + f32::from(token) * 0.22).round() as i16;
+        assert!(
+            (i16::from(tinted[channel]) - expected).abs() <= 2,
+            "tag channel {channel}: actual {}, expected {expected}",
+            tinted[channel]
+        );
+    }
+    let filters = find(window.upcast_ref(), &|widget| {
+        widget
+            .downcast_ref::<gtk::MenuButton>()
+            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+    })
+    .unwrap()
+    .downcast::<gtk::MenuButton>()
+    .unwrap();
+    app.emit(Input::OpenListManager(
+        app.model().active_account,
+        filters.downgrade().into(),
+    ));
+    wait_until("list manager", || app.model().list_manager.is_some());
+    wait_for_frames(&window, 2);
+    wait_until("list manager dot allocation", || {
+        find(window.upcast_ref(), &|widget| {
+            widget.is::<gtk::Image>()
+                && widget.has_css_class("zaptide-list-dot")
+                && widget.is_mapped()
+                && widget.width() > 0
+                && widget.height() > 0
+        })
+        .is_some()
+    });
+    let dot = find(window.upcast_ref(), &|widget| {
+        widget.is::<gtk::Image>() && widget.has_css_class("zaptide-list-dot") && widget.is_mapped()
+    })
+    .expect("list manager dot");
+    assert!(dot.has_css_class("zaptide-list-color-0"));
+    assert_eq!((dot.width(), dot.height()), (12, 12));
+    let image_path = data.path().join("board-04-list-dots.png");
+    capture(&window, &image_path);
+    if let Some(dir) = std::env::var_os("ZAPTIDE_LIST_FIXTURE_SCREENSHOTS") {
+        std::fs::copy(
+            &image_path,
+            std::path::PathBuf::from(dir).join("board-04-list-dots.png"),
+        )
+        .unwrap();
+    }
+    let image = image::open(&image_path).unwrap().to_rgba8();
+    let bounds = dot.compute_bounds(&window).unwrap();
+    let center = image
+        .get_pixel(
+            (bounds.x() + bounds.width() / 2.0) as u32,
+            (bounds.y() + bounds.height() / 2.0) as u32,
+        )
+        .0;
+    for (actual, expected) in center.into_iter().zip([10_u8, 124, 255]) {
+        assert!((i16::from(actual) - i16::from(expected)).abs() <= 2);
+    }
+    if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+        native_wayland_key(0xff1b);
+    } else {
+        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Escape");
+    }
+    wait_until("list manager closes", || app.model().list_manager.is_none());
+    send_event(&events, &notifier, catalogue(Some(0)));
+    wait_until("neutral list update", || {
+        app.model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| lists[0].color == Some(0))
+    });
+    wait_until("neutral tag rebind", || {
+        chip().has_css_class("zaptide-list-neutral")
+    });
+    let neutral = chip();
+    assert!(neutral.has_css_class("zaptide-list-neutral"));
+    assert!(!neutral.has_css_class("zaptide-list-color-0"));
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and GTK_A11Y=test"]
+fn recycled_chat_row_does_not_leak_list_tag_to_another_chat() {
+    use crate::model::CustomChatList;
+
+    fn chip(widget: &gtk::Widget) -> Option<gtk::Label> {
+        if widget.has_css_class("zaptide-list-chip") {
+            return widget.clone().downcast().ok();
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(label) = chip(&current) {
+                return Some(label);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.RecycledListFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.present();
+    let chats = fixture_chats();
+    let blue_id = chats[30].id.clone();
+    let neutral_ids = chats
+        .iter()
+        .filter(|chat| chat.id != blue_id)
+        .map(|chat| chat.id.clone())
+        .collect::<Vec<_>>();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(&events, &notifier, Event::Chats(chats));
+    send_event(
+        &events,
+        &notifier,
+        Event::CustomLists(Some(vec![
+            CustomChatList {
+                id: "blue".into(),
+                name: Some("Blue original".into()),
+                color: Some(1),
+                members: std::sync::Arc::new([blue_id.clone()].into()),
+                editable: true,
+                ..Default::default()
+            },
+            CustomChatList {
+                id: "neutral".into(),
+                name: Some("Neutral replacement".into()),
+                color: None,
+                members: std::sync::Arc::new(neutral_ids.iter().cloned().collect()),
+                editable: true,
+                ..Default::default()
+            },
+        ])),
+    );
+    let list = app.model().chats.view.clone();
+    wait_until("chat list loaded", || app.model().chats.len() == 300);
+    list.scroll_to(30, gtk::ListScrollFlags::NONE, None);
+    wait_until("blue list tag", || {
+        row_wrapper(&list, &blue_id)
+            .and_then(|row| chip(&row))
+            .is_some_and(|label| label.text() == "Blue original")
+    });
+    let original = row_wrapper(&list, &blue_id).unwrap();
+    let blue = chip(&original).unwrap();
+    assert!(blue.has_css_class("zaptide-list-color-0"));
+    let mut reused = None;
+    for position in (10..300).step_by(10) {
+        list.scroll_to(position, gtk::ListScrollFlags::NONE, None);
+        wait_for_frames(&window, 3);
+        for id in &neutral_ids {
+            if row_wrapper(&list, id).as_ref() == Some(&original) {
+                reused = Some(id.clone());
+                break;
+            }
+        }
+        if reused.is_some() {
+            break;
+        }
+    }
+    let id = reused.expect("the same GtkListView row must be rebound to another chat");
+    let row = row_wrapper(&list, &id).unwrap();
+    assert_eq!(row, original);
+    let label = chip(&row).expect("neutral chat tag");
+    assert_eq!(label.text(), "Neutral replacement");
+    assert_eq!(label.tooltip_text().as_deref(), Some("Neutral replacement"));
+    assert!(accessible_label_is(&label, "Neutral replacement"));
+    assert!(label.has_css_class("zaptide-list-neutral"));
+    assert!(!label.has_css_class("zaptide-list-color-0"));
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display"]
+fn list_tag_contrast_after_real_application_theme_transitions() {
+    use crate::model::CustomChatList;
+
+    fn find_chips(widget: &gtk::Widget, out: &mut Vec<gtk::Label>) {
+        if widget.has_css_class("zaptide-list-chip") {
+            out.push(widget.clone().downcast().unwrap());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            find_chips(&current, out);
+            child = current.next_sibling();
+        }
+    }
+
+    fn luminance(rgb: [f64; 3]) -> f64 {
+        let linear = rgb.map(|v| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListContrastFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.present();
+    let notifier = app.model().notifier.clone();
+    let chat = "fixture-contrast@s.whatsapp.net";
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            chat.into(),
+            "Contrast".into(),
+        )]),
+    );
+    let lists = (0..9)
+        .map(|slot| CustomChatList {
+            id: format!("list-{slot}"),
+            name: Some(format!("Tag {slot}")),
+            color: (slot < 8).then_some(slot + 1),
+            members: std::sync::Arc::new([chat.to_owned()].into()),
+            editable: true,
+            ..Default::default()
+        })
+        .collect();
+    send_event(&events, &notifier, Event::CustomLists(Some(lists)));
+    let list = app.model().chats.view.clone();
+    wait_until("nine tags", || {
+        let mut chips = Vec::new();
+        if let Some(row) = row_wrapper(&list, chat) {
+            find_chips(&row, &mut chips);
+        }
+        chips.len() == 9
+    });
+    wait_for_frames(&window, 3);
+    let style = adw::StyleManager::default();
+    for state in ["hover", "open"] {
+        if state == "hover" {
+            let row = row_wrapper(&list, chat).unwrap();
+            native_x11_input_on(window.upcast_ref(), &row, "move");
+            wait_until("hovered chat row", || {
+                row.state_flags().contains(gtk::StateFlags::PRELIGHT)
+            });
+        } else {
+            native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "move");
+            app.emit(Input::SelectChat(app.model().active_account, chat.into()));
+            wait_until("open chat", || {
+                app.model().open_chat.active_chat.as_deref() == Some(chat)
+                    && row_wrapper(&list, chat)
+                        .and_then(|row| row.first_child())
+                        .is_some_and(|row| row.has_css_class("zaptide-chat-open"))
+            });
+        }
+        for (mode, scheme) in [
+            ("light", adw::ColorScheme::ForceLight),
+            ("dark", adw::ColorScheme::ForceDark),
+        ] {
+            style.set_color_scheme(scheme);
+            wait_until("window theme class", || {
+                window.has_css_class("zaptide-list-light") == (mode == "light")
+            });
+            wait_for_frames(&window, 3);
+            let mut chips = Vec::new();
+            find_chips(&row_wrapper(&list, chat).unwrap(), &mut chips);
+            let paintable = gtk::WidgetPaintable::new(Some(&window));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(
+                &snapshot,
+                f64::from(window.width()),
+                f64::from(window.height()),
+            );
+            let path = data.path().join(format!("{mode}.png"));
+            window
+                .native()
+                .unwrap()
+                .renderer()
+                .unwrap()
+                .render_texture(snapshot.to_node().unwrap(), None)
+                .save_to_png(&path)
+                .unwrap();
+            let image = image::open(path).unwrap().to_rgba8();
+            for (slot, label) in chips.iter().enumerate() {
+                let bounds = label.compute_bounds(&window).unwrap();
+                let pixel = image
+                    .get_pixel(bounds.x() as u32 + 10, bounds.y() as u32 + 3)
+                    .0;
+                let bg = [pixel[0], pixel[1], pixel[2]].map(|v| f64::from(v) / 255.0);
+                let fg = label.color();
+                let alpha = f64::from(fg.alpha());
+                let foreground = [fg.red(), fg.green(), fg.blue()].map(f64::from);
+                let fg = std::array::from_fn(|i| foreground[i] * alpha + bg[i] * (1.0 - alpha));
+                let a = luminance(fg);
+                let b = luminance(bg);
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                println!(
+                    "state={state} mode={mode} high_contrast={} slot={slot} fg={fg:?} bg={bg:?} contrast={contrast:.3}",
+                    style.is_high_contrast()
+                );
+                assert!(
+                    contrast >= 4.5,
+                    "{state} {mode} slot {slot} contrast {contrast:.3}"
+                );
+            }
+        }
+    }
+    window.destroy();
 }
 
 fn row_wrapper(list: &gtk::ListView, id: &str) -> Option<gtk::Widget> {
@@ -2808,6 +4269,7 @@ x.XTranslateCoordinates.argtypes=[c.c_void_p,c.c_ulong,c.c_ulong,c.c_int,c.c_int
 x.XStringToKeysym.argtypes=[c.c_char_p]; x.XStringToKeysym.restype=c.c_ulong
 x.XKeysymToKeycode.argtypes=[c.c_void_p,c.c_ulong]; x.XKeysymToKeycode.restype=c.c_ubyte
 x.XFree.argtypes=[c.c_void_p]; x.XFlush.argtypes=[c.c_void_p]
+x.XSync.argtypes=[c.c_void_p,c.c_int]
 x.XSetInputFocus.argtypes=[c.c_void_p,c.c_ulong,c.c_int,c.c_ulong]
 t.XTestFakeMotionEvent.argtypes=[c.c_void_p,c.c_int,c.c_int,c.c_int,c.c_ulong]
 t.XTestFakeButtonEvent.argtypes=[c.c_void_p,c.c_uint,c.c_int,c.c_ulong]
@@ -2834,7 +4296,9 @@ rx=c.c_int(); ry=c.c_int(); child=c.c_ulong()
 if not x.XTranslateCoordinates(d,w,root,int(sys.argv[1]),int(sys.argv[2]),c.byref(rx),c.byref(ry),c.byref(child)): raise RuntimeError('cannot translate coordinates')
 if not t.XTestFakeMotionEvent(d,-1,rx.value,ry.value,0): raise RuntimeError('cannot move pointer')
 action=sys.argv[3]
-if action in ('wheel-down', 'wheel-up', 'click'):
+if action == 'move':
+    pass
+elif action in ('wheel-down', 'wheel-up', 'click'):
     button={'wheel-down':5,'wheel-up':4,'click':1}[action]
     for pressed in (1,0):
         if not t.XTestFakeButtonEvent(d,button,pressed,0): raise RuntimeError('cannot send button')
@@ -2851,6 +4315,7 @@ else:
     finally:
         if shift: t.XTestFakeKeyEvent(d,shift,0,0)
 x.XFlush(d)
+x.XSync(d,0)
 "#;
     let output = std::process::Command::new("python3")
         .args([
@@ -4180,6 +5645,19 @@ fn opening_a_chat_keeps_the_sidebar_position() {
 }
 
 fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
+    fn label_text(widget: &gtk::Widget) -> Option<String> {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            return Some(label.text().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(text) = label_text(&current) {
+                return Some(text);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
     let mut parts = Vec::new();
     let mut widget = gtk::prelude::RootExt::focus(window.as_ref());
     while let Some(current) = widget {
@@ -4189,6 +5667,10 @@ fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
                 .get::<Option<String>>()
                 .ok()
                 .flatten()
+        } else if current.is::<super::list_menu_check::ListMenuCheck>()
+            || current.is::<gtk::Button>()
+        {
+            label_text(&current)
         } else {
             None
         };
@@ -4199,6 +5681,710 @@ fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
         }
     }
     parts.join(" < ")
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn list_context_menu_matches_synthetic_board_order_and_colors() {
+    use crate::model::CustomChatList;
+
+    use std::sync::Arc;
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListMenuBoardFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    if std::env::var_os("ZAPTIDE_TEST_MENU_RTL").is_some() {
+        gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    }
+    if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some() {
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_xft_dpi(192 * 1024);
+    }
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let scheme = if std::env::var("ZAPTIDE_TEST_MENU_SCHEME").as_deref() == Ok("light") {
+        adw::ColorScheme::ForceLight
+    } else {
+        adw::ColorScheme::ForceDark
+    };
+    adw::StyleManager::default().set_color_scheme(scheme);
+    eprintln!(
+        "menu high contrast: {}",
+        adw::StyleManager::default().is_high_contrast()
+    );
+    let (mut backend, events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_title(Some("ZapTide list board fixture"));
+    if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some()
+        || std::env::var_os("ZAPTIDE_TEST_WIDTH_DIAGNOSTIC").is_some()
+    {
+        window.set_default_size(360, 400);
+    } else {
+        window.set_default_size(960, 640);
+    }
+    if std::env::var_os("ZAPTIDE_TEST_WIDTH_OVERRIDE").is_some() {
+        window.set_size_request(370, 480);
+    }
+    window.present();
+    if let Ok(position) = std::env::var("ZAPTIDE_TEST_WINDOW_POSITION") {
+        wait_for_frames(&window, 3);
+        let (x, y) = position.split_once(',').unwrap();
+        assert!(
+            std::process::Command::new("xdotool")
+                .args([
+                    "search",
+                    "--name",
+                    "ZapTide list board fixture",
+                    "windowmove",
+                    x,
+                    y,
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let chat = "15550000002@s.whatsapp.net";
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let mut fixture_chats = vec![crate::model::Chat::new(chat.into(), "Ana".into())];
+    let board_equivalent = std::env::var_os("ZAPTIDE_TEST_BOARD_EQUIVALENT").is_some();
+    if board_equivalent {
+        fixture_chats[0].last_activity = 100;
+        for (index, name) in ["Team", "Bruno", "Camila", "Friends", "Project", "Family"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut item =
+                crate::model::Chat::new(format!("155500001{index:02}@s.whatsapp.net"), name.into());
+            item.last_activity = 99 - index as i64;
+            fixture_chats.push(item);
+        }
+    }
+    send_event(&events, &notifier, Event::Chats(fixture_chats));
+    let names = if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some() {
+        [
+            "WWWWWWWWWWWWWWWWWWWWWWWWW",
+            "A very long list name 123",
+            "السبت قائمة طويلة 123456",
+            "פגישה ארוכה רשימה 123456",
+        ]
+    } else if std::env::var_os("ZAPTIDE_TEST_MENU_RTL").is_some() {
+        ["السبت 8:30", "פגישה 10:30", "قائمة 123", "רשימה 42"]
+    } else {
+        ["Saturday, 8h", "Saturday, 10h", "Sunday, 9h", "Friday, 14h"]
+    };
+    let lists = [
+        ("1", names[0], 1),
+        ("2", names[1], 2),
+        ("3", names[2], 3),
+        ("4", names[3], 4),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (id, name, color))| CustomChatList {
+        id: id.into(),
+        name: Some(name.into()),
+        color: Some(color),
+        editable: true,
+        members: Arc::new(if index == 0 {
+            [chat.to_owned()].into_iter().collect()
+        } else {
+            Default::default()
+        }),
+        pending: Arc::new(
+            if std::env::var_os("ZAPTIDE_TEST_BUSY_LABELS").is_some() && index == 1 {
+                [chat.to_owned()].into_iter().collect()
+            } else {
+                Default::default()
+            },
+        ),
+        pending_removal: Arc::new(
+            if std::env::var_os("ZAPTIDE_TEST_BUSY_LABELS").is_some() && index == 0 {
+                [chat.to_owned()].into_iter().collect()
+            } else {
+                Default::default()
+            },
+        ),
+        pending_delete: std::env::var_os("ZAPTIDE_TEST_BUSY_LABELS").is_some() && index == 2,
+        ..Default::default()
+    })
+    .collect();
+    send_event(&events, &notifier, Event::CustomLists(Some(lists)));
+    wait_until("synthetic chat and lists", || {
+        app.model().chats.len() == if board_equivalent { 7 } else { 1 }
+            && app.model().custom_lists.is_some()
+    });
+    if board_equivalent {
+        app.emit(Input::SelectChat(app.model().active_account, chat.into()));
+        wait_until("board chat opened", || {
+            app.model().open_chat.active_chat.as_deref() == Some(chat)
+        });
+        let messages = [
+            ("one", "Hi! How are you?", false),
+            ("two", "All good here!", true),
+            ("three", "Great to hear!", false),
+            ("four", "Deal, see you tomorrow!", true),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, content, from_me))| {
+            let mut message =
+                crate::archive::tests::message(chat, id, 1_700_000_000 + index as i64, from_me);
+            message.content = crate::model::Content::text(content);
+            message
+        })
+        .collect();
+        send_event(
+            &events,
+            &notifier,
+            Event::Messages {
+                chat: chat.into(),
+                messages,
+                keep_states: Vec::new(),
+                older: false,
+                complete: true,
+                request: app.model().transcript_requests.initial,
+            },
+        );
+        wait_until("board messages loaded", || {
+            app.model().open_chat.message_ids.len() == 4
+        });
+    }
+    adw::StyleManager::default().set_color_scheme(scheme);
+    wait_until("requested menu scheme", || {
+        adw::StyleManager::default().is_dark() == (scheme == adw::ColorScheme::ForceDark)
+    });
+    eprintln!(
+        "menu effective dark={} high_contrast={}",
+        adw::StyleManager::default().is_dark(),
+        adw::StyleManager::default().is_high_contrast()
+    );
+    wait_for_frames(&window, 3);
+    if std::env::var_os("ZAPTIDE_TEST_WIDTH_DIAGNOSTIC").is_some() {
+        fn measure(widget: &gtk::Widget, depth: usize) {
+            let (minimum, natural, _, _) = widget.measure(gtk::Orientation::Horizontal, -1);
+            if widget.is_mapped() && minimum >= 250 {
+                eprintln!(
+                    "width depth={depth} type={} minimum={minimum} natural={natural} allocated={}",
+                    widget.type_().name(),
+                    widget.width()
+                );
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                measure(&current, depth + 1);
+                child = current.next_sibling();
+            }
+        }
+        measure(window.upcast_ref(), 0);
+    }
+    let row = row_wrapper(&app.model().chats.view, chat).expect("fixture row");
+    assert!(row.grab_focus());
+    native_x11_input_on(window.upcast_ref(), &row, "Menu");
+    wait_until("context menu", || {
+        app.model().chat_row_menu.upgrade().is_some()
+    });
+    let menu = app.model().chat_row_menu.upgrade().unwrap();
+    assert!(
+        menu.flags().contains(gtk::PopoverMenuFlags::NESTED),
+        "board 03 requires a side-by-side submenu, not a sliding page"
+    );
+    for _ in 0..10 {
+        if describe_focus(&window).contains("Add to List") {
+            break;
+        }
+        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        wait_for_frames(&window, 2);
+    }
+    assert!(describe_focus(&window).contains("Add to List"));
+    native_x11_input_on(window.upcast_ref(), &row, "Return");
+    wait_for_frames(&window, 3);
+    fn collect(widget: &gtk::Widget, rows: &mut Vec<super::list_menu_check::ListMenuCheck>) {
+        if let Ok(row) = widget
+            .clone()
+            .downcast::<super::list_menu_check::ListMenuCheck>()
+        {
+            rows.push(row);
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            collect(&current, rows);
+            child = current.next_sibling();
+        }
+    }
+    let mut rows = Vec::new();
+    collect(menu.upcast_ref(), &mut rows);
+    assert_eq!(rows.len(), 4);
+    wait_until("list rows allocated", || {
+        rows.iter().all(|row| row.is_mapped() && row.width() > 0)
+    });
+    if let Ok(probe) = std::env::var("ZAPTIDE_TEST_ATSPI_PROBE") {
+        let mut child = std::process::Command::new("python3")
+            .arg(probe)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "AT-SPI probe timed out");
+            gtk::glib::MainContext::default().iteration(false);
+        };
+        assert!(status.success(), "AT-SPI probe failed");
+    }
+    if std::env::var_os("ZAPTIDE_TEST_BUSY_LABELS").is_some() {
+        for (row, status) in rows.iter().zip(["removing", "adding", "deleting"]) {
+            let content = row.child().unwrap();
+            let mut labels = Vec::new();
+            let mut child = content.first_child();
+            while let Some(widget) = child {
+                if let Ok(label) = widget.clone().downcast::<gtk::Label>() {
+                    labels.push(label);
+                }
+                child = widget.next_sibling();
+            }
+            assert_eq!(labels.len(), 2, "{status} needs a separate status label");
+            assert!(labels[1].text().contains(status));
+            assert!(
+                !labels[1].layout().is_ellipsized(),
+                "{status} must remain visible"
+            );
+            assert!(
+                labels[1].width() >= labels[1].layout().pixel_size().0,
+                "{status} must not be clipped"
+            );
+            assert!(!row.is_sensitive(), "{status} must not be activatable");
+        }
+        assert!(rows[3].has_focus(), "keyboard skips disabled entries");
+        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        wait_for_frames(&window, 3);
+        assert!(
+            describe_focus(&window).contains("New List"),
+            "new-list action reachable"
+        );
+        window.destroy();
+        return;
+    }
+    if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some() {
+        eprintln!(
+            "stress dpi={} window={}x{} row={}x{}",
+            gtk::Settings::default().unwrap().gtk_xft_dpi(),
+            window.width(),
+            window.height(),
+            rows[0].width(),
+            rows[0].height()
+        );
+        if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
+            let path = std::path::Path::new(&dir).join("stress-before-assert.png");
+            assert!(
+                std::process::Command::new("import")
+                    .args(["-window", "root"])
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let monitor = gtk::gdk::Display::default()
+            .unwrap()
+            .monitors()
+            .item(0)
+            .unwrap()
+            .downcast::<gtk::gdk::Monitor>()
+            .unwrap();
+        assert!(
+            rows[0].width() <= monitor.geometry().width(),
+            "list row wider than screen: {} > {}",
+            rows[0].width(),
+            monitor.geometry().width()
+        );
+    }
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row.tooltip_text().as_deref(), Some(names[index]));
+        assert!(
+            row.width() >= 200,
+            "list menu rows need usable width; got {}",
+            row.width()
+        );
+        assert_eq!(row.is_active(), index == 0);
+        assert_eq!(row.accessible_role(), gtk::AccessibleRole::MenuItemCheckbox);
+        let content = row.child().unwrap();
+        assert_eq!(
+            content.direction(),
+            gtk::Widget::default_direction(),
+            "list name content must follow the interface direction"
+        );
+        let indicator = row.first_child().unwrap();
+        let indicator_bounds = indicator.compute_bounds(row).unwrap();
+        let content_bounds = content.compute_bounds(row).unwrap();
+        if gtk::Widget::default_direction() == gtk::TextDirection::Ltr {
+            assert!(
+                indicator_bounds.x() > content_bounds.x(),
+                "indicator should follow content"
+            );
+        } else {
+            assert!(
+                indicator_bounds.x() < content_bounds.x(),
+                "indicator should follow RTL content"
+            );
+        }
+        assert!(
+            indicator_bounds.width() >= 20.0 && indicator_bounds.height() >= 20.0,
+            "board 03 uses a visible circular membership indicator"
+        );
+        if index == 1 {
+            let submenu = row.ancestor(gtk::PopoverMenu::static_type()).unwrap();
+            let paintable = gtk::WidgetPaintable::new(Some(&submenu));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(
+                &snapshot,
+                f64::from(submenu.width()),
+                f64::from(submenu.height()),
+            );
+            let path = data.path().join("menu-indicator.png");
+            row.native()
+                .unwrap()
+                .renderer()
+                .unwrap()
+                .render_texture(
+                    snapshot.to_node().unwrap(),
+                    Some(&gtk::graphene::Rect::new(
+                        0.0,
+                        0.0,
+                        submenu.width() as f32,
+                        submenu.height() as f32,
+                    )),
+                )
+                .save_to_png(&path)
+                .unwrap();
+            let image = image::open(path).unwrap().to_rgba8();
+            let indicator_bounds = indicator.compute_bounds(&submenu).unwrap();
+            let row_bounds = row.compute_bounds(&submenu).unwrap();
+            let center = image
+                .get_pixel(
+                    (indicator_bounds.x() + indicator_bounds.width() / 2.0) as u32,
+                    (indicator_bounds.y() + indicator_bounds.height() / 2.0) as u32,
+                )
+                .0;
+            let bg = image
+                .get_pixel(
+                    (row_bounds.x() + 2.0) as u32,
+                    (indicator_bounds.y() + indicator_bounds.height() / 2.0) as u32,
+                )
+                .0;
+            assert_eq!(
+                center[3], 255,
+                "indicator must be sampled over opaque background"
+            );
+            assert_eq!(bg[3], 255, "background must be opaque");
+            let luminance = |rgb: [u8; 4]| {
+                let linear = rgb[..3]
+                    .iter()
+                    .map(|v| {
+                        let v = f64::from(*v) / 255.0;
+                        if v <= 0.04045 {
+                            v / 12.92
+                        } else {
+                            ((v + 0.055) / 1.055).powf(2.4)
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            };
+            let a = luminance(center);
+            let b = luminance(bg);
+            let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            eprintln!(
+                "unchecked indicator contrast {contrast:.3}:1; center={center:?} background={bg:?}"
+            );
+            assert!(
+                contrast >= 3.0,
+                "unchecked indicator contrast {contrast:.3}:1; center={center:?} background={bg:?}"
+            );
+            let focused = rows[0].compute_bounds(&submenu).unwrap();
+            let x = (focused.x() + focused.width() / 2.0) as u32;
+            let y = focused.y() as u32;
+            let samples: Vec<_> = (0..4).map(|i| image.get_pixel(x, y + i).0).collect();
+            eprintln!("focus bounds={focused:?} top samples={samples:?} background={bg:?}");
+            let focus = samples[1];
+            let f = luminance(focus);
+            let focus_contrast = (f.max(b) + 0.05) / (f.min(b) + 0.05);
+            assert!(
+                focus_contrast >= 3.0,
+                "focus contrast {focus_contrast:.3}:1; focus={focus:?} background={bg:?}"
+            );
+        }
+        let dot = content
+            .first_child()
+            .unwrap()
+            .downcast::<gtk::Image>()
+            .unwrap();
+        assert!(dot.has_css_class(&format!("zaptide-list-color-{index}")));
+        assert_eq!(dot.pixel_size(), 12);
+        assert!(dot.is_mapped());
+    }
+    if std::env::var_os("ZAPTIDE_TEST_HOVER").is_some() {
+        let submenu = rows[1].ancestor(gtk::PopoverMenu::static_type()).unwrap();
+        let bounds = rows[1].compute_bounds(&submenu).unwrap();
+        let sample_image = || {
+            let paintable = gtk::WidgetPaintable::new(Some(&submenu));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(
+                &snapshot,
+                f64::from(submenu.width()),
+                f64::from(submenu.height()),
+            );
+            let path = data.path().join("hover-sample.png");
+            rows[1]
+                .native()
+                .unwrap()
+                .renderer()
+                .unwrap()
+                .render_texture(
+                    snapshot.to_node().unwrap(),
+                    Some(&gtk::graphene::Rect::new(
+                        0.0,
+                        0.0,
+                        submenu.width() as f32,
+                        submenu.height() as f32,
+                    )),
+                )
+                .save_to_png(&path)
+                .unwrap();
+            image::open(path).unwrap().to_rgba8()
+        };
+        let before_image = sample_image();
+        let x = (bounds.x() + 4.0) as u32;
+        let y = (bounds.y() + bounds.height() / 2.0) as u32;
+        let before = before_image.get_pixel(x, y).0;
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["mousemove", "--sync", "380", "394"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        wait_for_frames(&window, 3);
+        assert!(
+            rows[1].state_flags().contains(gtk::StateFlags::PRELIGHT),
+            "second entry must be hovered"
+        );
+        let after_image = sample_image();
+        let after = after_image.get_pixel(x, y).0;
+        eprintln!("hover background before={before:?} after={after:?}");
+        assert_ne!(
+            before, after,
+            "hover must visibly change the row background"
+        );
+        let indicator = rows[1]
+            .first_child()
+            .unwrap()
+            .compute_bounds(&submenu)
+            .unwrap();
+        let indicator = after_image
+            .get_pixel(
+                (indicator.x() + indicator.width() / 2.0) as u32,
+                (indicator.y() + indicator.height() / 2.0) as u32,
+            )
+            .0;
+        let luminance = |rgb: [u8; 4]| {
+            let component = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * component(rgb[0]) + 0.7152 * component(rgb[1]) + 0.0722 * component(rgb[2])
+        };
+        let ratio = |a: [u8; 4], b: [u8; 4]| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        let contrast = ratio(indicator, after);
+        eprintln!("hover unchecked indicator={indicator:?} contrast={contrast:.3}:1");
+        assert!(contrast >= 3.0, "hover indicator contrast {contrast:.3}:1");
+        let label = rows[1].child().unwrap().last_child().unwrap();
+        let label_bounds = label.compute_bounds(&submenu).unwrap();
+        let mut text_contrast: f64 = 0.0;
+        for y in label_bounds.y() as u32..(label_bounds.y() + label_bounds.height()) as u32 {
+            for x in label_bounds.x() as u32..(label_bounds.x() + label_bounds.width()) as u32 {
+                text_contrast = text_contrast.max(ratio(after_image.get_pixel(x, y).0, after));
+            }
+        }
+        eprintln!("hover text contrast={text_contrast:.3}:1");
+        assert!(
+            text_contrast >= 4.5,
+            "hover text contrast {text_contrast:.3}:1"
+        );
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["mousemove", "--sync", "380", "360"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        wait_for_frames(&window, 3);
+        assert!(rows[0].state_flags().contains(gtk::StateFlags::PRELIGHT));
+        assert!(rows[0].has_focus());
+        let image = sample_image();
+        let row = rows[0].compute_bounds(&submenu).unwrap();
+        let indicator = rows[0]
+            .first_child()
+            .unwrap()
+            .compute_bounds(&submenu)
+            .unwrap();
+        let background = image
+            .get_pixel(
+                (row.x() + 4.0) as u32,
+                (row.y() + row.height() / 2.0) as u32,
+            )
+            .0;
+        let disk = image
+            .get_pixel(
+                (indicator.x() + indicator.width() / 2.0) as u32,
+                (indicator.y() + 4.0) as u32,
+            )
+            .0;
+        let focus = image
+            .get_pixel((row.x() + row.width() / 2.0) as u32, row.y() as u32 + 1)
+            .0;
+        eprintln!(
+            "hover checked disk={disk:?} background={background:?} focus={focus:?} disk contrast={:.3}:1 focus contrast={:.3}:1",
+            ratio(disk, background),
+            ratio(focus, background)
+        );
+        assert!(
+            ratio(disk, background) >= 3.0,
+            "hover checked disk contrast"
+        );
+        assert!(ratio(focus, background) >= 3.0, "hover focus contrast");
+        let mut glyph_contrast: f64 = 0.0;
+        for y in (indicator.y() + 5.0) as u32..(indicator.y() + indicator.height() - 5.0) as u32 {
+            for x in (indicator.x() + 5.0) as u32..(indicator.x() + indicator.width() - 5.0) as u32
+            {
+                glyph_contrast = glyph_contrast.max(ratio(image.get_pixel(x, y).0, disk));
+            }
+        }
+        eprintln!("hover check glyph contrast={glyph_contrast:.3}:1");
+        assert!(
+            glyph_contrast >= 3.0,
+            "hover check glyph contrast {glyph_contrast:.3}:1"
+        );
+    }
+    if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
+        let path = std::path::Path::new(&dir).join("board-03-synthetic.png");
+        assert!(
+            std::process::Command::new("import")
+                .args(["-window", "root"])
+                .arg(path)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    if let Ok(pointer_x) = std::env::var("ZAPTIDE_TEST_OVERLAP_POINTER") {
+        rows[1].connect_activate(|_| eprintln!("pointer signal activate"));
+        rows[1]
+            .connect_toggled(|row| eprintln!("pointer signal toggled active={}", row.is_active()));
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["mousemove", "--sync", &pointer_x, "310"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        wait_for_frames(&window, 3);
+        eprintln!(
+            "overlap pointer prelight={}",
+            rows[1].state_flags().contains(gtk::StateFlags::PRELIGHT)
+        );
+        assert!(
+            rows[1].state_flags().contains(gtk::StateFlags::PRELIGHT),
+            "overlapped target receives pointer"
+        );
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["click", "1"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        wait_until("overlap pointer activation", || {
+            while let Ok(command) = commands.try_recv() {
+                if let crate::backend::Command::AddChatToList {
+                    chat: actual_chat,
+                    list,
+                    ..
+                } = command
+                    && actual_chat == chat
+                    && list == "2"
+                {
+                    return true;
+                }
+            }
+            false
+        });
+        window.destroy();
+        return;
+    }
+    if std::env::var_os("ZAPTIDE_TEST_MENU_RTL").is_some() {
+        assert!(rows[0].has_focus(), "first RTL entry receives focus");
+        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        wait_for_frames(&window, 3);
+        assert!(rows[1].has_focus(), "Down reaches the second RTL entry");
+        native_x11_input_on(window.upcast_ref(), &row, "Up");
+        wait_for_frames(&window, 3);
+        assert!(rows[0].has_focus(), "Up returns to the first RTL entry");
+        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        wait_for_frames(&window, 3);
+        native_x11_input_on(window.upcast_ref(), &row, "Return");
+        wait_until("RTL list selection", || {
+            while let Ok(command) = commands.try_recv() {
+                if let crate::backend::Command::AddChatToList {
+                    chat: actual_chat,
+                    list,
+                    list_name,
+                } = command
+                    && actual_chat == chat
+                    && list == "2"
+                    && list_name == names[1]
+                {
+                    return true;
+                }
+            }
+            false
+        });
+    }
+    if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some() {
+        for (index, expected) in rows.iter().enumerate().skip(1) {
+            native_x11_input_on(window.upcast_ref(), &row, "Down");
+            wait_for_frames(&window, 3);
+            assert!(
+                expected.has_focus(),
+                "stress entry {index} reachable by keyboard"
+            );
+        }
+        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        wait_for_frames(&window, 3);
+        assert!(
+            describe_focus(&window).contains("New List"),
+            "new-list action reachable by keyboard"
+        );
+    }
+    window.destroy();
 }
 
 #[test]
@@ -4326,7 +6512,18 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         sent
     };
     let press = |row: &gtk::Widget, key: &str| {
-        native_x11_input_on(window.upcast_ref(), row, key);
+        if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+            native_wayland_key(match key {
+                "Menu" => 0xff67,
+                "Return" => 0xff0d,
+                "Down" => 0xff54,
+                "Tab" => 0xff09,
+                "Escape" => 0xff1b,
+                _ => panic!("unsupported Wayland key: {key}"),
+            });
+        } else {
+            native_x11_input_on(window.upcast_ref(), row, key);
+        }
         wait_for_frames(&window, 3);
         std::thread::sleep(Duration::from_millis(150));
         gtk::glib::MainContext::default().iteration(false);
@@ -4335,6 +6532,11 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     fn shows_label(widget: &gtk::Widget, expected: &str) -> bool {
         if !widget.is_mapped() {
             return false;
+        }
+        if widget.is::<super::list_menu_check::ListMenuCheck>()
+            && widget.tooltip_text().as_deref() == Some(expected)
+        {
+            return true;
         }
         if widget
             .downcast_ref::<gtk::Label>()
@@ -4359,6 +6561,9 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         if widget.type_().name() == "GtkModelButton"
             && widget.property::<Option<String>>("text").as_deref() == Some(expected)
         {
+            return Some(widget.clone());
+        }
+        if widget.is::<super::list_menu_check::ListMenuCheck>() && shows_label(widget, expected) {
             return Some(widget.clone());
         }
         let mut child = widget.first_child();
@@ -4462,9 +6667,13 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         );
         if chat == person {
             let member = list_entry(menu.upcast_ref(), member_label).expect("member entry");
-            assert!(gtk::test_accessible_has_relation(
+            assert!(gtk::test_accessible_has_property(
                 &member,
-                gtk::AccessibleRelation::LabelledBy,
+                gtk::AccessibleProperty::Label,
+            ));
+            assert!(gtk::test_accessible_has_role(
+                &member,
+                gtk::AccessibleRole::MenuItemCheckbox,
             ));
             assert!(
                 member.property::<bool>("active"),

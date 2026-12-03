@@ -1,7 +1,7 @@
 use super::{Input, NativeApplication, sidebar::list_display_name};
 use crate::{
     account::AccountId,
-    backend::Command,
+    backend::{Command, ListRefreshOutcome},
     i18n::{gettext, ngettext, pgettext},
     model::{CustomChatList, ListChangeOutcome},
 };
@@ -20,13 +20,14 @@ pub enum ListManagerAction {
         confirmed_name: Option<String>,
     },
     NewList,
-    RefreshFinished(bool),
+    RefreshFinished(ListRefreshOutcome),
 }
 
 #[derive(PartialEq, Eq)]
 struct ListRow {
     id: String,
     name: String,
+    slot: Option<u8>,
     count: usize,
     deleting: bool,
     renaming: bool,
@@ -40,8 +41,13 @@ enum RowAction {
     Delete,
 }
 
-/// Whether the account is connected, the name being created and the rows.
-type RenderedCatalogue = (bool, Option<String>, Option<Vec<ListRow>>);
+#[derive(PartialEq, Eq)]
+struct RenderedCatalogue {
+    connected: bool,
+    updating: bool,
+    creating: Option<String>,
+    rows: Option<Vec<ListRow>>,
+}
 
 pub(super) struct ListManager {
     account: AccountId,
@@ -82,6 +88,22 @@ fn send_action(
     action: ListManagerAction,
 ) {
     sender.input(Input::ListManagerAction(dialog.clone().into(), action));
+}
+
+#[cfg(test)]
+thread_local! {
+    static LIST_ANNOUNCEMENTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+pub(super) fn take_list_announcements() -> Vec<String> {
+    LIST_ANNOUNCEMENTS.with_borrow_mut(std::mem::take)
+}
+
+pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
+    #[cfg(test)]
+    LIST_ANNOUNCEMENTS.with_borrow_mut(|messages| messages.push(message.to_owned()));
+    widget.announce(message, gtk::AccessibleAnnouncementPriority::Low);
 }
 
 impl ListManager {
@@ -170,19 +192,20 @@ impl ListManager {
         &mut self,
         catalogue: Option<&[CustomChatList]>,
         connected: bool,
+        updating: bool,
         creating: Option<&str>,
         is_foreground: bool,
         sender: &ComponentSender<NativeApplication>,
     ) {
         let creating = creating.map(str::to_owned);
         let rows = catalogue.map(|lists| {
-            let mut lists: Vec<_> = lists.iter().filter(|list| list.editable).collect();
-            lists.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
             lists
-                .into_iter()
+                .iter()
+                .filter(|list| list.editable)
                 .map(|list| ListRow {
                     id: list.id.clone(),
                     name: list_display_name(list.name.as_deref()),
+                    slot: crate::model::list_color::list_color_slot(list.color),
                     count: list.members.len(),
                     deleting: list.pending_delete,
                     renaming: list.pending_rename.is_some(),
@@ -192,18 +215,29 @@ impl ListManager {
                 })
                 .collect::<Vec<_>>()
         });
-        if self
-            .rendered
-            .as_ref()
-            .is_some_and(|(was_connected, was_creating, previous)| {
-                *was_connected == connected && *was_creating == creating && previous == &rows
-            })
-        {
+        let updating = updating && rows.is_none();
+        let next = RenderedCatalogue {
+            connected,
+            updating,
+            creating,
+            rows,
+        };
+        if self.rendered.as_ref() == Some(&next) {
             return;
         }
+        let RenderedCatalogue { rows, creating, .. } = &next;
+        let was_updating = self
+            .rendered
+            .as_ref()
+            .is_some_and(|previous| previous.updating);
+        if updating && !was_updating {
+            self.error.set_revealed(false);
+            self.refresh_status.set_visible(false);
+            self.refreshing = false;
+        }
         let focus = is_foreground.then(|| self.dialog.focus()).flatten();
-        let focused_row = self.rendered.as_ref().and_then(|(_, _, rows)| {
-            let rows = rows.as_ref()?;
+        let focused_row = self.rendered.as_ref().and_then(|previous| {
+            let rows = previous.rows.as_ref()?;
             let (index, action, _) = self
                 .row_buttons
                 .iter()
@@ -231,8 +265,23 @@ impl ListManager {
             let view = self.list_view(rows, connected, creating.as_deref(), can_create, sender);
             self.body.append(&view);
         } else {
-            let status = self.status_page(rows.is_some(), connected, can_create, sender);
+            let status = self.status_page(rows.is_some(), connected, can_create, updating, sender);
+            if updating && self.rendered.is_none() {
+                let announced = std::cell::Cell::new(false);
+                status.connect_map(move |status| {
+                    if !announced.replace(true) {
+                        announce_list_status(status.upcast_ref(), &status.title());
+                    }
+                });
+            }
             self.body.append(&status);
+            if is_foreground
+                && self.rendered.is_some()
+                && updating != was_updating
+                && rows.is_none()
+            {
+                announce_list_status(status.upcast_ref(), &status.title());
+            }
         }
         let deferred_rename = focus
             .as_ref()
@@ -267,7 +316,10 @@ impl ListManager {
         if let Some(previous) = previous {
             self.body.remove(&previous);
         }
-        self.rendered = Some((connected, creating, rows));
+        if is_foreground && was_updating && rows.as_ref().is_some_and(|rows| !rows.is_empty()) {
+            announce_list_status(self.body.upcast_ref(), &gettext("Lists updated"));
+        }
+        self.rendered = Some(next);
     }
 
     fn focus_row_action(&self, index: usize, action: RowAction) {
@@ -310,6 +362,7 @@ impl ListManager {
         empty: bool,
         connected: bool,
         can_create: bool,
+        updating: bool,
         sender: &ComponentSender<NativeApplication>,
     ) -> adw::StatusPage {
         let status = adw::StatusPage::builder().vexpand(true).build();
@@ -332,6 +385,21 @@ impl ListManager {
             });
             status.set_child(Some(&create));
             self.new_list = Some(create.upcast());
+        } else if updating {
+            let spinner = adw::Spinner::builder()
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .halign(gtk::Align::Center)
+                .width_request(32)
+                .height_request(32)
+                .build();
+            status.set_child(Some(&spinner));
+            status.set_title(&gettext("Updating lists…"));
+            status.set_description(Some(&gettext(
+                "ZapTide checks this device first and requests lists from WhatsApp if needed.",
+            )));
+            status
+                .upcast_ref::<gtk::Widget>()
+                .update_state(&[gtk::accessible::State::Busy(true)]);
         } else {
             status.set_icon_name(Some("dialog-warning-symbolic"));
             status.set_title(&gettext("Lists unavailable"));
@@ -408,11 +476,13 @@ impl ListManager {
                 .subtitle(&subtitle)
                 .use_markup(false)
                 .build();
-            entry.set_focusable(false);
             if !row.renaming {
                 let dot = gtk::Image::from_icon_name("media-record-symbolic");
                 dot.set_pixel_size(12);
-                dot.add_css_class("dim-label");
+                dot.set_valign(gtk::Align::Center);
+                dot.add_css_class("zaptide-list-dot");
+                dot.add_css_class(crate::model::list_color::list_color_class(row.slot));
+                dot.set_accessible_role(gtk::AccessibleRole::Presentation);
                 entry.add_prefix(&dot);
             }
             if row.deleting || row.renaming || row.membership_pending {
@@ -511,12 +581,15 @@ impl ListManager {
         button
     }
 
-    fn set_refresh_status(&mut self, result: Option<bool>) {
+    fn set_refresh_status(&mut self, result: Option<ListRefreshOutcome>) {
         self.refreshing = result.is_none();
         let message = match result {
             None => gettext("Checking lists on this device…"),
-            Some(true) => gettext("Checked lists on this device"),
-            Some(false) => gettext("Could not check lists on this device"),
+            Some(ListRefreshOutcome::Synced) => gettext("Checked lists on this device"),
+            Some(ListRefreshOutcome::Unavailable) => {
+                gettext("The lists are still unavailable on this device")
+            }
+            Some(ListRefreshOutcome::Failed) => gettext("Could not check lists on this device"),
         };
         self.refresh_status.set_label(&message);
         self.refresh_status.set_visible(true);
@@ -544,6 +617,7 @@ impl NativeApplication {
         manager.sync(
             self.custom_lists.as_deref(),
             self.link.is_connected(),
+            self.lists_updating,
             self.list_creating.as_deref(),
             false,
             sender,
@@ -557,6 +631,7 @@ impl NativeApplication {
             manager.sync(
                 self.custom_lists.as_deref(),
                 self.link.is_connected(),
+                self.lists_updating,
                 self.list_creating.as_deref(),
                 self.window.visible_dialog().as_ref() == Some(&manager.dialog),
                 sender,
@@ -590,7 +665,9 @@ impl NativeApplication {
             return;
         }
         if let ListManagerAction::RefreshFinished(synced) = action {
-            manager.set_refresh_status(Some(synced));
+            if manager.refreshing {
+                manager.set_refresh_status(Some(synced));
+            }
             return;
         }
         if !self.link.is_connected() {
@@ -603,7 +680,7 @@ impl NativeApplication {
                 }
             }
             ListManagerAction::Refresh => {
-                if manager.refreshing {
+                if manager.refreshing || manager.retry.is_none() {
                     return;
                 }
                 let (reply, mut result) = tokio::sync::mpsc::channel(1);
@@ -613,14 +690,18 @@ impl NativeApplication {
                     let sender = sender.clone();
                     let dialog = dialog.downgrade();
                     relm4::spawn_local(async move {
-                        let synced = tokio::select! {
-                            result = result.recv() => result.unwrap_or(false),
-                            () = gtk::glib::timeout_future_seconds(5) => false,
+                        let outcome = tokio::select! {
+                            result = result.recv() => result.unwrap_or(ListRefreshOutcome::Failed),
+                            () = gtk::glib::timeout_future_seconds(5) => ListRefreshOutcome::Failed,
                         };
-                        send_action(&sender, &dialog, ListManagerAction::RefreshFinished(synced));
+                        send_action(
+                            &sender,
+                            &dialog,
+                            ListManagerAction::RefreshFinished(outcome),
+                        );
                     });
                 } else {
-                    manager.set_refresh_status(Some(false));
+                    manager.set_refresh_status(Some(ListRefreshOutcome::Failed));
                 }
             }
             ListManagerAction::ConfirmDelete(id) => {
@@ -706,7 +787,7 @@ impl NativeApplication {
             let rows = manager
                 .rendered
                 .as_ref()
-                .and_then(|(_, _, rows)| rows.as_deref());
+                .and_then(|previous| previous.rows.as_deref());
             let (target, pending) = manager.rename_focus_target(rows, id);
             manager.focus_rename_target(id.to_owned(), target, pending && self.link.is_connected());
         }

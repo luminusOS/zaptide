@@ -23,6 +23,7 @@ mod icons;
 mod link_page;
 mod linking;
 mod list_manager;
+mod list_menu_check;
 mod list_name_dialog;
 mod lists;
 mod motion;
@@ -110,13 +111,19 @@ fn dialog_action_callback(
     })
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct ListTag {
+    name: String,
+    slot: Option<u8>,
+}
+
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ChatRow {
     id: String,
     last_activity: i64,
     name: String,
     preview: String,
-    list_labels: Vec<String>,
+    list_labels: Vec<ListTag>,
     unread: Option<String>,
     avatar: Option<std::path::PathBuf>,
     pinned: bool,
@@ -556,6 +563,7 @@ pub struct NativeApplication {
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
     custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    lists_updating: bool,
     list_manager: Option<list_manager::ListManager>,
     list_name_dialog: Option<list_name_dialog::ListNameDialog>,
     /// The name of the list a creation request is waiting on.
@@ -570,6 +578,7 @@ pub struct NativeApplication {
     /// Header menu for the open chat, relabelled by `sync_chat_menu`.
     chat_menu: gtk::gio::Menu,
     chat_row_menu: gtk::glib::WeakRef<gtk::PopoverMenu>,
+    chat_row_menu_target: std::cell::RefCell<Option<ChatTarget>>,
     /// (group, pinned, muted, archived) the chat menu was last labelled for.
     chat_menu_state: Option<(bool, bool, bool, bool)>,
     tray: Option<crate::native_tray::TrayHandle>,
@@ -849,6 +858,10 @@ pub enum Input {
         crate::account::AccountId,
         gtk::glib::SendWeakRef<gtk::MenuButton>,
     ),
+    NewListFromFilters(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::MenuButton>,
+    ),
     ListManagerAction(
         gtk::glib::SendWeakRef<adw::Dialog>,
         list_manager::ListManagerAction,
@@ -873,6 +886,7 @@ pub enum Input {
     DeleteSelectedChat,
     /// The delete was confirmed; sends `Command::DeleteChat`.
     ConfirmDeleteChat(ChatTarget),
+    ConfirmRowChatDeletion(ChatTarget, bool),
     VoteOption(usize),
     CreatePoll(crate::model::PollDraft),
     Recording(crate::native_voice::RecordingIntent),
@@ -915,6 +929,7 @@ pub enum Input {
     ToggleSelectedArchive,
     /// Flips this chat's archive state; archiving is confirmed first.
     SetChatArchived(ChatTarget, bool),
+    SetRowChatArchived(ChatTarget, bool),
     ToggleSelectedMute,
     Close,
     Quit,
@@ -1513,6 +1528,9 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::ManageLists(account, button) => {
                     Input::OpenListManager(account, button.downgrade().into())
                 }
+                SidebarOutput::NewList(account, button) => {
+                    Input::NewListFromFilters(account, button.downgrade().into())
+                }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
                 SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
@@ -1587,6 +1605,7 @@ impl SimpleComponent for NativeApplication {
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
             custom_lists: None,
+            lists_updating: false,
             list_manager: None,
             list_name_dialog: None,
             list_creating: None,
@@ -1599,6 +1618,7 @@ impl SimpleComponent for NativeApplication {
             contact_share_generation: 0,
             chat_menu: gtk::gio::Menu::new(),
             chat_row_menu: gtk::glib::WeakRef::new(),
+            chat_row_menu_target: std::cell::RefCell::new(None),
             chat_menu_state: None,
             tray: None,
             tray_state: crate::native_tray::TrayState::default(),
@@ -1852,6 +1872,7 @@ impl SimpleComponent for NativeApplication {
                     paste_sender.input(Input::PasteClipboardImage);
                 }
             });
+        install_list_theme_classes(&root);
         model.install_zoom_provider();
         model.apply_runtime_settings();
         #[cfg(feature = "demo")]
@@ -1929,6 +1950,42 @@ fn set_older_button_available(button: &gtk::Button, available: bool, loading: bo
     button.set_tooltip_text(Some(&label));
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button.update_state(&[gtk::accessible::State::Busy(loading)]);
+}
+
+fn install_list_theme_classes(window: &adw::ApplicationWindow) {
+    fn update(style: &adw::StyleManager, window: &adw::ApplicationWindow) {
+        for (class, enabled) in [
+            ("zaptide-list-light", !style.is_dark()),
+            ("zaptide-list-high-contrast", style.is_high_contrast()),
+        ] {
+            if enabled {
+                window.add_css_class(class);
+            } else {
+                window.remove_css_class(class);
+            }
+        }
+    }
+    let style = adw::StyleManager::default();
+    update(&style, window);
+    let weak = window.downgrade();
+    let dark = style.connect_dark_notify(move |style| {
+        if let Some(window) = weak.upgrade() {
+            update(style, &window);
+        }
+    });
+    let weak = window.downgrade();
+    let contrast = style.connect_high_contrast_notify(move |style| {
+        if let Some(window) = weak.upgrade() {
+            update(style, &window);
+        }
+    });
+    let handlers = std::cell::RefCell::new(Some((dark, contrast)));
+    window.connect_destroy(move |_| {
+        if let Some((dark, contrast)) = handlers.borrow_mut().take() {
+            style.disconnect(dark);
+            style.disconnect(contrast);
+        }
+    });
 }
 
 fn apply_theme(settings: &crate::settings::Settings, theme_provider: &gtk::CssProvider) {

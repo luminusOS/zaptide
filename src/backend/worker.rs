@@ -90,13 +90,14 @@ use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_
 use protocol::{base_message, classify};
 
 use super::{
-    Command, Completion, Done, DownloadFailure, Event, LinkStatus, PageKey, Wake,
-    read_sync::ReadSync,
+    Command, Completion, Done, DownloadFailure, Event, LinkStatus, ListRefreshOutcome, PageKey,
+    Wake, read_sync::ReadSync,
 };
 use crate::archive::Archive;
 use crate::link_preview;
 
 const PAGE: usize = 60;
+const LOCAL_LINK_PREVIEWS: &str = "link_previews_locally_set";
 use crate::model::{
     Chat, ChatId, ChatKind, Contact, Content, Delivery, LinkPreview, Media, MentionRef, Message,
     Quoted, Reaction,
@@ -803,12 +804,7 @@ pub async fn run(
     let mut tick = tokio::time::interval(Duration::from_secs(5));
 
     while worker.turn(&mut inbox, &mut tick).await {}
-    worker.drain_shutdown_events().await;
-    if !worker.deferred_incoming.is_empty() {
-        log::warn!("incoming messages awaiting archive recovery need history replay after restart");
-    }
-    worker.end_call_for_shutdown().await;
-    let _ = worker.stop_bot().await;
+    worker.finish_shutdown().await;
 }
 
 /// Delivers SDK events to a fixture worker as `whatsapp-rust` would after it
@@ -1077,6 +1073,7 @@ struct Worker {
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
     custom_lists: custom_lists::CustomLists,
+    list_recovery_task: Option<tokio::task::JoinHandle<()>>,
     #[cfg(test)]
     offline_fixture: bool,
     wa_sender: mpsc::UnboundedSender<RuntimeEvent>,
@@ -1216,6 +1213,18 @@ impl Batch<'_> {
 }
 
 impl Worker {
+    async fn finish_shutdown(&mut self) {
+        self.drain_shutdown_events().await;
+        if !self.deferred_incoming.is_empty() {
+            log::warn!(
+                "incoming messages awaiting archive recovery need history replay after restart"
+            );
+        }
+        self.end_call_for_shutdown().await;
+        let _ = self.stop_bot().await;
+        self.wait_for_list_recovery().await;
+    }
+
     fn new(parts: WorkerParts) -> Self {
         let WorkerParts {
             dirs,
@@ -1286,6 +1295,7 @@ impl Worker {
             client: None,
             handle: None,
             custom_lists: Default::default(),
+            list_recovery_task: None,
             #[cfg(test)]
             offline_fixture: false,
             wa_sender,
@@ -1386,7 +1396,7 @@ impl Worker {
                 self.retry_deferred_incoming();
                 self.retry_deferred_downloads(Instant::now()).await;
                 self.reveal_unconfirmed_after_grace();
-                self.reread_custom_lists_on_tick().await;
+                self.maintain_custom_lists().await;
                 self.refresh_legacy_preferences();
                 self.expire_older_requests();
                 self.retry_avatars();
@@ -1636,6 +1646,7 @@ impl Worker {
             log::info!("link: {}", status.log_label());
             self.invalidate_list_changes();
             self.status = status.clone();
+            self.recovery_status_changed();
             self.emit(Event::Link(status));
         }
     }

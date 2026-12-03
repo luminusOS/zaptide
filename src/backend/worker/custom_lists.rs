@@ -1,5 +1,6 @@
 use super::list_allocation;
 use super::*;
+mod recovery;
 use crate::model::list_name::{self, ListNameProblem};
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
 use std::collections::{BTreeMap, VecDeque};
@@ -15,6 +16,9 @@ pub(super) struct CustomLists {
     last_request: u64,
     pending: Vec<PendingListChange>,
     follow_ups: VecDeque<CreationFollowUp>,
+    recovery: recovery::Recovery,
+    #[cfg(test)]
+    refreshes: usize,
     #[cfg(test)]
     writer: Option<ListWriter>,
     #[cfg(test)]
@@ -291,21 +295,42 @@ impl Worker {
     /// Reads the SDK's persisted projection; returns whether it was a
     /// verified, complete baseline.
     pub(super) async fn refresh_custom_lists(&mut self) -> bool {
+        self.read_custom_lists().await == ListRefreshOutcome::Synced
+    }
+
+    pub(super) async fn read_custom_lists(&mut self) -> ListRefreshOutcome {
         let Some(client) = self.custom_lists.client.clone() else {
-            return false;
+            return ListRefreshOutcome::Failed;
         };
         if !self.custom_list_account_proven(&client) {
-            return false;
+            self.reset_label_observation();
+            return ListRefreshOutcome::Failed;
         }
-        let synced = match client.labels().view().await {
-            Ok(view) => self.update_custom_lists(&client, view).await,
+        #[cfg(test)]
+        {
+            self.custom_lists.refreshes += 1;
+        }
+        let outcome = match client.labels().view().await {
+            Ok(view) if self.custom_list_account_proven(&client) => {
+                if self.update_custom_lists(&client, view).await {
+                    ListRefreshOutcome::Synced
+                } else {
+                    ListRefreshOutcome::Unavailable
+                }
+            }
+            Ok(_) => {
+                self.reset_label_observation();
+                ListRefreshOutcome::Failed
+            }
             Err(_) => {
+                self.reset_label_observation();
                 log::warn!("could not read the persisted custom lists");
-                false
+                ListRefreshOutcome::Failed
             }
         };
         self.start_follow_ups().await;
-        synced
+        self.refresh_lists_updating();
+        outcome
     }
 
     /// Starts the additions that wait for a list that is now confirmed. Only
@@ -337,6 +362,7 @@ impl Worker {
     ) -> Result<(), ListChangeOutcome> {
         let unavailable = ListChangeOutcome::Unavailable;
         if !self.status.is_connected()
+            || self.custom_lists.recovery.in_progress()
             || !self
                 .custom_lists
                 .client
@@ -411,13 +437,19 @@ impl Worker {
     /// such as a snapshot that removes every list. A connected, validated
     /// session therefore rereads the local projection every few ticks. It
     /// never asks the server for anything.
-    pub(super) async fn reread_custom_lists_on_tick(&mut self) {
+    pub(super) async fn maintain_custom_lists(&mut self) {
+        self.reread_custom_lists_on_tick().await;
+        self.recover_custom_lists_on_tick().await;
+    }
+
+    async fn reread_custom_lists_on_tick(&mut self) {
         if self.custom_lists.client.is_none() || !matches!(self.status, LinkStatus::Connected) {
             self.custom_lists.ticks_since_read = 0;
             return;
         }
         self.custom_lists.ticks_since_read += 1;
-        if self.custom_lists.ticks_since_read < REREAD_EVERY_TICKS {
+        let replay_dirty = self.take_expired_replay_reread();
+        if !replay_dirty && self.custom_lists.ticks_since_read < REREAD_EVERY_TICKS {
             return;
         }
         self.custom_lists.ticks_since_read = 0;
@@ -447,6 +479,7 @@ impl Worker {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
         };
         if !matches!(self.status, LinkStatus::Connected)
+            || self.custom_lists.recovery.in_progress()
             || !self.custom_list_account_proven(&client)
         {
             return self.list_change_ended(target, list, list_name, ListChangeOutcome::Unavailable);
@@ -877,7 +910,12 @@ impl Worker {
     }
 
     async fn update_custom_lists(&mut self, client: &Client, view: ChatLabelsView) -> bool {
-        if !self.custom_list_account_proven(client) || !self.apply_custom_list_view(view) {
+        if !self.custom_list_account_proven(client) {
+            self.reset_label_observation();
+            return false;
+        }
+        self.note_label_baseline(client, &view).await;
+        if !self.apply_custom_list_view(view) {
             return false;
         }
         let mut position = 0;
@@ -1056,6 +1094,7 @@ impl Worker {
                         CustomChatList {
                             id: id.clone(),
                             name: list.raw_name().map(str::to_owned),
+                            color: list.definition.color,
                             members: Arc::new(
                                 list.chats.iter().map(|jid| self.canonical(jid)).collect(),
                             ),
@@ -1101,6 +1140,8 @@ impl Worker {
     pub(super) fn clear_custom_lists(&mut self) {
         let previous = std::mem::take(&mut self.custom_lists);
         self.custom_lists.last_request = previous.last_request;
+        let was_updating = previous.recovery.was_updating();
+        self.custom_lists.recovery = previous.recovery.cleared();
         #[cfg(test)]
         {
             self.custom_lists.writer = previous.writer;
@@ -1108,6 +1149,9 @@ impl Worker {
         }
         if previous.stored.is_some() {
             self.emit_custom_lists();
+        }
+        if was_updating {
+            self.emit(Event::CustomListsUpdating(false));
         }
     }
 }
@@ -1371,6 +1415,90 @@ mod tests {
         let lists = lists(&events).pop().flatten().unwrap();
         assert_eq!(lists[0].name, None);
         assert!(lists[0].members.contains(MEMBER));
+    }
+
+    #[tokio::test]
+    async fn sdk_sorted_catalogue_reaches_worker_without_name_or_id_resorting() {
+        use whatsapp_rust::wacore::{
+            appstate::hash::HashState, types::labels::build_chat_labels_view,
+        };
+
+        let labels = [
+            ("1a", "Alpha", Some(1)),
+            ("9", "First", None),
+            ("10", "Beta", Some(1)),
+            ("2", "Zulu", Some(1)),
+            ("7", "Middle", Some(-1)),
+        ]
+        .into_iter()
+        .map(|(id, name, order)| {
+            let mut label = custom(id, name);
+            label.order_index = order;
+            label
+        })
+        .collect();
+        let state = HashState {
+            version: 7,
+            bootstrapped: true,
+            ..Default::default()
+        };
+        let view = build_chat_labels_view(Some(&state), Some((7, true)), labels, vec![]);
+        let (mut worker, events, _inbox, _) = super::super::tests::worker();
+        worker.apply_custom_list_view(view);
+        let lists = lists(&events).pop().flatten().unwrap();
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.id.as_str())
+                .collect::<Vec<_>>(),
+            ["7", "2", "10", "1a", "9"]
+        );
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.name.as_deref())
+                .collect::<Vec<_>>(),
+            [
+                Some("Middle"),
+                Some("Zulu"),
+                Some("Beta"),
+                Some("Alpha"),
+                Some("First")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn catalog_emits_raw_colors_in_sdk_view_order() {
+        let (mut worker, events, _inbox, _) = super::super::tests::worker();
+        let labels = [(1, Some(9)), (2, None), (3, Some(0)), (4, Some(99))]
+            .into_iter()
+            .map(|(index, color)| {
+                let mut label = custom(&index.to_string(), "Synthetic");
+                label.order_index = Some(index);
+                label.color = color;
+                label
+            })
+            .collect::<Vec<_>>();
+        worker.apply_custom_list_view(view(
+            ChatLabelsSyncState::Synced { version: 2 },
+            &labels,
+            &[],
+        ));
+        let lists = lists(&events).pop().flatten().unwrap();
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.id.as_str())
+                .collect::<Vec<_>>(),
+            ["1", "2", "3", "4"]
+        );
+        for (list, expected) in lists.iter().zip(["Some(9)", "None", "Some(0)", "Some(99)"]) {
+            assert!(
+                format!("{list:?}").contains(&format!("color: {expected}")),
+                "raw color {expected} missing from {list:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -2210,7 +2338,7 @@ mod tests {
             .worker
             .handle_command(Command::RefreshCustomLists { reply })
             .await;
-        assert_eq!(result.try_recv(), Ok(true));
+        assert_eq!(result.try_recv(), Ok(ListRefreshOutcome::Synced));
         assert!(fixture.events.try_iter().next().is_none());
         fixture.worker.identity.me_pn = Some("15550009999@s.whatsapp.net".into());
         let (reply, mut result) = mpsc::channel(1);
@@ -2218,9 +2346,28 @@ mod tests {
             .worker
             .handle_command(Command::RefreshCustomLists { reply })
             .await;
-        assert_eq!(result.try_recv(), Ok(false));
+        assert_eq!(result.try_recv(), Ok(ListRefreshOutcome::Failed));
         assert!(fixture.events.try_iter().next().is_none());
         assert!(fake.deletions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn round2_manual_refresh_distinguishes_unknown_projection_from_failed_verification() {
+        let mut fixture = Fixture::new(ARCHIVE_ACCOUNT, None).await;
+        fixture.worker.set_status(LinkStatus::Connected);
+        let (reply, mut readable) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        fixture.worker.identity.me_pn = Some(OTHER_ACCOUNT.into());
+        let (reply, mut failed) = mpsc::channel(1);
+        fixture
+            .worker
+            .handle_command(Command::RefreshCustomLists { reply })
+            .await;
+        assert_eq!(readable.try_recv(), Ok(ListRefreshOutcome::Unavailable));
+        assert_eq!(failed.try_recv(), Ok(ListRefreshOutcome::Failed));
     }
 
     #[tokio::test]
@@ -3837,5 +3984,6 @@ mod tests {
     }
 
     mod creation;
+    mod recovery;
     mod rename;
 }

@@ -59,6 +59,7 @@ pub(super) fn handle_backend_ready(
         }
         match event {
             Event::Link(link) => {
+                app.close_chat_row_menu();
                 if matches!(link, LinkStatus::LoggedOut) {
                     app.account_known = false;
                     app.leave_screen();
@@ -66,6 +67,7 @@ pub(super) fn handle_backend_ready(
                     app.notifications.clear_account(account);
                     app.chat_snapshots.clear();
                     app.custom_lists = None;
+                    app.lists_updating = false;
                     app.contacts.clear();
                     app.avatars.clear();
                     app.drafts.clear();
@@ -102,11 +104,16 @@ pub(super) fn handle_backend_ready(
             Event::Profile { phone, name } => app.remember_profile(account, phone, name, &sender),
             Event::Syncing(syncing) => app.syncing = syncing,
             Event::Chats(chats) => {
+                app.close_chat_row_menu();
                 app.apply_chat_changes(vec![ChatChange::Snapshot(chats)]);
                 app.sync_list_name_dialog();
             }
             Event::CustomLists(lists) => {
+                app.close_chat_row_menu();
                 let had_selected_list = app.selected_custom_list.is_some();
+                if lists.is_some() {
+                    app.lists_updating = false;
+                }
                 app.custom_lists = lists;
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
@@ -118,6 +125,12 @@ pub(super) fn handle_backend_ready(
                         .set_selected(gtk::INVALID_LIST_POSITION);
                 }
                 app.chats_dirty = true;
+            }
+            Event::CustomListsUpdating(updating) => {
+                app.close_chat_row_menu();
+                app.lists_updating = updating && app.custom_lists.is_none();
+                app.sync_list_manager(&sender);
+                app.sync_sidebar();
             }
             Event::CustomListChange {
                 kind,
@@ -220,11 +233,13 @@ pub(super) fn handle_backend_ready(
                 }
             }
             Event::ChatUpdated(chat) => {
+                app.close_chat_row_menu_for(&chat.id);
                 app.apply_chat_changes(vec![ChatChange::Update(*chat)]);
                 app.sync_list_name_dialog();
                 app.read_open_chat();
             }
             Event::ChatDeleted(chat) => {
+                app.close_chat_row_menu_for(&chat);
                 app.apply_chat_changes(vec![ChatChange::Remove(chat)]);
                 app.sync_list_name_dialog();
             }

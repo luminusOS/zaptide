@@ -106,6 +106,20 @@ mod tests {
     }
 
     #[test]
+    fn first_eight_allocations_use_distinct_palette_slots() {
+        let mut used = Vec::new();
+        for expected in 1..=8 {
+            let color = least_used_color(used.iter().copied().map(Some));
+            assert_eq!(color, expected);
+            assert_eq!(
+                crate::model::list_color::list_color_slot(Some(color)),
+                Some((expected - 1) as u8)
+            );
+            used.push(color);
+        }
+    }
+
+    #[test]
     fn colours_stay_in_the_range_both_palettes_share() {
         assert_eq!(LIST_COLORS.len(), 18);
         assert!(LIST_COLORS.iter().all(|c| (1..=19).contains(c) && *c != 10));

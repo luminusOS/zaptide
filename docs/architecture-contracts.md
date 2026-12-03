@@ -176,9 +176,17 @@ bound archive and deletion requests sent to the phone.
 
 The worker reads `client.labels().view()`, the SDK's persisted projection.
 Only a `Synced` view replaces the catalogue: `Uninitialized` and `Partial`
-leave the previous catalogue untouched. `Event::CustomLists(None)` means no baseline is
-known, which is not an empty catalogue. The sidebar shows no placeholder for
-`None` and the "No custom lists" note only for a confirmed empty catalogue.
+leave the previous catalogue untouched. `Event::CustomLists(None)` means no
+baseline is known. With `CustomListsUpdating(true)`, the filter popover and
+Lists dialog show progress instead of suggesting the catalogue is empty.
+"No custom lists" appears only for a confirmed empty catalogue. A verified
+catalogue ends progress even if the final `false` is lost. An open surface
+announces the arrival of a populated catalogue once without moving focus.
+Eligible chat menus show an unavailable, updating or offline reason when
+membership cannot be changed. Their custom check items display confirmed
+membership without toggling optimistically. The dispatch checks the account,
+connection, chat, list identity, editability and membership again before
+requesting a write; catalogue and link updates close an open menu.
 
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
@@ -265,7 +273,10 @@ another device creates inside the same sync window.
 
 The colour is the least used of `1..=9` and `11..=19`, the indices both
 WhatsApp palette generations share, with the lowest winning ties. `0`, `10`,
-`20` and `21` are not used. The app shows the colour as a neutral dot. The
+`20` and `21` are not used. The raw index travels with the committed list
+without affecting writes. The interface maps known indices to eight design
+tokens and uses a neutral colour for unknown indices. That mapping is an
+approximation and is not verified against WhatsApp. The
 order index is one past the highest in the view, or unset when no list has
 one. The name is trimmed. The dialog and the worker share one rule
 (`model::list_name`): it must not be empty, must have at most 25
@@ -330,21 +341,61 @@ runs only while the status is `Connected` and a client is set, and
 rereads in the worker does not guarantee the order in which they observe
 SDK commits.
 
-ZapTide does not call `labels().rebuild()` automatically. The SDK resets
-the local `regular` collection (deleting its version and MACs) before
-requesting a snapshot. The public API cannot make that reset conditional
-on the baseline still being absent. A store that stays `Uninitialized` or
-`Partial` therefore keeps the filter hidden until the SDK's own sync
-completes it. **Try again** in the Lists dialog rereads the local projection,
-without downloading or rebuilding the collection. The dialog reports the
-start and result of that bounded read even if the catalogue does not change.
-Closing the dialog or switching accounts discards its feedback.
+An already linked account whose device store has a `regular` baseline but
+no label metadata cannot complete the projection with incremental patches.
+The worker can ask for a snapshot via `labels().rebuild()`. It must prove the
+account at the reads and before starting, be connected for at least 30
+seconds, and read the same `Uninitialized` state at least twice, 30 seconds
+apart. For `Partial`, the same version must persist for at least 90 seconds.
+It does not start during history sync, the first session after pairing, or
+while a list write or follow-up is pending. A rebuild also blocks new list
+writes. The SDK resets the local collection's version and MACs before asking
+for the snapshot. The final local read rules out an already verified baseline,
+but it cannot make the reset atomic with that read.
 
-The sidebar lists custom lists by name, then by id, with unnamed lists first.
-That is not the phone's order, which the SDK exposes as `order_index`. ZapTide
-writes `order_index` only to place a new list last and has no reordering.
-Renaming lists is not implemented. Deleting a list removes its associations from
-the projection but does not delete chats from the archive.
+Reserve an attempt in the account archive's `custom_lists_recovery` metadata
+before letting the task call rebuild. Allow one start per connection, at most three
+attempts before a verified baseline, with at least six hours before the second
+and 24 hours before the third. Only `NotAdmitted`, a refusal before entering
+the SDK, restores the saved budget and does not permit another start on that
+connection. `NotConnected` returned by the SDK can leave the baseline erased
+even if no IQ was sent; it spends the attempt. A server refusal or an
+unreadable record blocks further recovery. A verified baseline resets the
+budget unless the server has refused the collection.
+
+Retain the original SDK guard from validation through the final guarded read
+and recheck the worker connection epoch before calling rebuild. The SDK has
+no guarded rebuild entry point: its public rebuild can
+wait for a replacement connection before capturing its own generation.
+Rechecking narrows this race but cannot bind the actual request to the
+connection that passed the stability check.
+
+Never cancel the SDK future, including when the UI stops showing progress
+after 120 seconds. On shutdown, stop the client and let the rebuild finish
+before retiring its runtime or erasing the session store. Completion checks
+the session generation, request and client identity before reading or changing
+account state. During recovery and for 15 seconds after completion, discard
+full-sync call-log and link-preview events and coalesce label events into a
+single local reread per maintenance tick. Both mutation types belong to
+`regular` at the pinned SDK revision. When a pending recovery first verifies
+the projection, renew the quiet window for events already queued. Outside
+the window, a full-sync call can enrich an existing chat but cannot create
+one, since the archive cannot distinguish deleted chats from unknown chats.
+A full-sync preference may seed an unset value but cannot replace a local
+edit or saved preference. Live changes still apply. The SDK does not
+identify which snapshot emitted the events or guarantee their arrival in
+the quiet window.
+
+**Try again** always rereads the local projection without requesting a
+snapshot. The dialog reports the start and result of that bounded read even
+if the catalogue does not change. A successful read of an unavailable
+projection is distinct from a failed check. Closing the dialog or switching
+accounts discards its feedback.
+
+The sidebar, list manager, filter and chat menu preserve the order of the SDK's
+catalogue, which is sorted by `order_index`. ZapTide writes `order_index` only
+to place a new list last and has no reordering. Deleting a list removes its
+associations from the projection but does not delete chats from the archive.
 
 The Lists dialog is reachable only from the filter popover and closes
 when leaving its account. Its New list button and the chat menu's

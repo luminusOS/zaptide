@@ -48,6 +48,7 @@ impl Worker {
                 self.qr = None;
                 self.pair_code = None;
                 self.pairing_phone = None;
+                self.mark_new_link_for_lists();
                 self.remember_identity(Some(pair.id.clone()), Some(pair.lid.clone()), None);
                 self.set_status(LinkStatus::Connecting);
             }
@@ -125,7 +126,12 @@ impl Worker {
                 }
                 self.refresh_custom_lists().await;
             }
-            E::LabelEditUpdate(_) | E::LabelAssociationUpdate(_) | E::AppStateSyncFailed(_) => {
+            E::LabelEditUpdate(_) | E::LabelAssociationUpdate(_) => {
+                if !self.defers_label_reread() {
+                    self.refresh_custom_lists().await;
+                }
+            }
+            E::AppStateSyncFailed(_) => {
                 self.refresh_custom_lists().await;
             }
             E::Disconnected(disconnected) => {
@@ -200,7 +206,10 @@ impl Worker {
                     ),
                 });
             }
-            E::DisableLinkPreviewsUpdate(update) => {
+            E::DisableLinkPreviewsUpdate(update)
+                if !update.from_full_sync
+                    || (!self.drops_replayed_mutation(true) && self.can_seed_link_previews()) =>
+            {
                 self.emit(Event::LinkPreviewsChanged(!update.previews_disabled));
             }
             E::Presence(presence) => {
@@ -464,9 +473,31 @@ impl Worker {
             E::IncomingCall(call) => self.on_call_signal(call),
             E::MissedCall(missed) => self.on_missed_call(missed),
             E::CallEndedElsewhere(ended) => self.on_call_elsewhere(ended),
-            E::CallLogSync(sync) => self.on_call_log(sync),
+            E::CallLogSync(sync) if !self.drops_replayed_mutation(sync.from_full_sync) => {
+                self.on_call_log(sync);
+            }
             _ => {}
         }
+    }
+}
+
+impl Worker {
+    fn can_seed_link_previews(&self) -> bool {
+        // A snapshot timestamp can be the time of receipt. Use a full sync
+        // only to seed the preference, never to replace a saved local value.
+        self.archive
+            .meta(LOCAL_LINK_PREVIEWS)
+            .is_ok_and(|value| value.is_none())
+            && self
+                .dirs
+                .account_settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
+            && self
+                .dirs
+                .settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
     }
 }
 

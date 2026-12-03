@@ -608,6 +608,7 @@ async fn an_offline_missed_call_is_filed_once_even_if_replayed() {
 async fn phone_call_history_is_filed_quietly_and_replaces_the_live_record() {
     use wa::call_log_record::CallResult;
     let (mut worker, events, _, _) = worker();
+    worker.archive.ensure_chat(PEER, "Existing chat").unwrap();
     let record = |result, incoming| {
         from_default!(wa::CallLogRecord {
             call_result: Some(result),
