@@ -27,6 +27,7 @@ pub enum ListManagerAction {
 struct ListRow {
     id: String,
     name: String,
+    slot: Option<u8>,
     count: usize,
     deleting: bool,
     renaming: bool,
@@ -198,13 +199,13 @@ impl ListManager {
     ) {
         let creating = creating.map(str::to_owned);
         let rows = catalogue.map(|lists| {
-            let mut lists: Vec<_> = lists.iter().filter(|list| list.editable).collect();
-            lists.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
             lists
-                .into_iter()
+                .iter()
+                .filter(|list| list.editable)
                 .map(|list| ListRow {
                     id: list.id.clone(),
                     name: list_display_name(list.name.as_deref()),
+                    slot: crate::model::list_color::list_color_slot(list.color),
                     count: list.members.len(),
                     deleting: list.pending_delete,
                     renaming: list.pending_rename.is_some(),
@@ -475,11 +476,13 @@ impl ListManager {
                 .subtitle(&subtitle)
                 .use_markup(false)
                 .build();
-            entry.set_focusable(false);
             if !row.renaming {
                 let dot = gtk::Image::from_icon_name("media-record-symbolic");
                 dot.set_pixel_size(12);
-                dot.add_css_class("dim-label");
+                dot.set_valign(gtk::Align::Center);
+                dot.add_css_class("zaptide-list-dot");
+                dot.add_css_class(crate::model::list_color::list_color_class(row.slot));
+                dot.set_accessible_role(gtk::AccessibleRole::Presentation);
                 entry.add_prefix(&dot);
             }
             if row.deleting || row.renaming || row.membership_pending {

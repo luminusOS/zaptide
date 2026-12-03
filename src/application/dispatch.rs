@@ -615,7 +615,7 @@ impl NativeApplication {
     fn confirm_open_chat_deletion(&self, delete_chat: bool, sender: ComponentSender<Self>) {
         if let Some(chat) = &self.open_chat.active_chat {
             let target = ChatTarget::new(self.active_account, chat);
-            self.confirm_chat_deletion(target, delete_chat, sender);
+            self.confirm_chat_deletion(target, delete_chat, false, sender);
         }
     }
 
@@ -623,6 +623,7 @@ impl NativeApplication {
         &self,
         target: ChatTarget,
         delete_chat: bool,
+        row_action: bool,
         sender: ComponentSender<Self>,
     ) {
         let Some(chat) = self.targeted_chat(&target) else {
@@ -633,7 +634,9 @@ impl NativeApplication {
             chat,
             delete_chat,
             move || {
-                sender.input(if delete_chat {
+                sender.input(if row_action {
+                    Input::ConfirmRowChatDeletion(target.clone(), delete_chat)
+                } else if delete_chat {
                     Input::ConfirmDeleteChat(target.clone())
                 } else {
                     Input::ConfirmClearChat(target.clone())
@@ -1037,10 +1040,15 @@ impl NativeApplication {
             Input::ToggleSelectedArchive => {
                 if let Some(chat) = self.selected_chat() {
                     let target = ChatTarget::new(self.active_account, &chat.id);
-                    self.archive_chat(target, !chat.archived, &sender);
+                    self.archive_chat(target, !chat.archived, false, &sender);
                 }
             }
             Input::SetChatArchived(target, archived) => self.set_chat_archived(target, archived),
+            Input::SetRowChatArchived(target, archived) => {
+                if self.visible_targeted_chat(&target) {
+                    self.set_chat_archived(target, archived);
+                }
+            }
             Input::ToggleSelectedMute => {
                 if let Some(chat) = self.selected_chat().cloned()
                     && let Some(backend) = &self.backend
@@ -1377,7 +1385,10 @@ impl NativeApplication {
                 list_name,
             } => self.remove_chat_from_list(target, list, list_name),
             Input::NewListForChat(target) => {
-                if self.targeted_chat(&target).is_some() {
+                if self.visible_targeted_chat(&target)
+                    && super::lists::can_join_list(&target.chat)
+                    && self.can_create_list()
+                {
                     self.open_list_name_dialog(Some(target), &sender);
                 }
             }
@@ -1389,6 +1400,23 @@ impl NativeApplication {
             Input::OpenListManager(account, button) => {
                 if let Some(button) = button.upgrade() {
                     self.open_list_manager(account, button, &sender);
+                }
+            }
+            Input::NewListFromFilters(account, button) => {
+                if account == self.active_account
+                    && self.can_create_list()
+                    && let Some(button) = button.upgrade()
+                {
+                    button.popdown();
+                    self.open_list_name_dialog(None, &sender);
+                    if let Some(dialog) = &self.list_name_dialog {
+                        let origin = button.downgrade();
+                        dialog.dialog.connect_closed(move |_| {
+                            if let Some(button) = origin.upgrade() {
+                                button.grab_focus();
+                            }
+                        });
+                    }
                 }
             }
             Input::ListManagerAction(dialog, action) => {
@@ -1422,6 +1450,11 @@ impl NativeApplication {
             Input::DeleteSelectedChat => self.confirm_open_chat_deletion(true, sender),
             Input::ConfirmDeleteChat(target) => {
                 self.send_chat_deletion(target, true);
+            }
+            Input::ConfirmRowChatDeletion(target, delete_chat) => {
+                if self.visible_targeted_chat(&target) {
+                    self.send_chat_deletion(target, delete_chat);
+                }
             }
             Input::VoteOption(choice) => {
                 self.poll_choice = choice;

@@ -182,6 +182,11 @@ Lists dialog show progress instead of suggesting the catalogue is empty.
 "No custom lists" appears only for a confirmed empty catalogue. A verified
 catalogue ends progress even if the final `false` is lost. An open surface
 announces the arrival of a populated catalogue once without moving focus.
+Eligible chat menus show an unavailable, updating or offline reason when
+membership cannot be changed. Their custom check items display confirmed
+membership without toggling optimistically. The dispatch checks the account,
+connection, chat, list identity, editability and membership again before
+requesting a write; catalogue and link updates close an open menu.
 
 The projection lives in the device store, which can belong to another account
 than the archive. Both `PairSuccess` and `Connected` can record the worker's
@@ -268,7 +273,10 @@ another device creates inside the same sync window.
 
 The colour is the least used of `1..=9` and `11..=19`, the indices both
 WhatsApp palette generations share, with the lowest winning ties. `0`, `10`,
-`20` and `21` are not used. The app shows the colour as a neutral dot. The
+`20` and `21` are not used. The raw index travels with the committed list
+without affecting writes. The interface maps known indices to eight design
+tokens and uses a neutral colour for unknown indices. That mapping is an
+approximation and is not verified against WhatsApp. The
 order index is one past the highest in the view, or unset when no list has
 one. The name is trimmed. The dialog and the worker share one rule
 (`model::list_name`): it must not be empty, must have at most 25
@@ -384,11 +392,10 @@ if the catalogue does not change. A successful read of an unavailable
 projection is distinct from a failed check. Closing the dialog or switching
 accounts discards its feedback.
 
-The sidebar lists custom lists by name, then by id, with unnamed lists first.
-That is not the phone's order, which the SDK exposes as `order_index`. ZapTide
-writes `order_index` only to place a new list last and has no reordering.
-Renaming lists is not implemented. Deleting a list removes its associations from
-the projection but does not delete chats from the archive.
+The sidebar, list manager, filter and chat menu preserve the order of the SDK's
+catalogue, which is sorted by `order_index`. ZapTide writes `order_index` only
+to place a new list last and has no reordering. Deleting a list removes its
+associations from the projection but does not delete chats from the archive.
 
 The Lists dialog is reachable only from the filter popover and closes
 when leaving its account. Its New list button and the chat menu's

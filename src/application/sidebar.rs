@@ -1,7 +1,8 @@
 use crate::i18n::gettext;
 use gtk::prelude::*;
-use libadwaita::prelude::ComboRowExt;
 use relm4::prelude::*;
+
+type ListFilterChoice = (String, Option<String>, Option<u8>);
 
 pub(super) fn list_display_name(name: Option<&str>) -> String {
     name.filter(|name| !name.trim().is_empty())
@@ -14,7 +15,8 @@ pub(super) struct SidebarState {
     pub(super) search_resets: u64,
     pub(super) filters: crate::native_chat_list::ChatListFilters,
     pub(super) list_account: Option<crate::account::AccountId>,
-    pub(super) custom_lists: Option<Vec<(String, Option<String>)>>,
+    pub(super) custom_lists: Option<Vec<ListFilterChoice>>,
+    pub(super) list_creation_unavailable: Option<String>,
     pub(super) lists_updating: bool,
     pub(super) selected_list: Option<String>,
     pub(super) selected_list_empty: bool,
@@ -37,6 +39,7 @@ impl Default for SidebarState {
             filters: Default::default(),
             list_account: None,
             custom_lists: None,
+            list_creation_unavailable: None,
             lists_updating: false,
             selected_list: None,
             selected_list_empty: false,
@@ -66,14 +69,12 @@ pub(super) struct SidebarInit {
 pub(super) struct Sidebar {
     state: SidebarState,
     search_entry: Option<gtk::SearchEntry>,
-    list_filter: adw::ComboRow,
-    list_selection_handler: gtk::glib::SignalHandlerId,
-    list_choices: ListChoices,
+    list_filter: adw::WrapBox,
+    list_buttons: std::cell::RefCell<Vec<(String, gtk::ToggleButton)>>,
     filters_popover: Option<gtk::Popover>,
+    filters_button: Option<gtk::glib::WeakRef<gtk::MenuButton>>,
+    list_account: std::rc::Rc<std::cell::Cell<Option<crate::account::AccountId>>>,
 }
-
-type ListChoices =
-    std::rc::Rc<std::cell::RefCell<Option<(crate::account::AccountId, Vec<Option<String>>)>>>;
 
 #[derive(Debug)]
 pub(super) enum SidebarInput {
@@ -90,6 +91,7 @@ pub(super) enum SidebarOutput {
     SetMutedFilter(bool),
     SetCustomList(crate::account::AccountId, Option<String>),
     ManageLists(crate::account::AccountId, gtk::MenuButton),
+    NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     SelectChat(crate::account::AccountId, String),
     /// A popup for the pointed or focused row, in chat list coordinates.
@@ -337,13 +339,15 @@ impl SimpleComponent for Sidebar {
                                     set_halign: gtk::Align::Start,
                                     add_css_class: "heading",
                                 },
-                                append = &gtk::ListBox {
-                                    add_css_class: "boxed-list",
-                                    set_selection_mode: gtk::SelectionMode::None,
+                                append = &gtk::ScrolledWindow {
+                                    set_max_content_height: 180,
+                                    set_propagate_natural_height: true,
+                                    set_hscrollbar_policy: gtk::PolicyType::Never,
                                     #[watch]
-                                    set_visible: model.state.custom_lists.as_ref().is_some_and(|lists| !lists.is_empty()),
+                                    set_visible: model.state.custom_lists.is_some(),
+                                    #[wrap(Some)]
                                     #[local_ref]
-                                    list_filter -> adw::ComboRow {},
+                                    set_child = list_filter -> adw::WrapBox {},
                                 },
                                 append = &gtk::Label {
                                     set_halign: gtk::Align::Start,
@@ -360,6 +364,14 @@ impl SimpleComponent for Sidebar {
                                     set_label: &gettext("Updating lists…"),
                                     #[watch]
                                     set_visible: model.state.custom_lists.is_none() && model.state.lists_updating,
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("Lists aren’t available yet"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.is_none() && !model.state.lists_updating,
                                 },
                                 #[name = "manage_lists"]
                                 append = &gtk::Button {
@@ -508,29 +520,23 @@ impl SimpleComponent for Sidebar {
         _root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        let list_filter = adw::ComboRow::builder()
-            .title(gettext("Custom List"))
-            .enable_search(true)
+        let list_filter = adw::WrapBox::builder()
+            .child_spacing(8)
+            .line_spacing(8)
+            .natural_line_length(320)
             .build();
-        let list_choices = ListChoices::default();
-        let choices = list_choices.clone();
-        let list_sender = sender.clone();
-        let list_selection_handler = list_filter.connect_selected_notify(move |row| {
-            if let Some((account, choices)) = choices.borrow().as_ref()
-                && let Some(id) = choices.get(row.selected() as usize)
-            {
-                let _ = list_sender.output(SidebarOutput::SetCustomList(*account, id.clone()));
-            }
-        });
+        list_filter
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&gettext("Lists"))]);
         let mut model = Self {
             state: init.state,
             search_entry: None,
             list_filter: list_filter.clone(),
-            list_choices,
-            list_selection_handler,
+            list_buttons: Default::default(),
             filters_popover: None,
+            filters_button: None,
+            list_account: std::rc::Rc::new(std::cell::Cell::new(None)),
         };
-        model.sync_list_filter(&model.state, true);
         let list_filter = &list_filter;
         let chat_view = &init.chat_view;
         let chat_targets = init.chat_targets.clone();
@@ -604,19 +610,22 @@ impl SimpleComponent for Sidebar {
         let calls_view = &init.calls_view;
         let widgets = view_output!();
         model.filters_popover = widgets.filters_button.popover();
+        model.filters_button = Some(widgets.filters_button.downgrade());
         let filters = widgets.filters_button.downgrade();
-        let choices = model.list_choices.clone();
+        model.list_account.set(model.state.list_account);
+        let manage_account = model.list_account.clone();
+        let manage_sender = sender.clone();
         widgets.manage_lists.connect_clicked(move |_| {
-            let account = choices.borrow().as_ref().map(|(account, _)| *account);
-            if let (Some(account), Some(button)) = (account, filters.upgrade()) {
-                let _ = sender.output(SidebarOutput::ManageLists(account, button));
+            if let (Some(account), Some(button)) = (manage_account.get(), filters.upgrade()) {
+                let _ = manage_sender.output(SidebarOutput::ManageLists(account, button));
             }
         });
+        model.sync_list_filter(&model.state, true, &sender, &widgets.filters_button);
         model.search_entry = Some(widgets.search_entry.clone());
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, input: Self::Input, _sender: ComponentSender<Self>) {
+    fn update(&mut self, input: Self::Input, sender: ComponentSender<Self>) {
         match input {
             SidebarInput::Sync(state) => {
                 // The entry owns its text. Writing the stored query back would
@@ -628,9 +637,13 @@ impl SimpleComponent for Sidebar {
                     entry.set_text("");
                 }
                 let choices_changed = state.list_account != self.state.list_account
-                    || state.custom_lists != self.state.custom_lists;
-                if choices_changed || state.selected_list != self.state.selected_list {
-                    self.sync_list_filter(&state, choices_changed);
+                    || state.custom_lists != self.state.custom_lists
+                    || state.list_creation_unavailable != self.state.list_creation_unavailable;
+                self.list_account.set(state.list_account);
+                if (choices_changed || state.selected_list != self.state.selected_list)
+                    && let Some(button) = self.filters_button.as_ref().and_then(|b| b.upgrade())
+                {
+                    self.sync_list_filter(&state, choices_changed, &sender, &button);
                 }
                 if self.state.list_account == state.list_account
                     && self.state.lists_updating
@@ -656,11 +669,11 @@ impl SimpleComponent for Sidebar {
 impl SidebarState {
     fn active_list_name(&self) -> Option<String> {
         let id = self.selected_list.as_ref()?;
-        let (_, name) = self
+        let (_, name, _) = self
             .custom_lists
             .as_ref()?
             .iter()
-            .find(|(candidate, _)| candidate == id)?;
+            .find(|(candidate, _, _)| candidate == id)?;
         Some(list_display_name(name.as_deref()))
     }
 
@@ -683,32 +696,100 @@ impl SidebarState {
 
 impl Sidebar {
     #[cfg(test)]
-    pub(super) fn list_filter_widget(&self) -> adw::ComboRow {
+    pub(super) fn list_filter_widget(&self) -> adw::WrapBox {
         self.list_filter.clone()
     }
 
-    fn sync_list_filter(&self, state: &SidebarState, choices_changed: bool) {
+    fn sync_list_filter(
+        &self,
+        state: &SidebarState,
+        choices_changed: bool,
+        sender: &ComponentSender<Self>,
+        filters_button: &gtk::MenuButton,
+    ) {
         let lists = state.custom_lists.as_deref().unwrap_or_default();
-        self.list_filter.block_signal(&self.list_selection_handler);
         if choices_changed {
-            let labels = gtk::StringList::new(&[&gettext("Any list")]);
-            let mut choices = vec![None];
-            for (id, name) in lists {
-                labels.append(&list_display_name(name.as_deref()));
-                choices.push(Some(id.clone()));
+            let focused = self
+                .list_buttons
+                .borrow()
+                .iter()
+                .find(|(_, button)| button.has_focus())
+                .map(|(id, _)| id.clone());
+            while let Some(child) = self.list_filter.first_child() {
+                self.list_filter.remove(&child);
             }
-            self.list_choices
-                .replace(state.list_account.map(|account| (account, choices)));
-            self.list_filter.set_model(Some(&labels));
+            let mut buttons = Vec::new();
+            if let (Some(_), Some(account)) = (&state.custom_lists, state.list_account) {
+                for (id, name, color) in lists {
+                    let label = list_display_name(name.as_deref());
+                    let button = gtk::ToggleButton::new();
+                    button.add_css_class("zaptide-list-filter-pill");
+                    button.set_tooltip_text(Some(&label));
+                    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+                    let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    let dot = gtk::Label::new(None);
+                    dot.set_valign(gtk::Align::Center);
+                    dot.add_css_class("zaptide-list-dot");
+                    dot.add_css_class("zaptide-list-filter-dot");
+                    dot.add_css_class(&color.map_or_else(
+                        || "zaptide-list-neutral".to_owned(),
+                        |slot| format!("zaptide-list-color-{slot}"),
+                    ));
+                    dot.set_accessible_role(gtk::AccessibleRole::Presentation);
+                    let text = gtk::Label::new(Some(&label));
+                    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    text.set_max_width_chars(24);
+                    content.append(&dot);
+                    content.append(&text);
+                    button.set_child(Some(&content));
+                    let id = id.clone();
+                    let selected_id = id.clone();
+                    let sender = sender.clone();
+                    button.connect_clicked(move |button| {
+                        let _ = sender.output(SidebarOutput::SetCustomList(
+                            account,
+                            button.is_active().then(|| selected_id.clone()),
+                        ));
+                    });
+                    self.list_filter.append(&button);
+                    buttons.push((id, button));
+                }
+                let create = gtk::Button::from_icon_name("list-add-symbolic");
+                create.add_css_class("circular");
+                create.add_css_class("zaptide-list-filter-new");
+                create.update_property(&[gtk::accessible::Property::Label(&gettext("New list"))]);
+                create.set_tooltip_text(Some(
+                    state
+                        .list_creation_unavailable
+                        .as_deref()
+                        .unwrap_or(&gettext("New list")),
+                ));
+                create.set_sensitive(state.list_creation_unavailable.is_none());
+                let sender = sender.clone();
+                let origin = filters_button.downgrade();
+                create.connect_clicked(move |_| {
+                    if let Some(origin) = origin.upgrade() {
+                        let _ = sender.output(SidebarOutput::NewList(account, origin));
+                    }
+                });
+                self.list_filter.append(&create);
+            }
+            if let Some(id) = focused
+                && let Some((_, button)) = buttons.iter().find(|(candidate, _)| candidate == &id)
+            {
+                button.grab_focus();
+            }
+            self.list_buttons.replace(buttons);
         }
-        let selected = state
-            .selected_list
-            .as_ref()
-            .and_then(|id| lists.iter().position(|(candidate, _)| candidate == id));
-        self.list_filter
-            .set_selected(selected.map_or(0, |position| position as u32 + 1));
-        self.list_filter
-            .unblock_signal(&self.list_selection_handler);
+        for (id, button) in self.list_buttons.borrow().iter() {
+            let selected = state.selected_list.as_ref() == Some(id);
+            button.set_active(selected);
+            if selected {
+                button.add_css_class("accent");
+            } else {
+                button.remove_css_class("accent");
+            }
+        }
     }
 
     pub(super) fn is_synced(&self, state: &SidebarState) -> bool {

@@ -199,13 +199,18 @@ impl NativeApplication {
             filters: self.chat_filters,
             list_account: Some(self.active_account),
             custom_lists: self.custom_lists.as_ref().map(|lists| {
-                let mut choices: Vec<_> = lists
+                lists
                     .iter()
-                    .map(|list| (list.id.clone(), list.name.clone()))
-                    .collect();
-                choices.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-                choices
+                    .map(|list| {
+                        (
+                            list.id.clone(),
+                            list.name.clone(),
+                            crate::model::list_color::list_color_slot(list.color),
+                        )
+                    })
+                    .collect()
             }),
+            list_creation_unavailable: self.list_creation_unavailable(None),
             lists_updating: self.lists_updating,
             selected_list: self.selected_custom_list.clone(),
             selected_list_empty: self.chat_projection.list_filter_is_empty(),

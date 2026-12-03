@@ -239,6 +239,9 @@ Custom lists made on the phone label chats and filter the chat list. In a
 chat's context menu, **Add to List** adds the chat to a list or, on a list
 that already has it (marked with a check), removes it. ZapTide reports the
 change as done only after its synced copy of the lists shows it.
+When lists are updating, unavailable or the connection is offline, the menu
+keeps **Add to list** visible and explains why it cannot be used. Channels and
+broadcasts cannot be added to a list.
 
 Open **Filters**, then **Manage lists** to see, create, rename and delete editable
 custom lists. **New list** asks for a name of up to 25 characters that no
@@ -266,8 +269,10 @@ to sync. If it was the selected filter, the sidebar returns to **Any list**
 when the deletion appears in the synced copy. If the list name changed
 before the request could be sent, review the new name and confirm again.
 
-ZapTide cannot reorder lists. The filter shows them by
-name, not in the phone's order, with unnamed lists first. It appears only once
+ZapTide cannot reorder lists. It shows them in the order provided by its synced
+catalogue. Check the order on your phone if an exact match matters. The colours
+are an approximation of the ZapTide design, not a verified WhatsApp palette;
+unknown colours appear neutral. The filter appears only once
 ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
 up to about 30 seconds to show up. If ZapTide detects that an already linked

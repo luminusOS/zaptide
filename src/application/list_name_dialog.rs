@@ -312,7 +312,7 @@ impl NativeApplication {
         self.link.is_connected() && self.custom_lists.is_some() && self.list_creating.is_none()
     }
 
-    fn list_creation_unavailable(&self, chat: Option<&ChatTarget>) -> Option<String> {
+    pub(super) fn list_creation_unavailable(&self, chat: Option<&ChatTarget>) -> Option<String> {
         if !self.link.is_connected() {
             Some(gettext("Connect to WhatsApp to create a list."))
         } else if self.custom_lists.is_none() {
@@ -321,7 +321,9 @@ impl NativeApplication {
             ))
         } else if self.list_creating.is_some() {
             Some(gettext("Wait for the current list to finish creating."))
-        } else if chat.is_some_and(|target| self.targeted_chat(target).is_none()) {
+        } else if chat.is_some_and(|target| {
+            !self.visible_targeted_chat(target) || !super::lists::can_join_list(&target.chat)
+        }) {
             Some(gettext("This chat is no longer available."))
         } else {
             None

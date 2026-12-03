@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod call;
 pub use call::CallOutcome;
+pub mod list_color;
 pub mod list_name;
 
 use crate::i18n::gettext;
@@ -18,6 +19,7 @@ use crate::i18n::gettext;
 pub struct CustomChatList {
     pub id: String,
     pub name: Option<String>,
+    pub color: Option<i32>,
     pub members: std::sync::Arc<std::collections::HashSet<ChatId>>,
     /// The phone lets this list be changed.
     pub editable: bool,

@@ -1094,6 +1094,7 @@ impl Worker {
                         CustomChatList {
                             id: id.clone(),
                             name: list.raw_name().map(str::to_owned),
+                            color: list.definition.color,
                             members: Arc::new(
                                 list.chats.iter().map(|jid| self.canonical(jid)).collect(),
                             ),
@@ -1414,6 +1415,90 @@ mod tests {
         let lists = lists(&events).pop().flatten().unwrap();
         assert_eq!(lists[0].name, None);
         assert!(lists[0].members.contains(MEMBER));
+    }
+
+    #[tokio::test]
+    async fn sdk_sorted_catalogue_reaches_worker_without_name_or_id_resorting() {
+        use whatsapp_rust::wacore::{
+            appstate::hash::HashState, types::labels::build_chat_labels_view,
+        };
+
+        let labels = [
+            ("1a", "Alpha", Some(1)),
+            ("9", "First", None),
+            ("10", "Beta", Some(1)),
+            ("2", "Zulu", Some(1)),
+            ("7", "Middle", Some(-1)),
+        ]
+        .into_iter()
+        .map(|(id, name, order)| {
+            let mut label = custom(id, name);
+            label.order_index = order;
+            label
+        })
+        .collect();
+        let state = HashState {
+            version: 7,
+            bootstrapped: true,
+            ..Default::default()
+        };
+        let view = build_chat_labels_view(Some(&state), Some((7, true)), labels, vec![]);
+        let (mut worker, events, _inbox, _) = super::super::tests::worker();
+        worker.apply_custom_list_view(view);
+        let lists = lists(&events).pop().flatten().unwrap();
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.id.as_str())
+                .collect::<Vec<_>>(),
+            ["7", "2", "10", "1a", "9"]
+        );
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.name.as_deref())
+                .collect::<Vec<_>>(),
+            [
+                Some("Middle"),
+                Some("Zulu"),
+                Some("Beta"),
+                Some("Alpha"),
+                Some("First")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn catalog_emits_raw_colors_in_sdk_view_order() {
+        let (mut worker, events, _inbox, _) = super::super::tests::worker();
+        let labels = [(1, Some(9)), (2, None), (3, Some(0)), (4, Some(99))]
+            .into_iter()
+            .map(|(index, color)| {
+                let mut label = custom(&index.to_string(), "Synthetic");
+                label.order_index = Some(index);
+                label.color = color;
+                label
+            })
+            .collect::<Vec<_>>();
+        worker.apply_custom_list_view(view(
+            ChatLabelsSyncState::Synced { version: 2 },
+            &labels,
+            &[],
+        ));
+        let lists = lists(&events).pop().flatten().unwrap();
+        assert_eq!(
+            lists
+                .iter()
+                .map(|list| list.id.as_str())
+                .collect::<Vec<_>>(),
+            ["1", "2", "3", "4"]
+        );
+        for (list, expected) in lists.iter().zip(["Some(9)", "None", "Some(0)", "Some(99)"]) {
+            assert!(
+                format!("{list:?}").contains(&format!("color: {expected}")),
+                "raw color {expected} missing from {list:?}"
+            );
+        }
     }
 
     #[tokio::test]

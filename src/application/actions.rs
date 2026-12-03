@@ -141,6 +141,9 @@ pub(super) fn install_chat_row_actions(
     let unavailable = gtk::gio::SimpleAction::new("newlistoff", None);
     unavailable.set_enabled(false);
     group.add_action(&unavailable);
+    let unavailable = gtk::gio::SimpleAction::new("listsoff", None);
+    unavailable.set_enabled(false);
+    group.add_action(&unavailable);
     let member = gtk::gio::SimpleAction::new_stateful("inlist", None, &true.to_variant());
     member.set_enabled(false);
     group.add_action(&member);
