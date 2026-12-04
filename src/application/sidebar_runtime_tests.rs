@@ -80,8 +80,18 @@ fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
 }
 
 #[test]
-#[ignore = "requires a display and a dedicated test process"]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
 fn profile_opens_list_manager() {
+    profile_list_manager_fixture(360);
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn profile_opens_list_manager_desktop() {
+    profile_list_manager_fixture(960);
+}
+
+fn profile_list_manager_fixture(width: i32) {
     fn find_row(widget: &gtk::Widget) -> Option<adw::ActionRow> {
         if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
             && row.title() == "Manage lists"
@@ -109,7 +119,35 @@ fn profile_opens_list_manager() {
         dirs: AppDirs::under(data.path()),
     });
     let window = app.widget().clone();
+    window.set_default_size(width, 640);
     window.present();
+    wait_for_frames(&window, 3);
+    if width == 960 {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args([
+                    "search",
+                    "--name",
+                    window.title().as_deref().unwrap(),
+                    "windowsize",
+                    "960",
+                    "640",
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        wait_until("desktop fixture allocation", || window.width() >= 900);
+    }
+    assert!(
+        if width == 360 {
+            window.width() <= 450
+        } else {
+            window.width() >= 900
+        },
+        "requested {width}, allocated {}",
+        window.width(),
+    );
     send_event(
         &events,
         &app.model().notifier,
@@ -179,11 +217,47 @@ fn profile_opens_list_manager() {
             .is_some_and(|dialog| dialog.title() == "Lists")
     });
     let manager = window.visible_dialog().unwrap();
-    manager.close();
+    wait_for_frames(&window, 3);
+    native_x11_input_on(window.upcast_ref(), manager.upcast_ref(), "Escape");
     wait_until("profile is restored", || {
         window.visible_dialog().as_ref() == Some(&profile)
     });
     wait_until("management row regains focus", || row.has_focus());
+    wait_for_frames(&window, 4);
+    let click_native_close = || {
+        row.emit_activate();
+        wait_until("Lists reopens for pointer close", || {
+            window
+                .visible_dialog()
+                .is_some_and(|dialog| dialog.title() == "Lists")
+        });
+        let manager = window.visible_dialog().unwrap();
+        wait_for_frames(&window, 3);
+        let close = find_mapped(manager.upcast_ref(), &|focused| {
+            use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+            if focused.accessible_role() != gtk::AccessibleRole::Button || !focused.is_sensitive() {
+                return false;
+            }
+            let name = std::ffi::CString::new(gettext("Close")).unwrap();
+            // SAFETY: the accessible and NUL-terminated name remain alive during the call.
+            let mismatch: Option<gtk::glib::GString> = unsafe {
+                from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+                    focused.upcast_ref::<gtk::Accessible>().to_glib_none().0,
+                    gtk::AccessibleProperty::Label.into_glib(),
+                    name.as_ptr(),
+                ))
+            };
+            mismatch.is_none()
+        })
+        .expect("visible, sensitive native Close with accessible name");
+        native_x11_input_on(window.upcast_ref(), &close, "click");
+        wait_until("native Close restores profile", || {
+            window.visible_dialog().as_ref() == Some(&profile)
+        });
+        wait_until("native Close restores origin focus", || row.has_focus());
+        wait_for_frames(&window, 4);
+    };
+    click_native_close();
     let second = {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
@@ -196,6 +270,12 @@ fn profile_opens_list_manager() {
         model.accounts.insert(id, session);
         id
     };
+    row.emit_activate();
+    wait_until("Lists reopens before switching accounts", || {
+        window
+            .visible_dialog()
+            .is_some_and(|dialog| dialog.title() == "Lists")
+    });
     app.emit(Input::SwitchAccount(second));
     wait_until("switch closes profile", || {
         app.model().active_account == second && window.visible_dialog().is_none()
@@ -211,7 +291,7 @@ fn profile_opens_list_manager() {
 
 fn find_filter_button(widget: &gtk::Widget) -> Option<gtk::MenuButton> {
     if let Some(button) = widget.downcast_ref::<gtk::MenuButton>()
-        && button.icon_name().as_deref() == Some("zaptide-filter-symbolic")
+        && button.has_css_class("zaptide-filter-button")
     {
         return Some(button.clone());
     }
@@ -1886,7 +1966,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     };
     let filters = lookup(&|w| {
         w.downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+            .is_some_and(|button| button.has_css_class("zaptide-filter-button"))
     })
     .expect("filters button")
     .downcast::<gtk::MenuButton>()
@@ -2069,13 +2149,8 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     tab_to(&delete_button);
     key("space");
     let close = || {
-        lookup(&|w| {
-            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
-                button.icon_name().as_deref() == Some("window-close-symbolic")
-                    && button.ancestor(libadwaita::Dialog::static_type()).is_some()
-            })
-        })
-        .expect("Lists close button")
+        lookup(&|w| w.accessible_role() == gtk::AccessibleRole::Heading && w.is_focusable())
+            .expect("Lists focus anchor")
     };
     wait_until("confirmation closes and restores row focus", || {
         !alert.is_mapped() && saturday_button().has_focus()
@@ -2161,7 +2236,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     wait_until("last action is pending", || trash().is_none());
     assert!(
         close().has_focus(),
-        "pending deletion without another row focuses Close"
+        "pending deletion without another row focuses the heading"
     );
     deliver(Event::CustomLists(Some(vec![])));
     deliver(Event::CustomListDeletion {
@@ -2305,7 +2380,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     ));
     assert!(
         close().has_focus(),
-        "removing Retry must move focus to Close"
+        "removing Retry must move focus to the heading"
     );
     use super::list_manager::take_list_announcements;
     let completed = translated("Lists updated");
@@ -2539,7 +2614,7 @@ fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
     wait_until("catalogue loaded", || app.model().custom_lists.is_some());
     let filters = find(window.upcast_ref(), &|w| {
         w.downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|b| b.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+            .is_some_and(|b| b.has_css_class("zaptide-filter-button"))
     })
     .unwrap()
     .downcast::<gtk::MenuButton>()
@@ -2562,8 +2637,7 @@ fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
     assert!(!first.is_sensitive());
     assert!(second.is_sensitive());
     let close = find(dialog.upcast_ref(), &|w| {
-        w.downcast_ref::<gtk::Button>()
-            .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
+        w.accessible_role() == gtk::AccessibleRole::Heading && w.is_focusable()
     })
     .unwrap();
     assert!(close.grab_focus());
@@ -2741,8 +2815,21 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     let manage = find_manage().unwrap();
     tab_to(&manage);
     key("Return");
-    wait_until("Lists dialog maps", || app.model().list_manager.is_some());
+    wait_until("Lists dialog maps", || {
+        app.model().list_manager.is_some()
+            && window.visible_dialog().is_some_and(|dialog| {
+                dialog.title() == translated("Lists")
+                    && find(dialog.upcast_ref(), &|w| w.is::<adw::HeaderBar>()).is_some()
+            })
+    });
     let manager = window.visible_dialog().unwrap();
+    let header = find(manager.upcast_ref(), &|widget| {
+        widget.is::<adw::HeaderBar>()
+    })
+    .unwrap()
+    .downcast::<adw::HeaderBar>()
+    .unwrap();
+    assert!(header.shows_end_title_buttons());
     let pencil = || {
         let find_pencil = || {
             find(manager.upcast_ref(), &|w| {
@@ -3065,11 +3152,12 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     );
     capture("pending");
     let close = find(manager.upcast_ref(), &|w| {
-        w.downcast_ref::<gtk::Button>()
-            .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
+        w.accessible_role() == gtk::AccessibleRole::Heading && w.is_focusable()
     })
-    .expect("manager Close");
-    wait_until("pending rename moves focus to Close", || close.has_focus());
+    .expect("manager focus anchor");
+    wait_until("pending rename moves focus to the heading", || {
+        close.has_focus()
+    });
     let pending_focus = close.has_focus();
     deliver(catalog("Saturday, 10h", "Sunday, 9h"));
     settle(second, ListChangeOutcome::Rejected);
@@ -3085,7 +3173,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     assert_eq!(
         (pending_focus, pencil().has_focus()),
         (true, true),
-        "pending must focus Close and rejection must restore the original pencil: {}",
+        "pending must focus the heading and rejection must restore the original pencil: {}",
         describe_focus(&window)
     );
 
@@ -3108,12 +3196,9 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     let showing = translated("Showing list: {list}").replace("{list}", "Monday");
     wait_until(
         "the manager and active filter use the committed name",
-        || {
-            window.visible_dialog() == Some(manager.clone())
-                && label("Monday").is_some()
-                && label(&showing).is_some()
-        },
+        || window.visible_dialog() == Some(manager.clone()) && label("Monday").is_some(),
     );
+    assert!(label(&showing).is_none());
     assert_eq!(
         app.model().selected_custom_list.as_deref(),
         Some("009:opaque")
@@ -3153,9 +3238,10 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     wait_until("the long-name rename is pending", || {
         window.visible_dialog() == Some(manager.clone())
     });
-    wait_until("pending long-name rename moves focus to Close", || {
-        close.has_focus()
-    });
+    wait_until(
+        "pending long-name rename moves focus to the heading",
+        || close.has_focus(),
+    );
     assert!(close.has_focus());
     let other_tooltip = translated("Rename “{list}”").replace("{list}", "Sunday, 9h");
     let other_pencil = || {
@@ -4681,7 +4767,7 @@ fn accessible_label_is(label: &gtk::Label, expected: &str) -> bool {
 
 #[test]
 #[ignore = "requires a display and a dedicated test process; localized runs require just locale"]
-fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() {
+fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
     use crate::{model::CustomChatList, settings::Language};
     use std::sync::Arc;
 
@@ -4740,7 +4826,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
     let filter = find_mapped(sidebar.upcast_ref(), &|widget| {
         widget
             .downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+            .is_some_and(|button| button.has_css_class("zaptide-filter-button"))
     })
     .and_downcast::<gtk::MenuButton>()
     .expect("sidebar filter button");
@@ -4799,7 +4885,31 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
     list_filter_buttons(&combo)[0].emit_clicked();
     wait_until("custom list filters the sidebar", || {
         row_ids(&app.model()) == [member.clone()]
+            && filter.has_css_class("zaptide-filters-active")
+            && list_filter_buttons(&combo)[0].is_active()
     });
+    assert!(
+        contains_label(filter.upcast_ref(), LIST_NAME),
+        "the selected list must be visible on the filter control"
+    );
+    assert!(
+        gtk::test_accessible_has_property(&filter, gtk::AccessibleProperty::Description),
+        "the selected list must be exposed as an accessible description"
+    );
+    {
+        use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+        let expected =
+            std::ffi::CString::new(gettext("List: {title}").replace("{title}", LIST_NAME)).unwrap();
+        // SAFETY: GTK receives a live accessible object and a NUL-terminated string.
+        let mismatch: Option<gtk::glib::GString> = unsafe {
+            from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+                filter.upcast_ref::<gtk::Accessible>().to_glib_none().0,
+                gtk::AccessibleProperty::Description.into_glib(),
+                expected.as_ptr(),
+            ))
+        };
+        assert!(mismatch.is_none(), "filter description: {mismatch:?}");
+    }
 
     app.emit(Input::SearchChats("no matching fixture chat".into()));
     wait_until("no matching chats", || app.model().chats.is_empty());
@@ -4850,6 +4960,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
         widget.width() > 0
             && widget.height() > 0
             && !widget.is_ancestor(&list_view)
+            && !widget.is_ancestor(&filter)
             && widget.ancestor(gtk::Popover::static_type()).is_none()
             && widget
                 .downcast_ref::<gtk::Label>()
@@ -4861,8 +4972,8 @@ fn custom_list_sidebar_distinguishes_catalog_states_and_names_the_active_list() 
             && widget.accessible_parent().is_some()
             && gtk::test_accessible_has_property(widget, gtk::AccessibleProperty::Label)
     });
-    if active_label.is_none() {
-        failures.push("the active list name is not visible and accessible outside the rows and popover while a conversation is open");
+    if active_label.is_some() {
+        failures.push("the sidebar shows a redundant active-list summary");
     }
     window.destroy();
     assert!(
@@ -4999,7 +5110,7 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
     let filters = find(window.upcast_ref(), &|widget| {
         widget
             .downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
+            .is_some_and(|button| button.has_css_class("zaptide-filter-button"))
     })
     .unwrap()
     .downcast::<gtk::MenuButton>()
