@@ -234,9 +234,18 @@ checks the session generation and request ID
 before applying each completion. These checks do not undo a patch already
 sent.
 
-ZapTide pins `whatsapp-rust` at `1d97be5e6e4278121a24bd17e99d0f0a3dbdbe3b`,
-the merge of [the guarded label definition write](https://github.com/oxidezap/whatsapp-rust/pull/2176)
-on top of [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
+For correlated batch membership results, loss of the destination after a
+write entered the SDK is unconfirmed rather than proof of failure. A
+confirmation from the projection cancels the corresponding local future
+before it is forgotten; cancellation cannot retract I/O already started.
+The SDK serializes app-state writes through its send lock, including their
+responses and reconciliation. A slow or lost response can therefore delay
+other writes, even when the worker schedules their futures concurrently.
+
+ZapTide pins `whatsapp-rust` at `c52e89c49348b55461ffedc76ef20ea3a272ecdd`,
+the merge of [the guarded recovery of uninitialized projections](https://github.com/oxidezap/whatsapp-rust/pull/2195)
+on top of [the guarded label definition write](https://github.com/oxidezap/whatsapp-rust/pull/2176)
+and [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
 The worker captures the guard before reading the destination view and
 hands the validated request back to the task that owns that guard. The
 task keeps the guard for settlement reads even after the write returns.
@@ -271,12 +280,25 @@ failed save ends the request as unavailable without a write. The floor
 is lost if the account's archive is erased, and it does not see IDs that
 another device creates inside the same sync window.
 
-The colour is the least used of `1..=9` and `11..=19`, the indices both
-WhatsApp palette generations share, with the lowest winning ties. `0`, `10`,
-`20` and `21` are not used. The raw index travels with the committed list
-without affecting writes. The interface maps known indices to eight design
-tokens and uses a neutral colour for unknown indices. That mapping is an
-approximation and is not verified against WhatsApp. The
+Unless the dialog requests one, the colour is the least used of `1..=9`
+and `11..=19`, the indices both WhatsApp palette generations share, with the
+lowest winning ties (`model::list_color::least_used_color`). `0`, `10`, `20`
+and `21` are never written; a requested colour outside that set ends as
+`Rejected` before an identifier is reserved. The raw index travels with the
+committed list. The interface maps known indices to eight design tokens and
+uses a neutral colour for unknown indices. That mapping is an approximation
+and is not verified against WhatsApp.
+
+The name dialog offers eight swatches, one per token, as a single-choice
+group with one Tab stop. A new list preselects the swatch of
+`least_used_color` over the current catalogue; a rename preselects the
+swatch of the list's colour, or none for a colour the palette lacks. The
+dialog sends a colour only when the person chose a swatch other than the
+preselected one, so an untouched picker leaves allocation to the worker and
+leaves a stored colour as it is. A rename that changes only the colour keeps
+the name and is confirmed only by a `Synced` read through the original
+guard that shows both the name and the colour. Save stays disabled while a
+rename has neither a new name nor a new colour. The
 order index is one past the highest in the view, or unset when no list has
 one. The name is trimmed. The dialog and the worker share one rule
 (`model::list_name`): it must not be empty, must have at most 25
@@ -287,8 +309,8 @@ a repeated name ends as `NameTaken`. Both end without a write.
 
 A creation is confirmed only by a `Synced` read through the original guard
 that shows the list's ID as an editable custom list with the requested name
-and colour. The same ID with any other definition ends as `Conflict`, which
-means another device used it; nothing is sent again. The SDK reply, a stale
+and colour. The same ID with any other definition ends as `Conflict`; the
+source of that definition is not established, and nothing is sent again. The SDK reply, a stale
 result and a timeout confirm nothing and never resend. The worker does not
 see a newly written ID until the projection commits it, so the list never
 enters the filter or the "Add to list" menu before that. To create a list
@@ -306,12 +328,14 @@ A rename compares the original raw name (including the absence of a name)
 with the current definition in a fresh `Synced` view from the captured
 guard. It applies the shared name rules without comparing the list to
 itself, so a case-only rename is allowed. An unchanged name sends nothing.
-The worker clones the full `ChatLabel` and replaces only `name`. This
-preserves opaque IDs, colour, order, type and the presence of optional
-metadata. The SDK sets the action timestamp. Memberships are not rewritten.
+The worker clones the full `ChatLabel` and replaces `name`, and `color`
+when the request carries one. This preserves opaque IDs, order, type and the
+presence of optional metadata, and the colour when none was requested. A
+rename whose name and colour already match the definition sends nothing. The SDK sets the action timestamp. Memberships are not rewritten.
 
 Only a `Synced` read through the original guard can settle the rename. The
-requested name on the same editable ID confirms; a missing or now
+requested name, and the requested colour if any, on the same editable ID
+confirm; a missing or now
 uneditable list ends the request as unavailable. Any other name leaves the
 request pending until the expected projection appears or the connection
 changes. The filter keeps its ID and membership, and takes its label from
@@ -343,32 +367,48 @@ SDK commits.
 
 An already linked account whose device store has a `regular` baseline but
 no label metadata cannot complete the projection with incremental patches.
-The worker can ask for a snapshot via `labels().rebuild()`. It must prove the
-account at the reads and before starting, be connected for at least 30
-seconds, and read the same `Uninitialized` state at least twice, 30 seconds
-apart. For `Partial`, the same version must persist for at least 90 seconds.
-It does not start during history sync, the first session after pairing, or
-while a list write or follow-up is pending. A rebuild also blocks new list
-writes. The SDK resets the local collection's version and MACs before asking
-for the snapshot. The final local read rules out an already verified baseline,
-but it cannot make the reset atomic with that read.
+The worker can ask for a snapshot via `GuardedLabels::rebuild_if_uninitialized`.
+It must prove the account at the reads and before starting, be connected for
+at least 30 seconds, and read the same `Uninitialized` state at least twice,
+30 seconds apart. A `Partial` projection does not start recovery: the SDK
+leaves it to incremental sync. Recovery does not start during history sync, the first session after
+pairing, or while a list write or follow-up is pending. A rebuild also blocks
+new list writes. Normal app-state sync never asks for this snapshot by itself.
+
+The SDK rereads the projection after reserving the `regular` collection. A
+`Synced` or `Partial` projection is returned with an empty report and no
+request, so the worker's earlier reads cannot cause a reset that a concurrent
+sync has made unnecessary. Only an `Uninitialized` projection resets the local
+version and MACs before the snapshot is requested. `Partial` is left to
+incremental sync. The worker keeps observing it and never treats the call as
+a snapshot request. The call uses the connection captured by the guard and
+returns `StaleConnection` if that connection retires. The SDK does not
+request missing decode keys from the peer under a guard; normal sync does.
 
 Reserve an attempt in the account archive's `custom_lists_recovery` metadata
-before letting the task call rebuild. Allow one start per connection, at most three
-attempts before a verified baseline, with at least six hours before the second
-and 24 hours before the third. Only `NotAdmitted`, a refusal before entering
-the SDK, restores the saved budget and does not permit another start on that
-connection. `NotConnected` returned by the SDK can leave the baseline erased
-even if no IQ was sent; it spends the attempt. A server refusal or an
-unreadable record blocks further recovery. A verified baseline resets the
-budget unless the server has refused the collection.
+before letting the task call the SDK. Allow one start per connection, at most
+three attempts before a verified baseline, with at least six hours before the
+second and 24 hours before the third. A verdict that proves no snapshot was
+requested restores the saved budget: `NotAdmitted` (a refusal before entering
+the SDK) and `NotNeeded` (the SDK found the projection `Synced` or `Partial`).
+Neither permits another start on the same connection. `Stale` spends the
+attempt because the guard can retire before or after a request or committed
+pages, and the SDK does not distinguish these cases. It keeps the replay
+window below. A retryable report spends the attempt: an expired
+reservation and missing decode keys both land in the same bucket, so the worker
+cannot tell whether a request was sent. `NotConnected` returned by the SDK can
+leave the baseline erased even if no IQ was sent; it spends the attempt. A
+server refusal or an unreadable record blocks further recovery. A verified
+baseline resets the budget unless the server has refused the collection.
+The budget uses the existing per-account record and survives application or
+system restart; no new persisted outcome or schema is required. Counting an
+ambiguous `Stale` can exhaust the budget even if the connection retired before
+the request. Normal sync can still establish a verified baseline and reset it.
 
-Retain the original SDK guard from validation through the final guarded read
-and recheck the worker connection epoch before calling rebuild. The SDK has
-no guarded rebuild entry point: its public rebuild can
-wait for a replacement connection before capturing its own generation.
-Rechecking narrows this race but cannot bind the actual request to the
-connection that passed the stability check.
+Retain the original SDK guard from validation through the SDK call and recheck
+the worker connection epoch before calling it. The SDK binds the request, the
+reply and the writes that follow to that guard's connection, so a replacement
+connection never receives the request.
 
 Never cancel the SDK future, including when the UI stops showing progress
 after 120 seconds. On shutdown, stop the client and let the rebuild finish
@@ -378,7 +418,8 @@ account state. During recovery and for 15 seconds after completion, discard
 full-sync call-log and link-preview events and coalesce label events into a
 single local reread per maintenance tick. Both mutation types belong to
 `regular` at the pinned SDK revision. When a pending recovery first verifies
-the projection, renew the quiet window for events already queued. Outside
+the projection, renew the quiet window for events already queued. A verdict
+that proves no request (`NotAdmitted`, `NotNeeded`) opens no window. Outside
 the window, a full-sync call can enrich an existing chat but cannot create
 one, since the archive cannot distinguish deleted chats from unknown chats.
 A full-sync preference may seed an unset value but cannot replace a local
@@ -397,7 +438,7 @@ catalogue, which is sorted by `order_index`. ZapTide writes `order_index` only
 to place a new list last and has no reordering. Deleting a list removes its
 associations from the projection but does not delete chats from the archive.
 
-The Lists dialog is reachable only from the filter popover and closes
+The Lists dialog is reachable from the profile and closes
 when leaving its account. Its New list button and the chat menu's
 New List entry open one name dialog, which also closes with its account. The
 name stays in the dialog while the connection or catalogue is unavailable.

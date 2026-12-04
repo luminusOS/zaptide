@@ -243,25 +243,57 @@ When lists are updating, unavailable or the connection is offline, the menu
 keeps **Add to list** visible and explains why it cannot be used. Channels and
 broadcasts cannot be added to a list.
 
-Open **Filters**, then **Manage lists** to see, create, rename and delete editable
+Open your profile, then **Manage lists** to see, create, rename and delete editable
 custom lists. **New list** asks for a name of up to 25 characters that no
 other list uses, ignoring case and surrounding spaces. If the connection or
 the lists are temporarily unavailable, the dialog keeps the name you typed.
-In a chat's context menu, **Add to List**, then **New List…** creates the
-list and tries to add the chat after the list syncs. If ZapTide cannot
-confirm the addition, it reports that separately and does not retry.
-ZapTide gives the list a colour of its own and places it last, and shows
-it only after its synced copy of the lists includes it. The list can take a
-moment to appear. If another device used the same list identifier at the same
-moment, ZapTide reports the conflict and does not try again.
+In a chat's context menu, **Add to List**, then **New List…** opens the
+creation dialog with that chat selected.
+The dialog also offers eight colours. The one selected at the start is the
+colour ZapTide would give the list anyway, and you can pick another with the
+mouse or the arrow keys. ZapTide places the list last and shows it only
+after its synced copy of the lists includes it. The list can take a
+moment to appear. If the synced list for the chosen identifier does not match
+the requested list, ZapTide reports a conflict and does not try again. Check
+your lists before trying again. If a name is already in use, choose a different
+one.
 
-Choose the pencil beside a list to rename it. The current name is selected
-for replacement. The old name stays visible while the rename syncs. If that
+Under **Chats**, select **Add chats and groups** to search and select
+available chats and groups. The count includes selected chats that are not
+shown in the picker. Choose **Done** to keep your selection in the list
+dialog, or **Cancel** to discard changes made in the picker. The selection
+is not saved until you choose **Create** or **Save** in the list dialog.
+For a new list, ZapTide tries to add the selected chats after creation.
+
+Choose the pencil beside a list to change its name, colour or chats. The
+current name is selected for replacement, and the current colour is already
+chosen if it is one of the eight. With a valid name and the list available,
+**Save** turns on when the name, colour or selected chats change. The old name
+and colour stay visible while the change syncs. If that
 list is the active filter, the filter keeps the same chats and shows the new
 name once it syncs. If the list changed before ZapTide could send the rename,
 close the editor and reopen it to review the current name. Simultaneous
 edits on another device can still conflict; ZapTide does not resend an
 unconfirmed rename.
+
+List creation and edits can have partial results: some chat changes can
+succeed while others fail, are not attempted or remain unconfirmed. If a name
+or colour change is not confirmed, ZapTide does not attempt the accompanying
+chat changes. Check the list after it syncs before making further changes.
+After a retryable edit involving chat changes, review the reconciled chat
+selection before saving again: previous chat choices can be discarded.
+For chat changes that need attention, choose **View Results** in the result
+dialog to see the full details. Use **Previous Page** and **Next Page** to
+move through the results, or **Close** to leave them available for later.
+
+In **Manage lists**, **View Last Results** reopens the most recent retained
+batch that needs attention. Results are kept temporarily in memory for the
+active account and are discarded when you switch accounts or quit. To remove
+a batch sooner, open it and choose **Discard Results**. If an earlier batch
+is still retained, **View Last Results** then opens the next most recent one.
+These controls do not retry the changes. See the
+[results controls](../src/application/list_manager.rs#L859-L925) and
+[account-scoped retention](../src/model/batch_chat_results.rs#L144-L224).
 
 Deleting a list removes it from your devices, not the chats or
 groups in it. The list stays visible while ZapTide waits for the deletion
@@ -277,9 +309,14 @@ ZapTide holds a complete copy of the lists, and the active list's name stays
 visible above the chat list. A list created or emptied on the phone can take
 up to about 30 seconds to show up. If ZapTide detects that an already linked
 account never received a complete copy, it can request one from WhatsApp
-automatically. The filter popover and the Lists dialog show **Updating lists…**
+automatically. Recovery has a limit of three attempts before a verified
+baseline; an interrupted connection can consume an attempt even if no request
+was sent. Normal sync can still establish a verified baseline and reset the
+limit. See the [recovery contract](architecture-contracts.md#L388-L406).
+The filter popover and the Lists dialog show **Updating lists…**
 while recovery is under way. If the dialog shows **Lists unavailable**,
-**Try again** checks only the local copy. It never requests another download.
+**Try again** checks only the local copy, including after the automatic attempt
+limit is exhausted. It never requests another download.
 The dialog distinguishes lists that are still unavailable from a check that
 could not be completed.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
