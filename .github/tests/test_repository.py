@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import shlex
 import tomllib
 import unittest
 
@@ -12,7 +13,37 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def installs_xdotool(command):
+    if "\n" in command.strip():
+        return False
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+    return (
+        tokens[:2] == ["dnf", "install"]
+        and "xdotool" in tokens[2:]
+        and not any(token[0] in ";&|<>()" for token in tokens)
+    )
+
+
 class RepositoryConfiguration(unittest.TestCase):
+    def test_xdotool_install_detection_rejects_other_commands_and_comments(self):
+        self.assertTrue(installs_xdotool("dnf install -y xdotool"))
+        for command in (
+            "dnf install -y libXtst # xdotool",
+            "echo xdotool",
+            "dnf install -y libXtst; echo xdotool",
+            "# dnf install -y xdotool",
+        ):
+            with self.subTest(command=command):
+                self.assertFalse(installs_xdotool(command))
+
+    def test_sidebar_ci_installs_xdotool(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        steps = workflow["jobs"]["check"]["steps"]
+        dependencies = next(step["run"] for step in steps if step.get("name") == "System dependencies")
+        self.assertTrue(installs_xdotool(dependencies))
+
     def test_actions_are_immutable_and_checkouts_do_not_keep_credentials(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             workflow = yaml.safe_load(path.read_text())
