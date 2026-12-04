@@ -22,7 +22,10 @@ mod helpers;
 mod icons;
 mod link_page;
 mod linking;
+mod list_batch_flow;
+mod list_color_picker;
 mod list_manager;
+mod list_members_picker;
 mod list_menu_check;
 mod list_name_dialog;
 mod lists;
@@ -566,6 +569,10 @@ pub struct NativeApplication {
     lists_updating: bool,
     list_manager: Option<list_manager::ListManager>,
     list_name_dialog: Option<list_name_dialog::ListNameDialog>,
+    list_batch_next: u64,
+    list_batch_pending: std::collections::HashMap<u64, list_batch_flow::PendingBatch>,
+    list_batch_completed:
+        crate::model::batch_chat_results::CompletedBatchResults<crate::account::AccountId>,
     /// The name of the list a creation request is waiting on.
     list_creating: Option<String>,
     list_change_toast: Option<adw::Toast>,
@@ -854,9 +861,25 @@ pub enum Input {
         gtk::glib::SendWeakRef<adw::Dialog>,
         list_name_dialog::ListNameAction,
     ),
+    ListBatchEvent(
+        crate::account::AccountId,
+        u64,
+        list_batch_flow::BatchPhase,
+        Option<crate::backend::ListBatchResult>,
+    ),
+    ListResultsAction(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::Widget>,
+        list_manager::ListResultsAction,
+    ),
     OpenListManager(
         crate::account::AccountId,
         gtk::glib::SendWeakRef<gtk::MenuButton>,
+    ),
+    OpenProfileListManager(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        gtk::glib::SendWeakRef<gtk::Widget>,
     ),
     NewListFromFilters(
         crate::account::AccountId,
@@ -1525,9 +1548,6 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::SetCustomList(account, list) => {
                     Input::FilterCustomList(account, list)
                 }
-                SidebarOutput::ManageLists(account, button) => {
-                    Input::OpenListManager(account, button.downgrade().into())
-                }
                 SidebarOutput::NewList(account, button) => {
                     Input::NewListFromFilters(account, button.downgrade().into())
                 }
@@ -1608,6 +1628,11 @@ impl SimpleComponent for NativeApplication {
             lists_updating: false,
             list_manager: None,
             list_name_dialog: None,
+            list_batch_next: 0,
+            list_batch_pending: std::collections::HashMap::new(),
+            list_batch_completed: crate::model::batch_chat_results::CompletedBatchResults::new(
+                active_account,
+            ),
             list_creating: None,
             list_change_toast: None,
             selected_custom_list: None,

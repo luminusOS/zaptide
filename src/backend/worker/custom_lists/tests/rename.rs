@@ -2,6 +2,163 @@ use super::*;
 
 const RENAMED: &str = "Sunday";
 
+impl Fixture {
+    async fn correlated_rename(
+        &mut self,
+        batch_id: u64,
+        name: &str,
+    ) -> mpsc::UnboundedReceiver<crate::backend::ListBatchResult> {
+        let (results, receiver) = mpsc::unbounded_channel();
+        self.worker
+            .handle_command(Command::RenameListBatch {
+                batch_id,
+                list: LIST.into(),
+                list_name: "Saturday".into(),
+                expected_name: Some("Saturday".into()),
+                name: name.into(),
+                color: Some(4),
+                results,
+            })
+            .await;
+        receiver
+    }
+}
+
+#[tokio::test]
+async fn correlated_rename_confirms_only_after_both_fields_are_projected() {
+    use crate::backend::{ListBatchOperation, ListBatchStatus};
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut receiver = fixture.correlated_rename(72, RENAMED).await;
+    fixture.handle_list_change_completion().await;
+    assert!(receiver.try_recv().is_err());
+    let renamed = ListSpec {
+        name: RENAMED,
+        color: Some(4),
+        ..SATURDAY
+    };
+    fixture.commit_catalog(2, &[&renamed]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    let result = receiver.try_recv().unwrap();
+    assert_eq!(result.batch_id, 72);
+    assert_eq!(result.list.as_deref(), Some(LIST));
+    assert_eq!(result.operation, ListBatchOperation::Rename);
+    assert_eq!(
+        result.status,
+        ListBatchStatus::Settled(ListChangeOutcome::Confirmed)
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn correlated_rename_reports_rejection_and_noop() {
+    use crate::backend::ListBatchStatus;
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut rejected = fixture.correlated_rename(73, "").await;
+    assert_eq!(
+        rejected.try_recv().unwrap().status,
+        ListBatchStatus::Settled(ListChangeOutcome::Rejected)
+    );
+    let (results, mut noop) = mpsc::unbounded_channel();
+    fixture
+        .worker
+        .handle_command(Command::RenameListBatch {
+            batch_id: 74,
+            list: LIST.into(),
+            list_name: "Saturday".into(),
+            expected_name: Some("Saturday".into()),
+            name: "Saturday".into(),
+            color: None,
+            results,
+        })
+        .await;
+    assert_eq!(
+        noop.try_recv().unwrap().status,
+        ListBatchStatus::Settled(ListChangeOutcome::Confirmed)
+    );
+    assert!(fake.labels.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn correlated_rename_invalidation_is_unconfirmed_and_ignores_late_response() {
+    use crate::backend::ListBatchStatus;
+    let fake = FakeWriter::held();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut receiver = fixture.correlated_rename(75, RENAMED).await;
+    fixture
+        .turns_until("rename dispatched", |_| {
+            !fake.labels.lock().unwrap().is_empty()
+        })
+        .await;
+    fixture
+        .worker
+        .handle_command(Command::ForgetPendingListChanges)
+        .await;
+    let result = receiver.try_recv().unwrap();
+    assert_eq!(result.batch_id, 75);
+    assert_eq!(result.status, ListBatchStatus::Unconfirmed);
+    fake.release();
+    fixture.handle_list_change_completion().await;
+    assert!(receiver.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn correlated_rename_reports_sdk_rejection() {
+    use crate::backend::ListBatchStatus;
+    let fake = FakeWriter::rejecting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut receiver = fixture.correlated_rename(76, RENAMED).await;
+    fixture.handle_list_change_completion().await;
+    assert_eq!(
+        receiver.try_recv().unwrap().status,
+        ListBatchStatus::Settled(ListChangeOutcome::Rejected)
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn correlated_rename_ambiguous_reply_stays_pending_until_invalidation() {
+    use crate::backend::ListBatchStatus;
+    let fake = FakeWriter::accepting();
+    *fake.result.lock().unwrap() = iq_timeout_after_send;
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut receiver = fixture.correlated_rename(77, RENAMED).await;
+    fixture.handle_list_change_completion().await;
+    assert!(receiver.try_recv().is_err());
+    fixture
+        .worker
+        .handle_command(Command::ForgetPendingListChanges)
+        .await;
+    assert_eq!(
+        receiver.try_recv().unwrap().status,
+        ListBatchStatus::Unconfirmed
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn correlated_rename_destination_disappearing_after_dispatch_is_unconfirmed() {
+    use crate::backend::ListBatchStatus;
+    let fake = FakeWriter::held();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    let mut receiver = fixture.correlated_rename(78, RENAMED).await;
+    fixture
+        .turns_until("rename dispatched", |_| {
+            !fake.labels.lock().unwrap().is_empty()
+        })
+        .await;
+    fixture.commit_catalog(2, &[]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    assert_eq!(
+        receiver.try_recv().unwrap().status,
+        ListBatchStatus::Unconfirmed
+    );
+    fake.release();
+    fixture.handle_list_change_completion().await;
+    assert!(receiver.try_recv().is_err());
+}
+
 fn rename_results(fixture: &Fixture) -> Vec<(String, String, String, ListChangeOutcome)> {
     let mut results = Vec::new();
     for event in fixture.events.try_iter() {
@@ -24,12 +181,23 @@ fn result(outcome: ListChangeOutcome) -> (String, String, String, ListChangeOutc
 
 impl Fixture {
     async fn rename(&mut self, list: &str, expected: Option<&str>, name: &str) {
+        self.rename_in_color(list, expected, name, None).await;
+    }
+
+    async fn rename_in_color(
+        &mut self,
+        list: &str,
+        expected: Option<&str>,
+        name: &str,
+        color: Option<i32>,
+    ) {
         self.worker
             .handle_command(Command::RenameList {
                 list: list.into(),
                 list_name: expected.unwrap_or("Unnamed list").into(),
                 expected_name: expected.map(str::to_owned),
                 name: name.into(),
+                color,
             })
             .await;
     }
@@ -174,6 +342,137 @@ async fn rename_allows_case_only_changes_but_never_writes_the_same_name() {
 }
 
 #[tokio::test]
+async fn a_colour_alone_rewrites_the_definition_and_waits_for_the_committed_colour() {
+    let fake = FakeWriter::accepting();
+    let original = ListSpec {
+        color: Some(1),
+        order: Some(4),
+        ..SATURDAY
+    };
+    let mut fixture = Fixture::with_catalog(&[&original], &fake, &[]).await;
+
+    fixture
+        .rename_in_color(LIST, Some("Saturday"), "Saturday", Some(6))
+        .await;
+    assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+    fixture.handle_list_change_completion().await;
+    let sent = fake.labels.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].name, "Saturday");
+    assert_eq!(sent[0].color, Some(6));
+    assert_eq!(sent[0].order_index, Some(4));
+    let pending = lists(&fixture.events).into_iter().flatten().last().unwrap();
+    assert_eq!(pending[0].pending_rename.as_deref(), Some("Saturday"));
+    assert!(rename_results(&fixture).is_empty());
+
+    fixture.commit_catalog(2, &[&original]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    assert!(
+        rename_results(&fixture).is_empty(),
+        "the name alone must not confirm a colour change"
+    );
+
+    let recoloured = ListSpec {
+        color: Some(6),
+        ..original
+    };
+    fixture.commit_catalog(3, &[&recoloured]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    assert_eq!(
+        rename_results(&fixture),
+        [(
+            LIST.into(),
+            "Saturday".into(),
+            "Saturday".into(),
+            ListChangeOutcome::Confirmed
+        )]
+    );
+    assert_eq!(fake.labels.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_name_and_colour_are_written_together_and_both_must_be_committed() {
+    let fake = FakeWriter::accepting();
+    let original = ListSpec {
+        color: Some(1),
+        ..SATURDAY
+    };
+    let mut fixture = Fixture::with_catalog(&[&original], &fake, &[]).await;
+    fixture
+        .rename_in_color(LIST, Some("Saturday"), RENAMED, Some(4))
+        .await;
+    fixture.handle_list_change_completion().await;
+    {
+        let sent = fake.labels.lock().unwrap();
+        assert_eq!((sent[0].name.as_str(), sent[0].color), (RENAMED, Some(4)));
+    }
+    let name_only = ListSpec {
+        name: RENAMED,
+        ..original
+    };
+    fixture.commit_catalog(2, &[&name_only]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    assert!(rename_results(&fixture).is_empty());
+    let both = ListSpec {
+        name: RENAMED,
+        color: Some(4),
+        ..original
+    };
+    fixture.commit_catalog(3, &[&both]).await;
+    assert!(fixture.worker.refresh_custom_lists().await);
+    assert_eq!(
+        rename_results(&fixture),
+        [result(ListChangeOutcome::Confirmed)]
+    );
+}
+
+#[tokio::test]
+async fn an_unchanged_name_and_colour_send_nothing_and_a_missing_colour_keeps_the_stored_one() {
+    let fake = FakeWriter::accepting();
+    let original = ListSpec {
+        color: Some(9),
+        ..SATURDAY
+    };
+    let mut fixture = Fixture::with_catalog(&[&original], &fake, &[]).await;
+    fixture
+        .rename_in_color(LIST, Some("Saturday"), "Saturday", Some(9))
+        .await;
+    fixture
+        .rename_in_color(LIST, Some("Saturday"), "Saturday", None)
+        .await;
+    assert!(fixture.worker.custom_lists.pending.is_empty());
+    assert!(fake.labels.lock().unwrap().is_empty());
+    assert!(rename_results(&fixture).is_empty());
+
+    fixture.rename(LIST, Some("Saturday"), RENAMED).await;
+    fixture.handle_list_change_completion().await;
+    assert_eq!(fake.labels.lock().unwrap()[0].color, Some(9));
+}
+
+#[tokio::test]
+async fn a_colour_outside_the_shared_palette_is_refused_without_a_write() {
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    for color in [0, 10, 20, 21, -1, 99] {
+        fixture
+            .rename_in_color(LIST, Some("Saturday"), "Saturday", Some(color))
+            .await;
+        assert_eq!(
+            rename_results(&fixture),
+            [(
+                LIST.into(),
+                "Saturday".into(),
+                "Saturday".into(),
+                ListChangeOutcome::Rejected
+            )],
+            "colour {color}"
+        );
+    }
+    assert!(fake.labels.lock().unwrap().is_empty());
+    assert!(fixture.worker.custom_lists.pending.is_empty());
+}
+
+#[tokio::test]
 async fn rename_rechecks_the_confirmed_raw_name_and_validates_the_requested_name() {
     let fake = FakeWriter::accepting();
     let other = ListSpec {
@@ -314,6 +613,11 @@ async fn changing_accounts_drops_the_pending_rename_and_ignores_a_late_result() 
     fixture.rename(LIST, Some("Saturday"), RENAMED).await;
     assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
     fixture
+        .turns_until("rename dispatched", |_| {
+            !fake.labels.lock().unwrap().is_empty()
+        })
+        .await;
+    fixture
         .worker
         .handle_command(Command::ForgetPendingListChanges)
         .await;
@@ -346,6 +650,7 @@ async fn rename_and_delete_exclude_each_other_and_reserve_the_new_name() {
         .worker
         .handle_command(Command::CreateList {
             name: RENAMED.into(),
+            color: None,
             then_add: None,
         })
         .await;

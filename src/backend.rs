@@ -21,6 +21,40 @@ pub(crate) use worker::SdkEvents;
 /// Maximum backend events applied in one native main-context turn.
 pub const EVENT_BATCH_LIMIT: usize = 256;
 
+/// A result for one operation. A batch has one result per requested member,
+/// and creation batches also have one result for the definition.
+/// The list is absent if creation ended before an identifier was allocated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListBatchResult {
+    pub batch_id: u64,
+    pub list: Option<String>,
+    pub operation: ListBatchOperation,
+    pub status: ListBatchStatus,
+}
+
+/// The position is the index in the corresponding input vector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListBatchOperation {
+    Create,
+    Rename,
+    Member {
+        index: usize,
+        kind: crate::model::ListChangeKind,
+        chat: ChatId,
+    },
+}
+
+/// A settled result is based on the same guarded projection as single writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListBatchStatus {
+    Settled(crate::model::ListChangeOutcome),
+    /// No write for this operation was handed to the connection.
+    NotAttempted,
+    /// The request was handed off, but the projection did not confirm it.
+    /// A write can still have reached the server.
+    Unconfirmed,
+}
+
 /// Delivers a backend event notification to the application shell.
 pub trait Wake: Send + Sync {
     fn wake(&self);
@@ -219,6 +253,15 @@ pub enum ListRecoveryVerdict {
     Refused,
     /// The worker rejected the request before calling the SDK.
     NotAdmitted,
+    /// The SDK found the projection already `Synced` or `Partial` under its
+    /// reservation and sent no request.
+    NotNeeded,
+    /// The connection the request was bound to retired. Pages already
+    /// committed may still replay.
+    Stale,
+    /// The SDK reported a retryable collection: the reservation expired, or
+    /// decode keys were missing. The report does not tell them apart.
+    Retryable,
     /// The SDK reported a disconnect. The collection may already be reset.
     NotConnected,
     Failed,
@@ -719,6 +762,25 @@ pub enum Command {
         list: String,
         list_name: String,
     },
+    /// Changes memberships independently. Each requested chat reports its own
+    /// `CustomListChange` outcome; no atomicity is implied.
+    EditListMembers {
+        list: String,
+        list_name: String,
+        add: Vec<ChatId>,
+        remove: Vec<ChatId>,
+    },
+    /// The caller supplies a batch ID and receives results on this private,
+    /// account-scoped channel. Add and remove indices start at zero separately.
+    /// Unresolved writes stay pending until confirmed or invalidated.
+    EditListMembersBatch {
+        batch_id: u64,
+        list: String,
+        list_name: String,
+        add: Vec<ChatId>,
+        remove: Vec<ChatId>,
+        results: mpsc::UnboundedSender<ListBatchResult>,
+    },
     /// Deletes an editable custom list if its stored name matches the confirmation.
     DeleteList {
         list: String,
@@ -726,17 +788,41 @@ pub enum Command {
         confirmed_name: Option<String>,
     },
     /// Creates an editable custom list and, when `then_add` is set, adds that
-    /// chat once the committed projection shows the new list.
+    /// chat once the committed projection shows the new list. `color` is a
+    /// palette index; `None` lets the worker allocate the least used one.
     CreateList {
         name: String,
+        color: Option<i32>,
         then_add: Option<ChatId>,
     },
+    /// Creates the definition before starting independently confirmed additions.
+    /// If creation cannot be confirmed, the members are reported as not attempted.
+    CreateListBatch {
+        batch_id: u64,
+        name: String,
+        color: Option<i32>,
+        members: Vec<ChatId>,
+        results: mpsc::UnboundedSender<ListBatchResult>,
+    },
     /// Renames an editable list whose current name matches the one shown.
+    /// `color` replaces the list's palette index; `None` keeps the stored one.
     RenameList {
         list: String,
         list_name: String,
         expected_name: Option<String>,
         name: String,
+        color: Option<i32>,
+    },
+    /// Renames or recolours a list and reports one result on the caller's
+    /// account-scoped channel, including when the connection is invalidated.
+    RenameListBatch {
+        batch_id: u64,
+        list: String,
+        list_name: String,
+        expected_name: Option<String>,
+        name: String,
+        color: Option<i32>,
+        results: mpsc::UnboundedSender<ListBatchResult>,
     },
     /// Rereads this account's committed list projection without network I/O.
     RefreshCustomLists {

@@ -667,6 +667,82 @@ impl Worker {
                 )
                 .await
             }
+            Command::EditListMembers {
+                list,
+                list_name,
+                add,
+                remove,
+            } => {
+                for (kind, chats) in [
+                    (crate::model::ListChangeKind::AddChat, add),
+                    (crate::model::ListChangeKind::RemoveChat, remove),
+                ] {
+                    for id in chats {
+                        self.change_list(
+                            super::custom_lists::ListChangeTarget::BatchChat { kind, id },
+                            list.clone(),
+                            list_name.clone(),
+                        )
+                        .await;
+                    }
+                }
+            }
+            Command::EditListMembersBatch {
+                batch_id,
+                list,
+                list_name,
+                add,
+                remove,
+                results,
+            } => {
+                let batch = super::custom_lists::BatchContext {
+                    id: batch_id,
+                    results,
+                };
+                for (kind, chats) in [
+                    (crate::model::ListChangeKind::AddChat, add),
+                    (crate::model::ListChangeKind::RemoveChat, remove),
+                ] {
+                    for (index, id) in chats.into_iter().enumerate() {
+                        self.change_list(
+                            super::custom_lists::ListChangeTarget::CorrelatedChat {
+                                kind,
+                                requested: id.clone(),
+                                id,
+                                index,
+                                batch: batch.clone(),
+                                definition: None,
+                            },
+                            list.clone(),
+                            list_name.clone(),
+                        )
+                        .await;
+                    }
+                }
+            }
+            Command::CreateListBatch {
+                batch_id,
+                name,
+                color,
+                members,
+                results,
+            } => {
+                let name = crate::model::list_name::normalized(&name).to_owned();
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::BatchCreate {
+                        name: name.clone(),
+                        color,
+                        members,
+                        batch: super::custom_lists::BatchContext {
+                            id: batch_id,
+                            results,
+                        },
+                    },
+                    String::new(),
+                    name,
+                )
+                .await;
+            }
             Command::DeleteList {
                 list,
                 list_name,
@@ -679,12 +755,16 @@ impl Worker {
                 )
                 .await;
             }
-            Command::CreateList { name, then_add } => {
+            Command::CreateList {
+                name,
+                color,
+                then_add,
+            } => {
                 let name = crate::model::list_name::normalized(&name).to_owned();
                 self.change_list(
                     super::custom_lists::ListChangeTarget::Create {
                         name: name.clone(),
-                        color: None,
+                        color,
                         then_add,
                     },
                     String::new(),
@@ -697,11 +777,38 @@ impl Worker {
                 list_name,
                 expected_name,
                 name,
+                color,
             } => {
                 self.change_list(
                     super::custom_lists::ListChangeTarget::Rename {
                         expected_name,
                         name: crate::model::list_name::normalized(&name).to_owned(),
+                        color,
+                        batch: None,
+                    },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::RenameListBatch {
+                batch_id,
+                list,
+                list_name,
+                expected_name,
+                name,
+                color,
+                results,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Rename {
+                        expected_name,
+                        name: crate::model::list_name::normalized(&name).to_owned(),
+                        color,
+                        batch: Some(super::custom_lists::BatchContext {
+                            id: batch_id,
+                            results,
+                        }),
                     },
                     list,
                     list_name,

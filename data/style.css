@@ -38,18 +38,18 @@
 .zaptide-list-color-7 { --zaptide-list-color: #7fe0c0; --zaptide-list-text: color-mix(in srgb, #7fe0c0 55%, white); }
 .zaptide-list-neutral { --zaptide-list-color: var(--window-fg-color); --zaptide-list-text: var(--window-fg-color); }
 .zaptide-list-dot { color: var(--zaptide-list-color); }
-.zaptide-list-filter-pill { min-height: 36px; padding: 0 12px; border-radius: 9999px; }
 .zaptide-list-filter-pill:focus-visible { outline: 2px solid var(--window-fg-color); outline-offset: -2px; }
-.zaptide-list-filter-pill:checked { background: var(--window-fg-color); color: var(--window-bg-color); box-shadow: inset 0 0 0 2px var(--window-fg-color); }
-.zaptide-list-filter-dot { min-width: 12px; min-height: 12px; border-radius: 9999px; background-color: var(--zaptide-list-color); box-shadow: inset 0 0 0 1px var(--window-fg-color); }
-.zaptide-list-filter-pill:checked .zaptide-list-filter-dot { box-shadow: inset 0 0 0 1px var(--window-bg-color); }
-.zaptide-list-filter-new { min-width: 36px; min-height: 36px; padding: 0; }
-.zaptide-list-menu-item { min-width: 200px; min-height: 34px; padding: 0 8px; }
-.zaptide-list-menu-item:hover:not(:disabled) { background-color: alpha(black, 0.06); box-shadow: inset 0 0 0 1px alpha(currentColor, 0.4); }
+.zaptide-list-color-picker { padding: 8px 12px; }
+checkbutton.zaptide-list-swatch { padding: 5px; border-radius: 9999px; }
+checkbutton.zaptide-list-swatch:focus-visible { outline: 2px solid @accent_color; outline-offset: 0; }
+checkbutton.zaptide-list-swatch check, checkbutton.zaptide-list-swatch check:hover, checkbutton.zaptide-list-swatch check:active, checkbutton.zaptide-list-swatch check:checked, checkbutton.zaptide-list-swatch check:disabled, checkbutton.zaptide-list-swatch radio, checkbutton.zaptide-list-swatch radio:hover, checkbutton.zaptide-list-swatch radio:active, checkbutton.zaptide-list-swatch radio:checked, checkbutton.zaptide-list-swatch radio:disabled { min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: none; border-radius: 9999px; background-image: none; background-color: var(--zaptide-list-color); box-shadow: none; outline: none; -gtk-icon-source: none; color: transparent; }
+checkbutton.zaptide-list-swatch check:checked, checkbutton.zaptide-list-swatch radio:checked { outline: 2px solid @card_fg_color; outline-offset: 2px; }
+.zaptide-list-menu-item { min-width: 200px; min-height: 34px; padding: 0 8px; border-radius: 6px; }
+.zaptide-list-menu-item:hover:not(:disabled), .zaptide-list-menu-new:hover:not(:disabled) { background-color: alpha(currentColor, 0.1); }
 .zaptide-list-menu-item:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .zaptide-list-menu-item check { min-width: 22px; min-height: 22px; border-radius: 9999px; background-color: alpha(currentColor, 0.6); }
 .zaptide-list-menu-item check:checked { background-color: @accent_bg_color; color: @accent_fg_color; }
-.zaptide-list-menu-new { min-height: 34px; }
+.zaptide-list-menu-new { min-width: 200px; min-height: 34px; padding: 0 8px; border-radius: 6px; }
 .zaptide-list-chip { padding: 2px 8px; border-radius: 4px; font-size: 0.77em; font-weight: 700; text-transform: uppercase; color: var(--zaptide-list-text); background-color: alpha(var(--zaptide-list-color), 0.22); }
 .zaptide-chat-item:hover .zaptide-list-chip, .zaptide-chat-open .zaptide-list-chip { color: color-mix(in srgb, var(--zaptide-list-text) 50%, white); }
 .zaptide-chat-item.zaptide-chat-open .zaptide-list-chip { color: white; background-color: color-mix(in srgb, var(--zaptide-list-color) 20%, black); }

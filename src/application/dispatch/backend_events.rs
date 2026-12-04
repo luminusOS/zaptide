@@ -115,6 +115,9 @@ pub(super) fn handle_backend_ready(
                     app.lists_updating = false;
                 }
                 app.custom_lists = lists;
+                if let Some(dialog) = &app.profile_dialog {
+                    dialog.set_lists(app.custom_lists.as_ref().map(Vec::len), app.lists_updating);
+                }
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
                 app.set_custom_list_filter(app.selected_custom_list.clone());
@@ -129,6 +132,9 @@ pub(super) fn handle_backend_ready(
             Event::CustomListsUpdating(updating) => {
                 app.close_chat_row_menu();
                 app.lists_updating = updating && app.custom_lists.is_none();
+                if let Some(dialog) = &app.profile_dialog {
+                    dialog.set_lists(app.custom_lists.as_ref().map(Vec::len), app.lists_updating);
+                }
                 app.sync_list_manager(&sender);
                 app.sync_sidebar();
             }

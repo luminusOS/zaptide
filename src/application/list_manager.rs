@@ -12,6 +12,7 @@ use relm4::{ComponentSender, adw, gtk};
 pub enum ListManagerAction {
     Close,
     CloseFocusLost,
+    ViewLastResults,
     Refresh,
     Rename(String),
     ConfirmDelete(String),
@@ -21,6 +22,12 @@ pub enum ListManagerAction {
     },
     NewList,
     RefreshFinished(ListRefreshOutcome),
+}
+
+#[derive(Debug)]
+pub enum ListResultsAction {
+    View(u64, usize),
+    Discard(u64),
 }
 
 #[derive(PartialEq, Eq)]
@@ -52,7 +59,7 @@ struct RenderedCatalogue {
 pub(super) struct ListManager {
     account: AccountId,
     dialog: adw::Dialog,
-    origin: gtk::MenuButton,
+    origin: gtk::Widget,
     body: gtk::Box,
     error: adw::Banner,
     toasts: adw::ToastOverlay,
@@ -60,6 +67,7 @@ pub(super) struct ListManager {
     refresh_status: gtk::Label,
     refreshing: bool,
     close: gtk::Button,
+    results: gtk::Button,
     return_to_rename: Option<String>,
     retry: Option<gtk::Button>,
     new_list: Option<gtk::Widget>,
@@ -109,7 +117,7 @@ pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
 impl ListManager {
     fn new(
         account: AccountId,
-        origin: gtk::MenuButton,
+        origin: gtk::Widget,
         sender: &ComponentSender<NativeApplication>,
     ) -> Self {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -129,6 +137,9 @@ impl ListManager {
         let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
         header.set_show_end_title_buttons(false);
+        let results = gtk::Button::with_label(&gettext("View Last Results"));
+        results.set_visible(false);
+        header.pack_start(&results);
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("circular");
         let close_label = gettext("Close");
@@ -163,6 +174,15 @@ impl ListManager {
             }
         });
         let close_sender = sender.clone();
+        let results_sender = sender.clone();
+        let results_dialog = dialog.downgrade();
+        results.connect_clicked(move |_| {
+            send_action(
+                &results_sender,
+                &results_dialog,
+                ListManagerAction::ViewLastResults,
+            );
+        });
         dialog.connect_closed(move |dialog| {
             close_sender.input(Input::ListManagerAction(
                 dialog.downgrade().into(),
@@ -180,6 +200,7 @@ impl ListManager {
             refresh_status,
             refreshing: false,
             close,
+            results,
             return_to_rename: None,
             retry: None,
             new_list: None,
@@ -535,7 +556,6 @@ impl ListManager {
             .start_icon_name("list-add-symbolic")
             .sensitive(can_create)
             .build();
-        new_list.add_css_class("suggested-action");
         let sender = sender.clone();
         let dialog = self.dialog.downgrade();
         new_list
@@ -605,13 +625,15 @@ impl NativeApplication {
     pub(super) fn open_list_manager(
         &mut self,
         account: AccountId,
-        origin: gtk::MenuButton,
+        origin: gtk::Widget,
         sender: &ComponentSender<Self>,
     ) {
         if account != self.active_account || self.list_manager.is_some() {
             return;
         }
-        origin.popdown();
+        if let Some(button) = origin.downcast_ref::<gtk::MenuButton>() {
+            button.popdown();
+        }
         origin.grab_focus();
         let mut manager = ListManager::new(account, origin, sender);
         manager.sync(
@@ -622,12 +644,22 @@ impl NativeApplication {
             false,
             sender,
         );
+        manager.results.set_visible(
+            self.list_batch_completed
+                .latest_with_attention(&self.active_account)
+                .is_some(),
+        );
         manager.dialog.present(Some(&self.window));
         self.list_manager = Some(manager);
     }
 
     pub(super) fn sync_list_manager(&mut self, sender: &ComponentSender<Self>) {
         if let Some(manager) = self.list_manager.as_mut() {
+            manager.results.set_visible(
+                self.list_batch_completed
+                    .latest_with_attention(&self.active_account)
+                    .is_some(),
+            );
             manager.sync(
                 self.custom_lists.as_deref(),
                 self.link.is_connected(),
@@ -655,7 +687,13 @@ impl NativeApplication {
         if matches!(action, ListManagerAction::Close) {
             let origin = manager.origin.clone();
             self.list_manager = None;
-            if self.window.visible_dialog().is_none() {
+            let visible = self.window.visible_dialog();
+            if visible.is_none()
+                || visible.as_ref().is_some_and(|dialog| {
+                    origin.ancestor(adw::Dialog::static_type()).as_ref()
+                        == Some(dialog.upcast_ref())
+                })
+            {
                 origin.grab_focus();
             }
             return;
@@ -667,6 +705,18 @@ impl NativeApplication {
         if let ListManagerAction::RefreshFinished(synced) = action {
             if manager.refreshing {
                 manager.set_refresh_status(Some(synced));
+            }
+            return;
+        }
+        if matches!(action, ListManagerAction::ViewLastResults) {
+            if self.window.visible_dialog().as_ref() != Some(&dialog) {
+                return;
+            }
+            if let Some(id) = self
+                .list_batch_completed
+                .latest_with_attention(&self.active_account)
+            {
+                self.show_retained_list_results(id, 0, dialog.upcast_ref(), sender);
             }
             return;
         }
@@ -768,7 +818,110 @@ impl NativeApplication {
             ListManagerAction::NewList => self.open_list_name_dialog(None, sender),
             ListManagerAction::Close
             | ListManagerAction::CloseFocusLost
+            | ListManagerAction::ViewLastResults
             | ListManagerAction::RefreshFinished(_) => unreachable!(),
+        }
+    }
+
+    pub(super) fn handle_list_results_action(
+        &mut self,
+        account: AccountId,
+        parent: &gtk::Widget,
+        action: ListResultsAction,
+        sender: &ComponentSender<Self>,
+    ) {
+        if account != self.active_account {
+            return;
+        }
+        let visible = self.window.visible_dialog();
+        if parent == self.window.upcast_ref::<gtk::Widget>() {
+            if visible.is_some() {
+                return;
+            }
+        } else if visible
+            .as_ref()
+            .map(|dialog| dialog.upcast_ref::<gtk::Widget>())
+            != Some(parent)
+        {
+            return;
+        }
+        match action {
+            ListResultsAction::View(id, offset) => {
+                self.show_retained_list_results(id, offset, parent, sender)
+            }
+            ListResultsAction::Discard(id) => {
+                self.discard_list_batch_results(id);
+                self.sync_list_manager(sender);
+            }
+        }
+    }
+
+    fn show_retained_list_results(
+        &self,
+        id: u64,
+        offset: usize,
+        parent: &gtk::Widget,
+        sender: &ComponentSender<Self>,
+    ) {
+        const PAGE_SIZE: usize = super::list_batch_flow::LIST_RESULTS_PAGE_SIZE;
+        let Some(rows) = self.list_batch_completed.presented_rows(
+            &self.active_account,
+            id,
+            offset,
+            PAGE_SIZE + 1,
+        ) else {
+            return;
+        };
+        let rows: Vec<_> = rows.collect();
+        let has_next = rows.len() > PAGE_SIZE;
+        let details = super::list_batch_flow::BatchFlow::format_presented_details(
+            rows.into_iter().take(PAGE_SIZE),
+        );
+        let label = gtk::Label::builder()
+            .label(&details)
+            .wrap(true)
+            .xalign(0.0)
+            .selectable(true)
+            .build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&label)
+            .max_content_height(300)
+            .propagate_natural_height(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+        let alert = adw::AlertDialog::builder()
+            .heading(gettext("List Changes"))
+            .extra_child(&scroll)
+            .build();
+        alert.add_response("close", &gettext("Close"));
+        alert.add_response("discard", &gettext("Discard Results"));
+        if offset > 0 {
+            alert.add_response("previous", &gettext("Previous Page"));
+        }
+        if has_next {
+            alert.add_response("next", &gettext("Next Page"));
+        }
+        alert.set_close_response("close");
+        alert.set_default_response(Some("close"));
+        let parent = parent.downgrade();
+        let response_parent = parent.clone();
+        let account = self.active_account;
+        let sender = sender.clone();
+        alert.connect_response(None, move |_, response| {
+            let action = match response {
+                "discard" => ListResultsAction::Discard(id),
+                "previous" => ListResultsAction::View(id, offset.saturating_sub(PAGE_SIZE)),
+                "next" => ListResultsAction::View(id, offset.saturating_add(PAGE_SIZE)),
+                _ => return,
+            };
+            sender.input(Input::ListResultsAction(
+                account,
+                response_parent.clone().into(),
+                action,
+            ));
+        });
+        if let Some(parent) = parent.upgrade() {
+            alert.present(Some(&parent));
         }
     }
 
@@ -795,6 +948,57 @@ impl NativeApplication {
 
     /// In the Lists dialog when it is open, where a toast stays with the list
     /// it is about; in the window otherwise.
+    pub(super) fn show_list_batch_details(
+        &self,
+        id: u64,
+        message: &str,
+        details: &str,
+        keep_editor: bool,
+        sender: &ComponentSender<Self>,
+    ) {
+        let label = gtk::Label::builder()
+            .label(details)
+            .wrap(true)
+            .xalign(0.0)
+            .selectable(true)
+            .build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&label)
+            .max_content_height(300)
+            .propagate_natural_height(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+        let alert = adw::AlertDialog::builder()
+            .heading(gettext("List Changes"))
+            .body(message)
+            .extra_child(&scroll)
+            .build();
+        alert.add_response("close", &gettext("Close"));
+        alert.add_response("view", &gettext("View Results"));
+        alert.set_close_response("close");
+        let parent: gtk::Widget =
+            if let Some(dialog) = self.window.visible_dialog().filter(|_| keep_editor) {
+                dialog.upcast()
+            } else if let Some(manager) = self.list_manager.as_ref() {
+                manager.dialog.clone().upcast()
+            } else {
+                self.window.clone().upcast()
+            };
+        let weak = parent.downgrade();
+        let account = self.active_account;
+        let sender = sender.clone();
+        alert.connect_response(None, move |_, response| {
+            if response == "view" {
+                sender.input(Input::ListResultsAction(
+                    account,
+                    weak.clone().into(),
+                    ListResultsAction::View(id, 0),
+                ));
+            }
+        });
+        alert.present(Some(&parent));
+    }
+
     pub(super) fn show_list_name_message(&mut self, message: String) {
         let toast = super::list_name_dialog::list_name_toast(&message);
         let Some(manager) = self.list_manager.as_mut() else {

@@ -654,7 +654,6 @@ impl NativeApplication {
             let text = gtk::Label::new(Some(&choice.label));
             text.set_ellipsize(gtk::pango::EllipsizeMode::End);
             text.set_max_width_chars(18);
-            check.set_tooltip_text(Some(&label));
             text.set_xalign(if direction == gtk::TextDirection::Rtl {
                 1.0
             } else {
@@ -1436,7 +1435,10 @@ mod account_selection_tests {
         );
         app.emit(Input::ListNameAction(
             dialog.downgrade().into(),
-            super::super::list_name_dialog::ListNameAction::Submit("Filtered list".into()),
+            super::super::list_name_dialog::ListNameAction::Submit {
+                name: "Filtered list".into(),
+                color: None,
+            },
         ));
         settle();
         while let Ok(command) = commands.try_recv() {

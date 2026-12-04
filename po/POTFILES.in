@@ -19,7 +19,10 @@ src/application/document_safety.rs
 src/application/helpers.rs
 src/application/linking.rs
 src/application/link_page.rs
+src/application/list_batch_flow.rs
+src/application/list_color_picker.rs
 src/application/list_manager.rs
+src/application/list_members_picker.rs
 src/application/list_name_dialog.rs
 src/application/lists.rs
 src/application/pins.rs
@@ -30,6 +33,7 @@ src/application/rows.rs
 src/application.rs
 src/application/selection.rs
 src/application/sidebar.rs
+src/application/sidebar_runtime_tests.rs
 src/application/stars.rs
 src/application/storage_preferences.rs
 src/application/themes.rs
@@ -37,6 +41,7 @@ src/application/transcript_view.rs
 src/backend/worker/calls.rs
 src/backend/worker/calls/runtime.rs
 src/calls/mod.rs
+src/i18n.rs
 src/model/call.rs
 src/model/mod.rs
 src/native_emoji.rs
