@@ -100,6 +100,101 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires msgfmt to compile the source catalogues"]
+    fn list_batch_details_translate_at_runtime() {
+        if let Some(code) = std::env::var_os("ZAPTIDE_TEST_BATCH_LOCALE") {
+            let language = match code.to_str().unwrap() {
+                "pt_BR" => Language::PortugueseBrazil,
+                "es" => Language::Spanish,
+                "tr_TR" => Language::Turkish,
+                _ => panic!("unexpected test language"),
+            };
+            let dir = std::env::var_os("ZAPTIDE_TEST_BATCH_DIR").unwrap();
+            select_catalog_for_test(Path::new(&dir), language);
+            assert_ne!(
+                gettext("Could not add “{chat}”."),
+                "Could not add “{chat}”."
+            );
+            assert_ne!(
+                ngettext(
+                    "{count} more chat omitted.",
+                    "{count} more chats omitted.",
+                    2
+                ),
+                "{count} more chats omitted."
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("po");
+        for (code, language, first, omitted) in [
+            (
+                "pt_BR",
+                Language::PortugueseBrazil,
+                "Não foi possível adicionar “{chat}”.",
+                "{count} conversas adicionais omitidas.",
+            ),
+            (
+                "es",
+                Language::Spanish,
+                "No se pudo añadir «{chat}».",
+                "Se omitieron {count} chats más.",
+            ),
+            (
+                "tr_TR",
+                Language::Turkish,
+                "“{chat}” eklenemedi.",
+                "{count} sohbet daha gösterilmedi.",
+            ),
+        ] {
+            let folder = dir.path().join(code).join("LC_MESSAGES");
+            std::fs::create_dir_all(&folder).unwrap();
+            let status = std::process::Command::new("msgfmt")
+                .args(["--check", "-o"])
+                .arg(folder.join("zaptide.mo"))
+                .arg(source.join(format!("{code}.po")))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let catalog = selected_catalog(dir.path(), language).unwrap().unwrap();
+            assert_eq!(catalog.gettext("Could not add “{chat}”."), first);
+            assert_ne!(catalog.gettext("Chat {number}"), "Chat {number}");
+            assert!(catalog.gettext("Chat {number}").contains("{number}"));
+            for key in [
+                "Added “{chat}”.",
+                "Removed “{chat}”.",
+                "Could not remove “{chat}”.",
+                "Adding “{chat}” was not attempted.",
+                "Removing “{chat}” was not attempted.",
+                "Adding “{chat}” was not confirmed.",
+                "Removing “{chat}” was not confirmed.",
+            ] {
+                assert_ne!(catalog.gettext(key), key, "{code}: {key}");
+                assert!(catalog.gettext(key).contains("{chat}"));
+            }
+            assert_eq!(
+                catalog.ngettext(
+                    "{count} more chat omitted.",
+                    "{count} more chats omitted.",
+                    2
+                ),
+                omitted
+            );
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "i18n::tests::list_batch_details_translate_at_runtime",
+                    "--ignored",
+                ])
+                .env("ZAPTIDE_TEST_BATCH_LOCALE", code)
+                .env("ZAPTIDE_TEST_BATCH_DIR", dir.path())
+                .status()
+                .unwrap();
+            assert!(child.success(), "{code} runtime gettext");
+        }
+    }
+
+    #[test]
     #[ignore = "compile the catalogues with just locale first"]
     fn explicit_languages_use_their_own_catalogues() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");

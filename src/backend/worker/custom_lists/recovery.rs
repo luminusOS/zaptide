@@ -12,13 +12,12 @@ use crate::backend::ListRecoveryVerdict;
 use std::sync::atomic::{AtomicBool, Ordering};
 use whatsapp_rust::store::{AppSyncStore, SqliteStore};
 use whatsapp_rust::wacore::types::labels::ChatLabelsSyncState;
+use whatsapp_rust::{AppStateResyncReport, ChatLabelsRebuild};
 
 /// A connection must have held this long before the worker trusts it.
 pub(super) const STABLE_CONNECTION: Duration = Duration::from_secs(30);
 /// How long an unchanged `Uninitialized` state is watched before asking.
 pub(super) const UNINITIALIZED_SPAN: Duration = Duration::from_secs(30);
-/// A `Partial` state may be a snapshot in progress, so it is watched longer.
-pub(super) const PARTIAL_SPAN: Duration = Duration::from_secs(90);
 pub(super) const MAX_ATTEMPTS: u32 = 3;
 /// Wait before the second and third attempts, in seconds.
 pub(super) const SECOND_ATTEMPT_AFTER: u64 = 6 * 60 * 60;
@@ -49,10 +48,7 @@ impl Baseline {
     }
 
     fn span(self) -> Duration {
-        match self {
-            Self::Partial(_) => PARTIAL_SPAN,
-            _ => UNINITIALIZED_SPAN,
-        }
+        UNINITIALIZED_SPAN
     }
 }
 
@@ -116,6 +112,7 @@ pub(super) enum Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Reason {
     Synced,
+    Partial,
     Unrecognized,
     BadMeta,
     Refused,
@@ -137,6 +134,7 @@ impl Reason {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Synced => "synced",
+            Self::Partial => "partial",
             Self::Unrecognized => "unrecognized",
             Self::BadMeta => "bad_meta",
             Self::Refused => "refused",
@@ -169,6 +167,7 @@ pub(super) fn decide(facts: &Facts) -> Decision {
     use Decision::{Hold, Never, Start};
     match facts.watch.map(|watch| watch.baseline) {
         Some(Baseline::Synced(_)) => return Never(Reason::Synced),
+        Some(Baseline::Partial(_)) => return Never(Reason::Partial),
         Some(Baseline::Unrecognized) => return Never(Reason::Unrecognized),
         _ => {}
     }
@@ -233,13 +232,23 @@ pub(super) fn promises_lists(decision: Decision, running_for: Option<Duration>) 
 }
 
 impl ListRecoveryVerdict {
-    fn outcome(self) -> RecoveryOutcome {
+    /// The outcome stored for an attempt, or `None` when the verdict proves
+    /// that no snapshot was requested and the saved budget stays intact.
+    fn spent_outcome(self) -> Option<RecoveryOutcome> {
         match self {
-            Self::Complete => RecoveryOutcome::Complete,
-            Self::Incomplete => RecoveryOutcome::Incomplete,
-            Self::Refused => RecoveryOutcome::Refused,
-            Self::NotAdmitted | Self::NotConnected | Self::Failed => RecoveryOutcome::Failed,
+            Self::Complete => Some(RecoveryOutcome::Complete),
+            Self::Incomplete | Self::Retryable => Some(RecoveryOutcome::Incomplete),
+            Self::Refused => Some(RecoveryOutcome::Refused),
+            Self::NotConnected | Self::Failed | Self::Stale => Some(RecoveryOutcome::Failed),
+            Self::NotAdmitted | Self::NotNeeded => None,
         }
+    }
+
+    /// Whether snapshot pages may still reach the worker as full-sync events.
+    /// `Stale` keeps the window: pages committed before the connection retired
+    /// can replay later.
+    fn may_replay(self) -> bool {
+        !matches!(self, Self::NotAdmitted | Self::NotNeeded)
     }
 
     fn label(self) -> &'static str {
@@ -248,38 +257,69 @@ impl ListRecoveryVerdict {
             Self::Incomplete => "incomplete",
             Self::Refused => "refused",
             Self::NotAdmitted => "not_admitted",
+            Self::NotNeeded => "not_needed",
+            Self::Stale => "stale",
+            Self::Retryable => "retryable",
             Self::NotConnected => "not_connected",
             Self::Failed => "failed",
         }
     }
 }
 
-/// Asks the SDK for a fresh snapshot and reduces what comes back to a verdict.
-/// The report names and identifies nothing in a way the log may keep, so none
-/// of it leaves this function.
-async fn rebuild_labels(
-    client: &Client,
-    guard: &GuardedLabels<'_>,
-    admission: &AtomicBool,
-) -> ListRecoveryVerdict {
-    if !guard.view().await.is_ok_and(|view| !view.is_synced()) || !admission.load(Ordering::Acquire)
-    {
-        return ListRecoveryVerdict::NotAdmitted;
+/// The part of the SDK's answer the verdict depends on.
+struct GuardedReply {
+    sync_state: ChatLabelsSyncState,
+    report: AppStateResyncReport,
+}
+
+impl From<ChatLabelsRebuild> for GuardedReply {
+    fn from(rebuild: ChatLabelsRebuild) -> Self {
+        Self {
+            sync_state: rebuild.view.sync_state,
+            report: rebuild.report,
+        }
     }
-    // The pinned SDK waits for connectivity before capturing its own scope.
-    // It can still cross connections here, and can return NotConnected after
-    // clearing the version but before sending. Never cancel after entry.
-    let result = client.labels().rebuild().await;
-    if guard.view().await.is_err() || !admission.load(Ordering::Acquire) {
-        log::info!(target: "zaptide::lists", "lists: connection changed during unbound recovery");
+}
+
+impl GuardedReply {
+    fn verdict(&self) -> ListRecoveryVerdict {
+        let synced = matches!(self.sync_state, ChatLabelsSyncState::Synced { .. });
+        let current = synced || matches!(self.sync_state, ChatLabelsSyncState::Partial { .. });
+        if !self.report.fatal.is_empty() {
+            ListRecoveryVerdict::Refused
+        } else if !self.report.retryable.is_empty() {
+            ListRecoveryVerdict::Retryable
+        } else if current && self.report == AppStateResyncReport::default() {
+            ListRecoveryVerdict::NotNeeded
+        } else if synced && self.report.all_synced() {
+            ListRecoveryVerdict::Complete
+        } else {
+            ListRecoveryVerdict::Incomplete
+        }
     }
+}
+
+fn verdict_of(result: Result<GuardedReply, AppStateError>) -> ListRecoveryVerdict {
     match result {
-        Ok(rebuild) if rebuild.is_complete() => ListRecoveryVerdict::Complete,
-        Ok(rebuild) if !rebuild.report.fatal.is_empty() => ListRecoveryVerdict::Refused,
-        Ok(_) => ListRecoveryVerdict::Incomplete,
+        Ok(reply) => reply.verdict(),
+        Err(AppStateError::StaleConnection) => ListRecoveryVerdict::Stale,
         Err(AppStateError::NotConnected) => ListRecoveryVerdict::NotConnected,
         Err(_) => ListRecoveryVerdict::Failed,
     }
+}
+
+/// Asks the SDK to rebuild an `Uninitialized` projection on the connection the
+/// guard captured and reduces the answer to a verdict. The SDK rereads the
+/// projection under its collection reservation and sends nothing for `Synced`
+/// or `Partial`. The report names and identifies nothing in a way the log may
+/// keep, so none of it leaves this function. Never cancel after entry.
+async fn rebuild_labels(guard: &GuardedLabels<'_>) -> ListRecoveryVerdict {
+    verdict_of(
+        guard
+            .rebuild_if_uninitialized()
+            .await
+            .map(GuardedReply::from),
+    )
 }
 
 /// Runs the rebuild. Tests replace it.
@@ -428,7 +468,8 @@ impl Worker {
                 .is_some_and(|client| self.custom_list_account_proven(client)),
             watch: recovery.watch,
             writes_pending: !self.custom_lists.pending.is_empty()
-                || !self.custom_lists.follow_ups.is_empty(),
+                || !self.custom_lists.follow_ups.is_empty()
+                || !self.custom_lists.batch_follow_ups.is_empty(),
             syncing: self.syncing,
             paired_this_session: recovery.paired_this_session,
             attempted_this_epoch: recovery.attempted_epoch == Some(recovery.epoch),
@@ -674,7 +715,7 @@ impl Worker {
             let verdict = if !admission.load(Ordering::Acquire) {
                 ListRecoveryVerdict::NotAdmitted
             } else if let Some(guard) = &guard {
-                rebuild_labels(&guarded_client, guard, &admission).await
+                rebuild_labels(guard).await
             } else {
                 #[cfg(test)]
                 {
@@ -771,21 +812,20 @@ impl Worker {
             .client
             .as_ref()
             .is_some_and(|client| Arc::ptr_eq(client, &running.client));
-        if current && verdict != ListRecoveryVerdict::NotAdmitted {
+        if current && verdict.may_replay() {
             recovery.replay_until = Some(recovery.clock.elapsed() + REPLAY_QUIET);
         }
         if !current || !self.custom_list_account_proven(&running.client) {
             self.reset_label_observation();
             return;
         }
-        let recorded = if verdict == ListRecoveryVerdict::NotAdmitted {
-            running.previous
-        } else {
-            ListRecovery {
+        let recorded = match verdict.spent_outcome() {
+            Some(outcome) => ListRecovery {
                 attempts: running.attempt,
                 last: running.started_unix,
-                outcome: verdict.outcome(),
-            }
+                outcome,
+            },
+            None => running.previous,
         };
         if self.archive.set_list_recovery(recorded).is_err() {
             log::info!(target: "zaptide::lists", "lists: recovery result_record=failed");
@@ -982,7 +1022,22 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_projection_needs_the_same_version_for_ninety_seconds() {
+    fn partial_projection_never_schedules_a_snapshot() {
+        let facts = Facts {
+            watch: Some(Watch {
+                baseline: Baseline::Partial(5),
+                since: secs(0),
+                last: secs(1_000),
+                reads: 4,
+            }),
+            ..ready()
+        };
+        assert_ne!(decide(&facts), Decision::Start);
+        assert!(!promises_lists(decide(&facts), None));
+    }
+
+    #[test]
+    fn a_partial_projection_does_not_start_after_waiting() {
         let facts = |since| Facts {
             watch: Some(Watch {
                 baseline: Baseline::Partial(5),
@@ -992,9 +1047,9 @@ mod tests {
             }),
             ..ready()
         };
-        assert_eq!(decide(&facts(920)), Decision::Hold(Reason::Observing));
-        assert_eq!(decide(&facts(911)), Decision::Hold(Reason::Observing));
-        assert_eq!(decide(&facts(910)), Decision::Start);
+        assert_eq!(decide(&facts(920)), Decision::Never(Reason::Partial));
+        assert_eq!(decide(&facts(911)), Decision::Never(Reason::Partial));
+        assert_eq!(decide(&facts(910)), Decision::Never(Reason::Partial));
     }
 
     #[test]
@@ -1183,22 +1238,119 @@ mod tests {
     }
 
     #[test]
-    fn every_verdict_but_a_missing_connection_spends_the_attempt() {
+    fn only_verdicts_that_requested_nothing_keep_the_saved_budget() {
+        use ListRecoveryVerdict::*;
+        for (verdict, outcome) in [
+            (Complete, Some(RecoveryOutcome::Complete)),
+            (Incomplete, Some(RecoveryOutcome::Incomplete)),
+            (Retryable, Some(RecoveryOutcome::Incomplete)),
+            (Refused, Some(RecoveryOutcome::Refused)),
+            (NotConnected, Some(RecoveryOutcome::Failed)),
+            (Failed, Some(RecoveryOutcome::Failed)),
+            (NotAdmitted, None),
+            (NotNeeded, None),
+            (Stale, Some(RecoveryOutcome::Failed)),
+        ] {
+            assert_eq!(verdict.spent_outcome(), outcome, "{verdict:?}");
+        }
+    }
+
+    #[test]
+    fn replay_window_excludes_only_verdicts_proving_no_request() {
+        use ListRecoveryVerdict::*;
+        assert!(!NotAdmitted.may_replay());
+        assert!(!NotNeeded.may_replay());
+        assert!(Stale.may_replay());
+        assert!(Retryable.may_replay());
+    }
+
+    fn reply(
+        sync_state: ChatLabelsSyncState,
+        edit: impl FnOnce(&mut AppStateResyncReport),
+    ) -> GuardedReply {
+        let mut report = AppStateResyncReport::default();
+        edit(&mut report);
+        GuardedReply { sync_state, report }
+    }
+
+    fn regular() -> Vec<whatsapp_rust::WAPatchName> {
+        vec![whatsapp_rust::WAPatchName::Regular]
+    }
+
+    #[test]
+    fn a_synced_or_partial_projection_with_an_empty_report_asks_for_nothing() {
+        for state in [
+            ChatLabelsSyncState::Synced { version: 9 },
+            ChatLabelsSyncState::Partial { version: 8 },
+        ] {
+            assert_eq!(
+                reply(state, |_| {}).verdict(),
+                ListRecoveryVerdict::NotNeeded
+            );
+        }
+    }
+
+    #[test]
+    fn a_snapshot_that_synced_the_collection_into_a_verified_view_is_complete() {
+        let reply = reply(ChatLabelsSyncState::Synced { version: 42 }, |report| {
+            report.synced = regular();
+        });
+        assert_eq!(reply.verdict(), ListRecoveryVerdict::Complete);
+    }
+
+    #[test]
+    fn a_snapshot_that_leaves_the_view_unverified_is_incomplete() {
+        for state in [
+            ChatLabelsSyncState::Uninitialized,
+            ChatLabelsSyncState::Partial { version: 42 },
+        ] {
+            let reply = reply(state, |report| report.synced = regular());
+            assert_eq!(reply.verdict(), ListRecoveryVerdict::Incomplete);
+        }
         assert_eq!(
-            ListRecoveryVerdict::Complete.outcome(),
-            RecoveryOutcome::Complete
+            reply(ChatLabelsSyncState::Uninitialized, |_| {}).verdict(),
+            ListRecoveryVerdict::Incomplete
+        );
+    }
+
+    #[test]
+    fn retryable_and_fatal_collections_are_told_apart_from_each_other_and_from_current() {
+        assert_eq!(
+            reply(ChatLabelsSyncState::Uninitialized, |report| {
+                report.retryable = regular();
+            })
+            .verdict(),
+            ListRecoveryVerdict::Retryable
         );
         assert_eq!(
-            ListRecoveryVerdict::Incomplete.outcome(),
-            RecoveryOutcome::Incomplete
+            reply(ChatLabelsSyncState::Uninitialized, |report| {
+                report.fatal = regular();
+            })
+            .verdict(),
+            ListRecoveryVerdict::Refused
         );
         assert_eq!(
-            ListRecoveryVerdict::Refused.outcome(),
-            RecoveryOutcome::Refused
+            reply(ChatLabelsSyncState::Partial { version: 8 }, |report| {
+                report.retryable = regular();
+            })
+            .verdict(),
+            ListRecoveryVerdict::Retryable
+        );
+    }
+
+    #[test]
+    fn sdk_errors_map_to_the_verdict_that_matches_what_they_prove() {
+        assert_eq!(
+            verdict_of(Err(AppStateError::StaleConnection)),
+            ListRecoveryVerdict::Stale
         );
         assert_eq!(
-            ListRecoveryVerdict::Failed.outcome(),
-            RecoveryOutcome::Failed
+            verdict_of(Err(AppStateError::NotConnected)),
+            ListRecoveryVerdict::NotConnected
+        );
+        assert_eq!(
+            verdict_of(Err(AppStateError::InvalidRequest(String::new()))),
+            ListRecoveryVerdict::Failed
         );
     }
 }

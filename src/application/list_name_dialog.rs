@@ -1,10 +1,14 @@
-use super::{ChatTarget, Input, NativeApplication, sidebar::list_display_name};
+use super::{
+    ChatTarget, Input, NativeApplication, list_color_picker::ListColorPicker,
+    sidebar::list_display_name,
+};
 use crate::{
     account::AccountId,
-    backend::Command,
-    i18n::gettext,
+    i18n::{gettext, ngettext},
     model::{
         CustomChatList, ListChangeOutcome,
+        list_color::{default_list_color_choice, list_color_choice},
+        list_members::ListMembers,
         list_name::{self, LIST_NAME_LIMIT, ListNameProblem},
     },
 };
@@ -14,8 +18,15 @@ use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug)]
 pub enum ListNameAction {
-    Submit(String),
+    /// `color` is set only when the person chose a swatch other than the one
+    /// the dialog opened with.
+    Submit {
+        name: String,
+        color: Option<i32>,
+    },
     Close,
+    OpenMembers,
+    ApplyMembers(Vec<(String, bool)>),
 }
 
 #[derive(Clone)]
@@ -49,20 +60,25 @@ struct NameForm {
     entry: adw::EntryRow,
     editable: gtk::Accessible,
     submit: gtk::Button,
+    picker: ListColorPicker,
     counter: gtk::Label,
     message: gtk::Label,
     hint: Option<gtk::Label>,
     existing: RefCell<Vec<String>>,
     unavailable: RefCell<Option<String>>,
-    original: Option<String>,
+    original: RefCell<Option<String>>,
+    rename: bool,
     feedback: RefCell<Option<(String, String)>>,
+    members: RefCell<ListMembers>,
+    members_row: adw::ActionRow,
+    chat_names: RefCell<Vec<(String, String)>>,
 }
 
 impl NameForm {
     fn refresh(&self) {
         let text = self.entry.text();
         let name = list_name::normalized(&text);
-        let problem = if self.original.as_deref() == Some(name) {
+        let problem = if self.original.borrow().as_deref() == Some(name) {
             None
         } else {
             list_name::problem(&text, self.existing.borrow().iter().map(String::as_str))
@@ -85,6 +101,40 @@ impl NameForm {
             ),
             Some(ListNameProblem::Empty) | None => None,
         };
+        let membership_changed = self.members.borrow().changes() != (vec![], vec![]);
+        let count = self.members.borrow().count();
+        self.members_row.set_subtitle(&if count == 0 {
+            gettext("No chats selected yet")
+        } else {
+            ngettext("{count} chat selected", "{count} chats selected", count)
+                .replace("{count}", &count.to_string())
+        });
+        if let Some(hint) = &self.hint {
+            let selected = self.members.borrow().selected();
+            let text = match selected.as_slice() {
+                [] => String::new(),
+                [id] => {
+                    let names = self.chat_names.borrow();
+                    let name = names
+                        .iter()
+                        .find(|(known, _)| known == id)
+                        .map(|(_, name)| name.as_str())
+                        .filter(|name| !name.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| gettext("Unknown chat"));
+                    gettext("ZapTide will try to add “{chat}” after creating the list.")
+                        .replace("{chat}", &name)
+                }
+                _ => ngettext(
+                    "ZapTide will try to add {count} chat after creating the list.",
+                    "ZapTide will try to add {count} chats after creating the list.",
+                    selected.len(),
+                )
+                .replace("{count}", &selected.len().to_string()),
+            };
+            hint.set_label(&text);
+            hint.set_visible(!text.is_empty());
+        }
         let unavailable = self.unavailable.borrow();
         let feedback = self.feedback.borrow();
         let message = unavailable
@@ -112,13 +162,17 @@ impl NameForm {
         if message.is_some() {
             described_by.push(self.message.upcast_ref());
         }
-        if let Some(hint) = &self.hint {
+        if let Some(hint) = self.hint.as_ref().filter(|hint| hint.is_visible()) {
             described_by.push(hint.upcast_ref());
         }
         self.editable
             .update_relation(&[gtk::accessible::Relation::DescribedBy(&described_by)]);
+        let nothing_to_save = self.rename
+            && self.original.borrow().as_deref() == Some(name)
+            && !self.picker.changed()
+            && !membership_changed;
         self.submit
-            .set_sensitive(problem.is_none() && unavailable.is_none());
+            .set_sensitive(problem.is_none() && unavailable.is_none() && !nothing_to_save);
     }
 }
 
@@ -127,6 +181,11 @@ pub(super) struct ListNameDialog {
     pub(super) dialog: adw::Dialog,
     target: NameTarget,
     requested: Option<String>,
+    requested_batch: Option<u64>,
+    refresh_members_from_catalog: bool,
+    members_picker: RefCell<Option<super::list_members_picker::MembersPicker>>,
+    snapshot: RefCell<Option<Vec<String>>>,
+    snapshot_presentations: RefCell<Option<Vec<Option<String>>>>,
     feedback: Option<(String, String)>,
     form: Rc<NameForm>,
 }
@@ -135,8 +194,10 @@ impl ListNameDialog {
     fn new(
         account: AccountId,
         target: NameTarget,
-        chat_name: Option<&str>,
+        chat_names: Vec<(String, String)>,
+        members: ListMembers,
         existing: Vec<String>,
+        initial_color: Option<usize>,
         sender: &ComponentSender<NativeApplication>,
     ) -> Self {
         let entry = adw::EntryRow::builder()
@@ -163,7 +224,7 @@ impl ListNameDialog {
             .build();
         message.add_css_class("caption");
         let submit = gtk::Button::with_label(&if rename {
-            gettext("Rename")
+            gettext("Save")
         } else {
             gettext("Create")
         });
@@ -187,12 +248,60 @@ impl ListNameDialog {
         fields.append(&entry);
         content.append(&fields);
         content.append(&message);
-        let hint = chat_name.map(|name| {
+        let picker = ListColorPicker::new(initial_color);
+        content.append(picker.widget());
+        let chats_label = gtk::Label::builder()
+            .label(gettext("Chats"))
+            .xalign(0.0)
+            .margin_top(8)
+            .build();
+        chats_label.add_css_class("heading");
+        content.append(&chats_label);
+        let members_box = gtk::ListBox::new();
+        members_box.set_selection_mode(gtk::SelectionMode::None);
+        members_box.add_css_class("boxed-list");
+        let members_row = adw::ActionRow::builder()
+            .title(gettext("Add chats and groups"))
+            .activatable(true)
+            .build();
+        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
+        arrow.set_accessible_role(gtk::AccessibleRole::Presentation);
+        members_row.add_suffix(&arrow);
+        members_box.append(&members_row);
+        content.append(&members_box);
+        let tab_keys = gtk::EventControllerKey::new();
+        tab_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let next = members_row.downgrade();
+        let previous = entry.downgrade();
+        tab_keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.intersects(
+                gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK
+                    | gtk::gdk::ModifierType::SUPER_MASK,
+            ) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let backwards = key == gtk::gdk::Key::ISO_Left_Tab
+                || (key == gtk::gdk::Key::Tab
+                    && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+            if backwards {
+                if let Some(entry) = previous.upgrade() {
+                    entry.grab_focus();
+                    return gtk::glib::Propagation::Stop;
+                }
+            } else if key == gtk::gdk::Key::Tab
+                && let Some(row) = next.upgrade()
+            {
+                row.grab_focus();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        picker.widget().add_controller(tab_keys);
+        let hint = if rename {
+            None
+        } else {
             let hint = gtk::Label::builder()
-                .label(
-                    gettext("ZapTide will try to add “{chat}” after creating the list.")
-                        .replace("{chat}", name),
-                )
                 .halign(gtk::Align::Start)
                 .wrap(true)
                 .xalign(0.0)
@@ -202,8 +311,8 @@ impl ListNameDialog {
             hint.add_css_class("caption");
             hint.add_css_class("dim-label");
             content.append(&hint);
-            hint
-        });
+            Some(hint)
+        };
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
@@ -227,20 +336,36 @@ impl ListNameDialog {
                 .expect("EntryRow editable")
                 .upcast(),
             submit: submit.clone(),
+            picker,
             counter,
             message,
             hint,
             existing: RefCell::new(existing),
             unavailable: RefCell::new(None),
-            original: target.original_name().map(str::to_owned),
+            original: RefCell::new(target.original_name().map(str::to_owned)),
+            rename,
             feedback: RefCell::new(None),
+            members: RefCell::new(members),
+            members_row: members_row.clone(),
+            chat_names: RefCell::new(chat_names),
         });
         form.refresh();
+        let recoloured = Rc::downgrade(&form);
+        form.picker.connect_selection_changed(move || {
+            if let Some(form) = recoloured.upgrade() {
+                form.refresh();
+            }
+        });
         let changed = Rc::downgrade(&form);
         entry.connect_changed(move |_| {
             if let Some(form) = changed.upgrade() {
                 form.refresh();
             }
+        });
+        let member_dialog = dialog.downgrade();
+        let member_sender = sender.clone();
+        members_row.connect_activated(move |_| {
+            send_action(&member_sender, &member_dialog, ListNameAction::OpenMembers);
         });
 
         let cancelled = dialog.downgrade();
@@ -252,11 +377,18 @@ impl ListNameDialog {
         let submitted = dialog.downgrade();
         let submit_sender = sender.clone();
         let submit_entry = entry.clone();
+        let submit_form = Rc::downgrade(&form);
         submit.connect_clicked(move |_| {
+            let Some(form) = submit_form.upgrade() else {
+                return;
+            };
             send_action(
                 &submit_sender,
                 &submitted,
-                ListNameAction::Submit(submit_entry.text().to_string()),
+                ListNameAction::Submit {
+                    name: submit_entry.text().to_string(),
+                    color: form.picker.requested_color(),
+                },
             );
         });
         let closed_sender = sender.clone();
@@ -271,6 +403,11 @@ impl ListNameDialog {
             dialog,
             target,
             requested: None,
+            requested_batch: None,
+            refresh_members_from_catalog: rename,
+            members_picker: RefCell::new(None),
+            snapshot: RefCell::new(None),
+            snapshot_presentations: RefCell::new(None),
             feedback: None,
             form,
         }
@@ -278,6 +415,10 @@ impl ListNameDialog {
 
     fn update(&self, existing: Vec<String>, unavailable: Option<String>) {
         self.form.entry.set_editable(self.requested.is_none());
+        self.form.picker.set_sensitive(self.requested.is_none());
+        self.form
+            .members_row
+            .set_sensitive(self.requested.is_none());
         *self.form.existing.borrow_mut() = existing;
         *self.form.unavailable.borrow_mut() = unavailable;
         *self.form.feedback.borrow_mut() = self.feedback.clone();
@@ -294,6 +435,45 @@ fn send_action(
 }
 
 impl NativeApplication {
+    fn list_selection_snapshot(&self, members: &ListMembers) -> Vec<String> {
+        let mut chats: Vec<_> = self
+            .chat_snapshots
+            .iter()
+            .filter(|chat| !chat.locked && super::lists::can_join_list(&chat.id))
+            .collect();
+        chats.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
+        let mut ids = Vec::new();
+        for id in chats
+            .into_iter()
+            .map(|chat| chat.id.clone())
+            .chain(members.selected())
+        {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    fn list_selection_presentations(&self, snapshot: &[String]) -> Vec<Option<String>> {
+        snapshot
+            .iter()
+            .map(|id| {
+                self.chat_snapshots
+                    .iter()
+                    .find(|chat| {
+                        chat.id == *id && !chat.locked && super::lists::can_join_list(&chat.id)
+                    })
+                    .map(|chat| chat.name.clone())
+            })
+            .collect()
+    }
+
     fn taken_list_names(&self, except: Option<&str>) -> Vec<String> {
         self.custom_lists
             .iter()
@@ -379,18 +559,22 @@ impl NativeApplication {
         if !self.can_create_list() || self.list_name_dialog.is_some() {
             return;
         }
-        let chat_name = match &chat {
-            Some(target) => match self.targeted_chat(target) {
-                Some(known) => Some(known.name.clone()),
-                None => return,
-            },
-            None => None,
-        };
+        if chat
+            .as_ref()
+            .is_some_and(|target| self.targeted_chat(target).is_none())
+        {
+            return;
+        }
+        let members = ListMembers::new(chat.iter().map(|target| target.chat.clone()));
         let dialog = ListNameDialog::new(
             self.active_account,
             NameTarget::Create(chat),
-            chat_name.as_deref(),
+            self.list_chat_names(),
+            members,
             self.taken_list_names(None),
+            Some(default_list_color_choice(
+                self.custom_lists.iter().flatten().map(|list| list.color),
+            )),
             sender,
         );
         dialog.dialog.present(Some(&self.window));
@@ -407,46 +591,63 @@ impl NativeApplication {
         else {
             return;
         };
+        let initial_color = list_color_choice(list.color);
         let dialog = ListNameDialog::new(
             self.active_account,
             NameTarget::Rename {
                 id: id.to_owned(),
                 expected_name: list.name.clone(),
             },
-            None,
+            self.list_chat_names(),
+            ListMembers::new(list.members.iter().cloned()),
             self.taken_list_names(Some(id)),
+            initial_color,
             sender,
         );
         dialog.dialog.present(Some(&self.window));
         self.list_name_dialog = Some(dialog);
     }
 
+    fn list_chat_names(&self) -> Vec<(String, String)> {
+        self.chat_snapshots
+            .iter()
+            .map(|chat| (chat.id.clone(), chat.name.clone()))
+            .collect()
+    }
+
     pub(super) fn sync_list_name_dialog(&mut self) {
-        let accepted = self.link.is_connected()
-            && self.list_name_dialog.as_ref().is_some_and(|dialog| {
-                dialog.requested.as_ref().is_some_and(|name| {
-                    dialog
-                        .target
-                        .list_id()
-                        .and_then(|id| self.known_list(id))
-                        .and_then(|list| list.pending_rename.as_ref())
-                        == Some(name)
-                })
-            });
-        if let Some(dialog) = &mut self.list_name_dialog {
-            if accepted {
-                dialog.requested = None;
-                dialog.dialog.close();
-                return;
-            }
-            if !self.link.is_connected() {
-                dialog.requested = None;
-            }
-        }
         if let Some(dialog) = &self.list_name_dialog {
-            let unavailable = self
-                .list_name_unavailable(&dialog.target)
-                .or_else(|| dialog.requested.as_ref().map(|_| gettext("Renaming…")));
+            if dialog.refresh_members_from_catalog
+                && dialog.requested.is_none()
+                && let Some(list) = dialog.target.list_id().and_then(|id| self.known_list(id))
+            {
+                dialog
+                    .form
+                    .members
+                    .borrow_mut()
+                    .reconcile(list.members.iter().cloned());
+                if let Some(picker) = dialog.members_picker.borrow().as_ref() {
+                    picker.sync(&dialog.form.members.borrow());
+                }
+            }
+            *dialog.form.chat_names.borrow_mut() = self.list_chat_names();
+            let unavailable = self.list_name_unavailable(&dialog.target);
+            let unavailable = dialog
+                .requested
+                .as_ref()
+                .map(|_| {
+                    if matches!(dialog.target, NameTarget::Create(_)) {
+                        gettext("Creating…")
+                    } else if dialog.target.original_name()
+                        == Some(dialog.form.entry.text().as_str())
+                        && !dialog.form.picker.changed()
+                    {
+                        gettext("Saving…")
+                    } else {
+                        gettext("Renaming…")
+                    }
+                })
+                .or(unavailable);
             dialog.update(self.taken_list_names(dialog.target.list_id()), unavailable);
         }
     }
@@ -465,6 +666,48 @@ impl NativeApplication {
             return;
         };
         match action {
+            ListNameAction::OpenMembers => {
+                if self.window.visible_dialog().as_ref() != Some(&dialog)
+                    || open.requested.is_some()
+                {
+                    return;
+                }
+                let sender = sender.clone();
+                let parent = dialog.downgrade();
+                let name = open.form.entry.text();
+                let color = open.form.picker.selected().and_then(|index| {
+                    crate::model::list_color::LIST_COLOR_CHOICES
+                        .get(index)
+                        .and_then(|color| crate::model::list_color::list_color_slot(Some(*color)))
+                });
+                let snapshot = open
+                    .snapshot
+                    .borrow_mut()
+                    .get_or_insert_with(|| {
+                        self.list_selection_snapshot(&open.form.members.borrow())
+                    })
+                    .clone();
+                *open.snapshot_presentations.borrow_mut() =
+                    Some(self.list_selection_presentations(&snapshot));
+                let picker = super::list_members_picker::present(
+                    &self.window,
+                    &self.chat_snapshots,
+                    &open.form.members.borrow(),
+                    &snapshot,
+                    Some(name.as_str()),
+                    color,
+                    move |selection| {
+                        send_action(&sender, &parent, ListNameAction::ApplyMembers(selection))
+                    },
+                );
+                *open.members_picker.borrow_mut() = Some(picker);
+            }
+            ListNameAction::ApplyMembers(selection) => {
+                for (id, selected) in selection {
+                    open.form.members.borrow_mut().set(&id, selected);
+                }
+                open.form.refresh();
+            }
             ListNameAction::Close => {
                 let target = open.target.clone();
                 self.list_name_dialog = None;
@@ -472,19 +715,37 @@ impl NativeApplication {
                     self.focus_list_rename(id);
                 }
             }
-            ListNameAction::Submit(name) => {
+            ListNameAction::Submit { name, color } => {
                 if open.requested.is_some()
                     || self.window.visible_dialog().as_ref() != Some(&dialog)
                 {
                     return;
                 }
                 let target = open.target.clone();
+                let (add, remove) = open.form.members.borrow().changes();
+                let members = open.form.members.borrow().selected();
+                let snapshot = open
+                    .snapshot
+                    .borrow_mut()
+                    .get_or_insert_with(|| {
+                        self.list_selection_snapshot(&open.form.members.borrow())
+                    })
+                    .clone();
+                let presentations = open
+                    .snapshot_presentations
+                    .borrow()
+                    .clone()
+                    .unwrap_or_else(|| self.list_selection_presentations(&snapshot));
                 let name = list_name::normalized(&name).to_owned();
                 if self.list_name_unavailable(&target).is_some() {
                     self.sync_list_name_dialog();
                     return;
                 }
-                if target.original_name() == Some(&name) {
+                if target.original_name() == Some(&name)
+                    && color.is_none()
+                    && add.is_empty()
+                    && remove.is_empty()
+                {
                     dialog.close();
                     return;
                 }
@@ -493,34 +754,105 @@ impl NativeApplication {
                     self.sync_list_name_dialog();
                     return;
                 }
-                let Some(backend) = &self.backend else {
+                if self.backend.is_none() {
                     return;
-                };
+                }
                 match target {
-                    NameTarget::Create(chat) => {
-                        backend.send(Command::CreateList {
-                            name: name.clone(),
-                            then_add: chat.map(|target| target.chat),
-                        });
-                        self.list_creating = Some(name);
-                        dialog.close();
+                    NameTarget::Create(_) => {
+                        let Some(id) = self.next_list_batch_id() else {
+                            return;
+                        };
+                        self.start_list_creation_batch(
+                            id,
+                            name.clone(),
+                            color,
+                            members,
+                            (snapshot, presentations),
+                            sender,
+                        );
+                        self.list_creating = Some(name.clone());
+                        if let Some(open) = self.list_name_dialog.as_mut() {
+                            open.requested = Some(name);
+                            open.requested_batch = Some(id);
+                            open.feedback = None;
+                        }
+                        self.sync_list_name_dialog();
                         self.sync_list_manager(sender);
                     }
                     NameTarget::Rename { id, expected_name } => {
-                        backend.send(Command::RenameList {
-                            list: id,
-                            list_name: list_display_name(expected_name.as_deref()),
-                            expected_name,
-                            name: name.clone(),
-                        });
+                        let Some(batch_id) = self.next_list_batch_id() else {
+                            return;
+                        };
+                        self.start_list_edit_batch(
+                            batch_id,
+                            super::list_batch_flow::ListEdit {
+                                list: id,
+                                old_name: expected_name,
+                                name: name.clone(),
+                                color,
+                                add,
+                                remove,
+                            },
+                            (snapshot, presentations),
+                            sender,
+                        );
                         if let Some(open) = self.list_name_dialog.as_mut() {
                             open.requested = Some(name);
+                            open.requested_batch = Some(batch_id);
                             open.feedback = None;
                         }
                         self.sync_list_name_dialog();
                     }
                 }
             }
+        }
+    }
+
+    pub(super) fn finish_list_name_batch(
+        &mut self,
+        batch_id: u64,
+        feedback: (String, String),
+        retryable: bool,
+        refresh_members: bool,
+        confirmed_name: Option<String>,
+        sender: &ComponentSender<Self>,
+    ) {
+        let (message, details) = feedback;
+        if let Some(open) = self
+            .list_name_dialog
+            .as_mut()
+            .filter(|open| open.requested_batch == Some(batch_id))
+        {
+            open.requested = None;
+            open.requested_batch = None;
+            open.snapshot.borrow_mut().take();
+            open.snapshot_presentations.borrow_mut().take();
+            if retryable {
+                if let Some(name) = confirmed_name
+                    && let NameTarget::Rename { expected_name, .. } = &mut open.target
+                {
+                    *expected_name = Some(name.clone());
+                    *open.form.original.borrow_mut() = Some(name);
+                    open.form.picker.accept_selection();
+                }
+                open.refresh_members_from_catalog = open.target.list_id().is_some();
+                if refresh_members {
+                    open.form.members.borrow_mut().discard_choices();
+                }
+                let name = open.form.entry.text().to_string();
+                open.feedback = Some((name, message.clone()));
+                self.sync_list_name_dialog();
+                if !details.is_empty() {
+                    self.show_list_batch_details(batch_id, &message, &details, true, sender);
+                }
+                return;
+            }
+            open.dialog.close();
+        }
+        if details.is_empty() {
+            self.show_list_name_message(message);
+        } else {
+            self.show_list_batch_details(batch_id, &message, &details, false, sender);
         }
     }
 
@@ -554,11 +886,20 @@ impl NativeApplication {
         outcome: ListChangeOutcome,
     ) {
         use ListChangeOutcome::{Confirmed, Conflict, NameTaken, Rejected, Unavailable};
+        let colour_only = list_name == name;
         let message = match outcome {
+            Confirmed if colour_only => gettext("Updated “{list}”").replace("{list}", name),
             Confirmed => gettext("Renamed “{list}”").replace("{list}", name),
             NameTaken => gettext("A list named “{list}” already exists.").replace("{list}", name),
+            Unavailable if colour_only => {
+                gettext("Couldn’t update “{list}”. Check that the list is available.")
+                    .replace("{list}", list_name)
+            }
             Unavailable => gettext("Couldn’t rename “{list}”. Check that the list is available.")
                 .replace("{list}", list_name),
+            Rejected | Conflict if colour_only => {
+                gettext("Couldn’t update “{list}”. Try again.").replace("{list}", list_name)
+            }
             Rejected | Conflict => {
                 gettext("Couldn’t rename “{list}”. Try again.").replace("{list}", list_name)
             }
@@ -595,7 +936,7 @@ pub(super) fn creation_message(
         (Confirmed, None, _) => gettext("Created “{list}”"),
         (NameTaken, ..) => gettext("A list named “{list}” already exists."),
         (Conflict, ..) => gettext(
-            "Couldn’t create “{list}” because another device changed your lists. Try again.",
+            "The synced list for “{list}” does not match the requested list. Check your lists before trying again.",
         ),
         (Rejected | Unavailable, ..) => gettext("Couldn’t create “{list}”. Try again."),
     };
@@ -613,7 +954,7 @@ pub(super) fn list_name_toast(message: &str) -> adw::Toast {
         .wrap(true)
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
-        .max_width_chars(42)
+        .max_width_chars(28)
         .build();
     adw::Toast::builder().custom_title(&title).build()
 }
@@ -641,7 +982,7 @@ mod tests {
         );
         assert_eq!(
             creation_message("Sunday", Conflict, None, None),
-            "Couldn’t create “Sunday” because another device changed your lists. Try again."
+            "The synced list for “Sunday” does not match the requested list. Check your lists before trying again."
         );
     }
 

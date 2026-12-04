@@ -422,14 +422,29 @@ impl NativeApplication {
             send_read_receipts: self.settings.send_read_receipts,
             send_typing: self.settings.send_typing,
             link_previews: self.settings.link_previews,
+            list_count: self.custom_lists.as_ref().map(Vec::len),
+            lists_updating: self.lists_updating,
         };
         let input_sender = sender.clone();
         let setting_sender = sender.clone();
+        let lists_sender = sender.clone();
+        let account = self.active_account;
         let dialog = super::profile_dialog::ProfileDialog::present(
             &self.window,
             init,
             move |edit| input_sender.input(Input::SaveProfile(edit)),
             move |change| setting_sender.input(Input::ApplyAccountSetting(change)),
+            move |dialog, origin| {
+                lists_sender.input(Input::OpenProfileListManager(
+                    account,
+                    dialog.downgrade().into(),
+                    origin.downgrade().into(),
+                ));
+            },
+        );
+        dialog.set_lists(
+            self.custom_lists.as_ref().map(Vec::len),
+            self.lists_updating,
         );
         if let Some(backend) = &self.backend {
             backend.send(crate::backend::Command::ContactAbout { id: own });
@@ -614,6 +629,7 @@ impl NativeApplication {
         session.id = self.active_account;
         self.accounts.insert(session.id, session);
         self.active_account = id;
+        self.list_batch_completed.switch_account(id);
         self.registry.active = Some(id);
         self.save_registry();
 
@@ -638,8 +654,10 @@ impl NativeApplication {
     /// nothing of one account shows or acts in another.
     pub(super) fn leave_screen(&mut self) {
         self.dismiss_list_change_toast();
+        self.list_batch_completed.clear();
         self.list_manager = None;
         self.list_name_dialog = None;
+        self.list_batch_pending.clear();
         self.list_creating = None;
         self.close_chat_row_menu();
         self.close_media_viewer();

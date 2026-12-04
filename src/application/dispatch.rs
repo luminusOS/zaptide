@@ -1397,9 +1397,28 @@ impl NativeApplication {
                     self.handle_list_name_action(dialog, action, &sender);
                 }
             }
+            Input::ListBatchEvent(account, id, phase, result) => {
+                self.handle_list_batch_event(account, id, phase, result, &sender);
+            }
+            Input::ListResultsAction(account, parent, action) => {
+                if let Some(parent) = parent.upgrade() {
+                    self.handle_list_results_action(account, &parent, action, &sender);
+                }
+            }
             Input::OpenListManager(account, button) => {
                 if let Some(button) = button.upgrade() {
-                    self.open_list_manager(account, button, &sender);
+                    self.open_list_manager(account, button.upcast(), &sender);
+                }
+            }
+            Input::OpenProfileListManager(account, profile, origin) => {
+                if let (Some(profile), Some(origin)) = (profile.upgrade(), origin.upgrade())
+                    && self
+                        .profile_dialog
+                        .as_ref()
+                        .is_some_and(|dialog| dialog.is_dialog(&profile))
+                    && self.window.visible_dialog().as_ref() == Some(&profile)
+                {
+                    self.open_list_manager(account, origin, &sender);
                 }
             }
             Input::NewListFromFilters(account, button) => {

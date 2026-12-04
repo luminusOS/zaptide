@@ -36,9 +36,14 @@ impl FakeWriter {
 
 impl Fixture {
     async fn create(&mut self, name: &str, then_add: Option<&str>) {
+        self.create_in_color(name, None, then_add).await;
+    }
+
+    async fn create_in_color(&mut self, name: &str, color: Option<i32>, then_add: Option<&str>) {
         self.worker
             .handle_command(Command::CreateList {
                 name: name.into(),
+                color,
                 then_add: then_add.map(str::to_owned),
             })
             .await;
@@ -86,7 +91,7 @@ async fn a_new_list_is_written_as_an_active_custom_list_with_a_trimmed_name() {
     assert!(
         label
             .color
-            .is_some_and(|color| list_allocation::LIST_COLORS.contains(&color))
+            .is_some_and(|color| crate::model::list_color::LIST_COLORS.contains(&color))
     );
     assert_eq!(label.order_index, None);
     assert_eq!(label.is_immutable, None);
@@ -259,6 +264,69 @@ async fn the_colour_is_the_least_used_permitted_one_and_the_position_goes_last()
 
     assert_eq!(label.color, Some(3));
     assert_eq!(label.order_index, Some(10));
+}
+
+#[tokio::test]
+async fn a_requested_colour_is_written_and_only_that_colour_confirms_the_list() {
+    let used = ListSpec {
+        color: Some(6),
+        ..SATURDAY
+    };
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&used], &fake, &[]).await;
+
+    fixture.create_in_color(SUNDAY, Some(6), None).await;
+    let label = sent_once(&fake, &mut fixture).await;
+    assert_eq!(label.color, Some(6), "the allocator overrode the choice");
+
+    let other_colour = ListSpec {
+        color: Some(7),
+        ..Fixture::committed_as_sent(&label)
+    };
+    fixture.commit_catalog(2, &[&used, &other_colour]).await;
+    fixture
+        .turns_until("the clash is reported", |f| {
+            f.worker.custom_lists.pending.is_empty()
+        })
+        .await;
+    assert_eq!(
+        creations(&told(&fixture.events)),
+        [(SUNDAY, ListChangeOutcome::Conflict, None, None)]
+    );
+
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&used], &fake, &[]).await;
+    fixture.create_in_color(SUNDAY, Some(6), None).await;
+    let label = sent_once(&fake, &mut fixture).await;
+    fixture
+        .commit_catalog(2, &[&used, &Fixture::committed_as_sent(&label)])
+        .await;
+    fixture
+        .turns_until("the commit confirms the list", |f| {
+            f.worker.custom_lists.pending.is_empty()
+        })
+        .await;
+    assert_eq!(
+        creations(&told(&fixture.events)),
+        [(SUNDAY, ListChangeOutcome::Confirmed, None, None)]
+    );
+}
+
+#[tokio::test]
+async fn a_colour_outside_the_shared_palette_is_refused_before_an_identifier_is_reserved() {
+    let fake = FakeWriter::accepting();
+    let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+    for color in [0, 10, 20, 21, -1, 99] {
+        fixture.create_in_color(SUNDAY, Some(color), None).await;
+        assert_eq!(
+            creations(&told(&fixture.events)),
+            [(SUNDAY, ListChangeOutcome::Rejected, None, None)],
+            "colour {color}"
+        );
+    }
+    assert!(fake.labels().is_empty());
+    assert!(fixture.worker.custom_lists.pending.is_empty());
+    assert_eq!(fixture.floor(), 0);
 }
 
 #[tokio::test]
@@ -548,8 +616,10 @@ async fn assert_rename_waits_for_creation_continuation(queued: bool) {
     }
 
     let rename_target = || ListChangeTarget::Rename {
+        batch: None,
         expected_name: Some(SUNDAY.into()),
         name: "Monday".into(),
+        color: None,
     };
     fixture
         .worker

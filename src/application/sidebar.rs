@@ -73,7 +73,6 @@ pub(super) struct Sidebar {
     list_buttons: std::cell::RefCell<Vec<(String, gtk::ToggleButton)>>,
     filters_popover: Option<gtk::Popover>,
     filters_button: Option<gtk::glib::WeakRef<gtk::MenuButton>>,
-    list_account: std::rc::Rc<std::cell::Cell<Option<crate::account::AccountId>>>,
 }
 
 #[derive(Debug)]
@@ -90,7 +89,6 @@ pub(super) enum SidebarOutput {
     SetArchivedFilter(bool),
     SetMutedFilter(bool),
     SetCustomList(crate::account::AccountId, Option<String>),
-    ManageLists(crate::account::AccountId, gtk::MenuButton),
     NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     SelectChat(crate::account::AccountId, String),
@@ -373,23 +371,6 @@ impl SimpleComponent for Sidebar {
                                     #[watch]
                                     set_visible: model.state.custom_lists.is_none() && !model.state.lists_updating,
                                 },
-                                #[name = "manage_lists"]
-                                append = &gtk::Button {
-                                    update_property: &[gtk::accessible::Property::Label(&gettext("Manage lists"))],
-                                    #[wrap(Some)]
-                                    set_child = &gtk::Box {
-                                        set_spacing: 12,
-                                        append = &gtk::Label {
-                                            set_label: &gettext("Manage lists"),
-                                            set_hexpand: true,
-                                            set_halign: gtk::Align::Start,
-                                        },
-                                        append = &gtk::Image {
-                                            set_icon_name: Some("go-next-symbolic"),
-                                            add_css_class: "dim-label",
-                                        },
-                                    },
-                                },
                             },
                         },
                     },
@@ -535,7 +516,6 @@ impl SimpleComponent for Sidebar {
             list_buttons: Default::default(),
             filters_popover: None,
             filters_button: None,
-            list_account: std::rc::Rc::new(std::cell::Cell::new(None)),
         };
         let list_filter = &list_filter;
         let chat_view = &init.chat_view;
@@ -611,15 +591,6 @@ impl SimpleComponent for Sidebar {
         let widgets = view_output!();
         model.filters_popover = widgets.filters_button.popover();
         model.filters_button = Some(widgets.filters_button.downgrade());
-        let filters = widgets.filters_button.downgrade();
-        model.list_account.set(model.state.list_account);
-        let manage_account = model.list_account.clone();
-        let manage_sender = sender.clone();
-        widgets.manage_lists.connect_clicked(move |_| {
-            if let (Some(account), Some(button)) = (manage_account.get(), filters.upgrade()) {
-                let _ = manage_sender.output(SidebarOutput::ManageLists(account, button));
-            }
-        });
         model.sync_list_filter(&model.state, true, &sender, &widgets.filters_button);
         model.search_entry = Some(widgets.search_entry.clone());
         ComponentParts { model, widgets }
@@ -639,7 +610,6 @@ impl SimpleComponent for Sidebar {
                 let choices_changed = state.list_account != self.state.list_account
                     || state.custom_lists != self.state.custom_lists
                     || state.list_creation_unavailable != self.state.list_creation_unavailable;
-                self.list_account.set(state.list_account);
                 if (choices_changed || state.selected_list != self.state.selected_list)
                     && let Some(button) = self.filters_button.as_ref().and_then(|b| b.upgrade())
                 {
@@ -727,7 +697,8 @@ impl Sidebar {
                     button.set_tooltip_text(Some(&label));
                     button.update_property(&[gtk::accessible::Property::Label(&label)]);
                     let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                    let dot = gtk::Label::new(None);
+                    let dot = gtk::Image::from_icon_name("media-record-symbolic");
+                    dot.set_pixel_size(12);
                     dot.set_valign(gtk::Align::Center);
                     dot.add_css_class("zaptide-list-dot");
                     dot.add_css_class("zaptide-list-filter-dot");
@@ -755,7 +726,6 @@ impl Sidebar {
                     buttons.push((id, button));
                 }
                 let create = gtk::Button::from_icon_name("list-add-symbolic");
-                create.add_css_class("circular");
                 create.add_css_class("zaptide-list-filter-new");
                 create.update_property(&[gtk::accessible::Property::Label(&gettext("New list"))]);
                 create.set_tooltip_text(Some(

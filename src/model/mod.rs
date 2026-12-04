@@ -7,9 +7,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub mod batch_chat_results;
 pub mod call;
 pub use call::CallOutcome;
 pub mod list_color;
+pub mod list_members;
 pub mod list_name;
 
 use crate::i18n::gettext;

@@ -4,6 +4,7 @@ use crate::backend::ListRecoveryVerdict;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Notify;
 use whatsapp_rust::wacore::appstate::hash::HashState;
+use whatsapp_rust::wacore::types::labels::LabelCommit;
 
 const REGULAR: &str = "regular";
 const STARTED_AFTER: Duration = Duration::from_secs(30);
@@ -70,9 +71,17 @@ impl RecoveryFixture {
                         .unwrap()
                         .list_recovery()
                         .unwrap();
-                    assert_eq!(record.attempts as usize, attempt);
+                    let expected = if verdict == ListRecoveryVerdict::NotNeeded {
+                        1
+                    } else {
+                        attempt
+                    };
+                    assert_eq!(record.attempts as usize, expected);
                     assert_eq!(record.outcome, RecoveryOutcome::Started);
-                    if verdict != ListRecoveryVerdict::NotConnected {
+                    if !matches!(
+                        verdict,
+                        ListRecoveryVerdict::NotConnected | ListRecoveryVerdict::NotNeeded
+                    ) {
                         store.delete_version(REGULAR).await.unwrap();
                     }
                     started.notify_one();
@@ -477,6 +486,10 @@ async fn a_pending_write_defers_recovery_and_a_running_rebuild_rejects_new_write
             list_name: Some("Saturday".into()),
             scoped_reads,
             continuation: None,
+            batch_continuation: None,
+            dispatch: None,
+            session_cancel: None,
+            initial_cancel: None,
         });
     r.observe_again().await;
     assert_eq!(r.record(), ListRecovery::default());
@@ -535,6 +548,176 @@ async fn a_disconnect_returned_by_the_sdk_spends_the_attempt_even_if_the_version
     r.observe_again().await;
     assert_eq!(r.record().attempts, 1);
     assert_eq!(r.count(), 1);
+}
+
+#[tokio::test]
+async fn a_projection_found_current_under_the_reservation_spends_nothing_and_retries_on_a_new_connection()
+ {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::NotNeeded).await;
+    r.start().await;
+    r.finish().await;
+    assert_eq!(r.count(), 1);
+    assert_eq!(r.record(), ListRecovery::default());
+    assert!(!r.fixture.worker.drops_replayed_mutation(true));
+    assert_eq!(
+        r.store.get_version(REGULAR).await.unwrap().unwrap().version,
+        41
+    );
+    for _ in 0..20 {
+        r.observe_again().await;
+    }
+    assert_eq!(r.count(), 1, "one start per connection");
+    r.reconnect();
+    r.fixture.worker.refresh_custom_lists().await;
+    r.start().await;
+    r.finish().await;
+    assert_eq!(r.count(), 2);
+    assert_eq!(r.record(), ListRecovery::default());
+}
+
+#[tokio::test]
+async fn a_partial_projection_is_observed_and_never_spends_an_attempt() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::NotNeeded).await;
+    r.store
+        .set_version_with_labels(
+            REGULAR,
+            HashState {
+                version: 8,
+                ..Default::default()
+            },
+            Some(LabelCommit {
+                replace: true,
+                ops: &[],
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r.fixture.client.labels().view().await.unwrap().sync_state,
+        ChatLabelsSyncState::Partial { version: 8 }
+    );
+    for _ in 0..2 {
+        r.observe_again().await;
+    }
+    assert_eq!(
+        r.count(),
+        0,
+        "a partial projection must not request a snapshot"
+    );
+    for _ in 0..3 {
+        r.observe_again().await;
+    }
+    assert_eq!(r.count(), 0);
+    assert_eq!(r.record(), ListRecovery::default());
+    assert_eq!(
+        r.fixture.client.labels().view().await.unwrap().sync_state,
+        ChatLabelsSyncState::Partial { version: 8 }
+    );
+}
+
+#[tokio::test]
+async fn a_retired_connection_spends_the_attempt_and_keeps_the_replay_window() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Stale).await;
+    r.start().await;
+    r.finish().await;
+    assert_eq!(r.record().attempts, 1);
+    assert_eq!(r.record().outcome, RecoveryOutcome::Failed);
+    assert!(r.fixture.worker.drops_replayed_mutation(true));
+    for _ in 0..20 {
+        r.observe_again().await;
+    }
+    assert_eq!(r.count(), 1, "one start per connection");
+    r.reconnect();
+    r.fixture.worker.refresh_custom_lists().await;
+    r.observe_again().await;
+    assert_eq!(r.count(), 1);
+    r.tick(Duration::from_secs(6 * 60 * 60)).await;
+    assert_eq!(r.record().attempts, 2);
+    tokio::time::timeout(Duration::from_secs(5), r.started.notified())
+        .await
+        .unwrap();
+    r.finish().await;
+    assert_eq!(r.count(), 2);
+    assert_eq!(r.record().attempts, 2);
+}
+
+#[tokio::test]
+async fn stale_attempts_survive_restart_stop_at_three_and_reset_after_a_verified_baseline() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Stale).await;
+    r.start().await;
+    r.finish().await;
+
+    let (mut worker, events, inbox, _) = super::super::super::tests::worker();
+    worker.archive = Archive::open_encrypted_for_test(&r.archive_path, &[19; 32]).unwrap();
+    worker.custom_lists.client = Some(r.fixture.client.clone());
+    worker.set_list_recovery_store(r.store.clone());
+    worker.custom_lists.recovery.rebuild = r.fixture.worker.custom_lists.recovery.rebuild.clone();
+    r.fixture.worker = worker;
+    r.fixture.events = events;
+    r.fixture.inbox = inbox;
+    r.reconnect();
+    r.fixture.worker.refresh_custom_lists().await;
+    r.observe_again().await;
+    assert_eq!(r.count(), 1);
+    assert_eq!(r.record().attempts, 1);
+
+    for (gap, attempt) in [(6 * 60 * 60, 2), (24 * 60 * 60, 3)] {
+        r.tick(Duration::from_secs(gap)).await;
+        tokio::time::timeout(Duration::from_secs(5), r.started.notified())
+            .await
+            .unwrap();
+        assert_eq!(r.record().attempts, attempt);
+        r.finish().await;
+        r.reconnect();
+        r.fixture.worker.refresh_custom_lists().await;
+        r.observe_again().await;
+    }
+    r.tick(Duration::from_secs(7 * 24 * 60 * 60)).await;
+    assert_eq!(r.count(), 3);
+    assert_eq!(r.record().attempts, 3);
+
+    r.fixture.commit_catalog(42, &[&SATURDAY]).await;
+    r.fixture.worker.refresh_custom_lists().await;
+    assert_eq!(r.record(), ListRecovery::default());
+}
+
+#[tokio::test]
+async fn a_retryable_collection_spends_the_attempt_and_schedules_the_next_one() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Retryable).await;
+    r.start().await;
+    r.finish().await;
+    let first = r.record();
+    assert_eq!(
+        (first.attempts, first.outcome),
+        (1, RecoveryOutcome::Incomplete)
+    );
+    for _ in 0..20 {
+        r.observe_again().await;
+    }
+    assert_eq!(r.count(), 1, "one start per connection");
+    r.reconnect();
+    r.observe_again().await;
+    r.observe_again().await;
+    assert_eq!(r.count(), 1, "the second attempt waits six hours");
+    r.tick(Duration::from_secs(6 * 60 * 60)).await;
+    assert_eq!(r.record().attempts, 2);
+    r.finish().await;
+    assert_eq!(r.count(), 2);
+}
+
+#[tokio::test]
+async fn a_stale_completion_after_an_account_change_writes_nothing() {
+    for verdict in [ListRecoveryVerdict::Stale, ListRecoveryVerdict::NotNeeded] {
+        let mut r = RecoveryFixture::new(verdict).await;
+        r.start().await;
+        let next = Fixture::new(OTHER_ACCOUNT, None).await;
+        r.fixture.worker.custom_lists.client = Some(next.client.clone());
+        r.fixture.worker.identity.me_pn = Some(OTHER_ACCOUNT.into());
+        r.fixture.worker.archive = Archive::in_memory().unwrap();
+        r.finish().await;
+        assert_eq!(r.record(), ListRecovery::default(), "{verdict:?}");
+        assert!(r.fixture.published().is_empty(), "{verdict:?}");
+    }
 }
 
 fn call_event(chat: &str, from_full_sync: bool) -> RuntimeEvent {

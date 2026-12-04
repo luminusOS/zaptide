@@ -3,10 +3,36 @@ use super::*;
 mod recovery;
 use crate::model::list_name::{self, ListNameProblem};
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use std::collections::{BTreeMap, VecDeque};
-use tokio::sync::{mpsc, oneshot};
+use std::sync::atomic::{AtomicU8, Ordering};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use whatsapp_rust::wacore::types::labels::{ChatLabel, ChatLabelsView};
 use whatsapp_rust::{AppStateError, ChatLabelChange, GuardedLabels, LabelWriteOutcome};
+
+const QUEUED: u8 = 0;
+const DISPATCHED: u8 = 1;
+const CANCELLED: u8 = 2;
+
+struct Dispatch {
+    state: AtomicU8,
+    cancelled: Notify,
+}
+
+impl Dispatch {
+    fn new() -> Self {
+        Self {
+            state: AtomicU8::new(QUEUED),
+            cancelled: Notify::new(),
+        }
+    }
+
+    fn cancel(&self) -> bool {
+        let sent = self.state.swap(CANCELLED, Ordering::AcqRel) == DISPATCHED;
+        self.cancelled.notify_one();
+        sent
+    }
+}
 
 #[derive(Default)]
 pub(super) struct CustomLists {
@@ -16,6 +42,7 @@ pub(super) struct CustomLists {
     last_request: u64,
     pending: Vec<PendingListChange>,
     follow_ups: VecDeque<CreationFollowUp>,
+    batch_follow_ups: VecDeque<BatchFollowUp>,
     recovery: recovery::Recovery,
     #[cfg(test)]
     refreshes: usize,
@@ -31,8 +58,20 @@ impl CustomLists {
             .iter()
             .chain(self.follow_ups.iter().map(|follow_up| &follow_up.pending))
             .any(|pending| {
-                pending.list == list && matches!(pending.target, ListChangeTarget::Created { .. })
+                pending.list == list
+                    && matches!(
+                        pending.target,
+                        ListChangeTarget::Created { .. }
+                            | ListChangeTarget::CorrelatedChat {
+                                definition: Some(_),
+                                ..
+                            }
+                    )
             })
+            || self
+                .batch_follow_ups
+                .iter()
+                .any(|follow_up| follow_up.pending.list == list)
     }
 }
 
@@ -72,6 +111,10 @@ struct PendingListChange {
     list_name: Option<String>,
     scoped_reads: mpsc::Sender<ScopedListRead>,
     continuation: Option<oneshot::Sender<ScopedAddition>>,
+    batch_continuation: Option<mpsc::UnboundedSender<ScopedAddition>>,
+    dispatch: Option<Arc<Dispatch>>,
+    session_cancel: Option<watch::Sender<bool>>,
+    initial_cancel: Option<watch::Sender<bool>>,
 }
 
 struct CreationFollowUp {
@@ -79,10 +122,39 @@ struct CreationFollowUp {
     client: Arc<Client>,
 }
 
+#[derive(Clone)]
+pub(super) struct BatchContext {
+    pub(super) id: u64,
+    pub(super) results: mpsc::UnboundedSender<crate::backend::ListBatchResult>,
+}
+
+impl BatchContext {
+    fn report(
+        &self,
+        list: Option<String>,
+        operation: crate::backend::ListBatchOperation,
+        status: crate::backend::ListBatchStatus,
+    ) {
+        let _ = self.results.send(crate::backend::ListBatchResult {
+            batch_id: self.id,
+            list,
+            operation,
+            status,
+        });
+    }
+}
+
+struct BatchFollowUp {
+    client: Arc<Client>,
+    pending: PendingListChange,
+    continuation: mpsc::UnboundedSender<ScopedAddition>,
+}
+
 struct ScopedAddition {
     change: ValidatedChange,
     definition: ChatLabel,
     members: Vec<Jid>,
+    dispatch: Option<Arc<Dispatch>>,
 }
 
 fn same_definition(before: &ChatLabel, after: &ChatLabel) -> bool {
@@ -101,18 +173,39 @@ pub(super) enum ListChangeTarget {
         kind: ListChangeKind,
         id: String,
     },
+    BatchChat {
+        kind: ListChangeKind,
+        id: String,
+    },
+    CorrelatedChat {
+        kind: ListChangeKind,
+        id: String,
+        requested: String,
+        index: usize,
+        batch: BatchContext,
+        definition: Option<ChatLabel>,
+    },
     Delete {
         confirmed_name: Option<String>,
     },
     Rename {
         expected_name: Option<String>,
         name: String,
+        color: Option<i32>,
+        batch: Option<BatchContext>,
     },
-    /// A new list. The worker picks the colour once it has read the view.
+    /// A new list. Without a requested colour the worker picks one once it
+    /// has read the view.
     Create {
         name: String,
         color: Option<i32>,
         then_add: Option<String>,
+    },
+    BatchCreate {
+        name: String,
+        color: Option<i32>,
+        members: Vec<String>,
+        batch: BatchContext,
     },
     /// The addition that follows a creation the projection has confirmed.
     Created {
@@ -128,16 +221,27 @@ impl ListChangeTarget {
 
     fn membership(&self) -> Option<(ListChangeKind, &str)> {
         match self {
-            Self::Chat { kind, id } => Some((*kind, id)),
+            Self::Chat { kind, id }
+            | Self::BatchChat { kind, id }
+            | Self::CorrelatedChat { kind, id, .. } => Some((*kind, id)),
             Self::Created { id, .. } => Some((ListChangeKind::AddChat, id)),
-            Self::Delete { .. } | Self::Create { .. } | Self::Rename { .. } => None,
+            Self::Delete { .. }
+            | Self::Create { .. }
+            | Self::BatchCreate { .. }
+            | Self::Rename { .. } => None,
         }
     }
 
     fn claimed_name(&self) -> Option<&str> {
         match self {
-            Self::Create { name, .. } | Self::Rename { name, .. } => Some(name),
-            Self::Chat { .. } | Self::Delete { .. } | Self::Created { .. } => None,
+            Self::Create { name, .. }
+            | Self::BatchCreate { name, .. }
+            | Self::Rename { name, .. } => Some(name),
+            Self::Chat { .. }
+            | Self::BatchChat { .. }
+            | Self::CorrelatedChat { .. }
+            | Self::Delete { .. }
+            | Self::Created { .. } => None,
         }
     }
 }
@@ -353,6 +457,88 @@ impl Worker {
                 }
             }
         }
+        let mut processed_batch = false;
+        while let Some(mut follow_up) = self.custom_lists.batch_follow_ups.pop_front() {
+            processed_batch = true;
+            match self.prepare_batch_follow_up(&mut follow_up).await {
+                Ok(()) => {
+                    self.custom_lists.pending.push(follow_up.pending);
+                }
+                Err(outcome) => {
+                    let pending = follow_up.pending;
+                    self.list_change_ended(
+                        pending.target,
+                        pending.list,
+                        pending.list_name,
+                        outcome,
+                    );
+                }
+            }
+        }
+        if processed_batch {
+            self.emit_custom_lists();
+        }
+    }
+
+    async fn prepare_batch_follow_up(
+        &mut self,
+        follow_up: &mut BatchFollowUp,
+    ) -> Result<(), ListChangeOutcome> {
+        let unavailable = ListChangeOutcome::Unavailable;
+        if !self.status.is_connected()
+            || self.custom_lists.recovery.in_progress()
+            || !self
+                .custom_lists
+                .client
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &follow_up.client))
+            || !self.custom_list_account_proven(&follow_up.client)
+        {
+            return Err(unavailable);
+        }
+        let pending = &mut follow_up.pending;
+        let view = pending
+            .read_in_scope()
+            .await
+            .filter(ChatLabelsView::is_synced)
+            .ok_or(unavailable)?;
+        let ListChangeTarget::CorrelatedChat {
+            definition: Some(definition),
+            ..
+        } = &pending.target
+        else {
+            return Err(unavailable);
+        };
+        if !view
+            .labels
+            .iter()
+            .any(|label| same_definition(definition, label))
+        {
+            return Err(unavailable);
+        }
+        let definition = definition.clone();
+        let members = view.chats_for_label(&pending.list).cloned().collect();
+        self.store_custom_list_view(view);
+        if !self.custom_list_account_proven(&follow_up.client) {
+            return Err(unavailable);
+        }
+        let write = self
+            .validate_list_write(&mut pending.target, &mut pending.list)?
+            .ok_or(unavailable)?;
+        self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
+        pending.request = self.custom_lists.last_request;
+        follow_up
+            .continuation
+            .send(ScopedAddition {
+                change: ValidatedChange {
+                    request: pending.request,
+                    write,
+                },
+                definition,
+                members,
+                dispatch: pending.dispatch.clone(),
+            })
+            .map_err(|_| unavailable)
     }
 
     async fn prepare_follow_up(
@@ -410,6 +596,7 @@ impl Worker {
                 change,
                 definition,
                 members,
+                dispatch: None,
             })
             .map_err(|_| unavailable)
     }
@@ -494,10 +681,17 @@ impl Worker {
         let (view_tx, view_rx) = oneshot::channel();
         let (scoped_reads, mut reads) = mpsc::channel::<ScopedListRead>(1);
         let (continuation, continued) = oneshot::channel::<ScopedAddition>();
+        let (batch_continuation, mut batch_continued) = mpsc::unbounded_channel::<ScopedAddition>();
+        let (session_cancel, cancellation) = watch::channel(false);
+        let task_cancel = session_cancel.clone();
+        let (initial_cancel, mut initial_cancellation) = watch::channel(false);
+        let task_initial_cancel = initial_cancel.clone();
         let guarded_client = client.clone();
         // The SDK guard borrows the client. Keep it in this task for both the
         // write and settlement reads, which can arrive before the write returns.
         tokio::spawn(async move {
+            let _keep_cancel = task_cancel;
+            let _keep_initial_cancel = task_initial_cancel;
             #[cfg(test)]
             let fake = writer.map(|writer| ListScope::Fake {
                 client: &guarded_client,
@@ -518,8 +712,13 @@ impl Worker {
                 && let Ok(ValidatedChange { request, write }) = validated_rx.await
             {
                 let sending = async {
-                    let result = scope.send(write).await;
-                    complete_change(&commands, generation, request, result);
+                    let mut cancellation = cancellation.clone();
+                    tokio::select! {
+                        biased;
+                        _ = cancellation.wait_for(|cancelled| *cancelled) => complete_change(&commands, generation, request, Err(AppStateError::StaleConnection)),
+                        _ = initial_cancellation.wait_for(|cancelled| *cancelled) => complete_change(&commands, generation, request, Err(AppStateError::StaleConnection)),
+                        result = scope.send(write) => complete_change(&commands, generation, request, result),
+                    }
                 };
                 let reading = async {
                     while let Some(reply) = reads.recv().await {
@@ -532,33 +731,84 @@ impl Worker {
                     }
                 };
                 let adding = async {
+                    let mut cancellation = cancellation.clone();
                     if let Ok(ScopedAddition {
                         change: ValidatedChange { request, write },
                         definition,
                         members,
+                        ..
                     }) = continued.await
                     {
                         // The worker validated these members and the chat in its archive.
                         // Do not send if that snapshot changed while handing off the write.
-                        let result = match scope.view().await {
-                            Ok(view)
-                                if view.is_synced()
-                                    && view
-                                        .labels
-                                        .iter()
-                                        .any(|label| same_definition(&definition, label))
-                                    && view.chats_for_label(&definition.id).eq(members.iter()) =>
-                            {
-                                scope.send(write).await
+                        let write_future = async {
+                            match scope.view().await {
+                                Ok(view)
+                                    if view.is_synced()
+                                        && view
+                                            .labels
+                                            .iter()
+                                            .any(|label| same_definition(&definition, label))
+                                        && view
+                                            .chats_for_label(&definition.id)
+                                            .eq(members.iter()) =>
+                                {
+                                    scope.send(write).await
+                                }
+                                _ => Err(AppStateError::InvalidRequest(
+                                    "list or membership changed before the continuation".into(),
+                                )),
                             }
-                            _ => Err(AppStateError::InvalidRequest(
-                                "list or membership changed before the continuation".into(),
-                            )),
                         };
-                        complete_change(&commands, generation, request, result);
+                        tokio::select! {
+                            biased;
+                            _ = cancellation.wait_for(|cancelled| *cancelled) => complete_change(&commands, generation, request, Err(AppStateError::StaleConnection)),
+                            result = write_future => complete_change(&commands, generation, request, result),
+                        }
                     }
                 };
-                tokio::join!(sending, reading, adding);
+                let adding_batch = async {
+                    let mut writes = FuturesUnordered::new();
+                    let mut closed = false;
+                    loop {
+                        tokio::select! {
+                            addition = batch_continued.recv(), if !closed => {
+                                if let Some(ScopedAddition { change: ValidatedChange { request, write }, definition, members, dispatch }) = addition {
+                                    let scope = &scope;
+                                    let commands = &commands;
+                                    writes.push(async move {
+                                        let Some(dispatch) = dispatch else { return };
+                                        let write_future = async {
+                                        match scope.view().await {
+                                            Ok(view)
+                                                if view.is_synced()
+                                                    && view.labels.iter().any(|label| same_definition(&definition, label))
+                                                    && view.chats_for_label(&definition.id).eq(members.iter())
+                                                    && dispatch.state.compare_exchange(QUEUED, DISPATCHED, Ordering::AcqRel, Ordering::Acquire).is_ok() =>
+                                            {
+                                                scope.send(write).await
+                                            }
+                                            _ => Err(AppStateError::InvalidRequest(
+                                                "list or membership changed before the continuation".into(),
+                                            )),
+                                        }
+                                        };
+                                        tokio::select! {
+                                            biased;
+                                            _ = dispatch.cancelled.notified() => {}
+                                            result = write_future => complete_change(commands, generation, request, result),
+                                        }
+                                    });
+                                } else {
+                                    closed = true;
+                                }
+                            }
+                            Some(()) = writes.next(), if !writes.is_empty() => {}
+                            else => break,
+                        }
+                    }
+                };
+                tokio::join!(sending, reading, adding, adding_batch);
             }
         });
         let projection_ok = match view_rx.await {
@@ -573,7 +823,12 @@ impl Worker {
         }
         let write = match self.validate_list_write(&mut target, &mut list) {
             Ok(Some(write)) => write,
-            Ok(None) => return,
+            Ok(None) => {
+                if matches!(target, ListChangeTarget::Rename { batch: Some(_), .. }) {
+                    self.list_change_ended(target, list, list_name, ListChangeOutcome::Confirmed);
+                }
+                return;
+            }
             Err(outcome) => return self.list_change_ended(target, list, list_name, outcome),
         };
         self.custom_lists.last_request = self.custom_lists.last_request.wrapping_add(1);
@@ -592,6 +847,8 @@ impl Worker {
             }
         )
         .then_some(continuation);
+        let batch_continuation =
+            matches!(&target, ListChangeTarget::BatchCreate { .. }).then_some(batch_continuation);
         self.custom_lists.pending.push(PendingListChange {
             request,
             target,
@@ -599,6 +856,10 @@ impl Worker {
             list_name,
             scoped_reads,
             continuation,
+            batch_continuation,
+            dispatch: None,
+            session_cancel: Some(session_cancel),
+            initial_cancel: Some(initial_cancel),
         });
         self.emit_custom_lists();
     }
@@ -608,11 +869,17 @@ impl Worker {
         target: &mut ListChangeTarget,
         list: &mut String,
     ) -> Result<Option<ListWrite>, ListChangeOutcome> {
-        if let ListChangeTarget::Create { name, color, .. } = target {
+        if let ListChangeTarget::Create { name, color, .. }
+        | ListChangeTarget::BatchCreate { name, color, .. } = target
+        {
             return self.plan_creation(name, color, list).map(Some);
         }
         let unavailable = ListChangeOutcome::Unavailable;
         let after_creation = matches!(target, ListChangeTarget::Created { .. });
+        let batch_chat = matches!(
+            target,
+            ListChangeTarget::BatchChat { .. } | ListChangeTarget::CorrelatedChat { .. }
+        );
         let list = list.as_str();
         let destination = self
             .custom_lists
@@ -621,6 +888,14 @@ impl Worker {
             .and_then(|lists| lists.iter().find(|stored| stored.definition.id == list))
             .filter(|stored| stored.editable)
             .ok_or(unavailable)?;
+        if let ListChangeTarget::CorrelatedChat {
+            definition: Some(expected),
+            ..
+        } = target
+            && !same_definition(expected, &destination.definition)
+        {
+            return Err(unavailable);
+        }
         let pending = || {
             self.custom_lists
                 .pending
@@ -628,17 +903,24 @@ impl Worker {
                 .filter(|pending| pending.list == list)
         };
         if pending().any(|pending| matches!(pending.target, ListChangeTarget::Delete { .. })) {
-            return if after_creation || matches!(target, ListChangeTarget::Rename { .. }) {
+            return if after_creation
+                || batch_chat
+                || matches!(target, ListChangeTarget::Rename { .. })
+            {
                 Err(unavailable)
             } else {
                 Ok(None)
             };
         }
         let (kind, id) = match target {
-            ListChangeTarget::Chat { kind, id } => (*kind, id),
+            ListChangeTarget::Chat { kind, id }
+            | ListChangeTarget::BatchChat { kind, id }
+            | ListChangeTarget::CorrelatedChat { kind, id, .. } => (*kind, id),
             ListChangeTarget::Created { id, .. } => (ListChangeKind::AddChat, id),
             ListChangeTarget::Delete { confirmed_name } => {
-                if pending().next().is_some() || confirmed_name.as_deref() != destination.raw_name()
+                if pending().next().is_some()
+                    || self.custom_lists.has_creation_add(list)
+                    || confirmed_name.as_deref() != destination.raw_name()
                 {
                     return Err(unavailable);
                 }
@@ -647,6 +929,8 @@ impl Worker {
             ListChangeTarget::Rename {
                 expected_name,
                 name,
+                color,
+                ..
             } => {
                 if expected_name.as_deref() != destination.raw_name()
                     || self.custom_lists.has_creation_add(list)
@@ -655,15 +939,28 @@ impl Worker {
                 {
                     return Err(unavailable);
                 }
-                if Some(name.as_str()) == destination.raw_name() {
+                if let Some(color) = color {
+                    Self::validate_list_color(*color)?;
+                }
+                let renamed = Some(name.as_str()) != destination.raw_name();
+                let recoloured =
+                    color.is_some_and(|color| Some(color) != destination.definition.color);
+                if !renamed && !recoloured {
                     return Ok(None);
                 }
-                self.validate_list_name(name, Some(list))?;
+                if renamed {
+                    self.validate_list_name(name, Some(list))?;
+                }
                 let mut definition = destination.definition.clone();
                 definition.name.clone_from(name);
+                if let Some(color) = color {
+                    definition.color = Some(*color);
+                }
                 return Ok(Some(ListWrite::WriteLabel(definition)));
             }
-            ListChangeTarget::Create { .. } => return Err(unavailable),
+            ListChangeTarget::Create { .. } | ListChangeTarget::BatchCreate { .. } => {
+                return Err(unavailable);
+            }
         };
         let jid = Self::jid_of(id)
             .filter(|jid| {
@@ -693,7 +990,11 @@ impl Worker {
         if !wanted || is_pending {
             // The creation was already reported as the first half of one
             // result, so the second half must be reported as well.
-            return if after_creation && is_member {
+            return if batch_chat && !is_pending && !wanted {
+                Err(ListChangeOutcome::Confirmed)
+            } else if batch_chat {
+                Err(unavailable)
+            } else if after_creation && is_member {
                 Err(ListChangeOutcome::Confirmed)
             } else if after_creation {
                 Err(unavailable)
@@ -746,8 +1047,17 @@ impl Worker {
         }
     }
 
+    fn validate_list_color(color: i32) -> Result<(), ListChangeOutcome> {
+        if crate::model::list_color::LIST_COLORS.contains(&color) {
+            Ok(())
+        } else {
+            Err(ListChangeOutcome::Rejected)
+        }
+    }
+
     /// Picks the identifier, colour and position of a new list and reserves
-    /// the identifier. Nothing leaves the worker if any step fails.
+    /// the identifier. A requested colour is kept; otherwise the least used
+    /// one is chosen. Nothing leaves the worker if any step fails.
     fn plan_creation(
         &self,
         name: &str,
@@ -756,13 +1066,17 @@ impl Worker {
     ) -> Result<ListWrite, ListChangeOutcome> {
         let unavailable = ListChangeOutcome::Unavailable;
         self.validate_list_name(name, None)?;
+        if let Some(color) = *color {
+            Self::validate_list_color(color)?;
+        }
         let stored = self.custom_lists.stored.as_deref().ok_or(unavailable)?;
         let pending_colors = self
             .custom_lists
             .pending
             .iter()
             .filter_map(|pending| match &pending.target {
-                ListChangeTarget::Create { color, .. } => Some(*color),
+                ListChangeTarget::Create { color, .. }
+                | ListChangeTarget::BatchCreate { color, .. } => Some(*color),
                 _ => None,
             });
         let floor = self
@@ -774,12 +1088,14 @@ impl Worker {
             floor,
         )
         .ok_or(unavailable)?;
-        let chosen = list_allocation::least_used_color(
-            stored
-                .iter()
-                .map(|list| list.definition.color)
-                .chain(pending_colors),
-        );
+        let chosen = color.unwrap_or_else(|| {
+            crate::model::list_color::least_used_color(
+                stored
+                    .iter()
+                    .map(|list| list.definition.color)
+                    .chain(pending_colors),
+            )
+        });
         let position = list_allocation::next_order_index(
             stored.iter().map(|list| list.definition.order_index),
         );
@@ -828,14 +1144,29 @@ impl Worker {
         list_name: Option<String>,
         outcome: ListChangeOutcome,
     ) {
+        if matches!(
+            target,
+            ListChangeTarget::BatchCreate { .. }
+                | ListChangeTarget::CorrelatedChat { .. }
+                | ListChangeTarget::Rename { batch: Some(_), .. }
+        ) {
+            self.report_batch_change(
+                target,
+                (!list.is_empty()).then_some(list),
+                crate::backend::ListBatchStatus::Settled(outcome),
+            );
+            return;
+        }
         self.emit(match target {
-            ListChangeTarget::Chat { kind, id } => Event::CustomListChange {
-                kind,
-                chat: self.canonical_str(&id),
-                list,
-                list_name,
-                outcome,
-            },
+            ListChangeTarget::Chat { kind, id } | ListChangeTarget::BatchChat { kind, id } => {
+                Event::CustomListChange {
+                    kind,
+                    chat: self.canonical_str(&id),
+                    list,
+                    list_name,
+                    outcome,
+                }
+            }
             ListChangeTarget::Delete { .. } => Event::CustomListDeletion {
                 list,
                 list_name,
@@ -861,7 +1192,72 @@ impl Worker {
                 chat: Some(self.canonical_str(&id)),
                 added: Some(outcome),
             },
+            ListChangeTarget::BatchCreate { .. } | ListChangeTarget::CorrelatedChat { .. } => {
+                unreachable!()
+            }
         });
+    }
+
+    fn batch_change_interrupted(
+        &self,
+        target: ListChangeTarget,
+        list: Option<String>,
+        dispatched: bool,
+    ) {
+        let status = if dispatched {
+            crate::backend::ListBatchStatus::Unconfirmed
+        } else {
+            crate::backend::ListBatchStatus::NotAttempted
+        };
+        self.report_batch_change(target, list, status);
+    }
+
+    fn report_batch_change(
+        &self,
+        target: ListChangeTarget,
+        list: Option<String>,
+        status: crate::backend::ListBatchStatus,
+    ) {
+        use crate::backend::{ListBatchOperation, ListBatchStatus};
+        match target {
+            ListChangeTarget::BatchCreate { members, batch, .. } => {
+                batch.report(list.clone(), ListBatchOperation::Create, status);
+                for (index, chat) in members.into_iter().enumerate() {
+                    batch.report(
+                        list.clone(),
+                        ListBatchOperation::Member {
+                            index,
+                            kind: ListChangeKind::AddChat,
+                            chat,
+                        },
+                        ListBatchStatus::NotAttempted,
+                    );
+                }
+            }
+            ListChangeTarget::CorrelatedChat {
+                requested,
+                kind,
+                index,
+                batch,
+                ..
+            } => {
+                batch.report(
+                    list,
+                    ListBatchOperation::Member {
+                        index,
+                        kind,
+                        chat: requested,
+                    },
+                    status,
+                );
+            }
+            ListChangeTarget::Rename {
+                batch: Some(batch), ..
+            } => {
+                batch.report(list, ListBatchOperation::Rename, status);
+            }
+            _ => {}
+        }
     }
 
     fn projected_list_change(
@@ -870,7 +1266,8 @@ impl Worker {
         list: Option<ProjectedList<'_>>,
     ) -> Option<ListChangeOutcome> {
         match &pending.target {
-            ListChangeTarget::Create { name, color, .. } => {
+            ListChangeTarget::Create { name, color, .. }
+            | ListChangeTarget::BatchCreate { name, color, .. } => {
                 let list = list?;
                 let same = list.editable && list.name == name.as_str() && list.color == *color;
                 Some(if same {
@@ -884,13 +1281,16 @@ impl Worker {
                 Some(list) if list.editable => None,
                 Some(_) => Some(ListChangeOutcome::Unavailable),
             },
-            ListChangeTarget::Rename { name, .. } => match list {
-                Some(list) if list.editable => {
-                    (list.name == name).then_some(ListChangeOutcome::Confirmed)
-                }
+            ListChangeTarget::Rename { name, color, .. } => match list {
+                Some(list) if list.editable => (list.name == name
+                    && color.is_none_or(|color| list.color == Some(color)))
+                .then_some(ListChangeOutcome::Confirmed),
                 _ => Some(ListChangeOutcome::Unavailable),
             },
-            ListChangeTarget::Chat { .. } | ListChangeTarget::Created { .. } => {
+            ListChangeTarget::Chat { .. }
+            | ListChangeTarget::BatchChat { .. }
+            | ListChangeTarget::CorrelatedChat { .. }
+            | ListChangeTarget::Created { .. } => {
                 let Some(list) = list.filter(|list| list.editable) else {
                     return Some(ListChangeOutcome::Unavailable);
                 };
@@ -929,7 +1329,13 @@ impl Worker {
             let pending_is_visible = list.is_some();
             let candidate = self.projected_list_change(pending, list.map(StoredList::projected));
             let mut definition = None;
-            let outcome = if let ListChangeTarget::Created { definition, .. } = &pending.target {
+            let mut uncertain_definition = false;
+            let guarded_definition = match &pending.target {
+                ListChangeTarget::Created { definition, .. } => Some(definition),
+                ListChangeTarget::CorrelatedChat { definition, .. } => definition.as_ref(),
+                _ => None,
+            };
+            let outcome = if let Some(definition) = guarded_definition {
                 match pending.scoped_view().await {
                     Ok(view) if view.is_synced() && self.custom_list_account_proven(client) => {
                         match view
@@ -941,10 +1347,16 @@ impl Worker {
                                 pending,
                                 Some(projected_label(&view, label)),
                             ),
-                            None => Some(ListChangeOutcome::Unavailable),
+                            None => {
+                                uncertain_definition = true;
+                                Some(ListChangeOutcome::Unavailable)
+                            }
                         }
                     }
-                    Err(AppStateError::StaleConnection) => Some(ListChangeOutcome::Unavailable),
+                    Err(AppStateError::StaleConnection) => {
+                        uncertain_definition = true;
+                        Some(ListChangeOutcome::Unavailable)
+                    }
                     _ => None,
                 }
             } else if let Some(outcome) = candidate
@@ -960,6 +1372,15 @@ impl Worker {
                     label.map(|label| projected_label(&view, label)),
                 ) == Some(outcome)
                 {
+                    if outcome == ListChangeOutcome::Unavailable
+                        && matches!(
+                            pending.target,
+                            ListChangeTarget::CorrelatedChat { .. }
+                                | ListChangeTarget::Rename { batch: Some(_), .. }
+                        )
+                    {
+                        uncertain_definition = true;
+                    }
                     definition = label.cloned();
                     Some(outcome)
                 } else {
@@ -970,7 +1391,45 @@ impl Worker {
             };
             if let Some(outcome) = outcome {
                 let mut pending = self.custom_lists.pending.remove(position);
+                if let Some(cancel) = pending.initial_cancel.take() {
+                    cancel.send_replace(true);
+                }
+                let dispatched = pending.dispatch.as_ref().is_none_or(|state| state.cancel());
                 let outcome = match (&mut pending.target, definition) {
+                    (ListChangeTarget::BatchCreate { members, batch, .. }, Some(definition))
+                        if outcome == ListChangeOutcome::Confirmed =>
+                    {
+                        if let (Some(client), Some(continuation)) =
+                            (&self.custom_lists.client, &pending.batch_continuation)
+                        {
+                            for (index, id) in std::mem::take(members).into_iter().enumerate() {
+                                self.custom_lists.batch_follow_ups.push_back(BatchFollowUp {
+                                    client: client.clone(),
+                                    continuation: continuation.clone(),
+                                    pending: PendingListChange {
+                                        request: 0,
+                                        target: ListChangeTarget::CorrelatedChat {
+                                            kind: ListChangeKind::AddChat,
+                                            requested: id.clone(),
+                                            id,
+                                            index,
+                                            batch: batch.clone(),
+                                            definition: Some(definition.clone()),
+                                        },
+                                        list: pending.list.clone(),
+                                        list_name: pending.list_name.clone(),
+                                        scoped_reads: pending.scoped_reads.clone(),
+                                        continuation: None,
+                                        batch_continuation: None,
+                                        dispatch: Some(Arc::new(Dispatch::new())),
+                                        session_cancel: pending.session_cancel.clone(),
+                                        initial_cancel: None,
+                                    },
+                                });
+                            }
+                        }
+                        outcome
+                    }
                     (
                         ListChangeTarget::Create {
                             then_add: Some(chat),
@@ -997,7 +1456,22 @@ impl Worker {
                 if pending_is_visible {
                     self.emit_custom_lists();
                 }
-                self.list_change_ended(pending.target, pending.list, pending.list_name, outcome);
+                if uncertain_definition
+                    && matches!(
+                        pending.target,
+                        ListChangeTarget::CorrelatedChat { .. }
+                            | ListChangeTarget::Rename { batch: Some(_), .. }
+                    )
+                {
+                    self.batch_change_interrupted(pending.target, Some(pending.list), dispatched);
+                } else {
+                    self.list_change_ended(
+                        pending.target,
+                        pending.list,
+                        pending.list_name,
+                        outcome,
+                    );
+                }
             } else {
                 position += 1;
             }
@@ -1008,8 +1482,22 @@ impl Worker {
     /// Requests of an earlier session or connection are forgotten, and their
     /// late answers will be dropped.
     pub(super) fn invalidate_list_changes(&mut self) {
+        let batch_follow_ups = std::mem::take(&mut self.custom_lists.batch_follow_ups);
         let follow_ups = std::mem::take(&mut self.custom_lists.follow_ups);
         let pending = std::mem::take(&mut self.custom_lists.pending);
+        for follow_up in batch_follow_ups {
+            if let Some(cancel) = &follow_up.pending.session_cancel {
+                cancel.send_replace(true);
+            }
+            if let Some(dispatch) = &follow_up.pending.dispatch {
+                dispatch.cancel();
+            }
+            self.batch_change_interrupted(
+                follow_up.pending.target,
+                Some(follow_up.pending.list),
+                false,
+            );
+        }
         if (!pending.is_empty() || !follow_ups.is_empty()) && self.custom_lists.stored.is_some() {
             self.emit_custom_lists();
         }
@@ -1018,7 +1506,30 @@ impl Worker {
             .map(|follow_up| follow_up.pending)
             .chain(pending)
         {
-            if matches!(pending.target, ListChangeTarget::Created { .. }) {
+            if let Some(cancel) = &pending.session_cancel {
+                cancel.send_replace(true);
+            }
+            if !matches!(
+                pending.target,
+                ListChangeTarget::BatchCreate { .. }
+                    | ListChangeTarget::CorrelatedChat { .. }
+                    | ListChangeTarget::Rename { batch: Some(_), .. }
+            ) && let Some(dispatch) = &pending.dispatch
+            {
+                dispatch.cancel();
+            }
+            if matches!(
+                pending.target,
+                ListChangeTarget::BatchCreate { .. }
+                    | ListChangeTarget::CorrelatedChat { .. }
+                    | ListChangeTarget::Rename { batch: Some(_), .. }
+            ) {
+                self.batch_change_interrupted(
+                    pending.target,
+                    (!pending.list.is_empty()).then_some(pending.list),
+                    pending.dispatch.as_ref().is_none_or(|state| state.cancel()),
+                );
+            } else if matches!(pending.target, ListChangeTarget::Created { .. }) {
                 self.list_change_ended(
                     pending.target,
                     pending.list,
@@ -1138,6 +1649,7 @@ impl Worker {
     }
 
     pub(super) fn clear_custom_lists(&mut self) {
+        self.invalidate_list_changes();
         let previous = std::mem::take(&mut self.custom_lists);
         self.custom_lists.last_request = previous.last_request;
         let was_updating = previous.recovery.was_updating();
@@ -1735,6 +2247,953 @@ mod tests {
             let view = self.client.labels().view().await.unwrap();
             assert!(view.is_synced() && view.labels.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn editing_members_dispatches_every_requested_change() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(
+            &[&SATURDAY],
+            &fake,
+            &["111@s.whatsapp.net", "222@s.whatsapp.net"],
+        )
+        .await;
+        fixture
+            .worker
+            .handle_command(Command::EditListMembers {
+                list: SATURDAY.id.into(),
+                list_name: SATURDAY.name.into(),
+                add: vec!["111@s.whatsapp.net".into(), "222@s.whatsapp.net".into()],
+                remove: vec![],
+            })
+            .await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fake.calls().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.calls().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn editing_members_reports_an_invalid_chat_without_confirming_the_other() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &["111@s.whatsapp.net"]).await;
+        fixture
+            .worker
+            .handle_command(Command::EditListMembers {
+                list: SATURDAY.id.into(),
+                list_name: SATURDAY.name.into(),
+                add: vec!["111@s.whatsapp.net".into(), "222@s.whatsapp.net".into()],
+                remove: vec![],
+            })
+            .await;
+        let events = told(&fixture.events);
+        assert_eq!(
+            additions(&events),
+            vec![(
+                "222@s.whatsapp.net",
+                SATURDAY.id,
+                ListChangeOutcome::Unavailable
+            )]
+        );
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn batch_creation_rejection_reports_every_operation_with_correlation() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 42,
+                name: String::new(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 3);
+        assert!(results.iter().all(|result| result.batch_id == 42));
+    }
+
+    #[tokio::test]
+    async fn regression_clear_reports_inflight_batch() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 100,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation dispatched", |_| {
+                !fake.labels.lock().unwrap().is_empty()
+            })
+            .await;
+        fixture.worker.clear_custom_lists();
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].status, ListBatchStatus::Unconfirmed);
+        assert_eq!(results[1].status, ListBatchStatus::NotAttempted);
+    }
+
+    #[tokio::test]
+    async fn regression_lost_guard_after_batch_send_is_unconfirmed() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 101,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        fixture
+            .turns_until("member dispatched", |_| !fake.calls().is_empty())
+            .await;
+        assert!(rx.try_recv().is_ok());
+        fake.scope_withdrawal.notify();
+        fixture.worker.read_custom_lists().await;
+        let result = rx.try_recv().unwrap();
+        assert_eq!(result.status, ListBatchStatus::Unconfirmed);
+    }
+
+    #[tokio::test]
+    async fn regression_definition_changed_after_member_send_is_unconfirmed() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 103,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        fixture
+            .turns_until("member dispatched", |_| !fake.calls().is_empty())
+            .await;
+        assert!(rx.try_recv().is_ok());
+        let changed = ListSpec {
+            name: "Changed",
+            ..created
+        };
+        fixture.commit_catalog(3, &[&SATURDAY, &changed]).await;
+        fixture.worker.read_custom_lists().await;
+        assert_eq!(rx.try_recv().unwrap().status, ListBatchStatus::Unconfirmed);
+    }
+
+    #[tokio::test]
+    async fn regression_cancel_sdk_lock_waiter_before_it_can_send() {
+        assert_sdk_lock_waiter_cancelled(false).await;
+    }
+
+    #[tokio::test]
+    async fn regression_shutdown_cancels_sdk_lock_waiter() {
+        assert_sdk_lock_waiter_cancelled(true).await;
+    }
+
+    #[tokio::test]
+    async fn regression_external_confirmation_cancels_serialized_waiters_before_account_change() {
+        struct OnDrop(mpsc::UnboundedSender<()>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let held_lock = lock.lock().await;
+        let writer_lock = lock.clone();
+        let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
+        let (dropped_tx, mut dropped_rx) = mpsc::unbounded_channel();
+        let delegate = fake.sender();
+        fixture.worker.custom_lists.writer = Some(Arc::new(move |client, write| {
+            if !matches!(write, ListWrite::AddChat { .. }) {
+                return delegate(client, write);
+            }
+            let lock = writer_lock.clone();
+            let entered = entered_tx.clone();
+            let dropped = dropped_tx.clone();
+            let delegate = delegate.clone();
+            Box::pin(async move {
+                let _on_drop = OnDrop(dropped);
+                let _ = entered.send(());
+                let _lock = lock.lock().await;
+                delegate(client, write).await
+            })
+        }));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 105,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        for _ in 0..2 {
+            tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        assert!(fake.calls().is_empty());
+        let externally_confirmed = ListSpec {
+            members: &[NEW_CHAT, NEW_GROUP],
+            ..created
+        };
+        fixture
+            .commit_catalog(3, &[&SATURDAY, &externally_confirmed])
+            .await;
+        fixture.worker.read_custom_lists().await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 3);
+        assert!(results.iter().all(|result| result.status
+            == crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed)));
+        fixture
+            .worker
+            .handle_command(Command::ForgetPendingListChanges)
+            .await;
+        drop(held_lock);
+        for _ in 0..2 {
+            tokio::time::timeout(Duration::from_secs(5), dropped_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn regression_sdk_serializes_independent_member_writes() {
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let writer_release = release.clone();
+        let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
+        let (acquired_tx, mut acquired_rx) = mpsc::unbounded_channel();
+        let delegate = fake.sender();
+        fixture.worker.custom_lists.writer = Some(Arc::new(move |client, write| {
+            if !matches!(write, ListWrite::AddChat { .. }) {
+                return delegate(client, write);
+            }
+            let lock = lock.clone();
+            let release = writer_release.clone();
+            let entered = entered_tx.clone();
+            let acquired = acquired_tx.clone();
+            let delegate = delegate.clone();
+            Box::pin(async move {
+                let _ = entered.send(());
+                let _guard = lock.lock().await;
+                let _ = acquired.send(());
+                let permit = release.acquire().await.unwrap();
+                permit.forget();
+                delegate(client, write).await
+            })
+        }));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 107,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        for _ in 0..2 {
+            tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), acquired_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(acquired_rx.try_recv().is_err());
+        assert!(fake.calls().is_empty());
+        release.add_permits(1);
+        tokio::time::timeout(Duration::from_secs(5), acquired_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fake.calls().len(), 1);
+        release.add_permits(1);
+        fixture
+            .turns_until("both serialized writes complete", |_| {
+                fake.calls().len() == 2
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn regression_direct_batch_edit_missing_or_immutable_after_send_is_unconfirmed() {
+        use crate::backend::ListBatchStatus;
+        for missing in [true, false] {
+            let fake = FakeWriter::held();
+            let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            fixture
+                .worker
+                .handle_command(Command::EditListMembersBatch {
+                    batch_id: 106,
+                    list: LIST.into(),
+                    list_name: "Saturday".into(),
+                    add: vec![NEW_CHAT.into()],
+                    remove: vec![],
+                    results: tx,
+                })
+                .await;
+            fixture
+                .turns_until("member sent", |_| !fake.calls().is_empty())
+                .await;
+            let immutable = ListSpec {
+                immutable: true,
+                ..SATURDAY
+            };
+            if missing {
+                fixture.commit_catalog(2, &[]).await;
+            } else {
+                fixture.commit_catalog(2, &[&immutable]).await;
+            }
+            fixture.worker.read_custom_lists().await;
+            assert_eq!(rx.try_recv().unwrap().status, ListBatchStatus::Unconfirmed);
+            fake.release();
+        }
+    }
+
+    async fn assert_sdk_lock_waiter_cancelled(shutdown: bool) {
+        struct OnDrop(mpsc::UnboundedSender<()>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let locked = lock.lock().await;
+        let writer_lock = lock.clone();
+        let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
+        let (dropped_tx, mut dropped_rx) = mpsc::unbounded_channel();
+        let delegate = fake.sender();
+        fixture.worker.custom_lists.writer = Some(Arc::new(move |client, write| {
+            if !matches!(write, ListWrite::AddChat { .. }) {
+                return delegate(client, write);
+            }
+            let lock = writer_lock.clone();
+            let entered = entered_tx.clone();
+            let dropped = dropped_tx.clone();
+            let delegate = delegate.clone();
+            Box::pin(async move {
+                let _drop = OnDrop(dropped);
+                let _ = entered.send(());
+                let _guard = lock.lock().await;
+                delegate(client, write).await
+            })
+        }));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 104,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if shutdown {
+            fixture.worker.finish_shutdown().await;
+        } else {
+            fixture
+                .worker
+                .handle_command(Command::ForgetPendingListChanges)
+                .await;
+        }
+        let _ = rx.try_recv().unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap().status,
+            crate::backend::ListBatchStatus::Unconfirmed
+        );
+        tokio::time::timeout(Duration::from_secs(1), dropped_rx.recv())
+            .await
+            .expect("SDK waiter was not cancelled")
+            .unwrap();
+        drop(locked);
+        assert!(fake.calls().is_empty());
+    }
+
+    async fn regression_held_creation_fixture() -> (
+        Fixture,
+        FakeWriter,
+        mpsc::UnboundedReceiver<crate::backend::ListBatchResult>,
+    ) {
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let (tx, rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 102,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        fake.release();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        let view = fixture.client.labels().view().await.unwrap();
+        assert!(
+            fixture
+                .worker
+                .update_custom_lists(&fixture.client, view)
+                .await
+        );
+        (fixture, fake, rx)
+    }
+
+    #[tokio::test]
+    async fn regression_blocked_member_does_not_block_independent_member() {
+        let (mut fixture, fake, _rx) = regression_held_creation_fixture().await;
+        fixture.worker.start_follow_ups().await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fake.calls().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("independent member was blocked by the first write");
+        assert_eq!(fake.calls().len(), 2);
+        fake.release();
+        fake.release();
+    }
+
+    #[tokio::test]
+    async fn regression_account_switch_does_not_send_unstarted_follow_up() {
+        use crate::backend::ListBatchStatus;
+        let (mut fixture, fake, mut rx) = regression_held_creation_fixture().await;
+        let mut first = fixture
+            .worker
+            .custom_lists
+            .batch_follow_ups
+            .pop_front()
+            .unwrap();
+        fixture
+            .worker
+            .prepare_batch_follow_up(&mut first)
+            .await
+            .unwrap();
+        fixture.worker.custom_lists.pending.push(first.pending);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fake.calls().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let mut second = fixture
+            .worker
+            .custom_lists
+            .batch_follow_ups
+            .pop_front()
+            .unwrap();
+        fixture
+            .worker
+            .prepare_batch_follow_up(&mut second)
+            .await
+            .unwrap();
+        let second_finished = Arc::downgrade(second.pending.dispatch.as_ref().unwrap());
+        fixture.worker.custom_lists.pending.push(second.pending);
+        fixture
+            .worker
+            .handle_command(Command::ForgetPendingListChanges)
+            .await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| result.status == ListBatchStatus::Unconfirmed)
+                .count(),
+            1
+        );
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| result.status == ListBatchStatus::NotAttempted)
+                .count(),
+            1
+        );
+        fake.release();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while second_finished.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("cancelled continuation did not finish");
+        assert_eq!(fake.calls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn batch_creation_confirms_each_member_only_after_projection() {
+        use crate::backend::{ListBatchOperation, ListBatchStatus};
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 17,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        assert!(rx.try_recv().is_err());
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        fixture
+            .turns_until("member writes sent", |_| fake.calls().len() == 2)
+            .await;
+        let creation = rx.try_recv().unwrap();
+        assert_eq!(creation.batch_id, 17);
+        assert_eq!(creation.operation, ListBatchOperation::Create);
+        assert_eq!(
+            creation.status,
+            ListBatchStatus::Settled(ListChangeOutcome::Confirmed)
+        );
+        assert!(rx.try_recv().is_err());
+        let filled = ListSpec {
+            members: &[NEW_CHAT, NEW_GROUP],
+            ..created
+        };
+        fixture.commit_catalog(3, &[&SATURDAY, &filled]).await;
+        fixture.worker.read_custom_lists().await;
+        let outcomes: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes.iter().all(|result| result.batch_id == 17
+            && result.list.as_deref() == Some(label.id.as_str())
+            && result.status == ListBatchStatus::Settled(ListChangeOutcome::Confirmed)));
+    }
+
+    #[tokio::test]
+    async fn batch_creation_reports_partial_failure_without_confirming_pending_member() {
+        use crate::backend::{ListBatchOperation, ListBatchStatus};
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 18,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        fixture.worker.read_custom_lists().await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].operation, ListBatchOperation::Create);
+        assert_eq!(
+            results[1].operation,
+            ListBatchOperation::Member {
+                index: 1,
+                kind: ListChangeKind::AddChat,
+                chat: NEW_GROUP.into()
+            }
+        );
+        assert_eq!(
+            results[1].status,
+            ListBatchStatus::Settled(ListChangeOutcome::Unavailable)
+        );
+        assert_eq!(fixture.worker.custom_lists.pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn account_change_reports_unconfirmed_creation_and_unattempted_members() {
+        use crate::backend::{ListBatchOperation, ListBatchStatus};
+        let fake = FakeWriter::held();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 19,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .worker
+            .handle_command(Command::ForgetPendingListChanges)
+            .await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].operation, ListBatchOperation::Create);
+        assert_eq!(results[0].status, ListBatchStatus::Unconfirmed);
+        assert!(
+            results[1..]
+                .iter()
+                .all(|result| result.batch_id == 19
+                    && result.status == ListBatchStatus::NotAttempted)
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn changed_definition_prevents_queued_creation_members_from_being_sent() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 20,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        let view = fixture.client.labels().view().await.unwrap();
+        assert!(
+            fixture
+                .worker
+                .update_custom_lists(&fixture.client, view)
+                .await
+        );
+        assert_eq!(fixture.worker.custom_lists.batch_follow_ups.len(), 1);
+        let changed = ListSpec {
+            name: "Changed elsewhere",
+            ..created
+        };
+        fixture.commit_catalog(3, &[&SATURDAY, &changed]).await;
+        fixture.worker.start_follow_ups().await;
+        let outcomes: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(
+            outcomes[1].status,
+            ListBatchStatus::Settled(ListChangeOutcome::Unavailable)
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn account_change_discards_queued_creation_members() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT, NEW_GROUP]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 22,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into(), NEW_GROUP.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        let view = fixture.client.labels().view().await.unwrap();
+        assert!(
+            fixture
+                .worker
+                .update_custom_lists(&fixture.client, view)
+                .await
+        );
+        fixture
+            .worker
+            .handle_command(Command::ForgetPendingListChanges)
+            .await;
+        fixture.worker.start_follow_ups().await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            results[0].status,
+            ListBatchStatus::Settled(ListChangeOutcome::Confirmed)
+        );
+        assert!(
+            results[1..]
+                .iter()
+                .all(|result| result.batch_id == 22
+                    && result.status == ListBatchStatus::NotAttempted)
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn batch_creation_never_moves_a_continuation_to_a_replacement_guard() {
+        use crate::backend::ListBatchStatus;
+        let fake = FakeWriter::accepting();
+        let mut fixture = Fixture::with_catalog(&[&SATURDAY], &fake, &[NEW_CHAT]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::CreateListBatch {
+                batch_id: 23,
+                name: "Sunday".into(),
+                color: None,
+                members: vec![NEW_CHAT.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("creation sent", |_| !fake.labels.lock().unwrap().is_empty())
+            .await;
+        let label = fake.labels.lock().unwrap()[0].clone();
+        let created = ListSpec {
+            id: &label.id,
+            name: &label.name,
+            color: label.color,
+            order: label.order_index,
+            members: &[],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&SATURDAY, &created]).await;
+        let view = fixture.client.labels().view().await.unwrap();
+        assert!(
+            fixture
+                .worker
+                .update_custom_lists(&fixture.client, view)
+                .await
+        );
+        let replacement = whatsapp_rust::wacore::runtime::ShutdownNotifier::new();
+        fake.scope_withdrawal.notify();
+        fixture.worker.custom_lists.withdrawal = Some(replacement.subscribe());
+        fixture.worker.start_follow_ups().await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 2);
+        assert_eq!(
+            results[1].status,
+            ListBatchStatus::Settled(ListChangeOutcome::Unavailable)
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn correlated_edit_reports_each_kind_and_index() {
+        use crate::backend::{ListBatchOperation, ListBatchStatus};
+        let fake = FakeWriter::accepting();
+        let existing = ListSpec {
+            members: &[MEMBER],
+            ..SATURDAY
+        };
+        let mut fixture = Fixture::with_catalog(&[&existing], &fake, &[NEW_CHAT, MEMBER]).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fixture
+            .worker
+            .handle_command(Command::EditListMembersBatch {
+                batch_id: 21,
+                list: LIST.into(),
+                list_name: "Saturday".into(),
+                add: vec![NEW_CHAT.into()],
+                remove: vec![MEMBER.into()],
+                results: tx,
+            })
+            .await;
+        fixture
+            .turns_until("both edits sent", |_| fake.calls().len() == 2)
+            .await;
+        assert!(rx.try_recv().is_err());
+        let updated = ListSpec {
+            members: &[NEW_CHAT],
+            ..SATURDAY
+        };
+        fixture.commit_catalog(2, &[&updated]).await;
+        fixture.worker.read_custom_lists().await;
+        let results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|result| result.batch_id == 21
+            && result.list.as_deref() == Some(LIST)
+            && result.status == ListBatchStatus::Settled(ListChangeOutcome::Confirmed)));
+        assert!(results.iter().any(|result| result.operation
+            == ListBatchOperation::Member {
+                index: 0,
+                kind: ListChangeKind::AddChat,
+                chat: NEW_CHAT.into()
+            }));
+        assert!(results.iter().any(|result| result.operation
+            == ListBatchOperation::Member {
+                index: 0,
+                kind: ListChangeKind::RemoveChat,
+                chat: MEMBER.into()
+            }));
     }
 
     fn is_empty_catalog(published: &[Option<Vec<CustomChatList>>]) -> bool {

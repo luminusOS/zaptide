@@ -79,6 +79,136 @@ fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
     result
 }
 
+#[test]
+#[ignore = "requires a display and a dedicated test process"]
+fn profile_opens_list_manager() {
+    fn find_row(widget: &gtk::Widget) -> Option<adw::ActionRow> {
+        if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+            && row.title() == "Manage lists"
+        {
+            return Some(row.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(row) = find_row(&current) {
+                return Some(row);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ProfileListsTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let window = app.widget().clone();
+    window.present();
+    send_event(
+        &events,
+        &app.model().notifier,
+        Event::Profile {
+            phone: Some("15550000001".into()),
+            name: Some("Synthetic profile".into()),
+        },
+    );
+    wait_until("synthetic account profile", || {
+        app.model()
+            .registry
+            .entry(app.model().active_account)
+            .is_some_and(|entry| entry.phone.is_some())
+    });
+    app.emit(Input::ShowProfile);
+    wait_until("profile dialog", || window.visible_dialog().is_some());
+    let profile = window.visible_dialog().unwrap();
+    let row = find_row(profile.upcast_ref()).expect("profile list management");
+    assert_eq!(
+        row.subtitle().as_deref(),
+        Some("Lists aren’t available yet")
+    );
+    send_event(
+        &events,
+        &app.model().notifier,
+        Event::CustomListsUpdating(true),
+    );
+    wait_until("profile shows list recovery", || {
+        row.subtitle().as_deref() == Some("Updating lists…")
+    });
+    for count in 0..=2 {
+        let lists = (0..count)
+            .map(|id| crate::model::CustomChatList {
+                id: format!("profile-fixture-{id}"),
+                ..Default::default()
+            })
+            .collect();
+        send_event(
+            &events,
+            &app.model().notifier,
+            Event::CustomLists(Some(lists)),
+        );
+        let expected = format!("{count} {}", if count == 1 { "list" } else { "lists" });
+        wait_until("profile updates list count", || {
+            row.subtitle().as_deref() == Some(expected.as_str())
+        });
+        if std::env::var("GTK_A11Y").as_deref() == Ok("test") {
+            use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+            let label = std::ffi::CString::new(format!("Manage lists: {expected}")).unwrap();
+            let mismatch: Option<gtk::glib::GString> = unsafe {
+                from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+                    row.upcast_ref::<gtk::Widget>()
+                        .upcast_ref::<gtk::Accessible>()
+                        .to_glib_none()
+                        .0,
+                    gtk::AccessibleProperty::Label.into_glib(),
+                    label.as_ptr(),
+                ))
+            };
+            assert!(mismatch.is_none(), "profile accessible name: {mismatch:?}");
+        }
+    }
+    row.emit_activate();
+    wait_until("profile opens Lists", || {
+        window
+            .visible_dialog()
+            .is_some_and(|dialog| dialog.title() == "Lists")
+    });
+    let manager = window.visible_dialog().unwrap();
+    manager.close();
+    wait_until("profile is restored", || {
+        window.visible_dialog().as_ref() == Some(&profile)
+    });
+    wait_until("management row regains focus", || row.has_focus());
+    let second = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        model.registry.entry_mut(id).unwrap().phone = Some("15550000002".into());
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.custom_lists = Some(Vec::new());
+        model.accounts.insert(id, session);
+        id
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("switch closes profile", || {
+        app.model().active_account == second && window.visible_dialog().is_none()
+    });
+    app.emit(Input::ShowProfile);
+    wait_until("second account profile", || {
+        window.visible_dialog().is_some()
+    });
+    let row = find_row(window.visible_dialog().unwrap().upcast_ref()).unwrap();
+    assert_eq!(row.subtitle().as_deref(), Some("0 lists"));
+    window.destroy();
+}
+
 fn find_filter_button(widget: &gtk::Widget) -> Option<gtk::MenuButton> {
     if let Some(button) = widget.downcast_ref::<gtk::MenuButton>()
         && button.icon_name().as_deref() == Some("zaptide-filter-symbolic")
@@ -977,6 +1107,26 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         wait_until("filter popover mapped", || {
             popover.is_mapped() && combo.width() > 0
         });
+        fn contains_manage_lists(widget: &gtk::Widget) -> bool {
+            if widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == "Manage lists")
+            {
+                return true;
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if contains_manage_lists(&current) {
+                    return true;
+                }
+                child = current.next_sibling();
+            }
+            false
+        }
+        assert!(
+            !contains_manage_lists(popover.upcast_ref()),
+            "the filter popover must not contain list management"
+        );
         let reference = if std::env::var_os("ZAPTIDE_TEST_ATSPI_REFERENCE").is_some() {
             let button = gtk::Button::with_label("Accessibility reference button");
             assert!(button.is_sensitive());
@@ -988,8 +1138,61 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         };
         wait_for_frames(&window, 3);
         let buttons = list_filter_buttons(&combo);
+        let dot = buttons[0].child().unwrap().first_child().unwrap();
+        assert_eq!(
+            (dot.width(), dot.height()),
+            (12, 12),
+            "list filter indicator must be a 12px circle"
+        );
+        let first_category = popover
+            .child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .first_child()
+            .unwrap();
+        let add = combo.last_child().unwrap();
+        #[allow(deprecated)]
+        for (name, widget) in [
+            ("category", &first_category),
+            ("list", buttons[0].upcast_ref::<gtk::Widget>()),
+            ("add", &add),
+        ] {
+            eprintln!(
+                "{name} style: {}",
+                gtk::prelude::StyleContextExt::to_string(
+                    &widget.style_context(),
+                    gtk::StyleContextPrintFlags::SHOW_STYLE,
+                )
+            );
+        }
+        assert!(
+            !first_category.has_css_class("pill"),
+            "existing filter must retain the baseline button style"
+        );
+        assert!(
+            !buttons[0].has_css_class("pill") && !add.has_css_class("circular"),
+            "list controls must use the baseline button radius"
+        );
+        assert_eq!(
+            buttons[0].height(),
+            first_category.height(),
+            "list and category pill heights"
+        );
+        assert_eq!(
+            buttons[0].height(),
+            add.height(),
+            "list and add pill heights"
+        );
         let first = buttons[0].compute_bounds(&combo).unwrap();
         let second = buttons[1].compute_bounds(&combo).unwrap();
+        eprintln!(
+            "filter allocation first={first:?} second={second:?} container={}x{}",
+            combo.width(),
+            combo.height()
+        );
         if std::env::var_os("ZAPTIDE_TEST_FILTER_RTL").is_some() {
             assert_eq!(combo.direction(), gtk::TextDirection::Rtl);
             assert!(
@@ -1020,37 +1223,68 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 .save_to_png(path)
                 .unwrap();
         }
-        if std::env::var_os("ZAPTIDE_TEST_MANAGER_POINTER_FIRST").is_some() {
-            let manage = popover
-                .child()
-                .unwrap()
-                .last_child()
-                .unwrap()
-                .downcast::<gtk::Button>()
-                .unwrap();
-            assert_eq!(
-                manage
-                    .first_child()
-                    .unwrap()
-                    .first_child()
-                    .unwrap()
-                    .downcast::<gtk::Label>()
-                    .unwrap()
-                    .text(),
-                "Manage lists"
+        let open_manager_from_profile = || {
+            fn find_manage(widget: &gtk::Widget) -> Option<adw::ActionRow> {
+                if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+                    && row.title() == "Manage lists"
+                {
+                    return Some(row.clone());
+                }
+                let mut child = widget.first_child();
+                while let Some(current) = child {
+                    if let Some(row) = find_manage(&current) {
+                        return Some(row);
+                    }
+                    child = current.next_sibling();
+                }
+                None
+            }
+            popover.popdown();
+            send_event(
+                &events,
+                &notifier,
+                Event::Profile {
+                    phone: Some("15550000001".into()),
+                    name: Some("Synthetic profile".into()),
+                },
             );
-            native_wayland_click(&popover, &manage);
+            wait_until("synthetic profile available", || {
+                app.model()
+                    .registry
+                    .entry(app.model().active_account)
+                    .is_some_and(|entry| entry.phone.is_some())
+            });
+            app.emit(Input::ShowProfile);
+            wait_until("profile opens", || window.visible_dialog().is_some());
+            let profile = window.visible_dialog().unwrap();
+            let row = find_manage(profile.upcast_ref()).expect("profile management row");
+            wait_until("profile row mapped", || row.is_mapped());
+            assert!(row.grab_focus());
+            wait_for_frames(&window, 20);
+            let bounds = row.compute_bounds(&window).unwrap();
+            eprintln!("profile management pointer bounds={bounds:?}");
+            native_wayland_click_coordinates(
+                f64::from(bounds.x() + bounds.width() / 2.0),
+                f64::from(bounds.y() + bounds.height() / 2.0),
+            );
             wait_until("pointer opens list manager", || {
                 app.model().list_manager.is_some()
             });
             native_wayland_key(0xff1b);
             wait_until("pointer list manager closes", || {
                 app.model().list_manager.is_none()
+                    && window.visible_dialog().as_ref() == Some(&profile)
             });
+            wait_until("profile row regains focus", || row.has_focus());
+            profile.close();
+            wait_until("profile closes", || window.visible_dialog().is_none());
             filters.popup();
             wait_until("filter popover reopens after manager", || {
                 popover.is_mapped()
             });
+        };
+        if std::env::var_os("ZAPTIDE_TEST_MANAGER_POINTER_FIRST").is_some() {
+            open_manager_from_profile();
         }
         if std::env::var_os("ZAPTIDE_TEST_WAYLAND_POINTER").is_some() {
             let first = list_filter_buttons(&combo).remove(0);
@@ -1083,36 +1317,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             filters.popup();
             wait_until("filter popover reopens", || popover.is_mapped());
             wait_for_frames(&window, 20);
-            let manage = popover
-                .child()
-                .unwrap()
-                .last_child()
-                .unwrap()
-                .downcast::<gtk::Button>()
-                .unwrap();
-            assert_eq!(
-                manage
-                    .first_child()
-                    .unwrap()
-                    .first_child()
-                    .unwrap()
-                    .downcast::<gtk::Label>()
-                    .unwrap()
-                    .text(),
-                "Manage lists"
-            );
-            native_wayland_click(&popover, &manage);
-            wait_until("pointer opens list manager", || {
-                app.model().list_manager.is_some()
-            });
-            native_wayland_key(0xff1b);
-            wait_until("pointer list manager closes", || {
-                app.model().list_manager.is_none()
-            });
-            filters.popup();
-            wait_until("filter popover reopens after manager", || {
-                popover.is_mapped()
-            });
+            open_manager_from_profile();
         }
         let pill = list_filter_buttons(&combo).remove(0);
         assert!(pill.grab_focus());
@@ -1263,7 +1468,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 }
                 false
             }
-            assert!(contains_text(popover.upcast_ref(), expected));
+            assert!(!contains_text(popover.upcast_ref(), expected));
             assert!(
                 window.width() <= 420,
                 "window wider than requested: {}",
@@ -1402,6 +1607,14 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
     let pill = list_filter_buttons(&combo).remove(0);
     assert_eq!(pill.tooltip_text().as_deref(), Some("Synthetic List"));
     assert!(!pill.is_active());
+    assert_eq!(
+        pill.child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .accessible_role(),
+        gtk::AccessibleRole::Presentation
+    );
     assert!(
         pill.child()
             .unwrap()
@@ -1603,6 +1816,19 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     };
     let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
     crate::i18n::select_catalog_for_test(&catalogs, language);
+    let expected_plural = match lang.as_str() {
+        "en" => ["{count} lists", "{count} list", "{count} lists"],
+        "pt_BR" => ["{count} lista", "{count} lista", "{count} listas"],
+        "es" => ["{count} listas", "{count} lista", "{count} listas"],
+        "tr_TR" => ["{count} liste", "{count} liste", "{count} liste"],
+        _ => unreachable!(),
+    };
+    for (count, expected) in expected_plural.into_iter().enumerate() {
+        assert_eq!(
+            crate::i18n::ngettext("{count} list", "{count} lists", count),
+            expected
+        );
+    }
     let data = tempfile::tempdir().unwrap();
     let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ManageListsTest");
     relm4::main_application()
@@ -1624,6 +1850,10 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     window.set_title(Some("ZapTide Manage Lists Fixture"));
     window.present();
     let deliver = |event| send_event(&events, &notifier, event);
+    deliver(Event::Profile {
+        phone: Some("15550000001".into()),
+        name: Some("Synthetic profile".into()),
+    });
     let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
     let member = chats[0].id.clone();
     deliver(Event::Link(LinkStatus::Connected));
@@ -1696,22 +1926,32 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         );
     };
     let open = |capture_entry| {
-        let popover = filters.popover().expect("filters popover");
-        tab_to(filters.upcast_ref());
-        key("Return");
-        wait_until("filter popover maps", || popover.is_mapped());
-        let entry = find(popover.upcast_ref(), &|w| {
-            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
-                find(button.upcast_ref(), &|child| {
-                    child
-                        .downcast_ref::<gtk::Label>()
-                        .is_some_and(|label| label.text() == manage)
-                })
-                .is_some()
+        if window.visible_dialog().is_none() {
+            app.emit(Input::ShowProfile);
+            wait_until("profile opens", || window.visible_dialog().is_some());
+        }
+        let profile = window.visible_dialog().unwrap();
+        wait_until("profile management row maps", || {
+            find(profile.upcast_ref(), &|w| {
+                w.downcast_ref::<adw::ActionRow>()
+                    .is_some_and(|row| row.title() == manage)
             })
+            .is_some()
+        });
+        let entry = find(profile.upcast_ref(), &|w| {
+            w.downcast_ref::<adw::ActionRow>()
+                .is_some_and(|row| row.title() == manage)
         })
-        .expect("Manage lists must be reachable from the filters popover");
+        .expect("Manage lists must be reachable from the profile");
         if capture_entry {
+            let row = entry.clone().downcast::<adw::ActionRow>().unwrap();
+            let expected =
+                crate::i18n::ngettext("{count} list", "{count} lists", 2).replace("{count}", "2");
+            assert_eq!(
+                row.subtitle().as_deref(),
+                Some(expected.as_str()),
+                "profile shows the list count"
+            );
             capture("entry");
         }
         tab_to(&entry);
@@ -2112,16 +2352,22 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     assert!(close().has_focus(), "empty catalogue must not move focus");
     key("Escape");
     wait_until("Lists dialog closes on Escape", || {
-        window.visible_dialog().is_none() && app.model().list_manager.is_none()
+        window.visible_dialog().is_some() && app.model().list_manager.is_none()
     });
     assert!(!sees(unavailable));
-    let filter_focus = gtk::prelude::RootExt::focus(&window).unwrap();
-    assert!(
-        filter_focus == *filters.upcast_ref::<gtk::Widget>() || filter_focus.is_ancestor(&filters)
-    );
+    let profile = window.visible_dialog().unwrap();
+    let entry = find(profile.upcast_ref(), &|w| {
+        w.downcast_ref::<adw::ActionRow>()
+            .is_some_and(|row| row.title() == manage)
+    })
+    .unwrap();
+    wait_until("profile management regains focus", || focus_is(&entry));
+    profile.close();
+    wait_until("profile closes", || window.visible_dialog().is_none());
     deliver(Event::CustomLists(None));
     deliver(Event::CustomListsUpdating(true));
     wait_until("sidebar observes recovery", || app.model().lists_updating);
+    tab_to(filters.upcast_ref());
     key("Return");
     let popover = filters.popover().unwrap();
     wait_until("filters show the recovery state", || {
@@ -2129,19 +2375,14 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     });
     assert!(!sees(empty));
     capture("filters-updating");
-    let manage_button = find(popover.upcast_ref(), &|widget| {
-        widget.is::<gtk::Button>()
-            && widget
-                .first_child()
-                .and_then(|child| child.first_child())
-                .and_downcast::<gtk::Label>()
-                .is_some_and(|label| label.text() == manage)
+    let filter_control = find(popover.upcast_ref(), &|widget| {
+        widget.is::<gtk::ToggleButton>() && widget.is_sensitive()
     })
-    .expect("Manage lists control in the open filters popover");
-    tab_to(&manage_button);
+    .expect("filter control in the open filters popover");
+    tab_to(&filter_control);
     wait_for_frames(&window, 3);
     let popover_focus = gtk::prelude::RootExt::focus(&window);
-    assert!(focus_is(&manage_button));
+    assert!(focus_is(&filter_control));
     take_list_announcements();
     deliver(catalog(false));
     wait_until("verified rows in the open popover", || !sees(updating));
@@ -2180,7 +2421,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     capture("updating");
     key("Escape");
     wait_until("Escape closes Lists without canceling the update", || {
-        window.visible_dialog().is_none()
+        window.visible_dialog().is_some() && app.model().list_manager.is_none()
     });
     assert!(app.model().lists_updating);
     open(false);
@@ -2209,6 +2450,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
         let id = model.registry.add();
+        model.registry.entry_mut(id).unwrap().phone = Some("15550000002".into());
         let mut session = super::accounts::AccountSession::detached_for_tests(id);
         session.dirs = AppDirs::under(&data.path().join("second"));
         session.dirs.ensure().unwrap();
@@ -2375,25 +2617,25 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         "en" => (
             Language::English,
             "Rename list",
-            "Rename",
+            "Save",
             "Rename “Saturday, 10h”",
         ),
         "pt_BR" => (
             Language::PortugueseBrazil,
             "Renomear lista",
-            "Renomear",
+            "Salvar",
             "Renomear “Saturday, 10h”",
         ),
         "es" => (
             Language::Spanish,
             "Cambiar nombre de la lista",
-            "Renombrar",
+            "Guardar",
             "Renombrar «Saturday, 10h»",
         ),
         "tr_TR" => (
             Language::Turkish,
             "Listeyi yeniden adlandır",
-            "Yeniden adlandır",
+            "Kaydet",
             "“Saturday, 10h” listesini yeniden adlandır",
         ),
         _ => panic!("unsupported locale: {lang}"),
@@ -2436,6 +2678,10 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     window.set_title(Some("ZapTide Rename List Fixture"));
     window.present();
     let deliver = |event| send_event(&events, &notifier, event);
+    deliver(Event::Profile {
+        phone: Some("15550000001".into()),
+        name: Some("Synthetic profile".into()),
+    });
     let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
     let member = chats[0].id.clone();
     let catalog = |name: &str, neighbor: &str| {
@@ -2467,7 +2713,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
 
     let key = |name: &str| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
     let tab_to = |target: &gtk::Widget| {
-        for _ in 0..16 {
+        for _ in 0..32 {
             if gtk::prelude::RootExt::focus(&window)
                 .is_some_and(|focus| focus == *target || focus.is_ancestor(target))
             {
@@ -2482,29 +2728,20 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         );
     };
     let lookup = |predicate: &dyn Fn(&gtk::Widget) -> bool| find(window.upcast_ref(), &predicate);
-    let filters = lookup(&|w| {
-        w.downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
-    })
-    .and_downcast::<gtk::MenuButton>()
-    .expect("filters button");
-    tab_to(filters.upcast_ref());
-    key("Return");
-    let popover = filters.popover().unwrap();
-    wait_until("filter popover maps", || popover.is_mapped());
-    let manage = find(popover.upcast_ref(), &|w| {
-        w.is::<gtk::Button>()
-            && find(w, &|child| {
-                child
-                    .downcast_ref::<gtk::Label>()
-                    .is_some_and(|label| label.text() == translated("Manage lists"))
-            })
-            .is_some()
-    })
-    .expect("Manage lists from the filters popover");
+    app.emit(Input::ShowProfile);
+    wait_until("profile maps", || window.visible_dialog().is_some());
+    let profile = window.visible_dialog().unwrap();
+    let find_manage = || {
+        find(profile.upcast_ref(), &|w| {
+            w.downcast_ref::<adw::ActionRow>()
+                .is_some_and(|row| row.title() == translated("Manage lists"))
+        })
+    };
+    wait_until("profile management row maps", || find_manage().is_some());
+    let manage = find_manage().unwrap();
     tab_to(&manage);
     key("Return");
-    wait_until("Lists dialog maps", || window.visible_dialog().is_some());
+    wait_until("Lists dialog maps", || app.model().list_manager.is_some());
     let manager = window.visible_dialog().unwrap();
     let pencil = || {
         let find_pencil = || {
@@ -2533,7 +2770,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             w.downcast_ref::<gtk::Button>()
                 .is_some_and(|b| b.label().as_deref() == Some(action))
         })
-        .expect("Rename button");
+        .expect("Save button");
         let editable = entry.delegate().and_downcast::<gtk::Text>().unwrap();
         assert!(
             editable.has_focus(),
@@ -2544,7 +2781,10 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             Some((0, expected.chars().count() as i32))
         );
         assert_eq!(entry.text(), expected);
-        assert!(button.is_sensitive());
+        assert!(
+            !button.is_sensitive(),
+            "Save stays disabled until the name or the colour changes"
+        );
         (entry, button)
     };
     let open = || {
@@ -2578,15 +2818,43 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     let rename = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
         std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::RenameList {
-                    list,
-                    list_name,
-                    expected_name,
-                    name,
-                } => Some((list, list_name, expected_name, name)),
+                command @ Command::RenameListBatch { .. } => Some(command),
                 _ => None,
             })
             .collect::<Vec<_>>()
+    };
+    let take_rename =
+        |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>, old: &str, new: &str| {
+            let mut requests = rename(commands);
+            assert_eq!(requests.len(), 1);
+            let Command::RenameListBatch {
+                batch_id,
+                list,
+                list_name,
+                expected_name,
+                name,
+                color,
+                results,
+            } = requests.pop().unwrap()
+            else {
+                unreachable!()
+            };
+            assert_eq!(list, "009:opaque");
+            assert_eq!(list_name, old);
+            assert_eq!(expected_name.as_deref(), Some(old));
+            assert_eq!(name, new);
+            assert_eq!(color, None);
+            (batch_id, results)
+        };
+    let settle = |(batch_id, results): (u64, tokio::sync::mpsc::UnboundedSender<_>), outcome| {
+        results
+            .send(crate::backend::ListBatchResult {
+                batch_id,
+                list: Some("009:opaque".into()),
+                operation: crate::backend::ListBatchOperation::Rename,
+                status: crate::backend::ListBatchStatus::Settled(outcome),
+            })
+            .unwrap();
     };
     let capture = |name| {
         if let Some(dir) = std::env::var_os("ZAPTIDE_TEST_CAPTURE_DIR") {
@@ -2623,6 +2891,41 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         .replace("{max}", "25");
     assert!(accessible_label_is(&count, &spoken));
     capture("prefilled");
+    assert!(label(&translated("{count} chat selected").replace("{count}", "1")).is_some());
+    let members_row = lookup(&|w| {
+        w.downcast_ref::<adw::ActionRow>()
+            .is_some_and(|row| row.title() == translated("Add chats and groups"))
+    })
+    .unwrap();
+    tab_to(&members_row);
+    key("Return");
+    wait_until("rename selector shows the initial member", || {
+        window.visible_dialog().is_some_and(|dialog| {
+            dialog.title() == translated("Add chats and groups")
+                && find(dialog.upcast_ref(), &|w| {
+                    w.downcast_ref::<gtk::CheckButton>().is_some_and(|check| {
+                        check
+                            .label()
+                            .is_some_and(|label| label.ends_with("Fixture 000"))
+                            && check.is_active()
+                    })
+                })
+                .is_some()
+        })
+    });
+    let picker = window.visible_dialog().unwrap();
+    let cancel = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Cancel").as_str()))
+    })
+    .unwrap();
+    native_x11_input_on(window.upcast_ref(), &cancel, "click");
+    wait_until("rename selector closes", || {
+        window
+            .visible_dialog()
+            .is_some_and(|dialog| dialog.title() == title)
+    });
+    entry.grab_focus();
     deliver(catalog("Saturday, 10h", "Sunday, 9h"));
     wait_until("the neighbor moves after the edited list", || {
         label("Sunday, 9h").is_some()
@@ -2641,10 +2944,17 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
 
     open();
     key("Return");
-    wait_until("unchanged name closes without a write", || {
+    wait_for_frames(&window, 2);
+    assert_eq!(
+        window.visible_dialog().map(|dialog| dialog.title()),
+        Some(title.into()),
+        "Return with nothing to save must keep the dialog open"
+    );
+    assert!(rename(&mut commands).is_empty());
+    key("Escape");
+    wait_until("Escape closes the unchanged dialog", || {
         window.visible_dialog() == Some(manager.clone())
     });
-    assert!(rename(&mut commands).is_empty());
 
     let (entry, submit) = open();
     type_name("Sunday, 9h");
@@ -2670,11 +2980,11 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     assert!(!submit.is_sensitive());
     assert!(label("26/25").is_some());
     key("BackSpace");
-    wait_until("25 characters enables Rename", || submit.is_sensitive());
+    wait_until("25 characters enables Save", || submit.is_sensitive());
     deliver(Event::Link(LinkStatus::Disconnected {
         reason: "synthetic".into(),
     }));
-    wait_until("offline disables Rename", || !submit.is_sensitive());
+    wait_until("offline disables Save", || !submit.is_sensitive());
     key("Return");
     wait_for_frames(&window, 2);
     assert!(rename(&mut commands).is_empty());
@@ -2699,21 +3009,9 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     wait_until("the application submits the rename", || {
         !submit.is_sensitive()
     });
-    assert_eq!(
-        rename(&mut commands),
-        [(
-            "009:opaque".into(),
-            "Saturday, 10h".into(),
-            Some("Saturday, 10h".into()),
-            "Weekend soccer team plans".into(),
-        )]
-    );
-    let result = |name: &str, outcome| Event::CustomListRename {
-        list: "009:opaque".into(),
-        list_name: "Saturday, 10h".into(),
-        name: name.into(),
-        outcome,
-    };
+    let first = take_rename(&mut commands, "Saturday, 10h", "Weekend soccer team plans");
+    assert_eq!(window.visible_dialog().unwrap().title(), title);
+    assert!(!entry.is_editable());
     let pending_catalog = |name: &str| {
         let Event::CustomLists(Some(mut lists)) = catalog("Saturday, 10h", "Sunday, 9h") else {
             unreachable!()
@@ -2721,10 +3019,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         lists[0].pending_rename = Some(name.into());
         Event::CustomLists(Some(lists))
     };
-    deliver(result(
-        "Weekend soccer team plans",
-        ListChangeOutcome::Unavailable,
-    ));
+    settle(first, ListChangeOutcome::Unavailable);
     wait_until(
         "a preflight failure lets the user edit the existing draft",
         || submit.is_sensitive(),
@@ -2734,9 +3029,13 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     wait_until("the application submits the corrected request", || {
         !submit.is_sensitive()
     });
-    assert_eq!(rename(&mut commands).len(), 1);
+    let second = take_rename(&mut commands, "Saturday, 10h", "Weekend soccer team plans");
     deliver(pending_catalog("Weekend soccer team plans"));
-    wait_until("accepted command returns to the manager", || {
+    wait_for_frames(&window, 2);
+    assert_eq!(window.visible_dialog().unwrap().title(), title);
+    assert!(!submit.is_sensitive());
+    key("Escape");
+    wait_until("closing the pending dialog returns to the manager", || {
         window.visible_dialog() == Some(manager.clone())
     });
     let pending = translated("Renaming…");
@@ -2770,14 +3069,15 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             .is_some_and(|b| b.icon_name().as_deref() == Some("window-close-symbolic"))
     })
     .expect("manager Close");
+    wait_until("pending rename moves focus to Close", || close.has_focus());
     let pending_focus = close.has_focus();
     deliver(catalog("Saturday, 10h", "Sunday, 9h"));
-    deliver(result(
-        "Weekend soccer team plans",
-        ListChangeOutcome::Rejected,
-    ));
-    let failed =
-        translated("Couldn’t rename “{list}”. Try again.").replace("{list}", "Saturday, 10h");
+    settle(second, ListChangeOutcome::Rejected);
+    let failed = batch_message(
+        "Saturday, 10h",
+        "The change was rejected. Check the name and color, then try again.",
+        [0, 0, 0, 0],
+    );
     wait_until("a failed write is visible in the Lists dialog", || {
         label(&failed).is_some()
     });
@@ -2799,20 +3099,30 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     wait_until("the application submits the second rename", || {
         !submit.is_sensitive()
     });
-    assert_eq!(rename(&mut commands).len(), 1);
+    let third = take_rename(&mut commands, "Saturday, 10h", "Monday");
     deliver(pending_catalog("Monday"));
+    wait_for_frames(&window, 2);
+    assert_eq!(window.visible_dialog().unwrap().title(), title);
     deliver(catalog("Monday", "Sunday, 9h"));
-    deliver(result("Monday", ListChangeOutcome::Confirmed));
+    settle(third, ListChangeOutcome::Confirmed);
     let showing = translated("Showing list: {list}").replace("{list}", "Monday");
     wait_until(
         "the manager and active filter use the committed name",
-        || label("Monday").is_some() && label(&showing).is_some(),
+        || {
+            window.visible_dialog() == Some(manager.clone())
+                && label("Monday").is_some()
+                && label(&showing).is_some()
+        },
     );
     assert_eq!(
         app.model().selected_custom_list.as_deref(),
         Some("009:opaque")
     );
     assert_eq!(app.model().chats.len(), 1);
+    let succeeded = batch_message("Monday", "List name and color updated.", [0, 0, 0, 0]);
+    wait_until("the confirmed batch reports success", || {
+        label(&succeeded).is_some()
+    });
 
     let original = "Weekend soccer team plans";
     assert_eq!(original.chars().count(), 25);
@@ -2831,22 +3141,20 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     type_name("Draft");
     key("Return");
     wait_until("the long-name list submits", || !submit.is_sensitive());
-    assert_eq!(
-        rename(&mut commands),
-        [(
-            "009:opaque".into(),
-            original.into(),
-            Some(original.into()),
-            "Draft".into()
-        )]
-    );
+    let fourth = take_rename(&mut commands, original, "Draft");
     let Event::CustomLists(Some(mut lists)) = catalog(original, "Sunday, 9h") else {
         unreachable!()
     };
     lists[0].pending_rename = Some("Draft".into());
     deliver(Event::CustomLists(Some(lists)));
+    wait_for_frames(&window, 2);
+    assert_eq!(window.visible_dialog().unwrap().title(), title);
+    key("Escape");
     wait_until("the long-name rename is pending", || {
         window.visible_dialog() == Some(manager.clone())
+    });
+    wait_until("pending long-name rename moves focus to Close", || {
+        close.has_focus()
     });
     assert!(close.has_focus());
     let other_tooltip = translated("Rename “{list}”").replace("{list}", "Sunday, 9h");
@@ -2858,17 +3166,16 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     };
     tab_to(&other_pencil());
     deliver(catalog(original, "Sunday, 9h"));
-    deliver(Event::CustomListRename {
-        list: "009:opaque".into(),
-        list_name: original.into(),
-        name: "Draft".into(),
-        outcome: ListChangeOutcome::Rejected,
-    });
-    let long_failure =
-        translated("Couldn’t rename “{list}”. Try again.").replace("{list}", original);
+    settle(fourth, ListChangeOutcome::Rejected);
+    let long_failure = batch_message(
+        original,
+        "The change was rejected. Check the name and color, then try again.",
+        [0, 0, 0, 0],
+    );
     wait_until("the long-name toast has an allocation", || {
         label(&long_failure).is_some_and(|l| l.width() > 0 && l.height() > 0)
     });
+    wait_for_frames(&window, 2);
     assert!(
         other_pencil().has_focus(),
         "settlement must not steal focus after native Tab"
@@ -2880,9 +3187,727 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     let (ink, _) = layout.pixel_extents();
     let (x, y) = toast.layout_offsets();
     assert!(x + ink.x() >= 0 && x + ink.x() + ink.width() <= toast.width());
-    assert!(y + ink.y() >= 0 && y + ink.y() + ink.height() <= toast.height());
+    assert!(
+        y + ink.y() >= 0 && y + ink.y() + ink.height() <= toast.height(),
+        "toast height {}, layout y {}, ink {:?}",
+        toast.height(),
+        y,
+        ink
+    );
     capture("long-original-failed");
     window.destroy();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
+    use crate::{
+        backend::Command,
+        i18n::gettext as translated,
+        model::{
+            CustomChatList, ListChangeOutcome,
+            list_color::{LIST_COLOR_CHOICES, list_color_class, list_color_slot},
+        },
+        settings::Language,
+    };
+
+    fn collect(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+        found: &mut Vec<gtk::Widget>,
+    ) {
+        if !widget.is_mapped() {
+            return;
+        }
+        if predicate(widget) {
+            found.push(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            collect(&current, predicate, found);
+            child = current.next_sibling();
+        }
+    }
+    fn find(
+        widget: &gtk::Widget,
+        predicate: &impl Fn(&gtk::Widget) -> bool,
+    ) -> Option<gtk::Widget> {
+        let mut found = Vec::new();
+        collect(widget, predicate, &mut found);
+        found.into_iter().next()
+    }
+
+    let lang = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    let (language, heading, names, save, create) = match lang.as_str() {
+        "en" => (
+            Language::English,
+            "Color",
+            [
+                "Blue", "Yellow", "Orange", "Purple", "Lime", "Pink", "Mint", "Lavender",
+            ],
+            "Save",
+            "Create",
+        ),
+        "pt_BR" => (
+            Language::PortugueseBrazil,
+            "Cor",
+            [
+                "Azul",
+                "Amarelo",
+                "Laranja",
+                "Roxo",
+                "Verde-limão",
+                "Rosa",
+                "Menta",
+                "Lavanda",
+            ],
+            "Salvar",
+            "Criar",
+        ),
+        "es" => (
+            Language::Spanish,
+            "Color",
+            [
+                "Azul", "Amarillo", "Naranja", "Morado", "Lima", "Rosa", "Menta", "Lavanda",
+            ],
+            "Guardar",
+            "Crear",
+        ),
+        "tr_TR" => (
+            Language::Turkish,
+            "Renk",
+            [
+                "Mavi",
+                "Sarı",
+                "Turuncu",
+                "Mor",
+                "Limon yeşili",
+                "Pembe",
+                "Nane yeşili",
+                "Lavanta",
+            ],
+            "Kaydet",
+            "Oluştur",
+        ),
+        _ => panic!("unsupported locale: {lang}"),
+    };
+    let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&catalogs, language);
+    assert_eq!(translated("Color"), heading);
+    assert_eq!(translated("Save"), save);
+    assert_eq!(translated("Create"), create);
+    assert_eq!(super::list_color_picker::color_names(), names);
+
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListColorPickerTest");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let style = libadwaita::StyleManager::default();
+    style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    let (mut backend, events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(960, 640);
+    window.set_title(Some("ZapTide List Color Fixture"));
+    window.present();
+    let deliver = |event| send_event(&events, &notifier, event);
+    deliver(Event::Profile {
+        phone: Some("15550000001".into()),
+        name: Some("Synthetic profile".into()),
+    });
+    let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
+    let target = "009:opaque";
+    let catalog = |target_color: i32, pending: Option<(&str, &str)>| {
+        let list = |id: &str, name: &str, color: i32| CustomChatList {
+            id: id.into(),
+            name: Some(name.into()),
+            color: Some(color),
+            editable: true,
+            ..Default::default()
+        };
+        let mut lists = vec![
+            list(target, "Saturday, 10h", target_color),
+            list("friday", "Friday, 14h", 1),
+            list("sunday", "Sunday, 9h", 5),
+            list("mystery", "Mystery", 10),
+        ];
+        if let Some((id, name)) = pending
+            && let Some(list) = lists.iter_mut().find(|list| list.id == id)
+        {
+            list.pending_rename = Some(name.to_owned());
+        }
+        Event::CustomLists(Some(lists))
+    };
+    deliver(Event::Link(LinkStatus::Connected));
+    deliver(Event::Chats(chats));
+    deliver(catalog(4, None));
+    wait_until("rows and catalogue", || {
+        app.model().chats.len() == 2 && app.model().custom_lists.is_some()
+    });
+
+    let key = |name: &str| {
+        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+        wait_for_frames(&window, 2);
+    };
+    let click = |target: &gtk::Widget| {
+        native_x11_input_on(window.upcast_ref(), target, "click");
+        wait_for_frames(&window, 2);
+    };
+    let focus_is = |target: &gtk::Widget| {
+        gtk::prelude::RootExt::focus(&window)
+            .is_some_and(|focus| focus == *target || focus.is_ancestor(target))
+    };
+    let tab_to = |target: &gtk::Widget| {
+        for _ in 0..32 {
+            if focus_is(target) {
+                return;
+            }
+            key("Tab");
+            wait_for_frames(&window, 2);
+        }
+        panic!(
+            "Tab cannot reach the control {:?} (sensitive {}): {}",
+            target.tooltip_text(),
+            target.is_sensitive(),
+            describe_focus(&window)
+        );
+    };
+    let tab_to_current = |locate: &dyn Fn() -> Option<gtk::Widget>| {
+        for _ in 0..32 {
+            let target = locate().expect("the control to focus exists");
+            if focus_is(&target) {
+                return;
+            }
+            key("Tab");
+        }
+        panic!("Tab cannot reach the control: {}", describe_focus(&window));
+    };
+    let type_name = |name: &str| {
+        for character in name.chars() {
+            let keysym = match character {
+                ' ' => "space".into(),
+                ',' => "comma".into(),
+                'A'..='Z' => format!("Shift+{}", character.to_ascii_lowercase()),
+                _ => character.to_string(),
+            };
+            key(&keysym);
+        }
+        wait_for_frames(&window, 2);
+    };
+    let capture = |name: &str| {
+        if let Some(dir) = std::env::var_os("ZAPTIDE_TEST_CAPTURE_DIR") {
+            wait_for_frames(&window, 3);
+            let path = std::path::PathBuf::from(dir).join(format!("{name}-{lang}.png"));
+            assert!(
+                std::process::Command::new("import")
+                    .args(["-window", "ZapTide List Color Fixture"])
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    };
+    let swatches = || {
+        let dialog = window.visible_dialog().expect("a dialog is open");
+        let mut found = Vec::new();
+        collect(
+            dialog.upcast_ref(),
+            &|w| w.has_css_class("zaptide-list-swatch"),
+            &mut found,
+        );
+        found
+            .into_iter()
+            .map(|w| w.downcast::<gtk::CheckButton>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let active = || {
+        let all = swatches();
+        let chosen: Vec<_> = (0..all.len()).filter(|i| all[*i].is_active()).collect();
+        assert!(chosen.len() <= 1, "more than one swatch is selected");
+        chosen.first().copied()
+    };
+    let named_button = |text: &str| {
+        let dialog = window.visible_dialog().unwrap();
+        find(dialog.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(text))
+        })
+        .and_downcast::<gtk::Button>()
+        .unwrap_or_else(|| panic!("button {text}"))
+    };
+    let creation_results = RefCell::new(Vec::new());
+    let rename_results = RefCell::new(Vec::new());
+    let creations = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::CreateListBatch {
+                    batch_id,
+                    name,
+                    color,
+                    members,
+                    results,
+                } => {
+                    creation_results.borrow_mut().push((batch_id, results));
+                    Some((name, color, members.first().cloned()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let renames = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::RenameListBatch {
+                    batch_id,
+                    list,
+                    expected_name,
+                    name,
+                    color,
+                    results,
+                    ..
+                } => {
+                    rename_results.borrow_mut().push((batch_id, results));
+                    Some((list, expected_name, name, color))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    app.emit(Input::ShowProfile);
+    wait_until("profile maps", || window.visible_dialog().is_some());
+    let profile = window.visible_dialog().unwrap();
+    let manage = {
+        let title = translated("Manage lists");
+        wait_until("profile row maps", || {
+            find(profile.upcast_ref(), &|w| {
+                w.downcast_ref::<adw::ActionRow>()
+                    .is_some_and(|row| row.title() == title)
+            })
+            .is_some()
+        });
+        find(profile.upcast_ref(), &|w| {
+            w.downcast_ref::<adw::ActionRow>()
+                .is_some_and(|row| row.title() == title)
+        })
+        .unwrap()
+    };
+    tab_to(&manage);
+    key("Return");
+    wait_until("manager opens", || app.model().list_manager.is_some());
+    let manager = window.visible_dialog().unwrap();
+    wait_for_frames(&window, 3);
+
+    let open_new_list = || {
+        let title = translated("New list");
+        tab_to_current(&|| {
+            find(manager.upcast_ref(), &|w| {
+                w.downcast_ref::<adw::ButtonRow>()
+                    .is_some_and(|row| row.title() == title)
+            })
+        });
+        key("Return");
+        wait_until("the New list dialog opens", || {
+            app.model().list_name_dialog.is_some()
+                && window.visible_dialog().as_ref() != Some(&manager)
+        });
+        wait_for_frames(&window, 3);
+    };
+    let open_rename = |list_name: &str| {
+        let tooltip = translated("Rename “{list}”").replace("{list}", list_name);
+        tab_to_current(&|| {
+            find(manager.upcast_ref(), &|w| {
+                w.tooltip_text().as_deref() == Some(&tooltip)
+            })
+        });
+        key("Return");
+        wait_until("the Rename dialog opens", || {
+            app.model().list_name_dialog.is_some()
+                && window.visible_dialog().as_ref() != Some(&manager)
+        });
+        wait_for_frames(&window, 3);
+    };
+    let close_dialog = || {
+        key("Escape");
+        wait_until("the name dialog closes", || {
+            window.visible_dialog() == Some(manager.clone())
+        });
+    };
+
+    open_new_list();
+    let all = swatches();
+    assert_eq!(all.len(), 8);
+    let group = all[0].parent().expect("the swatch row");
+    assert_eq!(group.accessible_role(), gtk::AccessibleRole::Group);
+    assert!(gtk::test_accessible_has_relation(
+        &group,
+        gtk::AccessibleRelation::LabelledBy
+    ));
+    let heading_label = find(window.visible_dialog().unwrap().upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Label>()
+            .is_some_and(|label| label.text() == heading)
+    });
+    assert!(heading_label.is_some(), "the Color heading is shown");
+    for (index, swatch) in all.iter().enumerate() {
+        assert_eq!(swatch.tooltip_text().as_deref(), Some(names[index]));
+        assert!(gtk::test_accessible_has_property(
+            swatch,
+            gtk::AccessibleProperty::Label
+        ));
+        assert_eq!(
+            swatch.accessible_role(),
+            gtk::AccessibleRole::Radio,
+            "{}",
+            names[index]
+        );
+        let class = list_color_class(list_color_slot(Some(LIST_COLOR_CHOICES[index])));
+        assert!(swatch.has_css_class(class), "{} uses {class}", names[index]);
+    }
+    assert_eq!(
+        active(),
+        Some(2),
+        "a new list starts on the colour the worker would allocate"
+    );
+    assert_eq!(
+        all.iter().filter(|swatch| swatch.is_focusable()).count(),
+        1,
+        "the group has one tab stop"
+    );
+    assert!(all[2].is_focusable());
+    capture("new-list-default");
+
+    let create_button = named_button(create);
+    assert!(!create_button.is_sensitive());
+    type_name("Weekend");
+    wait_until("a valid name enables Create", || {
+        create_button.is_sensitive()
+    });
+    tab_to(all[2].upcast_ref());
+    key("Right");
+    assert_eq!(active(), Some(3));
+    assert!(focus_is(all[3].upcast_ref()), "{}", describe_focus(&window));
+    key("Left");
+    key("Left");
+    assert_eq!(active(), Some(1));
+    key("Home");
+    assert_eq!(active(), Some(0));
+    key("Left");
+    assert_eq!(active(), Some(7), "arrows wrap around");
+    key("End");
+    key("Right");
+    assert_eq!(active(), Some(0));
+    key("Up");
+    assert_eq!(active(), Some(7));
+    key("Down");
+    assert_eq!(active(), Some(0));
+    key("End");
+    key("Left");
+    assert_eq!(active(), Some(6));
+    key("Tab");
+    wait_for_frames(&window, 2);
+    assert!(
+        !all.iter().any(|swatch| swatch.has_focus()),
+        "Tab leaves the group after one stop: {}",
+        describe_focus(&window)
+    );
+    key("Shift+Tab");
+    wait_for_frames(&window, 2);
+    assert!(
+        focus_is(all[6].upcast_ref()),
+        "Shift+Tab returns to the selected swatch: {}",
+        describe_focus(&window)
+    );
+    assert_eq!(all.iter().filter(|swatch| swatch.is_focusable()).count(), 1);
+    assert!(all[6].is_focusable());
+
+    click(all[4].upcast_ref());
+    assert_eq!(active(), Some(4));
+    assert!(
+        focus_is(all[4].upcast_ref()),
+        "a click moves focus to the swatch: {}",
+        describe_focus(&window)
+    );
+    key("Right");
+    assert_eq!(active(), Some(5));
+    capture("new-list-pink");
+
+    click(create_button.upcast_ref());
+    wait_until("the creation is requested", || {
+        app.model().list_creating.is_some()
+    });
+    assert_eq!(
+        creations(&mut commands),
+        [("Weekend".into(), Some(LIST_COLOR_CHOICES[5]), None)]
+    );
+    let (batch_id, results) = creation_results.borrow_mut().remove(0);
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some("100".into()),
+            operation: crate::backend::ListBatchOperation::Create,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed),
+        })
+        .unwrap();
+    wait_until("the creation settles", || {
+        app.model().list_creating.is_none()
+    });
+
+    open_new_list();
+    type_name("Monday");
+    let all = swatches();
+    assert_eq!(active(), Some(2));
+    click(all[6].upcast_ref());
+    assert_eq!(active(), Some(6));
+    click(all[2].upcast_ref());
+    assert_eq!(active(), Some(2));
+    let create_button = named_button(create);
+    wait_until("Create is enabled", || create_button.is_sensitive());
+    click(create_button.upcast_ref());
+    wait_until("the second creation is requested", || {
+        app.model().list_creating.is_some()
+    });
+    assert_eq!(
+        creations(&mut commands),
+        [("Monday".into(), None, None)],
+        "returning to the default sends no colour"
+    );
+    let (batch_id, results) = creation_results.borrow_mut().remove(0);
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some("101".into()),
+            operation: crate::backend::ListBatchOperation::Create,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed),
+        })
+        .unwrap();
+    wait_until("the second creation settles", || {
+        app.model().list_creating.is_none()
+    });
+
+    open_rename("Saturday, 10h");
+    let all = swatches();
+    assert_eq!(active(), Some(1), "the current colour is preselected");
+    let save_button = named_button(save);
+    assert!(
+        !save_button.is_sensitive(),
+        "nothing changed, nothing to save"
+    );
+    capture("rename-list-current");
+    click(all[3].upcast_ref());
+    assert!(save_button.is_sensitive(), "a colour alone enables Save");
+    capture("rename-list-recoloured");
+    click(all[1].upcast_ref());
+    assert!(
+        !save_button.is_sensitive(),
+        "the original colour is not a change"
+    );
+    click(all[3].upcast_ref());
+    assert!(save_button.is_sensitive());
+    click(save_button.upcast_ref());
+    wait_until("the rename is requested", || !save_button.is_sensitive());
+    assert_eq!(
+        renames(&mut commands),
+        [(
+            target.into(),
+            Some("Saturday, 10h".into()),
+            "Saturday, 10h".into(),
+            Some(LIST_COLOR_CHOICES[3]),
+        )]
+    );
+    deliver(catalog(4, Some((target, "Saturday, 10h"))));
+    let (batch_id, results) = rename_results.borrow_mut().remove(0);
+    deliver(catalog(3, None));
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some(target.into()),
+            operation: crate::backend::ListBatchOperation::Rename,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed),
+        })
+        .unwrap();
+    wait_until("the accepted rename returns to the manager", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    let dot_class = |list_name: &str| {
+        let row = find(manager.upcast_ref(), &|w| {
+            w.downcast_ref::<adw::ActionRow>()
+                .is_some_and(|row| row.title() == list_name)
+        })?;
+        let dot = find(&row, &|w| w.has_css_class("zaptide-list-dot"))?;
+        assert_eq!(dot.accessible_role(), gtk::AccessibleRole::Presentation);
+        Some(
+            (0..8)
+                .map(|slot| list_color_class(Some(slot)))
+                .find(|class| dot.has_css_class(class))
+                .unwrap_or("none"),
+        )
+    };
+    assert_eq!(
+        dot_class("Friday, 14h"),
+        Some("zaptide-list-color-0"),
+        "the other lists keep their colour"
+    );
+    wait_until("the manager shows the committed colour", || {
+        dot_class("Saturday, 10h") == Some("zaptide-list-color-2")
+    });
+    let updated = batch_message(
+        "Saturday, 10h",
+        "List name and color updated.",
+        [0, 0, 0, 0],
+    );
+    wait_until("a colour-only change is not reported as a rename", || {
+        find(window.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == updated)
+        })
+        .is_some()
+    });
+
+    open_rename("Saturday, 10h");
+    assert_eq!(active(), Some(3), "the committed colour is preselected");
+    assert!(!named_button(save).is_sensitive());
+    close_dialog();
+
+    open_rename("Friday, 14h");
+    assert_eq!(active(), Some(0));
+    type_name("Friday soccer");
+    let save_button = named_button(save);
+    wait_until("a new name enables Save", || save_button.is_sensitive());
+    click(save_button.upcast_ref());
+    wait_until("the name-only rename is requested", || {
+        !save_button.is_sensitive()
+    });
+    assert_eq!(
+        renames(&mut commands),
+        [(
+            "friday".into(),
+            Some("Friday, 14h".into()),
+            "Friday soccer".into(),
+            None,
+        )],
+        "an unchanged colour must not be written again"
+    );
+    deliver(catalog(3, Some(("friday", "Friday soccer"))));
+    let (batch_id, results) = rename_results.borrow_mut().remove(0);
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some("friday".into()),
+            operation: crate::backend::ListBatchOperation::Rename,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed),
+        })
+        .unwrap();
+    wait_until("the accepted rename leaves the name dialog", || {
+        window.visible_dialog() == Some(manager.clone())
+    });
+    deliver(catalog(3, None));
+
+    open_rename("Mystery");
+    let all = swatches();
+    assert_eq!(active(), None, "an unknown colour has no swatch to select");
+    assert!(all[0].is_focusable());
+    assert!(!named_button(save).is_sensitive());
+    tab_to(all[0].upcast_ref());
+    key("Right");
+    assert_eq!(active(), Some(1));
+    assert!(named_button(save).is_sensitive());
+    close_dialog();
+
+    for (scheme, label) in [
+        (libadwaita::ColorScheme::ForceDark, "dark"),
+        (libadwaita::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        open_new_list();
+        let all = swatches();
+        click(all[0].upcast_ref());
+        wait_for_frames(&window, 3);
+        let swatch = all[0].compute_bounds(&window).unwrap();
+        let card = all[0].parent().unwrap().compute_bounds(&window).unwrap();
+        let y = (swatch.y() + swatch.height() / 2.0) as usize;
+        let centre = (swatch.x() + swatch.width() / 2.0) as usize;
+        let best_contrast = |band: std::ops::Range<usize>| {
+            let (pixels, width, _) = render_window(&window);
+            let at = |x: usize| {
+                let offset = (y * width + x) * 4;
+                [pixels[offset + 2], pixels[offset + 1], pixels[offset]]
+            };
+            let background = at(card.x() as usize + 3);
+            band.map(|offset| contrast(at(centre + offset), background))
+                .fold(0.0_f64, f64::max)
+        };
+        let focus = best_contrast(18..21);
+        eprintln!("focus ring contrast in {label} scheme: {focus:.2}");
+        assert!(
+            focus >= 3.0,
+            "the focused swatch needs a 3:1 ring in the {label} scheme, got {focus:.2}"
+        );
+        key("Tab");
+        wait_for_frames(&window, 3);
+        let ratio = best_contrast(14..18);
+        eprintln!("selection ring contrast in {label} scheme: {ratio:.2}");
+        assert!(
+            ratio >= 3.0,
+            "the selected ring needs 3:1 against the card in the {label} scheme, got {ratio:.2}"
+        );
+        capture(&format!("new-list-{label}"));
+        close_dialog();
+    }
+    window.destroy();
+}
+
+fn render_window(window: &impl IsA<gtk::Widget>) -> (Vec<u8>, usize, usize) {
+    let (width, height) = (window.width(), window.height());
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let snapshot = gtk::Snapshot::new();
+    paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+    let node = snapshot.to_node().expect("window render node");
+    let renderer = window
+        .native()
+        .and_then(|native| native.renderer())
+        .expect("window renderer");
+    let texture = renderer.render_texture(
+        &node,
+        Some(&gtk::graphene::Rect::new(
+            0.0,
+            0.0,
+            width as f32,
+            height as f32,
+        )),
+    );
+    let stride = width as usize * 4;
+    let mut data = vec![0_u8; stride * height as usize];
+    texture.download(&mut data, stride);
+    (data, width as usize, height as usize)
+}
+
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let luminance = |rgb: [u8; 3]| {
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+    };
+    let (high, low) = {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y), x.min(y))
+    };
+    (high + 0.05) / (low + 0.05)
 }
 
 #[test]
@@ -2966,6 +3991,10 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     window.set_title(Some("ZapTide New List Fixture"));
     window.present();
     let deliver = |event| send_event(&events, &notifier, event);
+    deliver(Event::Profile {
+        phone: Some("15550000001".into()),
+        name: Some("Synthetic profile".into()),
+    });
     let ana = "15550000002@s.whatsapp.net";
     let mut chat = crate::model::Chat::new(ana.into(), "Ana".into());
     chat.last_activity = 10;
@@ -3016,29 +4045,19 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
             describe_focus(&window)
         );
     };
-    let filters = lookup(&|w| {
-        w.downcast_ref::<gtk::MenuButton>()
-            .is_some_and(|button| button.icon_name().as_deref() == Some("zaptide-filter-symbolic"))
-    })
-    .expect("filters button")
-    .downcast::<gtk::MenuButton>()
-    .unwrap();
     let open_manager = || {
-        let popover = filters.popover().expect("filters popover");
-        tab_to(filters.upcast_ref());
-        key("Return");
-        wait_until("filter popover maps", || popover.is_mapped());
-        let entry = find(popover.upcast_ref(), &|w| {
-            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
-                find(button.upcast_ref(), &|child| {
-                    child
-                        .downcast_ref::<gtk::Label>()
-                        .is_some_and(|label| label.text() == manage)
-                })
-                .is_some()
+        app.emit(Input::ShowProfile);
+        wait_until("profile opens", || window.visible_dialog().is_some());
+        let profile = window.visible_dialog().unwrap();
+        let find_entry = || {
+            find(profile.upcast_ref(), &|w| {
+                w.downcast_ref::<adw::ActionRow>()
+                    .is_some_and(|row| row.title() == manage)
             })
-        })
-        .expect("Manage lists must stay reachable while the catalogue is empty");
+        };
+        wait_until("profile management row maps", || find_entry().is_some());
+        let entry =
+            find_entry().expect("Manage lists must stay reachable while the catalogue is empty");
         tab_to(&entry);
         key("Return");
         wait_for_frames(&window, 3);
@@ -3057,7 +4076,8 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         })
     };
     let name_entry = || {
-        lookup(&|w| w.is::<libadwaita::EntryRow>()).map(|w| {
+        let dialog = app.model().list_name_dialog.as_ref()?.dialog.clone();
+        find(dialog.upcast_ref(), &|w| w.is::<libadwaita::EntryRow>()).map(|w| {
             w.downcast::<libadwaita::EntryRow>()
                 .expect("name entry row")
         })
@@ -3072,10 +4092,23 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         .downcast::<gtk::Button>()
         .unwrap()
     };
+    let batch_results = RefCell::new(Vec::new());
     let created = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
         std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::CreateList { name, then_add } => Some((name, then_add)),
+                Command::CreateListBatch {
+                    batch_id,
+                    name,
+                    members,
+                    results,
+                    ..
+                } => {
+                    let first = members.first().cloned();
+                    batch_results
+                        .borrow_mut()
+                        .push((batch_id, members, results));
+                    Some((name, first))
+                }
                 _ => None,
             })
             .collect::<Vec<(String, Option<String>)>>()
@@ -3128,6 +4161,109 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         &translated("Use {max} characters or fewer.").replace("{max}", "25")
     ));
     capture("name-empty");
+
+    let members_row = lookup(&|w| {
+        w.downcast_ref::<adw::ActionRow>()
+            .is_some_and(|row| row.title() == translated("Add chats and groups"))
+    })
+    .expect("the name dialog offers chat selection");
+    assert!(sees(&translated("No chats selected yet")));
+    tab_to(&members_row);
+    key("Return");
+    wait_until("chat selector opens", || {
+        window
+            .visible_dialog()
+            .is_some_and(|dialog| dialog.title() == translated("Add chats and groups"))
+    });
+    let picker = window.visible_dialog().unwrap();
+    wait_until("selector controls map", || {
+        find(picker.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>().is_some_and(|button| {
+                button.label().as_deref() == Some(translated("Cancel").as_str())
+            })
+        })
+        .is_some()
+    });
+    let cancel_picker = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Cancel").as_str()))
+    })
+    .unwrap();
+    tab_to(&cancel_picker);
+    key("Return");
+    wait_until("chat selector closes", || {
+        window
+            .visible_dialog()
+            .is_some_and(|dialog| dialog.title() == translated("New list"))
+    });
+    assert!(sees(&translated("No chats selected yet")));
+    tab_to(&members_row);
+    key("Return");
+    wait_until("chat selector opens again", || {
+        window.visible_dialog().is_some_and(|dialog| {
+            dialog.title() == translated("Add chats and groups")
+                && find(dialog.upcast_ref(), &|w| {
+                    w.downcast_ref::<gtk::CheckButton>().is_some_and(|check| {
+                        check.label().is_some_and(|label| label.ends_with("Ana"))
+                    })
+                })
+                .is_some()
+        })
+    });
+    let picker = window.visible_dialog().unwrap();
+    let ana_check = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::CheckButton>()
+            .is_some_and(|check| check.label().is_some_and(|label| label.ends_with("Ana")))
+    })
+    .unwrap();
+    tab_to(&ana_check);
+    key("space");
+    let done = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Done").as_str()))
+    })
+    .unwrap();
+    tab_to(&done);
+    key("Return");
+    wait_until("selection count updates", || {
+        sees(&translated("{count} chat selected").replace("{count}", "1"))
+    });
+    entry.set_text("Example");
+    assert!(create_button().is_sensitive());
+    entry.set_text("");
+    tab_to(&members_row);
+    key("Return");
+    wait_until("selected chat appears", || {
+        window.visible_dialog().is_some_and(|dialog| {
+            dialog.title() == translated("Add chats and groups")
+                && find(dialog.upcast_ref(), &|w| {
+                    w.downcast_ref::<gtk::CheckButton>().is_some_and(|check| {
+                        check.label().is_some_and(|label| label.ends_with("Ana"))
+                            && check.is_active()
+                    })
+                })
+                .is_some()
+        })
+    });
+    let picker = window.visible_dialog().unwrap();
+    let ana_check = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::CheckButton>()
+            .is_some_and(|check| check.label().is_some_and(|label| label.ends_with("Ana")))
+    })
+    .unwrap();
+    tab_to(&ana_check);
+    key("space");
+    let done = find(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(translated("Done").as_str()))
+    })
+    .unwrap();
+    tab_to(&done);
+    key("Return");
+    wait_until("selection count resets", || {
+        sees(&translated("No chats selected yet"))
+    });
+    entry.grab_focus();
 
     let long_name = "Weekend soccer team plans";
     type_name(long_name);
@@ -3202,10 +4338,9 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     assert!(!entry.has_css_class("error"));
     capture("name-valid");
     key("Return");
-    wait_until(
-        "the dialog closes on Enter and the creation is sent",
-        || name_entry().is_none(),
-    );
+    wait_until("the creation is sent and the dialog is busy", || {
+        app.model().list_creating.is_some() && !entry.is_editable()
+    });
     assert_eq!(created(&mut commands), [(long_name.into(), None)]);
     wait_until("the manager shows the list being created", || {
         sees(long_name) && sees(&translated("Creating…"))
@@ -3219,22 +4354,27 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     if !window.visible_dialog().is_some_and(|dialog| {
         gtk::prelude::RootExt::focus(&window).is_some_and(|focus| focus.is_ancestor(&dialog))
     }) {
-        regressions.push("focus did not return to the Lists dialog after submitting");
+        regressions.push("focus did not remain in the name dialog while submitting");
     }
     capture("pending");
 
-    deliver(Event::CustomListCreation {
-        list: "100".into(),
-        list_name: long_name.into(),
-        outcome: ListChangeOutcome::Rejected,
-        chat: None,
-        added: None,
-    });
-    let failure = translated("Couldn’t create “{list}”. Try again.").replace("{list}", long_name);
-    wait_until(
-        "the failure is shown and New list is available again",
-        || sees(&failure) && new_list_control().is_some_and(|button| button.is_sensitive()),
+    let (batch_id, _, results) = batch_results.borrow_mut().remove(0);
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: None,
+            operation: crate::backend::ListBatchOperation::Create,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Rejected),
+        })
+        .unwrap();
+    let failure = batch_message(
+        long_name,
+        "List creation was rejected. Check the name and color, then try again.",
+        [0, 0, 0, 0],
     );
+    wait_until("the failure is shown and Create is available again", || {
+        sees(&failure) && create_button().is_sensitive()
+    });
     assert!(!sees(&translated("Creating…")));
     let failure_label = label(&failure).expect("creation failure text");
     wait_for_frames(&window, 2);
@@ -3246,6 +4386,11 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         regressions.push("the full write failure and next action can be ellipsized");
     }
     capture("write-error");
+    assert_eq!(entry.text(), long_name);
+    key("Escape");
+    wait_until("closing the failed draft returns to Lists", || {
+        name_entry().is_none()
+    });
 
     let existing = CustomChatList {
         id: "saturday".into(),
@@ -3256,6 +4401,20 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     deliver(Event::CustomLists(Some(vec![existing.clone()])));
     wait_until("the list appears", || sees("Saturday, 8h"));
     let control = new_list_control().unwrap();
+    assert!(
+        !control.has_css_class("suggested-action"),
+        "the populated list's New list row uses the normal foreground"
+    );
+    let title = find(&control, &|w| {
+        w.downcast_ref::<gtk::Label>()
+            .is_some_and(|label| label.text() == new_list_label)
+    })
+    .expect("New list title");
+    let title_bounds = title.compute_bounds(&control).expect("title bounds");
+    assert!(
+        title_bounds.x() < 70.0,
+        "New list title is aligned near the start of the row: {title_bounds:?}"
+    );
     tab_to(&control);
     key("Return");
     wait_until("the name dialog opens again", || name_entry().is_some());
@@ -3321,8 +4480,10 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     assert!(window.visible_dialog().is_some());
     key("Escape");
     wait_until("the Lists dialog closes", || {
-        window.visible_dialog().is_none()
+        window.visible_dialog().is_some() && app.model().list_manager.is_none()
     });
+    window.visible_dialog().unwrap().close();
+    wait_until("the profile closes", || window.visible_dialog().is_none());
     assert!(regressions.is_empty(), "{}", regressions.join("\n"));
     wait_for_frames(&window, 3);
 
@@ -3392,25 +4553,44 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     wait_until("the name is valid", || create_button().is_sensitive());
     wait_for_frames(&window, 5);
     key("Return");
-    wait_until("the dialog closes", || name_entry().is_none());
+    wait_until("the creation is sent and the dialog is busy", || {
+        app.model().list_creating.is_some() && !entry.is_editable()
+    });
     assert_eq!(
         created(&mut commands),
         [("Monday, 9h".into(), Some(ana.to_owned()))]
     );
     eprintln!("Reopening from Ana's row, typing, and pressing Enter sent one create command");
-    deliver(Event::CustomListCreation {
-        list: "100".into(),
-        list_name: "Monday, 9h".into(),
-        outcome: ListChangeOutcome::Confirmed,
-        chat: Some(ana.into()),
-        added: Some(ListChangeOutcome::Unavailable),
-    });
-    let done = translated("Created “{list}”, but adding “{chat}” wasn’t confirmed.")
-        .replace("{list}", "Monday, 9h")
-        .replace("{chat}", "Ana");
+    let (batch_id, members, results) = batch_results.borrow_mut().remove(0);
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some("100".into()),
+            operation: crate::backend::ListBatchOperation::Create,
+            status: crate::backend::ListBatchStatus::Settled(ListChangeOutcome::Confirmed),
+        })
+        .unwrap();
+    results
+        .send(crate::backend::ListBatchResult {
+            batch_id,
+            list: Some("100".into()),
+            operation: crate::backend::ListBatchOperation::Member {
+                index: 0,
+                kind: crate::model::ListChangeKind::AddChat,
+                chat: members[0].clone(),
+            },
+            status: crate::backend::ListBatchStatus::Unconfirmed,
+        })
+        .unwrap();
+    let done = batch_message("Monday, 9h", "List created.", [0, 0, 0, 1]);
     wait_until("one toast reports both steps", || sees(&done));
     capture("created-partial");
     assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    wait_for_frames(&window, 4);
+    key("Escape");
+    wait_until("the results dialog closes", || {
+        window.visible_dialog().is_none()
+    });
 
     open_manager();
     let control = new_list_control().expect("New list");
@@ -5928,6 +7108,25 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     wait_until("list rows allocated", || {
         rows.iter().all(|row| row.is_mapped() && row.width() > 0)
     });
+    fn find_new(widget: &gtk::Widget) -> Option<gtk::Widget> {
+        if widget.has_css_class("zaptide-list-menu-new") {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find_new(&current) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+    let new_item = find_new(menu.upcast_ref()).expect("new list action");
+    assert_eq!(
+        (rows[0].width(), rows[0].height()),
+        (new_item.width(), new_item.height()),
+        "list actions must have equal allocations"
+    );
     if let Ok(probe) = std::env::var("ZAPTIDE_TEST_ATSPI_PROBE") {
         let mut child = std::process::Command::new("python3")
             .arg(probe)
@@ -6011,7 +7210,11 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         );
     }
     for (index, row) in rows.iter().enumerate() {
-        assert_eq!(row.tooltip_text().as_deref(), Some(names[index]));
+        assert_eq!(
+            row.tooltip_text(),
+            None,
+            "menu labels must not obscure adjacent rows"
+        );
         assert!(
             row.width() >= 200,
             "list menu rows need usable width; got {}",
@@ -6533,10 +7736,22 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         if !widget.is_mapped() {
             return false;
         }
-        if widget.is::<super::list_menu_check::ListMenuCheck>()
-            && widget.tooltip_text().as_deref() == Some(expected)
-        {
-            return true;
+        if widget.is::<super::list_menu_check::ListMenuCheck>() {
+            fn append_labels(widget: &gtk::Widget, text: &mut String) {
+                if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                    text.push_str(&label.text());
+                }
+                let mut child = widget.first_child();
+                while let Some(current) = child {
+                    append_labels(&current, text);
+                    child = current.next_sibling();
+                }
+            }
+            let mut text = String::new();
+            append_labels(widget, &mut text);
+            if text == expected {
+                return true;
+            }
         }
         if widget
             .downcast_ref::<gtk::Label>()
@@ -6704,11 +7919,21 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         wait_until("localized pending entry", || {
             shows_label(menu.upcast_ref(), pending_label)
         });
-        assert!(
-            !list_entry(menu.upcast_ref(), pending_label)
-                .expect("pending entry")
-                .is_sensitive()
-        );
+        let pending_entry = list_entry(menu.upcast_ref(), pending_label).expect("pending entry");
+        use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
+        let expected = std::ffi::CString::new(pending_label).unwrap();
+        let mismatch: Option<gtk::glib::GString> = unsafe {
+            from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+                pending_entry
+                    .upcast_ref::<gtk::Accessible>()
+                    .to_glib_none()
+                    .0,
+                gtk::AccessibleProperty::Label.into_glib(),
+                expected.as_ptr(),
+            ))
+        };
+        assert!(mismatch.is_none(), "pending accessible label: {mismatch:?}");
+        assert!(!pending_entry.is_sensitive());
         assert!(!shows_label(window.upcast_ref(), confirmed_label));
         capture(if chat == person {
             "pending-person"
@@ -6958,4 +8183,2621 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     assert_eq!(second_list.name.as_deref(), Some("Second Account List"));
     drop(state);
     window.destroy();
+}
+
+const CHAT_ANA: &str = "15550000002@s.whatsapp.net";
+const CHAT_BRUNO: &str = "15550000003@s.whatsapp.net";
+const CHAT_CARLA: &str = "15550000004@s.whatsapp.net";
+const CHAT_HIDDEN: &str = "15550000009@s.whatsapp.net";
+
+const CHATS_SECTION_MSGIDS: [&str; 22] = [
+    "Chats",
+    "Add chats and groups",
+    "Add chats",
+    "Search chats and groups",
+    "No chats selected yet",
+    "Done",
+    "List created.",
+    "List creation was rejected. Check the name and color, then try again.",
+    "List creation was not attempted.",
+    "List creation was not confirmed.",
+    "List name and color updated.",
+    "The change was rejected. Check the name and color, then try again.",
+    "List name and color were not changed.",
+    "List name and color change was not confirmed.",
+    "Chats: {counts}.",
+    "“{list}”: {definition} {details}",
+    "Creating…",
+    "Renaming…",
+    "Saving…",
+    "Updated “{list}”",
+    "ZapTide will try to add “{chat}” after creating the list.",
+    "Unknown chat",
+];
+
+type BatchResults = tokio::sync::mpsc::UnboundedSender<crate::backend::ListBatchResult>;
+
+#[derive(Debug)]
+enum SentBatch {
+    Create {
+        batch_id: u64,
+        name: String,
+        color: Option<i32>,
+        members: Vec<String>,
+        results: BatchResults,
+    },
+    Rename {
+        batch_id: u64,
+        list: String,
+        list_name: String,
+        expected_name: Option<String>,
+        name: String,
+        color: Option<i32>,
+        results: BatchResults,
+    },
+    Members {
+        batch_id: u64,
+        list: String,
+        list_name: String,
+        add: Vec<String>,
+        remove: Vec<String>,
+        results: BatchResults,
+    },
+}
+
+fn chats_section_language() -> (String, crate::settings::Language) {
+    use crate::settings::Language;
+    let lang = std::env::var("ZAPTIDE_TEST_LIST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    let language = match lang.as_str() {
+        "en" => Language::English,
+        "pt_BR" => Language::PortugueseBrazil,
+        "es" => Language::Spanish,
+        "tr_TR" => Language::Turkish,
+        _ => panic!("unsupported locale: {lang}"),
+    };
+    (lang, language)
+}
+
+fn translated_text(msgid: &str) -> String {
+    crate::i18n::gettext(msgid)
+}
+
+fn assert_translated(lang: &str, msgid: &str) {
+    let same_by_design = msgid == "“{list}”: {definition} {details}"
+        || (lang == "es" && (msgid == "Chats" || msgid == "Chats: {counts}."));
+    if lang != "en" && !same_by_design {
+        assert_ne!(translated_text(msgid), msgid, "{lang} lacks {msgid:?}");
+    }
+}
+
+fn count_texts(counts: [usize; 4]) -> Vec<String> {
+    let [confirmed, failed, not_attempted, unconfirmed] = counts;
+    let ngettext = crate::i18n::ngettext;
+    [
+        (
+            confirmed,
+            ngettext("{count} confirmed", "{count} confirmed", confirmed),
+        ),
+        (failed, ngettext("{count} failed", "{count} failed", failed)),
+        (
+            not_attempted,
+            ngettext(
+                "{count} not attempted",
+                "{count} not attempted",
+                not_attempted,
+            ),
+        ),
+        (
+            unconfirmed,
+            ngettext("{count} unconfirmed", "{count} unconfirmed", unconfirmed),
+        ),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, text)| text.replace("{count}", &count.to_string()))
+    .collect()
+}
+
+fn counts_sentence(counts: [usize; 4]) -> String {
+    let texts = count_texts(counts);
+    if texts.is_empty() || counts == [1, 0, 0, 0] {
+        return String::new();
+    }
+    translated_text("Chats: {counts}.").replace("{counts}", &texts.join(", "))
+}
+
+fn chat_result(msgid: &str, number: usize, name: &str) -> String {
+    translated_text(msgid).replace(
+        "{chat}",
+        &translated_text("{label}: {name}")
+            .replace(
+                "{label}",
+                &translated_text("Chat {number}").replace("{number}", &number.to_string()),
+            )
+            .replace("{name}", name),
+    )
+}
+
+fn unconfirmed_add(number: usize, name: &str) -> String {
+    chat_result("Adding “{chat}” was not confirmed.", number, name)
+}
+
+fn batch_message(list: &str, definition: &str, counts: [usize; 4]) -> String {
+    let definition = if definition.is_empty() {
+        String::new()
+    } else {
+        translated_text(definition)
+    };
+    let details = counts_sentence(counts);
+    if definition.is_empty() && details.is_empty() {
+        return translated_text("Updated “{list}”").replace("{list}", list);
+    }
+    translated_text("“{list}”: {definition} {details}")
+        .replace("{definition}", &definition)
+        .replace("{details}", &details)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("{list}", list)
+}
+
+fn find_mapped(
+    widget: &gtk::Widget,
+    predicate: &dyn Fn(&gtk::Widget) -> bool,
+) -> Option<gtk::Widget> {
+    if !widget.is_mapped() {
+        return None;
+    }
+    if predicate(widget) {
+        return Some(widget.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(found) = find_mapped(&current, predicate) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
+fn batch_result(
+    batch_id: u64,
+    list: Option<&str>,
+    operation: crate::backend::ListBatchOperation,
+    status: crate::backend::ListBatchStatus,
+) -> crate::backend::ListBatchResult {
+    crate::backend::ListBatchResult {
+        batch_id,
+        list: list.map(str::to_owned),
+        operation,
+        status,
+    }
+}
+
+fn confirmed() -> crate::backend::ListBatchStatus {
+    crate::backend::ListBatchStatus::Settled(crate::model::ListChangeOutcome::Confirmed)
+}
+
+fn member_operation(
+    index: usize,
+    kind: crate::model::ListChangeKind,
+    chat: &str,
+) -> crate::backend::ListBatchOperation {
+    crate::backend::ListBatchOperation::Member {
+        index,
+        kind,
+        chat: chat.to_owned(),
+    }
+}
+
+struct ChatsSection {
+    _relm: RelmApp<Input>,
+    data: tempfile::TempDir,
+    app: relm4::component::Connector<NativeApplication>,
+    window: adw::ApplicationWindow,
+    events: mpsc::Sender<Event>,
+    notifier: EventNotifier,
+    commands: tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command>,
+    origin: gtk::MenuButton,
+}
+
+impl ChatsSection {
+    fn launch(app_id: &str) -> Self {
+        let (lang, language) = chats_section_language();
+        let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+        crate::i18n::select_catalog_for_test(&catalogs, language);
+        for msgid in CHATS_SECTION_MSGIDS {
+            assert_translated(&lang, msgid);
+        }
+        let data = tempfile::tempdir().unwrap();
+        let relm: RelmApp<Input> = RelmApp::new(app_id);
+        relm4::main_application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
+        let (mut backend, events) = Backend::detached();
+        let commands = backend.capture_commands();
+        TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+        let app = NativeApplication::builder().launch(Init {
+            dirs: AppDirs::under(data.path()),
+        });
+        let notifier = app.model().notifier.clone();
+        let window = app.widget().clone();
+        window.set_default_size(960, 640);
+        window.set_title(Some("ZapTide Chats Section Fixture"));
+        window.present();
+        let section = Self {
+            _relm: relm,
+            data,
+            app,
+            window,
+            events,
+            notifier,
+            commands,
+            origin: gtk::MenuButton::new(),
+        };
+        section.deliver(Event::Profile {
+            phone: Some("15550000001".into()),
+            name: Some("Synthetic profile".into()),
+        });
+        section.deliver(Event::Link(LinkStatus::Connected));
+        let chats = [
+            (CHAT_ANA, "Ana", 30),
+            (CHAT_BRUNO, "Bruno", 20),
+            (CHAT_CARLA, "Carla", 10),
+        ]
+        .map(|(id, name, activity)| {
+            let mut chat = crate::model::Chat::new(id.into(), name.into());
+            chat.last_activity = activity;
+            chat
+        });
+        section.deliver(Event::Chats(chats.into()));
+        section.deliver(Self::catalog());
+        wait_until("synthetic chats and lists", || {
+            section.app.model().chats.len() == 3 && section.app.model().custom_lists.is_some()
+        });
+        section
+    }
+
+    fn catalog() -> Event {
+        Self::catalog_with_weekend(&[CHAT_ANA, CHAT_CARLA, CHAT_HIDDEN])
+    }
+
+    fn catalog_with_weekend(members: &[&str]) -> Event {
+        use crate::model::CustomChatList;
+        Event::CustomLists(Some(vec![
+            CustomChatList {
+                id: "weekend".into(),
+                name: Some("Weekend".into()),
+                color: Some(1),
+                members: std::sync::Arc::new(members.iter().map(|id| (*id).to_owned()).collect()),
+                editable: true,
+                ..Default::default()
+            },
+            CustomChatList {
+                id: "family".into(),
+                name: Some("Family".into()),
+                color: Some(4),
+                editable: true,
+                ..Default::default()
+            },
+        ]))
+    }
+
+    fn deliver(&self, event: Event) {
+        send_event(&self.events, &self.notifier, event);
+    }
+
+    fn lookup(&self, predicate: &dyn Fn(&gtk::Widget) -> bool) -> Option<gtk::Widget> {
+        find_mapped(self.window.upcast_ref(), predicate)
+    }
+
+    fn settle_ui(&self) {
+        wait_for_frames(&self.window, 4);
+    }
+
+    fn sees(&self, text: &str) -> bool {
+        self.lookup(&|w| {
+            w.downcast_ref::<gtk::Label>().is_some_and(|label| {
+                let actual = label.text();
+                actual == text
+                    || actual
+                        .strip_prefix(text)
+                        .is_some_and(|rest| rest.starts_with('\n'))
+            })
+        })
+        .is_some()
+    }
+
+    fn batch_toast(&self) -> Option<String> {
+        self.lookup(&|w| {
+            w.downcast_ref::<gtk::Label>().is_some_and(|label| {
+                let text = label.text();
+                label.max_width_chars() == 28
+                    && (text.starts_with('“')
+                        || text.starts_with('«')
+                        || text == translated_text("Updated “{list}”").replace("{list}", "Weekend"))
+            })
+        })
+        .and_downcast::<gtk::Label>()
+        .map(|label| label.text().to_string())
+    }
+
+    fn button(&self, msgid: &str) -> gtk::Button {
+        let label = translated_text(msgid);
+        self.lookup(&|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(label.as_str()))
+        })
+        .unwrap_or_else(|| panic!("no mapped {label:?} button"))
+        .downcast()
+        .unwrap()
+    }
+
+    fn open_manager(&self) {
+        let account = self.app.model().active_account;
+        self.app.emit(Input::OpenListManager(
+            account,
+            self.origin.downgrade().into(),
+        ));
+        wait_until("the Lists dialog", || {
+            self.app.model().list_manager.is_some() && self.window.visible_dialog().is_some()
+        });
+        self.settle_ui();
+    }
+
+    fn manager_action(&self, action: list_manager::ListManagerAction, title: &str) {
+        let manager = self.window.visible_dialog().expect("the Lists dialog");
+        self.app
+            .emit(Input::ListManagerAction(manager.downgrade().into(), action));
+        let title = translated_text(title);
+        wait_until("the name dialog", || {
+            self.app.model().list_name_dialog.is_some()
+                && self
+                    .window
+                    .visible_dialog()
+                    .is_some_and(|dialog| dialog.title() == title)
+        });
+        self.settle_ui();
+    }
+
+    fn open_new_list(&self) {
+        self.manager_action(list_manager::ListManagerAction::NewList, "New list");
+    }
+
+    fn open_rename(&self, list: &str) {
+        self.manager_action(
+            list_manager::ListManagerAction::Rename(list.into()),
+            "Rename list",
+        );
+    }
+
+    fn name_entry(&self) -> adw::EntryRow {
+        let dialog = self
+            .app
+            .model()
+            .list_name_dialog
+            .as_ref()
+            .expect("name dialog")
+            .dialog
+            .clone();
+        find_mapped(dialog.upcast_ref(), &|w| w.is::<adw::EntryRow>())
+            .and_downcast()
+            .expect("name entry")
+    }
+
+    fn members_subtitle(&self) -> String {
+        let title = translated_text("Add chats and groups");
+        self.lookup(&|w| {
+            w.downcast_ref::<adw::ActionRow>()
+                .is_some_and(|row| row.title() == title)
+        })
+        .and_downcast::<adw::ActionRow>()
+        .expect("Chats row")
+        .subtitle()
+        .unwrap_or_default()
+        .to_string()
+    }
+
+    fn hint_for_chat(&self, name: &str) -> String {
+        translated_text("ZapTide will try to add “{chat}” after creating the list.")
+            .replace("{chat}", name)
+    }
+
+    fn hint_for_count(&self, count: usize) -> String {
+        crate::i18n::ngettext(
+            "ZapTide will try to add {count} chat after creating the list.",
+            "ZapTide will try to add {count} chats after creating the list.",
+            count,
+        )
+        .replace("{count}", &count.to_string())
+    }
+
+    fn count_text(&self, count: usize) -> String {
+        crate::i18n::ngettext("{count} chat selected", "{count} chats selected", count)
+            .replace("{count}", &count.to_string())
+    }
+
+    fn open_chats_picker(&self) -> adw::Dialog {
+        let title = translated_text("Add chats and groups");
+        let name_dialog = self.window.visible_dialog().expect("name dialog");
+        let row = self
+            .lookup(&|w| {
+                w.downcast_ref::<adw::ActionRow>()
+                    .is_some_and(|row| row.title() == title)
+            })
+            .expect("Chats row");
+        row.emit_by_name::<()>("activated", &[]);
+        let check = |name: &str| {
+            let picker = self.window.visible_dialog()?;
+            find_mapped(picker.upcast_ref(), &|w| {
+                w.downcast_ref::<gtk::CheckButton>()
+                    .is_some_and(|check| check.label().is_some_and(|label| label.ends_with(name)))
+            })
+            .and_downcast::<gtk::CheckButton>()
+        };
+        wait_until("the chat picker", || {
+            self.window
+                .visible_dialog()
+                .is_some_and(|dialog| dialog.title() == title && dialog != name_dialog)
+                && check("Ana").is_some()
+        });
+        self.window.visible_dialog().unwrap()
+    }
+
+    fn finish_chats_picker(&self, picker: &adw::Dialog, changes: &[(&str, bool)]) {
+        let name_dialog = self
+            .app
+            .model()
+            .list_name_dialog
+            .as_ref()
+            .unwrap()
+            .dialog
+            .clone();
+        let check = |name: &str| {
+            find_mapped(picker.upcast_ref(), &|w| {
+                w.downcast_ref::<gtk::CheckButton>()
+                    .is_some_and(|check| check.label().is_some_and(|label| label.ends_with(name)))
+            })
+            .and_downcast::<gtk::CheckButton>()
+        };
+        for (name, selected) in changes {
+            check(name)
+                .unwrap_or_else(|| panic!("no {name} in the picker"))
+                .set_active(*selected);
+        }
+        let done = translated_text("Done");
+        find_mapped(picker.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::Button>()
+                .is_some_and(|button| button.label().as_deref() == Some(done.as_str()))
+        })
+        .and_downcast::<gtk::Button>()
+        .expect("Done")
+        .emit_clicked();
+        wait_until("the picker closes", || {
+            self.window.visible_dialog().as_ref() == Some(&name_dialog)
+        });
+        self.settle_ui();
+    }
+
+    fn choose_chats(&self, changes: &[(&str, bool)]) {
+        let picker = self.open_chats_picker();
+        self.finish_chats_picker(&picker, changes);
+    }
+
+    fn active_color(&self) -> Option<usize> {
+        super::list_color_picker::color_names()
+            .iter()
+            .position(|name| {
+                self.lookup(&|w| {
+                    w.downcast_ref::<gtk::CheckButton>().is_some_and(|button| {
+                        button.is_active()
+                            && button.tooltip_text().as_deref() == Some(name.as_str())
+                    })
+                })
+                .is_some()
+            })
+    }
+
+    fn close_name_dialog(&self) {
+        self.app
+            .model()
+            .list_name_dialog
+            .as_ref()
+            .expect("name dialog")
+            .dialog
+            .close();
+        self.wait_for_dialog_to_close();
+    }
+
+    fn choose_color(&self, index: usize) {
+        let name = super::list_color_picker::color_names()[index].clone();
+        self.lookup(&|w| {
+            w.downcast_ref::<gtk::CheckButton>()
+                .is_some_and(|button| button.tooltip_text().as_deref() == Some(name.as_str()))
+        })
+        .and_downcast::<gtk::CheckButton>()
+        .expect("swatch")
+        .set_active(true);
+        self.settle_ui();
+    }
+
+    fn drain_batches(&mut self) -> Vec<SentBatch> {
+        use crate::backend::Command;
+        std::iter::from_fn(|| self.commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::CreateListBatch {
+                    batch_id,
+                    name,
+                    color,
+                    members,
+                    results,
+                } => Some(SentBatch::Create {
+                    batch_id,
+                    name,
+                    color,
+                    members,
+                    results,
+                }),
+                Command::RenameListBatch {
+                    batch_id,
+                    list,
+                    list_name,
+                    expected_name,
+                    name,
+                    color,
+                    results,
+                } => Some(SentBatch::Rename {
+                    batch_id,
+                    list,
+                    list_name,
+                    expected_name,
+                    name,
+                    color,
+                    results,
+                }),
+                Command::EditListMembersBatch {
+                    batch_id,
+                    list,
+                    list_name,
+                    add,
+                    remove,
+                    results,
+                } => Some(SentBatch::Members {
+                    batch_id,
+                    list,
+                    list_name,
+                    add,
+                    remove,
+                    results,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn next_batch(&mut self) -> SentBatch {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut sent = self.drain_batches();
+            if !sent.is_empty() {
+                assert_eq!(sent.len(), 1, "one command at a time: {sent:?}");
+                return sent.remove(0);
+            }
+            assert!(Instant::now() < deadline, "no list batch command was sent");
+            gtk::glib::MainContext::default().iteration(false);
+        }
+    }
+
+    fn assert_no_batch(&mut self) {
+        self.settle_ui();
+        let sent = self.drain_batches();
+        assert!(sent.is_empty(), "unexpected list batch commands: {sent:?}");
+    }
+
+    fn assert_flow_cleared(&self) {
+        self.wait_for_dialog_to_close();
+        let model = self.app.model();
+        assert!(model.list_batch_pending.is_empty());
+        assert!(model.list_creating.is_none());
+        assert!(model.list_name_dialog.is_none());
+    }
+
+    fn wait_for_dialog_to_close(&self) {
+        wait_until("the name dialog closes", || {
+            self.app.model().list_name_dialog.is_none()
+        });
+    }
+
+    fn close_batch_results(&self) {
+        let dialog = self.window.visible_dialog().unwrap();
+        let alert = dialog
+            .downcast::<adw::AlertDialog>()
+            .expect("results dialog");
+        self.settle_ui();
+        let closed = || self.window.visible_dialog().as_ref() != Some(alert.upcast_ref());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !closed() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the results dialog closes"
+            );
+            assert!(
+                std::process::Command::new("xdotool")
+                    .args([
+                        "search",
+                        "--name",
+                        "ZapTide Chats Section Fixture",
+                        "windowfocus",
+                        "key",
+                        "Escape",
+                    ])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let retry = Instant::now() + Duration::from_millis(500);
+            while !closed() && Instant::now() < retry {
+                gtk::glib::MainContext::default().iteration(false);
+            }
+        }
+    }
+
+    fn finish(self) {
+        self.window.destroy();
+        drop(self.data);
+    }
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_new_list_sends_members_and_color_and_reports_success() {
+    use crate::model::{ListChangeKind::AddChat, list_color::LIST_COLOR_CHOICES};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsCreateList");
+    section.open_manager();
+    section.open_new_list();
+    let entry = section.name_entry();
+    let create = section.button("Create");
+    assert_eq!(
+        section.members_subtitle(),
+        translated_text("No chats selected yet")
+    );
+
+    section.choose_chats(&[("Carla", true), ("Ana", true)]);
+    assert_eq!(section.members_subtitle(), section.count_text(2));
+    assert!(section.sees(&section.hint_for_count(2)));
+    entry.set_text("Weekend plans");
+    section.choose_color(5);
+    wait_until("a name enables Create", || create.is_sensitive());
+    create.emit_clicked();
+    let SentBatch::Create {
+        batch_id,
+        name,
+        color,
+        members,
+        results,
+    } = section.next_batch()
+    else {
+        panic!("creation must send CreateListBatch");
+    };
+    assert_eq!(name, "Weekend plans");
+    assert_eq!(color, Some(LIST_COLOR_CHOICES[5]));
+    assert_eq!(members, [CHAT_ANA, CHAT_CARLA]);
+    assert!(section.app.model().list_creating.is_some());
+    assert!(section.batch_toast().is_none());
+    wait_until("the dialog shows it is busy", || !entry.is_editable());
+    assert!(section.app.model().list_name_dialog.is_some());
+    assert!(section.sees(&translated_text("Creating…")));
+    assert!(!section.sees(&translated_text("Renaming…")));
+
+    let created = Some("new-list");
+    results
+        .send(batch_result(
+            batch_id,
+            created,
+            crate::backend::ListBatchOperation::Create,
+            confirmed(),
+        ))
+        .unwrap();
+    results
+        .send(batch_result(
+            batch_id,
+            created,
+            member_operation(0, AddChat, CHAT_ANA),
+            confirmed(),
+        ))
+        .unwrap();
+    section.settle_ui();
+    assert!(
+        section.batch_toast().is_none(),
+        "one member is still unresolved"
+    );
+    assert!(section.app.model().list_creating.is_some());
+
+    results
+        .send(batch_result(
+            batch_id,
+            created,
+            member_operation(1, AddChat, CHAT_CARLA),
+            confirmed(),
+        ))
+        .unwrap();
+    let success = batch_message("Weekend plans", "List created.", [2, 0, 0, 0]);
+    wait_until("the success message", || section.sees(&success));
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_rename_sends_rename_before_member_differences() {
+    use crate::model::ListChangeKind::{AddChat, RemoveChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsRenameThenMembers");
+    section.open_manager();
+    section.open_rename("weekend");
+    let entry = section.name_entry();
+    assert_eq!(entry.text(), "Weekend");
+    assert_eq!(section.members_subtitle(), section.count_text(3));
+    entry.set_text("Weekend trip");
+    section.choose_chats(&[("Ana", false), ("Bruno", true)]);
+    assert_eq!(section.members_subtitle(), section.count_text(3));
+    let save = section.button("Save");
+    wait_until("Save is enabled", || save.is_sensitive());
+    save.emit_clicked();
+
+    let SentBatch::Rename {
+        batch_id,
+        list,
+        list_name,
+        expected_name,
+        name,
+        color,
+        results,
+    } = section.next_batch()
+    else {
+        panic!("the rename must be sent first");
+    };
+    assert_eq!(
+        (list.as_str(), list_name.as_str(), expected_name.as_deref()),
+        ("weekend", "Weekend", Some("Weekend"))
+    );
+    assert_eq!((name.as_str(), color), ("Weekend trip", None));
+    wait_until("the dialog shows it is busy", || !entry.is_editable());
+    assert!(section.sees(&translated_text("Renaming…")));
+    section.assert_no_batch();
+
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            crate::backend::ListBatchOperation::Rename,
+            confirmed(),
+        ))
+        .unwrap();
+    let SentBatch::Members {
+        batch_id: member_batch,
+        list,
+        list_name,
+        add,
+        remove,
+        results: member_results,
+    } = section.next_batch()
+    else {
+        panic!("members follow a confirmed rename");
+    };
+    assert_eq!(member_batch, batch_id);
+    assert_eq!(
+        (list.as_str(), list_name.as_str()),
+        ("weekend", "Weekend trip")
+    );
+    assert_eq!(add, [CHAT_BRUNO]);
+    assert_eq!(remove, [CHAT_ANA]);
+    section.assert_no_batch();
+    assert!(section.batch_toast().is_none());
+    assert!(
+        section.app.model().list_name_dialog.is_some(),
+        "the dialog stays until the members settle"
+    );
+
+    member_results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_BRUNO),
+            confirmed(),
+        ))
+        .unwrap();
+    member_results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, RemoveChat, CHAT_ANA),
+            confirmed(),
+        ))
+        .unwrap();
+    let success = batch_message("Weekend trip", "List name and color updated.", [2, 0, 0, 0]);
+    wait_until("the success message", || section.sees(&success));
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_members_only_edit_sends_no_rename() {
+    use crate::model::ListChangeKind::{AddChat, RemoveChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsMembersOnly");
+    section.open_manager();
+    section.open_rename("weekend");
+    let save = section.button("Save");
+    assert!(!save.is_sensitive());
+    section.choose_chats(&[("Carla", false), ("Bruno", true)]);
+    wait_until("a selection change enables Save", || save.is_sensitive());
+    save.emit_clicked();
+
+    let SentBatch::Members {
+        batch_id,
+        list,
+        list_name,
+        add,
+        remove,
+        results,
+    } = section.next_batch()
+    else {
+        panic!("a members-only edit must not rename");
+    };
+    assert_eq!((list.as_str(), list_name.as_str()), ("weekend", "Weekend"));
+    assert_eq!(add, [CHAT_BRUNO]);
+    assert_eq!(remove, [CHAT_CARLA]);
+    section.assert_no_batch();
+    assert!(section.batch_toast().is_none());
+    assert!(section.sees(&translated_text("Saving…")));
+    assert!(!section.sees(&translated_text("Renaming…")));
+
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_BRUNO),
+            confirmed(),
+        ))
+        .unwrap();
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, RemoveChat, CHAT_CARLA),
+            confirmed(),
+        ))
+        .unwrap();
+    let details = batch_message("Weekend", "", [2, 0, 0, 0]);
+    let details = details.split_once(':').unwrap().1.trim().to_owned();
+    wait_until("the member result is reported", || {
+        section
+            .batch_toast()
+            .is_some_and(|toast| toast.contains(&details))
+    });
+    let toast = section.batch_toast().unwrap();
+    assert!(toast.contains("Weekend"));
+    for definition in [
+        "List name and color updated.",
+        "The change was rejected. Check the name and color, then try again.",
+        "List created.",
+    ] {
+        assert!(!toast.contains(&translated_text(definition)), "{toast}");
+    }
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_picker_changes_merge_with_catalog_during_failure_recovery() {
+    use crate::{
+        backend::ListBatchStatus::Settled,
+        model::{
+            ListChangeKind::{AddChat, RemoveChat},
+            ListChangeOutcome::Rejected,
+        },
+    };
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsPickerCatalogRace");
+    section.open_manager();
+    section.open_rename("weekend");
+    section.choose_chats(&[("Carla", false)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("initial members batch");
+    };
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, RemoveChat, CHAT_CARLA),
+            Settled(Rejected),
+        ))
+        .unwrap();
+    wait_until("failure is shown inline", || {
+        section.sees(&batch_message("Weekend", "", [0, 1, 0, 0]))
+    });
+    section.close_batch_results();
+
+    let picker = section.open_chats_picker();
+    let picker_check = |name: &str| {
+        find_mapped(picker.upcast_ref(), &|w| {
+            w.downcast_ref::<gtk::CheckButton>()
+                .is_some_and(|check| check.label().is_some_and(|label| label.ends_with(name)))
+        })
+        .and_downcast::<gtk::CheckButton>()
+        .unwrap()
+    };
+    picker_check("Bruno").set_active(true);
+    section.deliver(ChatsSection::catalog_with_weekend(&[
+        CHAT_CARLA,
+        CHAT_HIDDEN,
+    ]));
+    wait_until("external removal is synchronized", || {
+        section
+            .app
+            .model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| !lists[0].members.contains(CHAT_ANA))
+    });
+    assert!(
+        !picker_check("Ana").is_active(),
+        "untouched checkbox follows catalog"
+    );
+    assert!(
+        picker_check("Bruno").is_active(),
+        "local selection is retained"
+    );
+    let count = find_mapped(picker.upcast_ref(), &|w| {
+        w.has_css_class("zaptide-list-selection-count")
+    })
+    .and_downcast::<gtk::Label>()
+    .unwrap();
+    assert_eq!(
+        count.text(),
+        section.count_text(3),
+        "count includes hidden members"
+    );
+    section.finish_chats_picker(&picker, &[]);
+    assert_eq!(section.members_subtitle(), section.count_text(3));
+    section.deliver(ChatsSection::catalog_with_weekend(&[CHAT_HIDDEN]));
+    wait_until("catalog changes after Done", || {
+        section
+            .app
+            .model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| !lists[0].members.contains(CHAT_CARLA))
+    });
+    assert_eq!(
+        section.members_subtitle(),
+        section.count_text(2),
+        "base remains synchronized after Done"
+    );
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("retry sends members");
+    };
+    assert_eq!(add, [CHAT_BRUNO], "untouched Ana must not be re-added");
+    assert!(remove.is_empty(), "no unrelated removals");
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_BRUNO),
+            Settled(Rejected),
+        ))
+        .unwrap();
+    wait_until("retry failure is shown inline", || {
+        section.sees(&batch_message("Weekend", "", [0, 1, 0, 0]))
+    });
+    section.close_batch_results();
+
+    section.deliver(ChatsSection::catalog_with_weekend(&[
+        CHAT_BRUNO,
+        CHAT_CARLA,
+        CHAT_HIDDEN,
+    ]));
+    wait_until("external addition is synchronized", || {
+        section.members_subtitle() == section.count_text(3)
+    });
+    let picker = section.open_chats_picker();
+    section.deliver(ChatsSection::catalog_with_weekend(&[
+        CHAT_ANA,
+        CHAT_BRUNO,
+        CHAT_CARLA,
+        CHAT_HIDDEN,
+    ]));
+    wait_until("Ana is externally added", || {
+        section
+            .app
+            .model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| lists[0].members.contains(CHAT_ANA))
+    });
+    section.finish_chats_picker(&picker, &[("Bruno", false)]);
+    assert_eq!(section.members_subtitle(), section.count_text(3));
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("opposite retry sends members");
+    };
+    assert!(add.is_empty(), "no unrelated additions");
+    assert_eq!(remove, [CHAT_BRUNO], "untouched Ana must not be removed");
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, RemoveChat, CHAT_BRUNO),
+            Settled(Rejected),
+        ))
+        .unwrap();
+    wait_until("second retry failure is shown inline", || {
+        section.app.model().list_batch_pending.is_empty()
+    });
+    section.close_batch_results();
+    section.assert_no_batch();
+
+    let picker = section.open_chats_picker();
+    let ana = find_mapped(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::CheckButton>()
+            .is_some_and(|check| check.label().is_some_and(|label| label.ends_with("Ana")))
+    })
+    .and_downcast::<gtk::CheckButton>()
+    .unwrap();
+    assert!(ana.is_active());
+    section.deliver(ChatsSection::catalog_with_weekend(&[
+        CHAT_BRUNO,
+        CHAT_CARLA,
+        CHAT_HIDDEN,
+    ]));
+    wait_until("Ana is removed again externally", || {
+        section
+            .app
+            .model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| !lists[0].members.contains(CHAT_ANA))
+    });
+    ana.set_active(false);
+    section.finish_chats_picker(&picker, &[("Ana", true)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("an explicit choice sends members");
+    };
+    assert_eq!(add, [CHAT_ANA], "an explicit final selection is preserved");
+    assert!(remove.is_empty());
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_ANA),
+            Settled(Rejected),
+        ))
+        .unwrap();
+    wait_until("explicit retry settles", || {
+        section.app.model().list_batch_pending.is_empty()
+    });
+    section.close_batch_results();
+
+    let picker = section.open_chats_picker();
+    let stale_parent = section
+        .app
+        .model()
+        .list_name_dialog
+        .as_ref()
+        .unwrap()
+        .dialog
+        .downgrade();
+    let (second, mut commands) = {
+        let mut state = section.app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&section.data.path().join("picker-second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        let commands = session.backend.as_mut().unwrap().capture_commands();
+        model.accounts.insert(id, session);
+        (id, commands)
+    };
+    section.app.emit(Input::SwitchAccount(second));
+    wait_until("account switch closes stale dialogs", || {
+        section.app.model().active_account == second
+            && section.app.model().list_name_dialog.is_none()
+    });
+    let done = translated_text("Done");
+    if let Some(button) = find_mapped(picker.upcast_ref(), &|w| {
+        w.downcast_ref::<gtk::Button>()
+            .is_some_and(|button| button.label().as_deref() == Some(done.as_str()))
+    })
+    .and_downcast::<gtk::Button>()
+    {
+        button.emit_clicked();
+    }
+    section.app.emit(Input::ListNameAction(
+        stale_parent.into(),
+        super::list_name_dialog::ListNameAction::ApplyMembers(vec![(CHAT_ANA.into(), true)]),
+    ));
+    section.settle_ui();
+    assert!(
+        !std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+            command,
+            crate::backend::Command::EditListMembersBatch { .. }
+                | crate::backend::Command::RenameListBatch { .. }
+                | crate::backend::Command::CreateListBatch { .. }
+        ))
+    );
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_confirmed_rename_recovers_failed_members_without_renaming_again() {
+    use crate::{
+        backend::{ListBatchOperation::Rename, ListBatchStatus::Settled},
+        model::{
+            ListChangeKind::{AddChat, RemoveChat},
+            ListChangeOutcome::Rejected,
+            list_color::LIST_COLOR_CHOICES,
+        },
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsRenameRecovery");
+    section.open_manager();
+    section.open_rename("weekend");
+    let entry = section.name_entry();
+    entry.set_text("Weekend trip");
+    section.choose_color(5);
+    section.choose_chats(&[("Bruno", true), ("Ana", false)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Rename {
+        batch_id,
+        color,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("rename batch");
+    };
+    assert_eq!(color, Some(LIST_COLOR_CHOICES[5]));
+    results
+        .send(batch_result(batch_id, Some("weekend"), Rename, confirmed()))
+        .unwrap();
+    let SentBatch::Members { results, .. } = section.next_batch() else {
+        panic!("members follow confirmed rename");
+    };
+    let Event::CustomLists(Some(mut lists)) =
+        ChatsSection::catalog_with_weekend(&[CHAT_CARLA, CHAT_HIDDEN])
+    else {
+        unreachable!()
+    };
+    lists[0].name = Some("Weekend trip".into());
+    lists[0].color = Some(LIST_COLOR_CHOICES[5]);
+    section.deliver(Event::CustomLists(Some(lists)));
+    wait_until("confirmed catalog is synchronized", || {
+        section
+            .app
+            .model()
+            .custom_lists
+            .as_ref()
+            .is_some_and(|lists| {
+                lists[0].name.as_deref() == Some("Weekend trip")
+                    && !lists[0].members.contains(CHAT_ANA)
+            })
+    });
+    for (operation, status) in [
+        (member_operation(0, AddChat, CHAT_BRUNO), Settled(Rejected)),
+        (member_operation(0, RemoveChat, CHAT_ANA), confirmed()),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("weekend"), operation, status))
+            .unwrap();
+    }
+    wait_until("the batch settles", || {
+        section.app.model().list_batch_pending.is_empty()
+    });
+    section.settle_ui();
+    assert!(
+        section.app.model().list_name_dialog.is_some(),
+        "a failed member must not close the dialog after a confirmed rename"
+    );
+    assert_eq!(entry.text(), "Weekend trip");
+    assert_eq!(section.active_color(), Some(5));
+    assert_eq!(section.members_subtitle(), section.count_text(2));
+    let failure = batch_message("Weekend trip", "List name and color updated.", [1, 1, 0, 0]);
+    assert!(section.sees(&failure));
+    assert!(!section.button("Save").is_sensitive());
+    section.assert_no_batch();
+    section.close_batch_results();
+    section.choose_chats(&[("Bruno", true)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id: retry,
+        list_name,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("retry must not repeat the confirmed rename");
+    };
+    assert_ne!(retry, batch_id);
+    assert_eq!(list_name, "Weekend trip");
+    assert_eq!(add, [CHAT_BRUNO]);
+    assert!(remove.is_empty());
+    results
+        .send(batch_result(
+            retry,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_BRUNO),
+            confirmed(),
+        ))
+        .unwrap();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.open_rename("weekend");
+    section.name_entry().set_text("Another trip");
+    section.choose_chats(&[("Bruno", true), ("Carla", false)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Rename {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("second rename batch");
+    };
+    results
+        .send(batch_result(batch_id, Some("weekend"), Rename, confirmed()))
+        .unwrap();
+    let SentBatch::Members { results, .. } = section.next_batch() else {
+        panic!("members follow confirmed rename");
+    };
+    for (operation, status) in [
+        (member_operation(0, AddChat, CHAT_BRUNO), Settled(Rejected)),
+        (
+            member_operation(0, RemoveChat, CHAT_CARLA),
+            crate::backend::ListBatchStatus::Unconfirmed,
+        ),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("weekend"), operation, status))
+            .unwrap();
+    }
+    let warning = batch_message("Another trip", "List name and color updated.", [0, 1, 0, 1]);
+    wait_until("an uncertain member closes with a warning", || {
+        section.sees(&warning)
+    });
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_partial_failure_is_honest_and_never_retried() {
+    use crate::{
+        backend::ListBatchStatus::{NotAttempted, Settled},
+        model::{
+            ListChangeKind::{AddChat, RemoveChat},
+            ListChangeOutcome::Rejected,
+        },
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsPartialFailure");
+    section.open_manager();
+    section.open_rename("weekend");
+    section.choose_chats(&[("Bruno", true), ("Ana", false), ("Carla", false)]);
+    let save = section.button("Save");
+    wait_until("a selection change enables Save", || save.is_sensitive());
+    save.emit_clicked();
+    let SentBatch::Members {
+        batch_id,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("members batch");
+    };
+    assert_eq!(
+        (add.as_slice(), remove.as_slice()),
+        (
+            &[CHAT_BRUNO.to_owned()][..],
+            &[CHAT_ANA.to_owned(), CHAT_CARLA.to_owned()][..]
+        )
+    );
+    for (operation, status) in [
+        (member_operation(0, AddChat, CHAT_BRUNO), confirmed()),
+        (member_operation(0, RemoveChat, CHAT_ANA), Settled(Rejected)),
+        (member_operation(1, RemoveChat, CHAT_CARLA), NotAttempted),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("weekend"), operation, status))
+            .unwrap();
+    }
+    let details = batch_message("Weekend", "", [1, 1, 1, 0]);
+    wait_until("the partial failure is reported in the dialog", || {
+        section
+            .lookup(&|w| {
+                w.downcast_ref::<gtk::Label>()
+                    .is_some_and(|label| label.text().contains(&details))
+            })
+            .is_some()
+    });
+    let result_text = [
+        translated_text("Could not remove “{chat}”.").replace(
+            "{chat}",
+            &translated_text("Chat {number}").replace("{number}", "1"),
+        ),
+        translated_text("Added “{chat}”.").replace(
+            "{chat}",
+            &translated_text("Chat {number}").replace("{number}", "2"),
+        ),
+        translated_text("Removing “{chat}” was not attempted.").replace(
+            "{chat}",
+            &translated_text("Chat {number}").replace("{number}", "3"),
+        ),
+    ]
+    .join("\n");
+    wait_until("the read-only results are visible", || {
+        section.sees(&result_text)
+    });
+    let results_dialog = section.window.visible_dialog().unwrap();
+    assert!(
+        find_mapped(results_dialog.upcast_ref(), &|widget| {
+            widget.is::<gtk::CheckButton>() || widget.is::<gtk::Entry>()
+        })
+        .is_none()
+    );
+    assert!(!result_text.contains(CHAT_ANA));
+    assert!(!result_text.contains(CHAT_BRUNO));
+    assert!(!result_text.contains(CHAT_CARLA));
+    section.close_batch_results();
+    assert!(section.batch_toast().is_none(), "the dialog says it inline");
+    assert!(
+        section.app.model().list_name_dialog.is_some(),
+        "a definitive failure keeps the dialog open"
+    );
+    assert!(section.name_entry().is_editable());
+    for definition in ["List name and color updated.", "List created."] {
+        assert!(!details.contains(&translated_text(definition)), "{details}");
+    }
+    section.assert_no_batch();
+
+    section.deliver(ChatsSection::catalog_with_weekend(&[
+        CHAT_ANA,
+        CHAT_BRUNO,
+        CHAT_CARLA,
+        CHAT_HIDDEN,
+    ]));
+    wait_until("the selection is rebuilt from the synced list", || {
+        section.members_subtitle() == section.count_text(4)
+    });
+    assert!(
+        !save.is_sensitive(),
+        "the rebuilt selection matches the list: nothing is retried by itself"
+    );
+    section.assert_no_batch();
+
+    section.choose_chats(&[("Ana", false)]);
+    wait_until("a new change enables Save", || save.is_sensitive());
+    save.emit_clicked();
+    let SentBatch::Members {
+        batch_id: retry,
+        add,
+        remove,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("a retry is a new request chosen by the person");
+    };
+    assert_ne!(retry, batch_id);
+    assert_eq!(
+        (add.as_slice(), remove.as_slice()),
+        (&[][..], &[CHAT_ANA.to_owned()][..])
+    );
+    results
+        .send(batch_result(
+            retry,
+            Some("weekend"),
+            member_operation(0, RemoveChat, CHAT_ANA),
+            confirmed(),
+        ))
+        .unwrap();
+    let updated = batch_message("Weekend", "", [1, 0, 0, 0]);
+    wait_until("the retry is reported", || {
+        section.batch_toast().as_deref() == Some(updated.as_str())
+    });
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+
+    section.open_new_list();
+    section.name_entry().set_text("Friends");
+    section.choose_chats(&[("Ana", true), ("Bruno", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for (operation, status) in [
+        (crate::backend::ListBatchOperation::Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), Settled(Rejected)),
+        (member_operation(1, AddChat, CHAT_BRUNO), NotAttempted),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("friends"), operation, status))
+            .unwrap();
+    }
+    let partial = batch_message("Friends", "List created.", [0, 1, 1, 0]);
+    wait_until("the partial creation is reported", || {
+        section.sees(&partial)
+    });
+    assert!(
+        section.sees(
+            &[
+                translated_text("Could not add “{chat}”.").replace(
+                    "{chat}",
+                    &translated_text("Chat {number}").replace("{number}", "1")
+                ),
+                translated_text("Adding “{chat}” was not attempted.").replace(
+                    "{chat}",
+                    &translated_text("Chat {number}").replace("{number}", "2")
+                ),
+            ]
+            .join("\n")
+        )
+    );
+    assert!(!section.sees(&batch_message("Friends", "List created.", [2, 0, 0, 0])));
+    section.close_batch_results();
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_reopens_retained_batch_results_without_sending_commands() {
+    use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.RetainedBatchResults");
+    section.open_manager();
+    section.open_new_list();
+    section.name_entry().set_text("Friends");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for (operation, status) in [
+        (crate::backend::ListBatchOperation::Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), Unconfirmed),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("friends"), operation, status))
+            .unwrap();
+    }
+    let message = batch_message("Friends", "List created.", [0, 0, 0, 1]);
+    wait_until("the partial result is shown", || section.sees(&message));
+    section.close_batch_results();
+    section.assert_no_batch();
+    for _ in 0..2 {
+        section.button("View Last Results").emit_clicked();
+        wait_until("retained results are shown", || {
+            section.sees(
+                &translated_text("Adding “{chat}” was not confirmed.").replace(
+                    "{chat}",
+                    &translated_text("{label}: {name}")
+                        .replace(
+                            "{label}",
+                            &translated_text("Chat {number}").replace("{number}", "1"),
+                        )
+                        .replace("{name}", "Ana"),
+                ),
+            )
+        });
+        section.close_batch_results();
+        section.settle_ui();
+        assert!(
+            section.commands.try_recv().is_err(),
+            "viewing results sent a command"
+        );
+    }
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_results_keep_original_selection_after_editor_closes() {
+    use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.RetainedSelection");
+    section.open_manager();
+    section.open_new_list();
+    section.name_entry().set_text("Friends");
+    section.choose_chats(&[("Ana", true), ("Bruno", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    section.close_name_dialog();
+    for (operation, status) in [
+        (crate::backend::ListBatchOperation::Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), Unconfirmed),
+        (member_operation(1, AddChat, CHAT_BRUNO), confirmed()),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("friends"), operation, status))
+            .unwrap();
+    }
+    let message = batch_message("Friends", "List created.", [1, 0, 0, 1]);
+    wait_until("the partial result is shown", || section.sees(&message));
+    section.close_batch_results();
+    section.assert_no_batch();
+    section.button("View Last Results").emit_clicked();
+    wait_until("the original selection is identified", || {
+        section.sees(&format!(
+            "{}\n{}",
+            unconfirmed_add(1, "Ana"),
+            chat_result("Added “{chat}”.", 2, "Bruno")
+        ))
+    });
+    section.close_batch_results();
+    section.settle_ui();
+    assert!(
+        section.commands.try_recv().is_err(),
+        "viewing results sent a command"
+    );
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_pages_and_discards_retained_results_with_keyboard() {
+    use crate::model::batch_chat_results::{BatchChatResults, Operation, Outcome};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ResultsPages");
+    let ids: Vec<String> = (1..=25).map(|i| format!("synthetic-{i}@lid")).collect();
+    let account = section.app.model().active_account;
+    let mut results = BatchChatResults::new(account, 17, ids.clone());
+    results.set_presentations((1..=25).map(|i| Some(format!("Person {i}"))).collect());
+    for id in &ids {
+        assert!(results.record(account, 17, id, Operation::Add, Outcome::Unconfirmed));
+    }
+    assert!(
+        section
+            .app
+            .state()
+            .get_mut()
+            .model
+            .list_batch_completed
+            .retain(results)
+    );
+    section.open_manager();
+    section.assert_no_batch();
+    section.button("View Last Results").emit_clicked();
+    wait_until("first page", || {
+        section.sees(&unconfirmed_add(1, "Person 1"))
+    });
+    assert!(!section.sees(&unconfirmed_add(21, "Person 21")));
+    let next = section.button("Next Page");
+    assert!(next.grab_focus());
+    assert!(
+        std::process::Command::new("xdotool")
+            .args([
+                "search",
+                "--name",
+                "ZapTide Chats Section Fixture",
+                "windowfocus",
+                "key",
+                "Return"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    wait_until("second page", || {
+        section.sees(&unconfirmed_add(21, "Person 21"))
+    });
+    assert!(
+        section
+            .lookup(&|widget| {
+                widget
+                    .downcast_ref::<gtk::Label>()
+                    .is_some_and(|label| label.text().contains(&unconfirmed_add(25, "Person 25")))
+            })
+            .is_some()
+    );
+    section.button("Previous Page").emit_clicked();
+    wait_until("first page again", || {
+        section.sees(&unconfirmed_add(1, "Person 1"))
+    });
+    section.button("Discard Results").emit_clicked();
+    wait_until("results discarded", || {
+        section
+            .app
+            .model()
+            .list_batch_completed
+            .latest_with_attention(&account)
+            .is_none()
+    });
+    section.settle_ui();
+    assert!(
+        section.commands.try_recv().is_err(),
+        "viewing results sent a command"
+    );
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_switch_account_closes_and_discards_retained_results() {
+    use crate::model::batch_chat_results::{BatchChatResults, Operation, Outcome};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ResultsAccount");
+    let first = section.app.model().active_account;
+    let mut results = BatchChatResults::new(first, 17, [CHAT_ANA]);
+    results.set_presentations(vec![Some("Ana".into())]);
+    assert!(results.record(first, 17, CHAT_ANA, Operation::Add, Outcome::Unconfirmed));
+    assert!(
+        section
+            .app
+            .state()
+            .get_mut()
+            .model
+            .list_batch_completed
+            .retain(results)
+    );
+    section.open_manager();
+    section.button("View Last Results").emit_clicked();
+    wait_until("results are visible", || {
+        section.sees(&unconfirmed_add(1, "Ana"))
+    });
+    section.assert_no_batch();
+    let second = {
+        let mut state = section.app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&section.data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        model.accounts.insert(id, session);
+        id
+    };
+    section.app.emit(Input::SwitchAccount(second));
+    wait_until("account changed and results closed", || {
+        let model = section.app.model();
+        model.active_account == second
+            && model.list_manager.is_none()
+            && model
+                .list_batch_completed
+                .latest_with_attention(&first)
+                .is_none()
+            && section.window.visible_dialog().is_none()
+    });
+    let parent: gtk::Widget = section.window.clone().upcast();
+    section.app.emit(Input::ListResultsAction(
+        first,
+        parent.downgrade().into(),
+        list_manager::ListResultsAction::View(17, 0),
+    ));
+    section.settle_ui();
+    assert!(section.window.visible_dialog().is_none());
+    section.app.emit(Input::SwitchAccount(first));
+    wait_until("old results stay discarded", || {
+        let model = section.app.model();
+        model.active_account == first
+            && model
+                .list_batch_completed
+                .latest_with_attention(&first)
+                .is_none()
+    });
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_large_batch_limits_initial_alert_and_reopens_all_results() {
+    use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.LargeBatchPreview");
+    let mut chats = vec![crate::model::Chat::new(CHAT_ANA.into(), "Ana".into())];
+    let names: Vec<String> = (1..=24).map(|i| format!("Person {i:02}")).collect();
+    chats.extend(names.iter().enumerate().map(|(i, name)| {
+        crate::model::Chat::new(format!("synthetic-{}@lid", i + 1), name.clone())
+    }));
+    section.deliver(Event::Chats(chats));
+    wait_until("synthetic chats", || {
+        section.app.model().chat_snapshots.len() == 25
+    });
+    section.open_manager();
+    section.open_new_list();
+    section.name_entry().set_text("Large");
+    let mut selection = vec![("Ana", true)];
+    selection.extend(names.iter().map(|name| (name.as_str(), true)));
+    section.choose_chats(&selection);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id,
+        members,
+        results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    assert_eq!(members.len(), 25);
+    results
+        .send(batch_result(
+            batch_id,
+            Some("large"),
+            crate::backend::ListBatchOperation::Create,
+            confirmed(),
+        ))
+        .unwrap();
+    for (index, chat) in members.iter().enumerate() {
+        results
+            .send(batch_result(
+                batch_id,
+                Some("large"),
+                member_operation(index, AddChat, chat),
+                Unconfirmed,
+            ))
+            .unwrap();
+    }
+    let window = section.window.clone();
+    let preview = |text: &str| {
+        find_mapped(window.upcast_ref(), &|widget| {
+            widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text().contains(text))
+        })
+        .is_some()
+    };
+    wait_until("omitted result count", || {
+        preview(
+            &crate::i18n::ngettext(
+                "{count} more result. Select View Results to see all results.",
+                "{count} more results. Select View Results to see all results.",
+                5,
+            )
+            .replace("{count}", "5"),
+        )
+    });
+    assert!(preview(
+        &translated_text("Chat {number}").replace("{number}", "20")
+    ));
+    assert!(!preview(
+        &translated_text("Chat {number}").replace("{number}", "21")
+    ));
+    let account = section.app.model().active_account;
+    let newer_id = batch_id + 1;
+    let mut newer =
+        crate::model::batch_chat_results::BatchChatResults::new(account, newer_id, ["other@lid"]);
+    newer.set_presentations(vec![Some("Other batch".into())]);
+    assert!(newer.record(
+        account,
+        newer_id,
+        "other@lid",
+        crate::model::batch_chat_results::Operation::Add,
+        crate::model::batch_chat_results::Outcome::Unconfirmed,
+    ));
+    assert!(
+        section
+            .app
+            .state()
+            .get_mut()
+            .model
+            .list_batch_completed
+            .retain(newer)
+    );
+    section.assert_no_batch();
+    section.button("View Results").emit_clicked();
+    wait_until("next page available", || {
+        section
+            .lookup(&|widget| {
+                widget.downcast_ref::<gtk::Button>().is_some_and(|button| {
+                    button.label().as_deref() == Some(translated_text("Next Page").as_str())
+                })
+            })
+            .is_some()
+    });
+    section.button("Next Page").emit_clicked();
+    wait_until("last result on second page", || {
+        preview(&translated_text("Chat {number}").replace("{number}", "25"))
+    });
+    assert!(!preview("Other batch"));
+    section.close_batch_results();
+    section.settle_ui();
+    assert!(section.commands.try_recv().is_err());
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_preview_opens_its_own_completed_batch_after_another_finishes() {
+    use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ConcurrentBatchPreviews");
+    section.open_manager();
+    section.open_new_list();
+    section.name_entry().set_text("Alpha");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id: a,
+        results: a_results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    section.close_name_dialog();
+    section.open_rename("weekend");
+    section.choose_chats(&[("Bruno", true)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id: b,
+        results: b_results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("members batch");
+    };
+    section.close_name_dialog();
+    for (operation, status) in [
+        (crate::backend::ListBatchOperation::Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), Unconfirmed),
+    ] {
+        a_results
+            .send(batch_result(a, Some("alpha"), operation, status))
+            .unwrap();
+    }
+    let a_message = batch_message("Alpha", "List created.", [0, 0, 0, 1]);
+    wait_until("first preview", || section.sees(&a_message));
+    b_results
+        .send(batch_result(
+            b,
+            Some("weekend"),
+            member_operation(0, AddChat, CHAT_BRUNO),
+            Unconfirmed,
+        ))
+        .unwrap();
+    let b_message = batch_message("Weekend", "", [0, 0, 0, 1]);
+    wait_until("second preview", || section.sees(&b_message));
+    section.close_batch_results();
+    wait_until("first preview returns", || section.sees(&a_message));
+    section.assert_no_batch();
+    section.button("View Results").emit_clicked();
+    wait_until("first batch details", || {
+        section.sees(&unconfirmed_add(1, "Ana"))
+    });
+    assert!(!section.sees(&unconfirmed_add(2, "Bruno")));
+    section.close_batch_results();
+    section.settle_ui();
+    assert!(section.commands.try_recv().is_err());
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_successful_batches_do_not_retain_results() {
+    use crate::model::ListChangeKind::AddChat;
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.SuccessfulBatchRetention");
+    section.open_manager();
+    let account = section.app.model().active_account;
+    section.open_new_list();
+    section.name_entry().set_text("Friends");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for operation in [
+        crate::backend::ListBatchOperation::Create,
+        member_operation(0, AddChat, CHAT_ANA),
+    ] {
+        results
+            .send(batch_result(
+                batch_id,
+                Some("friends"),
+                operation,
+                confirmed(),
+            ))
+            .unwrap();
+    }
+    section.wait_for_dialog_to_close();
+    assert!(
+        section
+            .app
+            .model()
+            .list_batch_completed
+            .rows(&account, batch_id, 0, 1)
+            .is_none()
+    );
+    section.open_new_list();
+    section.name_entry().set_text("Empty");
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("empty creation batch");
+    };
+    results
+        .send(batch_result(
+            batch_id,
+            Some("empty"),
+            crate::backend::ListBatchOperation::Create,
+            confirmed(),
+        ))
+        .unwrap();
+    section.wait_for_dialog_to_close();
+    assert!(
+        section
+            .app
+            .model()
+            .list_batch_completed
+            .rows(&account, batch_id, 0, 1)
+            .is_none()
+    );
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_members_edit_with_an_unconfirmed_write_closes_with_a_warning() {
+    use crate::{
+        backend::ListBatchStatus::{Settled, Unconfirmed},
+        model::{
+            ListChangeKind::{AddChat, RemoveChat},
+            ListChangeOutcome::Rejected,
+        },
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsMembersUnconfirmed");
+    section.open_manager();
+    section.open_rename("weekend");
+    section.choose_chats(&[("Bruno", true), ("Ana", false)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Members {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("members batch");
+    };
+    for (operation, status) in [
+        (member_operation(0, AddChat, CHAT_BRUNO), Settled(Rejected)),
+        (member_operation(0, RemoveChat, CHAT_ANA), Unconfirmed),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("weekend"), operation, status))
+            .unwrap();
+    }
+    let warning = batch_message("Weekend", "", [0, 1, 0, 1]);
+    wait_until("the warning is shown", || section.sees(&warning));
+    assert!(
+        section.sees(
+            &[
+                translated_text("Removing “{chat}” was not confirmed.").replace(
+                    "{chat}",
+                    &translated_text("Chat {number}").replace("{number}", "1")
+                ),
+                translated_text("Could not add “{chat}”.").replace(
+                    "{chat}",
+                    &translated_text("Chat {number}").replace("{number}", "2")
+                ),
+            ]
+            .join("\n")
+        )
+    );
+    section.close_batch_results();
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_failed_creation_keeps_the_draft_and_can_be_retried() {
+    use crate::{
+        backend::{
+            ListBatchOperation::Create,
+            ListBatchStatus::{NotAttempted, Settled},
+        },
+        model::{
+            ListChangeKind::AddChat, ListChangeOutcome::Rejected, list_color::LIST_COLOR_CHOICES,
+        },
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsFailedCreation");
+    section.open_manager();
+    section.open_new_list();
+    let entry = section.name_entry();
+    let create = section.button("Create");
+    section.choose_chats(&[("Ana", true), ("Carla", true)]);
+    entry.set_text("Weekend plans");
+    section.choose_color(5);
+    wait_until("a name enables Create", || create.is_sensitive());
+    create.emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    wait_until("the dialog shows it is busy", || !entry.is_editable());
+    assert!(!create.is_sensitive());
+    assert!(section.sees(&translated_text("Creating…")));
+
+    for (operation, status) in [
+        (Create, Settled(Rejected)),
+        (member_operation(0, AddChat, CHAT_ANA), NotAttempted),
+        (member_operation(1, AddChat, CHAT_CARLA), NotAttempted),
+    ] {
+        results
+            .send(batch_result(batch_id, None, operation, status))
+            .unwrap();
+    }
+    let failure = batch_message(
+        "Weekend plans",
+        "List creation was rejected. Check the name and color, then try again.",
+        [0, 0, 2, 0],
+    );
+    wait_until("the failure is reported in the dialog", || {
+        section.sees(&failure)
+    });
+    assert!(section.batch_toast().is_none());
+    assert!(section.app.model().list_name_dialog.is_some());
+    assert!(section.app.model().list_creating.is_none());
+    assert!(entry.is_editable());
+    assert_eq!(entry.text(), "Weekend plans");
+    assert_eq!(section.members_subtitle(), section.count_text(2));
+    assert_eq!(section.active_color(), Some(5));
+    assert!(!section.sees(&translated_text("Creating…")));
+    wait_until("Create is available again", || create.is_sensitive());
+    section.assert_no_batch();
+    section.close_batch_results();
+
+    create.emit_clicked();
+    let SentBatch::Create {
+        batch_id: retry,
+        name,
+        color,
+        members,
+        results,
+    } = section.next_batch()
+    else {
+        panic!("a retry is a new creation");
+    };
+    assert_ne!(retry, batch_id);
+    assert_eq!(name, "Weekend plans");
+    assert_eq!(color, Some(LIST_COLOR_CHOICES[5]));
+    assert_eq!(members, [CHAT_ANA, CHAT_CARLA]);
+    for (operation, status) in [
+        (Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), confirmed()),
+        (member_operation(1, AddChat, CHAT_CARLA), confirmed()),
+    ] {
+        results
+            .send(batch_result(retry, Some("plans"), operation, status))
+            .unwrap();
+    }
+    let success = batch_message("Weekend plans", "List created.", [2, 0, 0, 0]);
+    wait_until("the retry succeeds", || section.sees(&success));
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+
+    section.open_new_list();
+    section.name_entry().set_text("Solo");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for (operation, status) in [
+        (Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), confirmed()),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("solo"), operation, status))
+            .unwrap();
+    }
+    let plain = batch_message("Solo", "List created.", [1, 0, 0, 0]);
+    assert!(!plain.chars().any(|c| c.is_ascii_digit()), "{plain}");
+    wait_until("one chat is a plain sentence", || {
+        section.batch_toast().as_deref() == Some(plain.as_str())
+    });
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_failed_rename_cites_the_current_name_and_keeps_the_draft() {
+    use crate::{
+        backend::{ListBatchOperation::Rename, ListBatchStatus::Settled},
+        model::ListChangeOutcome::Rejected,
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsFailedRename");
+    section.open_manager();
+    section.open_rename("weekend");
+    let entry = section.name_entry();
+    entry.set_text("Weekend trip");
+    section.choose_chats(&[("Bruno", true)]);
+    let save = section.button("Save");
+    wait_until("Save is enabled", || save.is_sensitive());
+    save.emit_clicked();
+    let SentBatch::Rename {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("rename batch");
+    };
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            Rename,
+            Settled(Rejected),
+        ))
+        .unwrap();
+    let failure = batch_message(
+        "Weekend",
+        "The change was rejected. Check the name and color, then try again.",
+        [0, 0, 1, 0],
+    );
+    wait_until("the failure names the list as it is", || {
+        section.sees(&failure)
+    });
+    assert!(!section.sees(&failure.replace("Weekend", "Weekend trip")));
+    assert!(section.app.model().list_name_dialog.is_some());
+    assert_eq!(entry.text(), "Weekend trip");
+    assert_eq!(section.members_subtitle(), section.count_text(4));
+    wait_until("Save is available again", || save.is_sensitive());
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_hint_follows_the_selection() {
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsHintFollowsSelection");
+    let account = section.app.model().active_account;
+    section
+        .app
+        .emit(Input::NewListForChat(super::ChatTarget::new(
+            account, CHAT_ANA,
+        )));
+    wait_until("the name dialog opens from the chat", || {
+        section.app.model().list_name_dialog.is_some()
+            && section
+                .window
+                .visible_dialog()
+                .is_some_and(|dialog| dialog.title() == translated_text("New list"))
+    });
+    section.settle_ui();
+    assert!(section.sees(&section.hint_for_chat("Ana")));
+
+    section.choose_chats(&[("Bruno", true)]);
+    assert!(section.sees(&section.hint_for_count(2)));
+    assert!(!section.sees(&section.hint_for_chat("Ana")));
+
+    section.choose_chats(&[("Ana", false)]);
+    assert!(section.sees(&section.hint_for_chat("Bruno")));
+    assert!(!section.sees(&section.hint_for_count(2)));
+
+    section.choose_chats(&[("Bruno", false)]);
+    assert!(!section.sees(&section.hint_for_chat("Bruno")));
+    assert!(!section.sees(&section.hint_for_chat("Ana")));
+    assert!(!section.sees(&section.hint_for_count(2)));
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_unconfirmed_is_not_success_or_failure() {
+    use crate::{
+        backend::{
+            ListBatchOperation,
+            ListBatchStatus::{NotAttempted, Unconfirmed},
+        },
+        model::ListChangeKind::AddChat,
+    };
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsUnconfirmed");
+    section.open_manager();
+
+    section.open_new_list();
+    section.name_entry().set_text("Unconfirmed member");
+    section.choose_chats(&[("Ana", true), ("Bruno", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for (operation, status) in [
+        (ListBatchOperation::Create, confirmed()),
+        (member_operation(0, AddChat, CHAT_ANA), confirmed()),
+        (member_operation(1, AddChat, CHAT_BRUNO), Unconfirmed),
+    ] {
+        results
+            .send(batch_result(batch_id, Some("one"), operation, status))
+            .unwrap();
+    }
+    let message = batch_message("Unconfirmed member", "List created.", [1, 0, 0, 1]);
+    wait_until("an unconfirmed member is separate from failures", || {
+        section.sees(&message)
+    });
+    section.assert_flow_cleared();
+    section.button("Close").emit_clicked();
+
+    section.open_new_list();
+    section.name_entry().set_text("Silent channel");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    results
+        .send(batch_result(
+            batch_id,
+            Some("two"),
+            ListBatchOperation::Create,
+            confirmed(),
+        ))
+        .unwrap();
+    drop(results);
+    let message = batch_message("Silent channel", "List created.", [0, 0, 0, 1]);
+    wait_until("a closed channel leaves the member unconfirmed", || {
+        section.sees(&message)
+    });
+    section.assert_flow_cleared();
+    section.button("Close").emit_clicked();
+
+    section.open_new_list();
+    section.name_entry().set_text("Unconfirmed creation");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    for (operation, status) in [
+        (ListBatchOperation::Create, Unconfirmed),
+        (member_operation(0, AddChat, CHAT_ANA), NotAttempted),
+    ] {
+        results
+            .send(batch_result(batch_id, None, operation, status))
+            .unwrap();
+    }
+    let message = batch_message(
+        "Unconfirmed creation",
+        "List creation was not confirmed.",
+        [0, 0, 1, 0],
+    );
+    wait_until("an unconfirmed creation is not called failed", || {
+        section.sees(&message)
+    });
+    section.assert_flow_cleared();
+    section.button("Close").emit_clicked();
+
+    section.open_rename("weekend");
+    section.name_entry().set_text("Weekend renamed");
+    section.choose_chats(&[("Bruno", true)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Rename {
+        batch_id, results, ..
+    } = section.next_batch()
+    else {
+        panic!("rename batch");
+    };
+    results
+        .send(batch_result(
+            batch_id,
+            Some("weekend"),
+            ListBatchOperation::Rename,
+            Unconfirmed,
+        ))
+        .unwrap();
+    let message = batch_message(
+        "Weekend",
+        "List name and color change was not confirmed.",
+        [0, 0, 1, 0],
+    );
+    wait_until("an unconfirmed rename is reported as such", || {
+        section.sees(&message)
+    });
+    section.wait_for_dialog_to_close();
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_ignores_late_results_after_account_switch() {
+    use crate::{backend::ListBatchOperation, model::ListChangeKind::AddChat};
+
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsAccountSwitch");
+    section.open_manager();
+    section.open_new_list();
+    section.name_entry().set_text("Switching");
+    section.choose_chats(&[("Ana", true)]);
+    section.button("Create").emit_clicked();
+    let SentBatch::Create {
+        batch_id: create_batch,
+        results: create_results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("creation batch");
+    };
+    section.close_name_dialog();
+
+    section.open_rename("weekend");
+    section.name_entry().set_text("Weekend switched");
+    section.choose_chats(&[("Bruno", true)]);
+    section.button("Save").emit_clicked();
+    let SentBatch::Rename {
+        batch_id: rename_batch,
+        results: rename_results,
+        ..
+    } = section.next_batch()
+    else {
+        panic!("rename batch");
+    };
+
+    let (second, mut second_commands) = {
+        let mut state = section.app.state().get_mut();
+        let model = &mut state.model;
+        let id = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(id);
+        session.dirs = AppDirs::under(&section.data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        session.link = LinkStatus::Connected;
+        let commands = session.backend.as_mut().unwrap().capture_commands();
+        model.accounts.insert(id, session);
+        (id, commands)
+    };
+    section.app.emit(Input::SwitchAccount(second));
+    wait_until("the previous account leaves the screen", || {
+        let model = section.app.model();
+        model.active_account == second
+            && model.list_name_dialog.is_none()
+            && model.list_manager.is_none()
+    });
+    section.assert_flow_cleared();
+
+    create_results
+        .send(batch_result(
+            create_batch,
+            Some("late"),
+            ListBatchOperation::Create,
+            confirmed(),
+        ))
+        .unwrap();
+    create_results
+        .send(batch_result(
+            create_batch,
+            Some("late"),
+            member_operation(0, AddChat, CHAT_ANA),
+            confirmed(),
+        ))
+        .unwrap();
+    rename_results
+        .send(batch_result(
+            rename_batch,
+            Some("weekend"),
+            ListBatchOperation::Rename,
+            confirmed(),
+        ))
+        .unwrap();
+    section.settle_ui();
+    assert!(section.batch_toast().is_none());
+    assert!(!section.sees(&batch_message("Switching", "List created.", [1, 0, 0, 0])));
+    section.assert_flow_cleared();
+    section.assert_no_batch();
+    let leaked = std::iter::from_fn(|| second_commands.try_recv().ok())
+        .filter(|command| {
+            matches!(
+                command,
+                crate::backend::Command::CreateListBatch { .. }
+                    | crate::backend::Command::RenameListBatch { .. }
+                    | crate::backend::Command::EditListMembersBatch { .. }
+            )
+        })
+        .count();
+    assert_eq!(
+        leaked, 0,
+        "the new account received the old batch's commands"
+    );
+    section.finish();
+}
+
+#[test]
+#[ignore = "requires a private Xvfb display and a dedicated test process"]
+fn chats_section_selection_alone_enables_save() {
+    let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsSelectionEnablesSave");
+    section.open_manager();
+    section.open_rename("weekend");
+    let save = section.button("Save");
+    assert_eq!(section.name_entry().text(), "Weekend");
+    assert!(!save.is_sensitive(), "nothing changed yet");
+
+    section.choose_chats(&[("Bruno", true)]);
+    assert!(save.is_sensitive(), "adding a chat is a change");
+    section.choose_chats(&[("Bruno", false)]);
+    assert!(
+        !save.is_sensitive(),
+        "undoing the change leaves nothing to save"
+    );
+    section.choose_chats(&[("Ana", false)]);
+    assert!(save.is_sensitive(), "removing a chat is a change");
+    section.choose_chats(&[("Ana", true)]);
+    assert!(!save.is_sensitive());
+    section.assert_no_batch();
+    section
+        .app
+        .model()
+        .list_name_dialog
+        .as_ref()
+        .unwrap()
+        .dialog
+        .close();
+    section.wait_for_dialog_to_close();
+
+    section.open_new_list();
+    let create = section.button("Create");
+    assert!(!create.is_sensitive(), "a name is always required");
+    section.choose_chats(&[("Bruno", true)]);
+    assert!(
+        !create.is_sensitive(),
+        "a selection without a name cannot create"
+    );
+    section.name_entry().set_text("Only a name");
+    wait_until("a name enables Create", || create.is_sensitive());
+    section.name_entry().set_text("");
+    wait_until("clearing the name disables Create", || {
+        !create.is_sensitive()
+    });
+    section.assert_no_batch();
+    section.finish();
+}
+
+#[test]
+#[ignore = "compile the catalogues with just locale first"]
+fn chats_section_texts_are_translated_with_their_placeholders() {
+    let (lang, language) = chats_section_language();
+    let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+    crate::i18n::select_catalog_for_test(&catalogs, language);
+
+    fn placeholders(text: &str) -> Vec<String> {
+        let mut found: Vec<String> = text
+            .split('{')
+            .skip(1)
+            .filter_map(|rest| rest.split_once('}'))
+            .map(|(name, _)| format!("{{{name}}}"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    let definitions = [
+        "List created.",
+        "List creation was rejected. Check the name and color, then try again.",
+        "List creation was not attempted.",
+        "List creation was not confirmed.",
+        "List name and color updated.",
+        "The change was rejected. Check the name and color, then try again.",
+        "List name and color were not changed.",
+        "List name and color change was not confirmed.",
+    ];
+    for msgid in CHATS_SECTION_MSGIDS {
+        assert_translated(&lang, msgid);
+        assert_eq!(
+            placeholders(&translated_text(msgid)),
+            placeholders(msgid),
+            "{lang}: {msgid:?}"
+        );
+    }
+    let profile_label = "Manage lists: {subtitle}";
+    assert_translated(&lang, profile_label);
+    assert_eq!(
+        placeholders(&translated_text(profile_label)),
+        placeholders(profile_label),
+        "{lang}: {profile_label:?}"
+    );
+    let mut seen = std::collections::HashSet::new();
+    for msgid in definitions {
+        assert!(
+            seen.insert(translated_text(msgid)),
+            "{lang} gives two outcomes the same text: {msgid:?}"
+        );
+    }
+    for count in [1, 2, 5] {
+        let text = crate::i18n::ngettext("{count} chat selected", "{count} chats selected", count);
+        assert!(text.contains("{count}"), "{lang}: {text}");
+        if lang != "en" {
+            assert_ne!(text, "{count} chat selected");
+            assert_ne!(text, "{count} chats selected");
+        }
+    }
+    let one = crate::i18n::ngettext("{count} chat selected", "{count} chats selected", 1);
+    let many = crate::i18n::ngettext("{count} chat selected", "{count} chats selected", 2);
+    let distinguishes_one = lang != "tr_TR";
+    assert_eq!(one != many, distinguishes_one, "{lang}: {one} / {many}");
 }
