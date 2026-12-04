@@ -8826,20 +8826,7 @@ impl ChatsSection {
                 Instant::now() < deadline,
                 "timed out waiting for the results dialog closes"
             );
-            assert!(
-                std::process::Command::new("xdotool")
-                    .args([
-                        "search",
-                        "--name",
-                        "ZapTide Chats Section Fixture",
-                        "windowfocus",
-                        "key",
-                        "Escape",
-                    ])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            native_x11_input_on(self.window.upcast_ref(), self.window.upcast_ref(), "Escape");
             let retry = Instant::now() + Duration::from_millis(500);
             while !closed() && Instant::now() < retry {
                 gtk::glib::MainContext::default().iteration(false);
@@ -9835,19 +9822,10 @@ fn chats_section_pages_and_discards_retained_results_with_keyboard() {
     assert!(!section.sees(&unconfirmed_add(21, "Person 21")));
     let next = section.button("Next Page");
     assert!(next.grab_focus());
-    assert!(
-        std::process::Command::new("xdotool")
-            .args([
-                "search",
-                "--name",
-                "ZapTide Chats Section Fixture",
-                "windowfocus",
-                "key",
-                "Return"
-            ])
-            .status()
-            .unwrap()
-            .success()
+    native_x11_input_on(
+        section.window.upcast_ref(),
+        section.window.upcast_ref(),
+        "Return",
     );
     wait_until("second page", || {
         section.sees(&unconfirmed_add(21, "Person 21"))
