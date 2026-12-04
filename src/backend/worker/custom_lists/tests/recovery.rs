@@ -362,6 +362,67 @@ async fn worker_shutdown_joins_without_cancelling_an_admitted_recovery() {
 }
 
 #[tokio::test]
+async fn worker_shutdown_stops_waiting_for_an_unanswered_recovery() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
+    r.fixture.worker.custom_lists.recovery.shutdown_join = Some(Duration::from_millis(100));
+    r.start().await;
+    r.fixture.worker.commands.send(Command::Shutdown).unwrap();
+    while r
+        .fixture
+        .worker
+        .turn(&mut r.fixture.inbox, &mut r.fixture.tick)
+        .await
+    {}
+
+    tokio::time::timeout(Duration::from_secs(5), r.fixture.worker.finish_shutdown())
+        .await
+        .expect("shutdown must not wait for a recovery request that never answers");
+
+    let command = r.completion().await;
+    assert!(
+        matches!(
+            command,
+            Command::Completed(Completion {
+                done: Done::ListRecoveryFinished { .. },
+                ..
+            })
+        ),
+        "the abandoned request must keep running instead of being cancelled"
+    );
+}
+
+#[tokio::test]
+async fn worker_logout_stops_waiting_for_an_unanswered_recovery() {
+    let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
+    r.fixture.worker.custom_lists.recovery.shutdown_join = Some(Duration::from_millis(100));
+    r.fixture.worker.dirs.state = r.fixture.dir.path().to_path_buf();
+    r.start().await;
+    let path = r.fixture.worker.dirs.session_db();
+    assert!(path.exists());
+    let event = wa_events::LoggedOut::builder()
+        .on_connect(false)
+        .reason(wa_events::ConnectFailureReason::LoggedOut)
+        .build();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        r.fixture
+            .worker
+            .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+                wa_events::Event::LoggedOut(Box::new(event)),
+            ))),
+    )
+    .await
+    .expect("logout must not wait for a recovery request that never answers");
+    assert!(!path.exists());
+    assert!(
+        r.fixture
+            .events
+            .try_iter()
+            .any(|e| matches!(e, Event::Link(LinkStatus::LoggedOut)))
+    );
+}
+
+#[tokio::test]
 async fn worker_logout_waits_before_erasing_the_device_store() {
     let mut r = RecoveryFixture::new(ListRecoveryVerdict::Complete).await;
     r.fixture.worker.dirs.state = r.fixture.dir.path().to_path_buf();

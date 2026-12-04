@@ -412,7 +412,11 @@ connection never receives the request.
 
 Never cancel the SDK future, including when the UI stops showing progress
 after 120 seconds. On shutdown, stop the client and let the rebuild finish
-before retiring its runtime or erasing the session store. Completion checks
+before retiring its runtime or erasing the session store, but wait at most
+10 seconds: the SDK call has no deadline, and an unanswered request would
+otherwise block shutdown and logout cleanup for good. When the wait expires,
+log a line without account data and stop waiting. The task is detached, not
+cancelled, and its attempt stays spent. Completion checks
 the session generation, request and client identity before reading or changing
 account state. During recovery and for 15 seconds after completion, discard
 full-sync call-log and link-preview events and coalesce label events into a
@@ -426,6 +430,12 @@ A full-sync preference may seed an unset value but cannot replace a local
 edit or saved preference. Live changes still apply. The SDK does not
 identify which snapshot emitted the events or guarantee their arrival in
 the quiet window.
+
+Once the budget is spent, or the server has refused the collection, nothing
+starts recovery again. A verified baseline from normal sync shows the lists
+and resets the budget unless the server refused. Linking the account anew
+also clears the record along with the archive. The dialog then shows **Lists unavailable** rather than **Updating
+lists…**, and no control requests another snapshot.
 
 **Try again** always rereads the local projection without requesting a
 snapshot. The dialog reports the start and result of that bounded read even

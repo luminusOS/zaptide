@@ -27,6 +27,10 @@ pub(super) const THIRD_ATTEMPT_AFTER: u64 = 24 * 60 * 60;
 pub(super) const UI_PATIENCE: Duration = Duration::from_secs(120);
 /// The SDK can deliver queued mutations after `rebuild` has returned.
 pub(super) const REPLAY_QUIET: Duration = Duration::from_secs(15);
+/// How long shutdown and logout wait for a recovery request still in flight.
+/// The SDK call has no deadline of its own, so an unanswered request would
+/// otherwise block both for good.
+const SHUTDOWN_JOIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Baseline {
@@ -412,6 +416,8 @@ pub(super) struct Recovery {
     logged_reason: Option<Reason>,
     #[cfg(test)]
     pub(super) rebuild: Option<Rebuilder>,
+    #[cfg(test)]
+    pub(super) shutdown_join: Option<Duration>,
 }
 
 impl Recovery {
@@ -428,6 +434,8 @@ impl Recovery {
             next_token: self.next_token,
             #[cfg(test)]
             rebuild: self.rebuild,
+            #[cfg(test)]
+            shutdown_join: self.shutdown_join,
             ..Default::default()
         }
     }
@@ -899,9 +907,29 @@ impl Worker {
         std::mem::take(&mut recovery.replay_dirty)
     }
 
+    fn shutdown_join(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(limit) = self.custom_lists.recovery.shutdown_join {
+            return limit;
+        }
+        SHUTDOWN_JOIN
+    }
+
     pub(in crate::backend::worker) async fn wait_for_list_recovery(&mut self) {
-        if let Some(task) = self.list_recovery_task.take() {
-            let _ = task.await;
+        let Some(task) = self.list_recovery_task.take() else {
+            return;
+        };
+        // Giving up only detaches the handle. The task is never cancelled,
+        // because dropping it while the SDK applies a snapshot would leave
+        // the collection half replaced.
+        if tokio::time::timeout(self.shutdown_join(), task)
+            .await
+            .is_err()
+        {
+            log::warn!(
+                target: "zaptide::lists",
+                "lists: recovery request unanswered at shutdown, no longer waiting"
+            );
         }
     }
 }
