@@ -122,7 +122,21 @@ jobs:
             native_wheel_and_keyboard_survive_backend_reorder \
             animated_native_wheel_survives_backend_reorder \
             opening_a_chat_keeps_the_sidebar_position \
-            logout_and_account_switch_cancel_pending_restore; do
+            logout_and_account_switch_cancel_pending_restore \
+            chats_section_new_list_sends_members_and_color_and_reports_success \
+            chats_section_rename_sends_rename_before_member_differences \
+            chats_section_members_only_edit_sends_no_rename \
+            chats_section_partial_failure_is_honest_and_never_retried \
+            chats_section_confirmed_rename_recovers_failed_members_without_renaming_again \
+            chats_section_picker_changes_merge_with_catalog_during_failure_recovery \
+            chats_section_members_edit_with_an_unconfirmed_write_closes_with_a_warning \
+            chats_section_failed_creation_keeps_the_draft_and_can_be_retried \
+            chats_section_failed_rename_cites_the_current_name_and_keeps_the_draft \
+            chats_section_hint_follows_the_selection \
+            chats_section_unconfirmed_is_not_success_or_failure \
+            chats_section_ignores_late_results_after_account_switch \
+            chats_section_selection_alone_enables_save \
+            chats_section_texts_are_translated_with_their_placeholders; do
             grep -Fx "application::sidebar_runtime_tests::${name}" "$RUNNER_TEMP/ignored-test-names.log" > /dev/null
           done
           while IFS= read -r test; do
@@ -133,13 +147,16 @@ jobs:
                   "$test" == 'application::sidebar_runtime_tests::new_list_dialog_creates_from_the_manager_and_the_chat_menu' ||
                   "$test" == 'application::sidebar_runtime_tests::list_colors_follow_catalogue_and_rebind_without_stale_classes' ||
                   "$test" == 'application::sidebar_runtime_tests::recycled_chat_row_does_not_leak_list_tag_to_another_chat' ||
+                  "$test" == 'application::sidebar_runtime_tests::list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes' ||
                   "$test" == 'application::sidebar_runtime_tests::rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id' ]]; then
               a11y=test
             fi
             languages=(en)
             if [[ "$test" == 'application::sidebar_runtime_tests::manage_lists_deletes_only_after_confirmation_and_synced_catalogue' ||
                   "$test" == 'application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state' ||
-                  "$test" == 'application::sidebar_runtime_tests::list_colors_follow_catalogue_and_rebind_without_stale_classes' ]]; then
+                  "$test" == 'application::sidebar_runtime_tests::list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes' ||
+                  "$test" == 'application::sidebar_runtime_tests::list_colors_follow_catalogue_and_rebind_without_stale_classes' ||
+                  "$test" == application::sidebar_runtime_tests::chats_section_* ]]; then
               languages=(en pt_BR es tr_TR)
             fi
             for lang in "${languages[@]}"; do
