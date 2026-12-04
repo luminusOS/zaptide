@@ -11,7 +11,7 @@ use relm4::{ComponentSender, adw, gtk};
 #[derive(Debug)]
 pub enum ListManagerAction {
     Close,
-    CloseFocusLost,
+    FocusAnchorLost,
     ViewLastResults,
     Refresh,
     Rename(String),
@@ -66,7 +66,7 @@ pub(super) struct ListManager {
     toast: Option<adw::Toast>,
     refresh_status: gtk::Label,
     refreshing: bool,
-    close: gtk::Button,
+    focus_anchor: gtk::Box,
     results: gtk::Button,
     return_to_rename: Option<String>,
     retry: Option<gtk::Button>,
@@ -136,16 +136,17 @@ impl ListManager {
         content.append(&body);
         let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
-        header.set_show_end_title_buttons(false);
         let results = gtk::Button::with_label(&gettext("View Last Results"));
         results.set_visible(false);
         header.pack_start(&results);
-        let close = gtk::Button::from_icon_name("window-close-symbolic");
-        close.add_css_class("circular");
-        let close_label = gettext("Close");
-        close.set_tooltip_text(Some(&close_label));
-        close.update_property(&[gtk::accessible::Property::Label(&close_label)]);
-        header.pack_end(&close);
+        let focus_anchor = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let title = gtk::Label::new(Some(&gettext("Lists")));
+        title.add_css_class("title");
+        focus_anchor.append(&title);
+        focus_anchor.set_accessible_role(gtk::AccessibleRole::Heading);
+        focus_anchor.update_property(&[gtk::accessible::Property::Label(&gettext("Lists"))]);
+        focus_anchor.set_focusable(true);
+        header.set_title_widget(Some(&focus_anchor));
         toolbar.add_top_bar(&header);
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&content));
@@ -156,20 +157,14 @@ impl ListManager {
             .content_height(560)
             .child(&toolbar)
             .build();
-        let close_dialog = dialog.downgrade();
-        close.connect_clicked(move |_| {
-            if let Some(dialog) = close_dialog.upgrade() {
-                dialog.close();
-            }
-        });
         let focus_dialog = dialog.downgrade();
         let focus_sender = sender.clone();
-        close.connect_has_focus_notify(move |button| {
-            if !button.has_focus() {
+        focus_anchor.connect_has_focus_notify(move |anchor| {
+            if !anchor.has_focus() {
                 send_action(
                     &focus_sender,
                     &focus_dialog,
-                    ListManagerAction::CloseFocusLost,
+                    ListManagerAction::FocusAnchorLost,
                 );
             }
         });
@@ -199,7 +194,7 @@ impl ListManager {
             toast: None,
             refresh_status,
             refreshing: false,
-            close,
+            focus_anchor,
             results,
             return_to_rename: None,
             retry: None,
@@ -306,7 +301,7 @@ impl ListManager {
         }
         let deferred_rename = focus
             .as_ref()
-            .is_some_and(|widget| widget == &self.close)
+            .is_some_and(|widget| widget == &self.focus_anchor)
             .then(|| self.return_to_rename.take())
             .flatten();
         if let Some(id) = deferred_rename.or_else(|| {
@@ -321,7 +316,9 @@ impl ListManager {
                 .new_list
                 .as_ref()
                 .filter(|button| button.is_sensitive())
-                .map_or(self.close.upcast_ref::<gtk::Widget>(), |button| button);
+                .map_or(self.focus_anchor.upcast_ref::<gtk::Widget>(), |button| {
+                    button
+                });
             target.grab_focus();
         } else if focused_row.is_some() || retry_focused {
             let (index, action) =
@@ -352,28 +349,36 @@ impl ListManager {
         let target = buttons()
             .find(|(i, _, _)| *i >= index)
             .or_else(|| buttons().next_back())
-            .map(|(_, _, button)| button)
-            .or_else(|| self.retry.as_ref().filter(|button| button.is_sensitive()))
-            .unwrap_or(&self.close);
+            .map(|(_, _, button)| button.upcast_ref::<gtk::Widget>())
+            .or_else(|| {
+                self.retry
+                    .as_ref()
+                    .filter(|button| button.is_sensitive())
+                    .map(|button| button.upcast_ref())
+            })
+            .unwrap_or(self.focus_anchor.upcast_ref());
         target.grab_focus();
     }
 
-    fn rename_focus_target(&self, rows: Option<&[ListRow]>, id: &str) -> (gtk::Button, bool) {
+    fn rename_focus_target(&self, rows: Option<&[ListRow]>, id: &str) -> (gtk::Widget, bool) {
         let Some((index, row)) =
             rows.and_then(|rows| rows.iter().enumerate().find(|(_, row)| row.id == id))
         else {
-            return (self.close.clone(), false);
+            return (self.focus_anchor.clone().upcast(), false);
         };
         let button = self.row_buttons.iter().find(|(position, kind, button)| {
             *position == index && *kind == RowAction::Rename && button.is_sensitive()
         });
         (
-            button.map_or_else(|| self.close.clone(), |(_, _, button)| button.clone()),
+            button.map_or_else(
+                || self.focus_anchor.clone().upcast(),
+                |(_, _, button)| button.clone().upcast(),
+            ),
             row.renaming,
         )
     }
 
-    fn focus_rename_target(&mut self, id: String, button: gtk::Button, pending: bool) {
+    fn focus_rename_target(&mut self, id: String, button: gtk::Widget, pending: bool) {
         self.return_to_rename = pending.then_some(id);
         button.grab_focus();
     }
@@ -698,7 +703,7 @@ impl NativeApplication {
             }
             return;
         }
-        if matches!(action, ListManagerAction::CloseFocusLost) {
+        if matches!(action, ListManagerAction::FocusAnchorLost) {
             manager.return_to_rename = None;
             return;
         }
@@ -817,7 +822,7 @@ impl NativeApplication {
             }
             ListManagerAction::NewList => self.open_list_name_dialog(None, sender),
             ListManagerAction::Close
-            | ListManagerAction::CloseFocusLost
+            | ListManagerAction::FocusAnchorLost
             | ListManagerAction::ViewLastResults
             | ListManagerAction::RefreshFinished(_) => unreachable!(),
         }

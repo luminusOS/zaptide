@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-03 00:55-0300\n"
+"POT-Creation-Date: 2026-12-04 02:46-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -268,7 +268,7 @@ msgstr ""
 msgid "Couldn't connect the call"
 msgstr ""
 
-#: src/application/calls/screen.rs:374 src/application/list_manager.rs:430
+#: src/application/calls/screen.rs:374 src/application/list_manager.rs:435
 msgid "Try again"
 msgstr ""
 
@@ -479,8 +479,8 @@ msgstr ""
 #: src/application/dialogs.rs:56 src/application/dialogs.rs:97
 #: src/application/dialogs.rs:116 src/application/dialogs.rs:320
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
-#: src/application/link_page.rs:115 src/application/list_manager.rs:773
-#: src/application/list_members_picker.rs:193
+#: src/application/link_page.rs:115 src/application/list_manager.rs:778
+#: src/application/list_members_picker.rs:192
 #: src/application/list_name_dialog.rs:233 src/application.rs:1210
 #: src/application.rs:2671
 msgid "Cancel"
@@ -609,7 +609,7 @@ msgid "Saved contacts appear here after syncing with your phone."
 msgstr ""
 
 #: src/application/contact_sharing.rs:303
-#: src/application/list_members_picker.rs:154
+#: src/application/list_members_picker.rs:153
 msgid "No Results Found"
 msgstr ""
 
@@ -821,7 +821,7 @@ msgstr ""
 msgid "Forward To"
 msgstr ""
 
-#: src/application/dialogs.rs:762 src/application/sidebar.rs:208
+#: src/application/dialogs.rs:762 src/application/sidebar.rs:194
 msgid "Search chats"
 msgstr ""
 
@@ -849,8 +849,8 @@ msgstr ""
 msgid "No Stickers Yet"
 msgstr ""
 
-#: src/application/dialogs.rs:1255 src/application/sidebar.rs:246
-#: src/application/sidebar.rs:248
+#: src/application/dialogs.rs:1255 src/application/sidebar.rs:232
+#: src/application/sidebar.rs:234
 msgid "All"
 msgstr ""
 
@@ -878,8 +878,9 @@ msgstr ""
 msgid "Profile picture"
 msgstr ""
 
-#: src/application/dialogs.rs:1451 src/application/list_manager.rs:145
-#: src/application/list_manager.rs:896 src/application/list_manager.rs:976
+#: src/application/dialogs.rs:1451 src/application/list_manager.rs:901
+#: src/application/list_manager.rs:981
+#: src/application/sidebar_runtime_tests.rs:236
 msgid "Close"
 msgstr ""
 
@@ -1255,6 +1256,7 @@ msgid "Try Again"
 msgstr ""
 
 #: src/application/list_batch_flow.rs:244
+#: src/application/sidebar_runtime_tests.rs:10095
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -1301,14 +1303,12 @@ msgstr ""
 msgid "Removing “{chat}” was not confirmed."
 msgstr ""
 
-#: src/application/list_batch_flow.rs:302
-#: src/application/list_members_picker.rs:95 src/i18n.rs:161 src/i18n.rs:162
+#: src/application/list_batch_flow.rs:302 src/i18n.rs:161 src/i18n.rs:162
 #, rust-format
 msgid "Chat {number}"
 msgstr ""
 
 #: src/application/list_batch_flow.rs:304
-#: src/application/list_members_picker.rs:97
 #, rust-format
 msgid "{label}: {name}"
 msgstr ""
@@ -1373,7 +1373,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr ""
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8261
+#: src/application/sidebar_runtime_tests.rs:8382
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -1381,7 +1381,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8263
+#: src/application/sidebar_runtime_tests.rs:8384
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -1389,7 +1389,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8267
+#: src/application/sidebar_runtime_tests.rs:8388
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -1397,7 +1397,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8274
+#: src/application/sidebar_runtime_tests.rs:8395
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -1474,164 +1474,165 @@ msgstr ""
 msgid "Color"
 msgstr ""
 
-#: src/application/list_manager.rs:140
+#: src/application/list_manager.rs:139
 msgid "View Last Results"
 msgstr ""
 
-#: src/application/list_manager.rs:154 src/application/profile_dialog.rs:185
-#: src/application/sidebar.rs:336 src/application/sidebar.rs:511
+#: src/application/list_manager.rs:143 src/application/list_manager.rs:147
+#: src/application/list_manager.rs:155 src/application/profile_dialog.rs:185
+#: src/application/sidebar.rs:322 src/application/sidebar.rs:497
 msgid "Lists"
 msgstr ""
 
-#: src/application/list_manager.rs:341 src/application/sidebar.rs:630
+#: src/application/list_manager.rs:338 src/application/sidebar.rs:616
 msgid "Lists updated"
 msgstr ""
 
-#: src/application/list_manager.rs:393 src/application/sidebar.rs:354
+#: src/application/list_manager.rs:398 src/application/sidebar.rs:340
 msgid "No custom lists"
 msgstr ""
 
-#: src/application/list_manager.rs:395
+#: src/application/list_manager.rs:400
 msgid ""
 "Create a list to organize your chats. Lists from your phone appear here too."
 msgstr ""
 
-#: src/application/list_manager.rs:397 src/application/list_manager.rs:555
-#: src/application/list_name_dialog.rs:323 src/application/sidebar.rs:730
-#: src/application/sidebar.rs:735
+#: src/application/list_manager.rs:402 src/application/list_manager.rs:560
+#: src/application/list_name_dialog.rs:323 src/application/sidebar.rs:719
+#: src/application/sidebar.rs:724
 msgid "New list"
 msgstr ""
 
-#: src/application/list_manager.rs:417 src/application/profile_dialog.rs:29
-#: src/application/sidebar.rs:362
+#: src/application/list_manager.rs:422 src/application/profile_dialog.rs:29
+#: src/application/sidebar.rs:348
 msgid "Updating lists…"
 msgstr ""
 
-#: src/application/list_manager.rs:419
+#: src/application/list_manager.rs:424
 msgid ""
 "ZapTide checks this device first and requests lists from WhatsApp if needed."
 msgstr ""
 
-#: src/application/list_manager.rs:426
+#: src/application/list_manager.rs:431
 msgid "Lists unavailable"
 msgstr ""
 
-#: src/application/list_manager.rs:428
+#: src/application/list_manager.rs:433
 msgid ""
 "ZapTide couldn’t read lists from this account. Lists on your phone are not "
 "changed."
 msgstr ""
 
-#: src/application/list_manager.rs:468
+#: src/application/list_manager.rs:473
 msgid "Lists from your phone stay in sync."
 msgstr ""
 
-#: src/application/list_manager.rs:480
+#: src/application/list_manager.rs:485
 #, rust-format
 msgid "{count} chat"
 msgid_plural "{count} chats"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/application/list_manager.rs:483
+#: src/application/list_manager.rs:488
 msgid "Waiting for deletion to sync…"
 msgstr ""
 
-#: src/application/list_manager.rs:485 src/application/list_name_dialog.rs:647
+#: src/application/list_manager.rs:490 src/application/list_name_dialog.rs:647
 msgid "Renaming…"
 msgstr ""
 
-#: src/application/list_manager.rs:487
+#: src/application/list_manager.rs:492
 msgid "Waiting for list changes to sync…"
 msgstr ""
 
-#: src/application/list_manager.rs:542 src/application/list_name_dialog.rs:640
+#: src/application/list_manager.rs:547 src/application/list_name_dialog.rs:640
 msgid "Creating…"
 msgstr ""
 
-#: src/application/list_manager.rs:581
+#: src/application/list_manager.rs:586
 #, rust-format
 msgid "Rename “{list}”"
 msgstr ""
 
-#: src/application/list_manager.rs:582
+#: src/application/list_manager.rs:587
 #, rust-format
 msgid "Delete “{list}”"
 msgstr ""
 
-#: src/application/list_manager.rs:607
+#: src/application/list_manager.rs:612
 msgid "Checking lists on this device…"
 msgstr ""
 
-#: src/application/list_manager.rs:608
+#: src/application/list_manager.rs:613
 msgid "Checked lists on this device"
 msgstr ""
 
-#: src/application/list_manager.rs:610
+#: src/application/list_manager.rs:615
 msgid "The lists are still unavailable on this device"
 msgstr ""
 
-#: src/application/list_manager.rs:612
+#: src/application/list_manager.rs:617
 msgid "Could not check lists on this device"
 msgstr ""
 
-#: src/application/list_manager.rs:767
+#: src/application/list_manager.rs:772
 #, rust-format
 msgid "Delete “{list}”?"
 msgstr ""
 
-#: src/application/list_manager.rs:769
+#: src/application/list_manager.rs:774
 msgid ""
 "The list is removed from all your devices. Your chats and groups are not "
 "deleted."
 msgstr ""
 
-#: src/application/list_manager.rs:774
+#: src/application/list_manager.rs:779
 msgctxt "custom-list-delete"
 msgid "Delete"
 msgstr ""
 
-#: src/application/list_manager.rs:893 src/application/list_manager.rs:972
+#: src/application/list_manager.rs:898 src/application/list_manager.rs:977
 msgid "List Changes"
 msgstr ""
 
-#: src/application/list_manager.rs:897
+#: src/application/list_manager.rs:902
 msgid "Discard Results"
 msgstr ""
 
-#: src/application/list_manager.rs:899
+#: src/application/list_manager.rs:904
 msgid "Previous Page"
 msgstr ""
 
-#: src/application/list_manager.rs:902
+#: src/application/list_manager.rs:907
 msgid "Next Page"
 msgstr ""
 
-#: src/application/list_manager.rs:977
+#: src/application/list_manager.rs:982
 msgid "View Results"
 msgstr ""
 
-#: src/application/list_manager.rs:1028
+#: src/application/list_manager.rs:1033
 #, rust-format
 msgid "“{list}” is no longer in your lists"
 msgstr ""
 
-#: src/application/list_manager.rs:1031
+#: src/application/list_manager.rs:1036
 #, rust-format
 msgid "Could not delete “{list}”"
 msgstr ""
 
-#: src/application/list_manager.rs:1033
+#: src/application/list_manager.rs:1038
 #, rust-format
 msgid "Could not delete “{list}”: the list is unavailable"
 msgstr ""
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8587
-#: src/application/sidebar_runtime_tests.rs:10721
-#: src/application/sidebar_runtime_tests.rs:10728
-#: src/application/sidebar_runtime_tests.rs:10729
+#: src/application/sidebar_runtime_tests.rs:8724
+#: src/application/sidebar_runtime_tests.rs:10873
+#: src/application/sidebar_runtime_tests.rs:10880
+#: src/application/sidebar_runtime_tests.rs:10881
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -1643,23 +1644,23 @@ msgstr[1] ""
 msgid "Search chats and groups"
 msgstr ""
 
-#: src/application/list_members_picker.rs:150
+#: src/application/list_members_picker.rs:149
 msgid "No Chats Available"
 msgstr ""
 
-#: src/application/list_members_picker.rs:155
+#: src/application/list_members_picker.rs:154
 msgid "Try a different search"
 msgstr ""
 
-#: src/application/list_members_picker.rs:194
+#: src/application/list_members_picker.rs:193
 msgid "Done"
 msgstr ""
 
-#: src/application/list_members_picker.rs:201
+#: src/application/list_members_picker.rs:200
 msgid "Add chats"
 msgstr ""
 
-#: src/application/list_members_picker.rs:232
+#: src/application/list_members_picker.rs:231
 #: src/application/list_name_dialog.rs:264
 msgid "Add chats and groups"
 msgstr ""
@@ -1696,7 +1697,7 @@ msgid "ZapTide will try to add “{chat}” after creating the list."
 msgstr ""
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8579
+#: src/application/sidebar_runtime_tests.rs:8716
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -1865,15 +1866,15 @@ msgid "Loading pinned message"
 msgstr ""
 
 #: src/application/profile_dialog.rs:27
-#: src/application/sidebar_runtime_tests.rs:1828
-#: src/application/sidebar_runtime_tests.rs:1949
+#: src/application/sidebar_runtime_tests.rs:1900
+#: src/application/sidebar_runtime_tests.rs:2021
 #, rust-format
 msgid "{count} list"
 msgid_plural "{count} lists"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/application/profile_dialog.rs:30 src/application/sidebar.rs:370
+#: src/application/profile_dialog.rs:30 src/application/sidebar.rs:356
 msgid "Lists aren’t available yet"
 msgstr ""
 
@@ -2143,65 +2144,66 @@ msgstr ""
 msgid "Return to call"
 msgstr ""
 
-#: src/application/sidebar.rs:216
+#: src/application/sidebar.rs:202
 msgid "Filters"
 msgstr ""
 
-#: src/application/sidebar.rs:217
+#: src/application/sidebar.rs:203
 msgid "Filter chats"
 msgstr ""
 
-#: src/application/sidebar.rs:231
+#: src/application/sidebar.rs:217
 msgid "Chat Type"
 msgstr ""
 
-#: src/application/sidebar.rs:259 src/application/sidebar.rs:261
+#: src/application/sidebar.rs:245 src/application/sidebar.rs:247
 msgid "Private"
 msgstr ""
 
-#: src/application/sidebar.rs:273 src/application/sidebar.rs:275
+#: src/application/sidebar.rs:259 src/application/sidebar.rs:261
 msgid "Groups"
 msgstr ""
 
-#: src/application/sidebar.rs:285
+#: src/application/sidebar.rs:271
 msgid "Show Only"
 msgstr ""
 
-#: src/application/sidebar.rs:299 src/application/sidebar.rs:301
+#: src/application/sidebar.rs:285 src/application/sidebar.rs:287
 msgid "Unread"
 msgstr ""
 
-#: src/application/sidebar.rs:312 src/application/sidebar.rs:314
+#: src/application/sidebar.rs:298 src/application/sidebar.rs:300
 msgid "Pinned"
 msgstr ""
 
-#: src/application/sidebar.rs:325 src/application/sidebar.rs:327
+#: src/application/sidebar.rs:311 src/application/sidebar.rs:313
 msgid "Muted"
 msgstr ""
 
-#: src/application/sidebar.rs:395
+#: src/application/sidebar.rs:381
 msgid "Archived"
 msgstr ""
 
-#: src/application/sidebar.rs:418
+#: src/application/sidebar.rs:404
 msgid "Calls"
 msgstr ""
 
-#: src/application/sidebar.rs:467
+#: src/application/sidebar.rs:453
 msgid "No Chats in This List"
 msgstr ""
 
-#: src/application/sidebar.rs:490
+#: src/application/sidebar.rs:476
 msgid "No Calls Yet"
 msgstr ""
 
-#: src/application/sidebar.rs:491
+#: src/application/sidebar.rs:477
 msgid "Voice and video calls appear here"
 msgstr ""
 
-#: src/application/sidebar.rs:652
+#: src/application/sidebar.rs:667 src/application/sidebar_runtime_tests.rs:4894
+#: src/model/mod.rs:631
 #, rust-format
-msgid "Showing list: {list}"
+msgid "List: {title}"
 msgstr ""
 
 #: src/application/stars.rs:14
@@ -2499,11 +2501,6 @@ msgstr ""
 
 #: src/model/mod.rs:627
 msgid "Buttons"
-msgstr ""
-
-#: src/model/mod.rs:631
-#, rust-format
-msgid "List: {title}"
 msgstr ""
 
 #: src/model/mod.rs:632

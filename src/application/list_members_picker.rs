@@ -85,19 +85,23 @@ pub(super) fn present(
     subtitle.add_css_class("caption");
     subtitle.add_css_class("dim-label");
     set_count(&subtitle, count.get());
-    for (index, id) in snapshot.iter().enumerate() {
+    for id in snapshot {
         let Some(chat) = chats
             .iter()
             .find(|chat| chat.id == *id && !chat.locked && super::lists::can_join_list(&chat.id))
         else {
             continue;
         };
-        let label = gettext("Chat {number}").replace("{number}", &(index + 1).to_string());
-        let check = gtk::CheckButton::with_label(
-            &gettext("{label}: {name}")
-                .replace("{label}", &label)
-                .replace("{name}", &chat.name),
-        );
+        let check = gtk::CheckButton::with_label(&chat.name);
+        let mut child = check.first_child();
+        while let Some(widget) = child {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                label.set_wrap(true);
+                label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+                label.set_max_width_chars(32);
+            }
+            child = widget.next_sibling();
+        }
         check.set_active(selected.contains(&chat.id));
         check.set_hexpand(true);
         check.set_direction(match gtk::Widget::default_direction() {
@@ -137,12 +141,7 @@ pub(super) fn present(
         row.set_child(Some(&contents));
         row.set_activatable(false);
         list.append(&row);
-        checks.push((
-            chat.id.clone(),
-            format!("{} {}", chat.name.to_lowercase(), label.to_lowercase()),
-            row,
-            check,
-        ));
+        checks.push((chat.id.clone(), chat.name.to_lowercase(), row, check));
     }
     let checks = Rc::new(checks);
     let empty = adw::StatusPage::builder()
@@ -230,7 +229,7 @@ pub(super) fn present(
     toolbar.set_content(Some(&content));
     let dialog = adw::Dialog::builder()
         .title(gettext("Add chats and groups"))
-        .content_width(400)
+        .content_width(340)
         .content_height(520)
         .child(&toolbar)
         .focus_widget(&search)
@@ -312,7 +311,7 @@ mod tests {
         );
         let window = adw::Window::builder()
             .title("Synthetic list selection")
-            .default_width(500)
+            .default_width(360)
             .default_height(600)
             .build();
         window.present();
@@ -320,15 +319,28 @@ mod tests {
         let chats = vec![
             Rc::new(Chat::new("1@s.whatsapp.net".into(), "Ana".into())),
             Rc::new(Chat::new("2@g.us".into(), "Team".into())),
+            Rc::new(Chat::new("3@s.whatsapp.net".into(), "+1 555 0100".into())),
+            Rc::new(Chat::new("4@s.whatsapp.net".into(), "Ana".into())),
+            Rc::new(Chat::new(
+                "5@g.us".into(),
+                "A synthetic group with a very long name that must remain readable on narrow screens"
+                    .into(),
+            )),
         ];
         let selected = ListMembers::new(["1@s.whatsapp.net", "hidden@s.whatsapp.net"]);
         let applied = Rc::new(RefCell::new(Vec::new()));
         let result = applied.clone();
-        present(
+        let picker = present(
             &window,
             &chats,
             &selected,
-            &["1@s.whatsapp.net".into(), "2@g.us".into()],
+            &[
+                "1@s.whatsapp.net".into(),
+                "2@g.us".into(),
+                "3@s.whatsapp.net".into(),
+                "4@s.whatsapp.net".into(),
+                "5@g.us".into(),
+            ],
             Some("Weekend"),
             Some(0),
             move |values| *result.borrow_mut() = values,
@@ -368,8 +380,29 @@ mod tests {
             .downcast::<gtk::CheckButton>()
             .unwrap()
         };
-        let ana = check("Chat 1: Ana");
-        let team = check("Chat 2: Team");
+        let ana = check("Ana");
+        let team = check("Team");
+        let phone = check("+1 555 0100");
+        assert_eq!(dialog.content_width(), 340);
+        let long_name = check(
+            "A synthetic group with a very long name that must remain readable on narrow screens",
+        );
+        let long_label = find(long_name.upcast_ref(), &|widget| widget.is::<gtk::Label>())
+            .unwrap()
+            .downcast::<gtk::Label>()
+            .unwrap();
+        assert!(long_label.wraps());
+        wait(|| long_label.is_mapped() && long_label.width() > 0);
+        let bounds = long_label.compute_bounds(&window).unwrap();
+        assert!(bounds.x() >= 0.0);
+        assert!(bounds.x() + bounds.width() <= window.width() as f32);
+        assert!(!phone.is_active());
+        let duplicate = &picker.checks[3].3;
+        assert_eq!(duplicate.label().as_deref(), Some("Ana"));
+        assert!(!duplicate.is_active());
+        duplicate.set_active(true);
+        assert!(ana.is_active());
+        duplicate.set_active(false);
         assert!(ana.is_active());
         assert!(!team.is_active());
         let count = || {
@@ -406,6 +439,15 @@ mod tests {
             .unwrap()
             .downcast::<gtk::SearchEntry>()
             .unwrap();
+        search.set_text("Chat 1");
+        wait(|| {
+            find(dialog.upcast_ref(), &|widget| {
+                widget
+                    .downcast_ref::<adw::StatusPage>()
+                    .is_some_and(|page| page.is_mapped() && page.title() == "No Results Found")
+            })
+            .is_some()
+        });
         search.set_text("not found");
         wait(|| {
             find(dialog.upcast_ref(), &|widget| {
@@ -418,6 +460,11 @@ mod tests {
         search.set_text("team");
         wait(|| !ana.parent().unwrap().parent().unwrap().is_visible());
         assert!(team.parent().unwrap().parent().unwrap().is_visible());
+        search.set_text("555");
+        wait(|| {
+            phone.parent().unwrap().parent().unwrap().is_visible()
+                && !team.parent().unwrap().parent().unwrap().is_visible()
+        });
         search.set_text("");
         wait(|| ana.parent().unwrap().parent().unwrap().is_visible());
         assert!(
@@ -444,7 +491,15 @@ mod tests {
         );
         wait(|| team.is_active());
         assert_eq!(count(), "3 chats selected");
-        let bounds = ana.compute_bounds(&window).unwrap();
+        ana.grab_focus();
+        wait(|| ana.has_focus());
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < deadline {
+            gtk::glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ana_label = find(ana.upcast_ref(), &|widget| widget.is::<gtk::Label>()).unwrap();
+        let bounds = ana_label.compute_bounds(&window).unwrap();
         assert!(
             std::process::Command::new("xdotool")
                 .args([
@@ -500,7 +555,7 @@ mod tests {
         let dialog = window.visible_dialog().unwrap();
         let selected_again = find(dialog.upcast_ref(), &|w| {
             w.downcast_ref::<gtk::CheckButton>()
-                .is_some_and(|check| check.label().as_deref() == Some("Chat 2: Team"))
+                .is_some_and(|check| check.label().as_deref() == Some("Team"))
         })
         .unwrap()
         .downcast::<gtk::CheckButton>()

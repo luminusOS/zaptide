@@ -181,20 +181,6 @@ impl SimpleComponent for Sidebar {
                     set_visible: model.state.live_call,
                     connect_clicked[sender] => move |_| sender.output(SidebarOutput::ShowLiveCall).unwrap(),
                 },
-                append = &gtk::Label {
-                    set_halign: gtk::Align::Start,
-                    set_margin_start: 12,
-                    set_margin_end: 12,
-                    set_margin_bottom: 6,
-                    set_ellipsize: gtk::pango::EllipsizeMode::End,
-                    add_css_class: "caption-heading",
-                    #[watch]
-                    set_visible: !model.state.calls && model.state.active_list_name().is_some(),
-                    #[watch]
-                    set_label: &model.state.active_list_label(),
-                    #[watch]
-                    update_property: &[gtk::accessible::Property::Label(&model.state.active_list_label())],
-                },
                 append = &gtk::Box {
                     add_css_class: "linked",
                     #[watch]
@@ -212,7 +198,7 @@ impl SimpleComponent for Sidebar {
                     },
                     #[name = "filters_button"]
                     append = &gtk::MenuButton {
-                        set_icon_name: "zaptide-filter-symbolic",
+                        add_css_class: "zaptide-filter-button",
                         set_tooltip_text: Some(&gettext("Filters")),
                         update_property: &[gtk::accessible::Property::Label(&gettext("Filter chats"))],
                         #[watch]
@@ -637,22 +623,6 @@ impl SimpleComponent for Sidebar {
 }
 
 impl SidebarState {
-    fn active_list_name(&self) -> Option<String> {
-        let id = self.selected_list.as_ref()?;
-        let (_, name, _) = self
-            .custom_lists
-            .as_ref()?
-            .iter()
-            .find(|(candidate, _, _)| candidate == id)?;
-        Some(list_display_name(name.as_deref()))
-    }
-
-    fn active_list_label(&self) -> String {
-        self.active_list_name().map_or_else(String::new, |name| {
-            gettext("Showing list: {list}").replace("{list}", &name)
-        })
-    }
-
     fn filters_active(&self) -> bool {
         let filters = self.filters;
         filters.unread_only
@@ -678,6 +648,25 @@ impl Sidebar {
         filters_button: &gtk::MenuButton,
     ) {
         let lists = state.custom_lists.as_deref().unwrap_or_default();
+        let selected_name = state.selected_list.as_ref().and_then(|id| {
+            lists
+                .iter()
+                .find(|(candidate, _, _)| candidate == id)
+                .map(|(_, name, _)| list_display_name(name.as_deref()))
+        });
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        content.append(&gtk::Image::from_icon_name("zaptide-filter-symbolic"));
+        if let Some(name) = &selected_name {
+            let label = gtk::Label::new(Some(name));
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_max_width_chars(12);
+            content.append(&label);
+        }
+        filters_button.set_child(Some(&content));
+        let description = selected_name.map_or_else(String::new, |name| {
+            gettext("List: {title}").replace("{title}", &name)
+        });
+        filters_button.update_property(&[gtk::accessible::Property::Description(&description)]);
         if choices_changed {
             let focused = self
                 .list_buttons
