@@ -315,10 +315,24 @@ was sent. Normal sync can still establish a verified baseline and reset the
 limit. See the [recovery contract](architecture-contracts.md#L388-L406).
 The filter popover and the Lists dialog show **Updating lists…**
 while recovery is under way. If the dialog shows **Lists unavailable**,
-**Try again** checks only the local copy, including after the automatic attempt
-limit is exhausted. It never requests another download.
+**Try again** checks only the local copy. It never requests another download,
+so it cannot get past the automatic limit.
 The dialog distinguishes lists that are still unavailable from a check that
 could not be completed.
+
+After the third automatic attempt, or if WhatsApp refused the request,
+ZapTide stops asking and shows **Lists unavailable** instead of **Updating
+lists…**. There is no manual way to ask again. The count is kept across
+restarts, so closing and reopening ZapTide does not restore the attempts.
+The lists on your phone are not changed. They appear on their own when a
+normal sync gives ZapTide a complete copy. That also ends the limit, unless
+WhatsApp refused the request. Unlinking this device and linking it again
+starts with an empty record, but it also erases the local conversations on
+this device, so use it only as a last resort.
+
+If ZapTide is closed or you are signed out while a request to WhatsApp is
+still unanswered, ZapTide waits up to 10 seconds for it and then continues.
+The request is not cancelled. The attempt stays counted.
 Newsletter channels are read-only. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.
