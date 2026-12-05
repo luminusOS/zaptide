@@ -811,6 +811,7 @@ pub enum Input {
     OpenQuoted,
     OpenQuotedOf(String),
     ReplySelected,
+    ReplyTo(ChatTarget, String),
     EditSelected,
     CancelReply,
     CancelEdit,

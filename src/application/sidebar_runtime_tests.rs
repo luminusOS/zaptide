@@ -6337,6 +6337,127 @@ fn native_cancel_reference(
 
 #[test]
 #[ignore = "needs a display"]
+fn quick_reply_targets_the_clicked_message_and_preserves_the_draft() {
+    fn find_reply(widget: &gtk::Widget, id: &str) -> Option<gtk::Button> {
+        if widget.widget_name() == id {
+            fn button(widget: &gtk::Widget) -> Option<gtk::Button> {
+                if widget.has_css_class("zaptide-quick-reply")
+                    && widget.is_visible()
+                    && let Ok(button) = widget.clone().downcast::<gtk::Button>()
+                {
+                    return Some(button);
+                }
+                let mut child = widget.first_child();
+                while let Some(current) = child {
+                    if let Some(found) = button(&current) {
+                        return Some(found);
+                    }
+                    child = current.next_sibling();
+                }
+                None
+            }
+            return button(widget);
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find_reply(&current, id) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+    const CHAT: &str = "15550001001@s.whatsapp.net";
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.QuickReplyFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.present();
+    let account = app.model().active_account;
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            CHAT.into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("chat available", || !app.model().chat_snapshots.is_empty());
+    app.emit(Input::SelectChat(account, CHAT.into()));
+    wait_until("chat open", || {
+        app.model().open_chat.active_chat.as_deref() == Some(CHAT)
+    });
+    let request = app.model().transcript_requests.initial;
+    send_event(
+        &events,
+        &notifier,
+        Event::Messages {
+            chat: CHAT.into(),
+            messages: vec![
+                crate::archive::tests::message(CHAT, "first", 10, false),
+                crate::archive::tests::message(CHAT, "second", 11, true),
+            ],
+            keep_states: Vec::new(),
+            older: false,
+            complete: true,
+            request,
+        },
+    );
+    wait_until("messages loaded", || {
+        app.model().open_chat.message_ids.len() == 2
+    });
+    app.emit(Input::DraftChanged("draft kept".into()));
+    wait_until("draft saved", || app.model().draft == "draft kept");
+    wait_until("reply button bound", || {
+        find_reply(app.model().messages.view.upcast_ref(), "second").is_some()
+    });
+    let button = find_reply(app.model().messages.view.upcast_ref(), "second").unwrap();
+    assert!(button.is_focusable());
+    button.emit_clicked();
+    wait_until("reply to second", || {
+        app.model()
+            .open_chat
+            .reply_to
+            .as_ref()
+            .is_some_and(|(_, id)| id == "second")
+    });
+    assert_eq!(app.model().draft, "draft kept");
+    app.emit(Input::CancelReply);
+    wait_until("reply cancelled", || {
+        app.model().open_chat.reply_to.is_none()
+    });
+    assert_eq!(app.model().draft, "draft kept");
+    app.emit(Input::ReplyTo(
+        ChatTarget::new(account, CHAT),
+        "first".into(),
+    ));
+    wait_until("reply to first", || {
+        app.model()
+            .open_chat
+            .reply_to
+            .as_ref()
+            .is_some_and(|(_, id)| id == "first")
+    });
+    app.emit(Input::ReplyTo(
+        ChatTarget::new(account, "other"),
+        "second".into(),
+    ));
+    wait_for_frames(&window, 2);
+    assert_eq!(app.model().open_chat.reply_to.as_ref().unwrap().1, "first");
+    window.close();
+}
+
+#[test]
+#[ignore = "needs a display"]
 fn identity_merge_redirect_keeps_reply_drafts_and_staged_documents() {
     identity_merge_redirect_fixture(false, false);
 }
