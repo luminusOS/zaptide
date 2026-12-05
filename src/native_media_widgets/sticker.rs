@@ -1,28 +1,192 @@
 use super::*;
 use crate::i18n::gettext;
+use crate::native_media::NativeMediaAction;
+
+/// Floating sound control for a sticker with audio.
+///
+/// The sticker itself always renders silently; this button starts in the muted
+/// state and only leaves it while the sound plays. It uses only Adwaita
+/// symbolic icons, no custom artwork.
+#[derive(Clone)]
+pub struct StickerSoundButton {
+    button: gtk::Button,
+    control: std::rc::Rc<std::cell::Cell<crate::native_sticker_sound::StickerSoundControl>>,
+    seconds: std::rc::Rc<std::cell::Cell<Option<u32>>>,
+}
+
+impl StickerSoundButton {
+    fn new(
+        sound: &crate::native_sticker_sound::StickerSoundState,
+        on_sound: std::rc::Rc<dyn Fn(NativeMediaAction)>,
+        animation: std::rc::Rc<std::cell::RefCell<Option<StickerAnimation>>>,
+    ) -> Self {
+        let button = gtk::Button::builder()
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Start)
+            .css_classes(["osd", "circular", "zaptide-sticker-sound"])
+            .build();
+        // Keep the overlay small and out of the sticker's way, top-right.
+        button.set_margin_top(4);
+        button.set_margin_end(4);
+        button.set_can_target(true);
+        button.set_focusable(true);
+        let control = std::rc::Rc::new(std::cell::Cell::new(sound.control));
+        let seconds = std::rc::Rc::new(std::cell::Cell::new(sound.seconds));
+        let action = on_sound.clone();
+        let chat = sound.chat.clone();
+        let message = sound.message.clone();
+        // Restarting the picture on the same click keeps it in sync with the
+        // sound. The control read here is the state before the toggle, which
+        // runs right after: Play means sound is about to start, Pause means it
+        // is about to stop.
+        let replay_control = control.clone();
+        let replay_seconds = seconds.clone();
+        button.connect_clicked(move |_| {
+            action(NativeMediaAction::ToggleStickerSound { chat: chat.clone(), message: message.clone() });
+            match replay_control.get() {
+                crate::native_sticker_sound::StickerSoundControl::Play => {
+                    if let Some(animation) = animation.borrow().as_ref().filter(|a| a.is_animated()) {
+                        let limit = replay_seconds
+                            .get()
+                            .map(|secs| std::time::Duration::from_secs(secs as u64))
+                            .unwrap_or(STICKER_PLAY_LIMIT);
+                        // `play` no-ops while already playing, so stop first to
+                        // force a restart from frame 0 in sync with the audio.
+                        animation.stop();
+                        animation.play(Some(limit));
+                    }
+                }
+                crate::native_sticker_sound::StickerSoundControl::Pause => {
+                    if let Some(animation) = animation.borrow().as_ref() {
+                        animation.stop();
+                    }
+                }
+                _ => {}
+            }
+        });
+        let control_button = Self {
+            button,
+            control,
+            seconds,
+        };
+        control_button.update(sound);
+        control_button
+    }
+
+    /// Reflects playback and download state without moving focus.
+    pub fn update(&self, sound: &crate::native_sticker_sound::StickerSoundState) {
+        use crate::native_sticker_sound::StickerSoundControl;
+        self.control.set(sound.control);
+        self.seconds.set(sound.seconds);
+        let (icon, label) = match sound.control {
+            StickerSoundControl::Download => (
+                "folder-download-symbolic",
+                gettext("Download sticker sound"),
+            ),
+            StickerSoundControl::Loading => (
+                "content-loading-symbolic",
+                gettext("Loading sticker sound"),
+            ),
+            StickerSoundControl::Play => (
+                "audio-volume-muted-symbolic",
+                gettext("Play sticker sound"),
+            ),
+            StickerSoundControl::Pause => (
+                "audio-volume-high-symbolic",
+                gettext("Pause sticker sound"),
+            ),
+        };
+        let sensitive = !matches!(sound.control, StickerSoundControl::Loading);
+        // Keep the muted icon for Play so the row stays silent until the
+        // person asks for sound.
+        self.button.set_icon_name(icon);
+        self.button.set_tooltip_text(Some(&label));
+        self.button
+            .update_property(&[gtk::accessible::Property::Label(&label)]);
+        self.button.set_sensitive(sensitive);
+        // Announce the state change for screen readers without moving focus.
+        let description = match sound.control {
+            StickerSoundControl::Pause => gettext("Playing sticker sound"),
+            _ => gettext("Muted sticker sound"),
+        };
+        self.button
+            .update_property(&[gtk::accessible::Property::Description(&description)]);
+    }
+
+    fn widget(&self) -> &gtk::Button {
+        &self.button
+    }
+}
 
 /// Stickers draw without a card, as on the phone. Until the file downloads,
 /// a dim label keeps the row from collapsing.
+///
+/// When the sticker carries sound, the picture is wrapped in an overlay with
+/// a small floating mute button at the top-right. The picture still animates
+/// silently; only the button starts audio.
 pub(super) fn append_sticker(
     parent: &gtk::Box,
-    path: Option<std::path::PathBuf>,
+    message: &Message,
     token: &DecodeToken,
-) {
-    let Some(path) = path else {
+    on_action: std::rc::Rc<dyn Fn(NativeMediaAction)>,
+) -> Option<StickerSoundButton> {
+    let Content::Sticker { media, .. } = &message.content else {
+        return None;
+    };
+    let Some(path) = media.path.clone() else {
         let label = gtk::Label::new(Some(&gettext("Sticker")));
         label.set_xalign(0.0);
         label.add_css_class("dim-label");
         parent.append(&label);
-        return;
+        return None;
     };
     let sticker = gtk::Image::new();
     sticker.set_pixel_size(160);
     sticker.set_halign(gtk::Align::Start);
-    sticker.update_property(&[gtk::accessible::Property::Label(&gettext("Sticker"))]);
-    // Keep the space reserved while decoding so the transcript does not jump.
-    sticker.set_tooltip_text(Some(&gettext("Sticker")));
-    parent.append(&sticker);
-    start_sticker_decode(sticker.downgrade(), path, token.issue());
+    let has_sound = message.content.sticker_audio().is_some();
+    if has_sound {
+        sticker.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Sticker with sound",
+        ))]);
+        sticker.set_tooltip_text(Some(&gettext("Sticker with sound")));
+    } else {
+        sticker.update_property(&[gtk::accessible::Property::Label(&gettext("Sticker"))]);
+        // Keep the space reserved while decoding so the transcript does not jump.
+        sticker.set_tooltip_text(Some(&gettext("Sticker")));
+    }
+    // Main-thread animation handle. The decode runs off the UI thread, but
+    // the animation itself is created and replayed only here, so no Send
+    // wrapper is needed.
+    let animation: std::rc::Rc<std::cell::RefCell<Option<StickerAnimation>>> =
+        std::rc::Rc::default();
+    // Shared animation handle so the sound button can replay the picture
+    // together with its audio.
+    let sound_button = if has_sound {
+        // Project the initial control from the message itself; live playback
+        // updates arrive through the registry without rebuilding the row.
+        let initial = crate::native_sticker_sound::project(
+            message,
+            crate::audio::Status::IDLE,
+        );
+        initial.map(|state| {
+            let button =
+                StickerSoundButton::new(&state, on_action.clone(), animation.clone());
+            (button, state)
+        })
+    } else {
+        None
+    };
+    if let Some((button, _)) = &sound_button {
+        let overlay = gtk::Overlay::new();
+        overlay.set_halign(gtk::Align::Start);
+        overlay.set_child(Some(&sticker));
+        overlay.add_overlay(button.widget());
+        parent.append(&overlay);
+    } else {
+        parent.append(&sticker);
+    }
+    start_sticker_decode(sticker.downgrade(), path, token.issue(), animation);
+    sound_button.map(|(button, _)| button)
 }
 
 /// One decoded sticker frame, scaled for the transcript.
@@ -288,56 +452,92 @@ fn safe_lottie_layers(animation: &rasterlottie::Animation) -> bool {
     visit(&animation.layers, animation, 0, &mut 512)
 }
 
+/// Concurrent sticker decodes. Thumbnails share a tighter budget; stickers get
+/// their own so a transcript full of stickers still loads several at once
+/// without starving photos. Four 160px WebP decodes stay smooth on modern
+/// CPUs while keeping memory bounded by the per-file caps.
+const MAX_STICKER_DECODES: usize = 4;
+static ACTIVE_STICKER_DECODES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+struct StickerDecodePermit {
+    _permit: crate::shared_resource::Permit<'static>,
+}
+
+impl StickerDecodePermit {
+    fn acquire() -> Option<Self> {
+        crate::shared_resource::Permit::acquire(&ACTIVE_STICKER_DECODES, MAX_STICKER_DECODES)
+            .map(|permit| Self { _permit: permit })
+    }
+}
+
 fn start_sticker_decode(
     image: glib::WeakRef<gtk::Image>,
     path: std::path::PathBuf,
     ticket: crate::native_media::DecodeTicket,
+    shared: std::rc::Rc<std::cell::RefCell<Option<StickerAnimation>>>,
 ) {
     if !ticket.is_current() || image.upgrade().is_none() {
         return;
     }
-    let Some(permit) = ThumbnailDecodePermit::acquire() else {
+    let Some(permit) = StickerDecodePermit::acquire() else {
+        let shared = shared.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
-            start_sticker_decode(image, path, ticket);
+            start_sticker_decode(image, path, ticket, shared);
         });
         return;
     };
-    let image = glib::SendWeakRef::from(image);
-    let main_context = glib::MainContext::default();
-    thread::Builder::new()
-        .name("zaptide-sticker".into())
-        .spawn(move || {
-            let _permit = permit;
-            let frames = decode_sticker_file(&path, || ticket.is_current());
-            main_context.invoke(move || {
-                let Some(image) = image.upgrade() else {
-                    return;
-                };
-                if !ticket.is_current() {
-                    return;
+    // Display stays on the GPU via `gdk::MemoryTexture`; only the WebP/GIF
+    // decode runs on a worker thread. `gio::spawn_blocking` plus
+    // `spawn_future_local` keeps the animation handle on the main thread, so
+    // the sound button can replay it without any Send wrapper.
+    let ticket_decode = ticket.clone();
+    let decode = gtk::gio::spawn_blocking(move || {
+        let _permit = permit;
+        decode_sticker_file(&path, || ticket_decode.is_current())
+    });
+    glib::spawn_future_local(async move {
+        let frames = match decode.await {
+            Ok(frames) => frames,
+            Err(_) => return,
+        };
+        let Some(image) = image.upgrade() else {
+            return;
+        };
+        if !ticket.is_current() {
+            return;
+        }
+        let Some(frames) = frames else {
+            // Same fallback as a sticker without a file.
+            image.set_visible(false);
+            // With sound the image lives inside an overlay; without it
+            // directly in the row's box.
+            if let Some(overlay) = image.parent().and_downcast::<gtk::Overlay>() {
+                overlay.set_visible(false);
+                if let Some(parent) = overlay.parent().and_downcast::<gtk::Box>() {
+                    let label = gtk::Label::new(Some(&gettext("Sticker")));
+                    label.set_xalign(0.0);
+                    label.add_css_class("dim-label");
+                    parent.append(&label);
                 }
-                let Some(frames) = frames else {
-                    // Same fallback as a sticker without a file.
-                    image.set_visible(false);
-                    if let Some(parent) = image.parent().and_downcast::<gtk::Box>() {
-                        let label = gtk::Label::new(Some(&gettext("Sticker")));
-                        label.set_xalign(0.0);
-                        label.add_css_class("dim-label");
-                        parent.append(&label);
-                    }
-                    return;
-                };
-                let animation = StickerAnimation::new(&image, frames);
-                if animation.is_animated() {
-                    animation.play(Some(STICKER_PLAY_LIMIT));
-                    // Pointing at a sticker that has stopped plays it again.
-                    let hover = gtk::EventControllerMotion::new();
-                    hover.connect_enter(move |_, _, _| animation.play(Some(STICKER_PLAY_LIMIT)));
-                    image.add_controller(hover);
-                }
-            });
-        })
-        .ok();
+            } else if let Some(parent) = image.parent().and_downcast::<gtk::Box>() {
+                let label = gtk::Label::new(Some(&gettext("Sticker")));
+                label.set_xalign(0.0);
+                label.add_css_class("dim-label");
+                parent.append(&label);
+            }
+            return;
+        };
+        let animation = StickerAnimation::new(&image, frames);
+        *shared.borrow_mut() = Some(animation.clone());
+        if animation.is_animated() {
+            animation.play(Some(STICKER_PLAY_LIMIT));
+            // Pointing at a sticker that has stopped plays it again.
+            let hover = gtk::EventControllerMotion::new();
+            hover.connect_enter(move |_, _, _| animation.play(Some(STICKER_PLAY_LIMIT)));
+            image.add_controller(hover);
+        }
+    });
 }
 
 /// How long a sticker in the conversation animates before it rests on its

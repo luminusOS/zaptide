@@ -1153,6 +1153,7 @@ mod tests {
                         view_once: false,
                     },
                     animated: false,
+                    audio: None,
                 },
                 "Sticker",
             ),

@@ -4313,6 +4313,7 @@ async fn archive_read_failure_preserves_download_until_revalidation() {
                 view_once: false,
             },
             animated: false,
+            audio: None,
         };
         worker.archive.ensure_chat(chat, "Fixture").unwrap();
         worker.archive.insert_message(&message, Some(raw)).unwrap();
@@ -4508,6 +4509,7 @@ async fn stale_download_does_not_release_replacement_picker_request() {
                 view_once: false,
             },
             animated: false,
+            audio: None,
         };
         worker.archive.ensure_chat(chat, "Fixture").unwrap();
         worker

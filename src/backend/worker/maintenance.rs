@@ -182,6 +182,15 @@ impl Worker {
                 if let (Some(new), Some(old)) = (content.media_mut(), source.content.media()) {
                     new.path = old.path.clone();
                 }
+                // Keep an already downloaded sticker sound: re-deriving from
+                // raw rebuilds the metadata with no path.
+                if let (Some(new_sound), Some(old_sound)) = (
+                    content.sticker_audio_mut(),
+                    source.content.sticker_audio(),
+                ) && old_sound.media.path.is_some()
+                {
+                    new_sound.media.path = old_sound.media.path.clone();
+                }
                 batch.mentions_of(&mentioned_of(base))
             };
             let thumbnail = thumbnail_of(base);

@@ -723,6 +723,8 @@ impl NativeApplication {
             .filter_map(|id| self.open_chat.message_snapshots.get(id).cloned())
             .collect::<Vec<_>>();
         let voice = |message: &crate::model::Message| self.project_voice(message);
+        let sticker_sound =
+            |message: &crate::model::Message| self.project_sticker_sound(message);
         let (mut rows, unread_row) = message_rows(
             messages,
             unread,
@@ -735,7 +737,9 @@ impl NativeApplication {
                 link_previews: self.settings.link_previews,
                 pointer_sender: &self.pointer_sender,
                 audio_registry: &self.audio_registry(),
+                sticker_sound_registry: &self.sticker_sound_registry(),
                 voice: &voice,
+                sticker_sound: &sticker_sound,
             },
         );
         for row in &mut rows {
@@ -1035,8 +1039,11 @@ pub(super) struct RowInputs<'a, S> {
     pub(super) link_previews: bool,
     pub(super) pointer_sender: &'a S,
     pub(super) audio_registry: &'a AudioRegistry,
+    pub(super) sticker_sound_registry: &'a StickerSoundRegistry,
     pub(super) voice:
         &'a dyn Fn(&crate::model::Message) -> Option<crate::native_voice::VoiceMessage>,
+    pub(super) sticker_sound:
+        &'a dyn Fn(&crate::model::Message) -> Option<crate::native_sticker_sound::StickerSoundState>,
 }
 
 /// Rows for the open window, and the position of the unread divider.
@@ -1072,6 +1079,7 @@ pub(super) fn message_rows<S: Clone>(
         .enumerate()
         .map(|(index, mut message)| {
             let audio = (inputs.voice)(&message);
+            let sticker_sound = (inputs.sticker_sound)(&message);
             let (show_sender, mut show_timestamp) = boundaries[index];
             if !inputs.link_previews
                 && let crate::model::Content::Text { preview, .. } = &mut message.content
@@ -1104,6 +1112,8 @@ pub(super) fn message_rows<S: Clone>(
                 inputs.audio_registry.clone(),
             );
             row.audio = audio;
+            row.sticker_sound_registry = inputs.sticker_sound_registry.clone();
+            row.sticker_sound = sticker_sound;
             row.album = album;
             row.collapsed = roles[index] == AlbumRole::Follower;
             row.selected = inputs
@@ -1167,6 +1177,7 @@ mod tests {
         let starred = Default::default();
         let kept = Default::default();
         let registry = Default::default();
+        let sticker_registry = Default::default();
         let rows = |messages| {
             message_rows(
                 messages,
@@ -1180,7 +1191,9 @@ mod tests {
                     link_previews: true,
                     pointer_sender: &(),
                     audio_registry: &registry,
+                    sticker_sound_registry: &sticker_registry,
                     voice: &|_| None,
+                    sticker_sound: &|_| None,
                 },
             )
             .0
@@ -1320,6 +1333,7 @@ mod batch_tests {
         starred: HashSet<String>,
         kept: HashSet<String>,
         registry: AudioRegistry,
+        sticker_registry: StickerSoundRegistry,
         rows: Vec<MessageRow<()>>,
         text: Vec<crate::native_transcript::TranscriptRow>,
         rebuilds: usize,
@@ -1344,6 +1358,7 @@ mod batch_tests {
                 starred: HashSet::new(),
                 kept: HashSet::new(),
                 registry: AudioRegistry::default(),
+                sticker_registry: StickerSoundRegistry::default(),
                 rows: Vec::new(),
                 text: Vec::new(),
                 rebuilds: 0,
@@ -1374,7 +1389,9 @@ mod batch_tests {
                     link_previews: true,
                     pointer_sender: &(),
                     audio_registry: &self.registry,
+                    sticker_sound_registry: &self.sticker_registry,
                     voice: &|_| None,
+                    sticker_sound: &|_| None,
                 },
             )
             .0;

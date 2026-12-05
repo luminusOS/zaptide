@@ -330,6 +330,15 @@ pub enum Done {
         destination: PathBuf,
         result: Result<PathBuf, DownloadFailure>,
     },
+    /// Downloaded sound of a sticker. The image keeps its own `Downloaded`
+    /// result; this only fills the sticker's nested audio path.
+    StickerAudioDownloaded {
+        chat: ChatId,
+        id: String,
+        raw_fingerprint: [u8; 32],
+        destination: PathBuf,
+        result: Result<PathBuf, DownloadFailure>,
+    },
     ReceiptsPrivacy {
         disabled: bool,
     },
@@ -510,6 +519,9 @@ impl Done {
     fn discard(self) {
         match self {
             Self::Downloaded {
+                result: Ok(path), ..
+            }
+            | Self::StickerAudioDownloaded {
                 result: Ok(path), ..
             } => {
                 let _ = std::fs::remove_file(path);
