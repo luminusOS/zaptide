@@ -70,6 +70,27 @@ impl Worker {
             }
         }
         match command {
+            Command::SaveSharedLink(uri, request) => {
+                let saved = !self.archive_cleanup_failed
+                    && self.archive.add_shared_link_text(uri.clone()).is_ok();
+                self.emit(Event::SharedLinkSaved {
+                    uri,
+                    request,
+                    saved,
+                });
+            }
+            Command::LoadSharedLinks => {
+                let links = self.archive.shared_link_texts().ok();
+                self.emit(Event::SharedLinksLoaded { links });
+            }
+            Command::RemoveSharedLink(index, expected) => {
+                let links = self
+                    .archive
+                    .remove_shared_link_text(index, &expected)
+                    .and_then(|_| self.archive.shared_link_texts())
+                    .ok();
+                self.emit(Event::SharedLinksLoaded { links });
+            }
             Command::Completed(Completion {
                 generation: _,
                 done:
@@ -388,6 +409,65 @@ impl Worker {
                 self.emit(Event::Contacts(vec![stored]));
                 self.emit(Event::Info(format!("Added {name} to contacts")));
                 self.emit_chat(&id);
+            }
+            Command::CheckLinkPhone { phone, request } => {
+                if !self.privacy.privacy_ready || self.archive_cleanup_failed {
+                    self.emit(Event::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status: LinkPhoneStatus::Uncertain,
+                    });
+                    return;
+                }
+                let Some(client) = self.client.clone() else {
+                    self.emit(Event::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status: LinkPhoneStatus::Uncertain,
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                let generation = self.session_generation;
+                tokio::spawn(async move {
+                    let (status, lid) = link_phone::check(&client, &phone).await;
+                    let _ = Completion {
+                        generation,
+                        done: Done::LinkPhoneChecked {
+                            phone,
+                            request,
+                            status,
+                            lid,
+                        },
+                    }
+                    .send(&commands);
+                });
+            }
+            Command::Completed(Completion {
+                done:
+                    Done::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status,
+                        lid,
+                    },
+                ..
+            }) => {
+                let status = if !self.privacy.privacy_ready || self.archive_cleanup_failed {
+                    LinkPhoneStatus::Uncertain
+                } else {
+                    status
+                };
+                if status == LinkPhoneStatus::Registered
+                    && let Some(lid) = lid
+                {
+                    self.learn_lid(&lid, &phone);
+                }
+                self.emit(Event::LinkPhoneChecked {
+                    phone,
+                    request,
+                    status,
+                });
             }
             Command::NewContact {
                 phone,
