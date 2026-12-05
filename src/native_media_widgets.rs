@@ -84,6 +84,7 @@ fn decoded_texture(result: ThumbnailResult) -> Option<gdk::Texture> {
 pub struct NativeMediaWidget {
     pub widget: gtk::Box,
     pub decode_token: DecodeToken,
+    pub sticker_sound: Option<StickerSoundButton>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,7 +128,9 @@ pub use audio::{AudioControls, RecordingMeter};
 pub(crate) use contacts::contact_preview;
 pub use photo::{build_album_widget, show_in_folder};
 pub(crate) use poll::PollChoices;
-pub(crate) use sticker::{StickerAnimation, decode_lottie_preview, decode_sticker_file};
+pub(crate) use sticker::{
+    StickerAnimation, StickerSoundButton, decode_lottie_preview, decode_sticker_file,
+};
 #[cfg(test)]
 pub use widget::build_media_widget_with_action;
 pub(crate) use widget::build_media_widget_with_poll_choices;
@@ -313,6 +316,7 @@ mod tests {
             message(Content::Sticker {
                 media: media(None, MediaState::Idle),
                 animated: true,
+                audio: None,
             }),
             message(Content::Contact {
                 display_name: "Contact name".into(),
@@ -690,6 +694,7 @@ mod tests {
         let sticker = message(Content::Sticker {
             media: media(None, MediaState::Idle),
             animated: true,
+            audio: None,
         });
         assert_eq!(playback_projection(&sticker), PlaybackProjection::None);
     }

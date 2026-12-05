@@ -141,6 +141,7 @@ mod tests {
             Content::Sticker {
                 media,
                 animated: false,
+                audio: None,
             }
         } else {
             Content::Image {

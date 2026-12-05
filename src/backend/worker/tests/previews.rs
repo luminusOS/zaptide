@@ -143,6 +143,50 @@ fn lottie_stickers_are_downloadable_animated_stickers() {
     assert_eq!(content.media().unwrap().mime, "application/was");
 }
 
+fn sound_sticker() -> wa::Message {
+    let mut sticker = wa::message::StickerMessage::default();
+    sticker.mimetype = Some("image/webp".into());
+    sticker.file_length = Some(10);
+    sticker.width = Some(512);
+    sticker.height = Some(512);
+    let mut audio = wa::message::AudioMessage::default();
+    audio.mimetype = Some("audio/ogg".into());
+    audio.file_length = Some(100);
+    audio.seconds = Some(2);
+    sticker.audio = Some(
+        wa::message::sticker_message::Audio::AudioMessage(Box::new(audio)),
+    );
+    from_default!(wa::Message {
+        sticker_message: MessageField::some(sticker),
+    })
+}
+
+fn audio_wrapped_sticker() -> wa::Message {
+    from_default!(wa::Message {
+        audio_sticker_message: MessageField::some(future_proof(sound_sticker())),
+    })
+}
+
+#[test]
+fn sound_stickers_keep_their_nested_audio() {
+    let content = classify(&sound_sticker()).expect("labelled content");
+    let Content::Sticker { audio: Some(sound), .. } = &content else {
+        panic!("sound sticker keeps audio");
+    };
+    assert_eq!(sound.media.mime, "audio/ogg");
+    assert_eq!(sound.seconds, Some(2));
+    assert!(content.sticker_audio().is_some());
+}
+
+#[test]
+fn audio_wrapped_stickers_peel_to_sound_stickers() {
+    let content = classify(&audio_wrapped_sticker()).expect("labelled content");
+    assert!(matches!(
+        content,
+        Content::Sticker { audio: Some(_), .. }
+    ));
+}
+
 #[test]
 fn archived_lottie_stickers_are_recovered_from_raw_messages() {
     let (mut worker, _, _, _) = worker();

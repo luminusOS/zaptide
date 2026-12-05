@@ -448,7 +448,9 @@ impl NativeApplication {
             .position(gtk::PositionType::Top)
             .css_classes(["zaptide-sticker-picker"])
             .build();
-        popover.connect_closed(|popover| {
+        let stop = sender.clone();
+        popover.connect_closed(move |popover| {
+            stop.input(Input::StopStickerPreview);
             let popover = popover.clone();
             gtk::glib::idle_add_local_once(move || popover.unparent());
         });
@@ -761,6 +763,9 @@ impl NativeApplication {
             }
             crate::native_media::NativeMediaAction::Download { message, .. } => {
                 self.activate_attachment(&message)
+            }
+            crate::native_media::NativeMediaAction::ToggleStickerSound { chat, message } => {
+                self.toggle_sticker_sound(&chat, &message, &sender);
             }
             crate::native_media::NativeMediaAction::VotePoll {
                 chat,
@@ -1390,6 +1395,7 @@ impl NativeApplication {
                 }
             },
             Input::SendSticker(path) => {
+                self.stop_sticker_preview();
                 if let Some((popover, _)) = self.sticker_picker.take() {
                     popover.popdown();
                 }
@@ -1399,6 +1405,12 @@ impl NativeApplication {
                         path,
                     });
                 }
+            }
+            Input::PreviewStickerSound(path) => {
+                self.preview_sticker_sound(&path, &sender);
+            }
+            Input::StopStickerPreview => {
+                self.stop_sticker_preview();
             }
             Input::RemoveSticker(path) => {
                 if let Some(backend) = &self.backend {

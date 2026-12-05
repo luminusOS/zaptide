@@ -103,7 +103,7 @@ const BATCH: &str = "archive_batch";
 const CACHED_STATEMENTS: usize = 20;
 
 fn preserve_media_path(existing: &Content, incoming: &mut Content) {
-    let (existing_media, incoming_media) = match (existing, incoming) {
+    let (existing_media, incoming_media) = match (existing, &mut *incoming) {
         (Content::Image { media: old, .. }, Content::Image { media: new, .. })
         | (Content::Video { media: old, .. }, Content::Video { media: new, .. })
         | (Content::Audio { media: old, .. }, Content::Audio { media: new, .. })
@@ -113,6 +113,23 @@ fn preserve_media_path(existing: &Content, incoming: &mut Content) {
     };
     if existing_media.path.is_some() {
         incoming_media.path = existing_media.path.clone();
+    }
+    // Keep an already downloaded sticker sound across re-derives: the raw
+    // message has the keys, but the file on disk is the only copy once
+    // fetched. A missing sound still downloads again.
+    if let (
+        Content::Sticker {
+            audio: Some(old_audio),
+            ..
+        },
+        Content::Sticker {
+            audio: Some(new_audio),
+            ..
+        },
+    ) = (existing, &mut *incoming)
+        && old_audio.media.path.is_some()
+    {
+        new_audio.media.path = old_audio.media.path.clone();
     }
 }
 
@@ -1408,6 +1425,7 @@ mod sticker_tests {
                     view_once: false,
                 },
                 animated: false,
+                audio: None,
             },
             status: Delivery::None,
             delivered_at: None,
@@ -1595,6 +1613,7 @@ mod media_path_tests {
         sticker.content = Content::Sticker {
             media,
             animated: false,
+            audio: None,
         };
         filed(&archive, sticker, Some(b"raw"));
 

@@ -100,6 +100,10 @@ button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
 .zaptide-delivery.read { opacity: 1; color: #53bdeb; }
 .zaptide-delivery-failed { color: var(--error-color); }
 .zaptide-sticker { border-radius: 12px; padding: 4px; }
+/* Floating sound toggle on stickers with audio: small OSD button at the
+   overlay's top-right. Icons come from Adwaita, no custom artwork. */
+.zaptide-sticker-sound { min-width: 28px; min-height: 28px; padding: 0; }
+.zaptide-sticker-sound image { -gtk-icon-size: 16px; }
 .zaptide-audio-seek trough, .zaptide-audio-seek highlight, .zaptide-audio-seek slider { background: none; border-color: transparent; box-shadow: none; outline-color: transparent; }
 .zaptide-audio-seek:focus-visible trough { outline: 2px solid color-mix(in srgb, var(--accent-color) 50%, transparent); outline-offset: 2px; }
 .zaptide-audio-speed.compact { font-size: 0.85em; }

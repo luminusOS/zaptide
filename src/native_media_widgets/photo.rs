@@ -161,6 +161,7 @@ pub fn build_album_widget(
     NativeMediaWidget {
         widget: root,
         decode_token,
+        sticker_sound: None,
     }
 }
 
@@ -276,7 +277,8 @@ fn append_photo_sized(
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }
-            | NativeMediaAction::ViewVideo { .. },
+            | NativeMediaAction::ViewVideo { .. }
+            | NativeMediaAction::ToggleStickerSound { .. },
         )
         | None => {
             let spinner = adw::Spinner::builder()
@@ -409,7 +411,8 @@ pub(super) fn append_video(
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }
-            | NativeMediaAction::ViewVideo { .. },
+            | NativeMediaAction::ViewVideo { .. }
+            | NativeMediaAction::ToggleStickerSound { .. },
         )
         | None => {
             frame.add_overlay(
@@ -535,7 +538,8 @@ pub(super) fn document_card(
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }
-            | NativeMediaAction::ViewVideo { .. },
+            | NativeMediaAction::ViewVideo { .. }
+            | NativeMediaAction::ToggleStickerSound { .. },
         )
         | None => actions.append(
             &adw::Spinner::builder()

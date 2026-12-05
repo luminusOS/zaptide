@@ -129,8 +129,10 @@ fn audio_reset_for_chat_cancels_and_clears_only_chat_playback_state() {
         waveform_cancel: Some(cancel.clone()),
         waveform_attempted: [key.clone()].into(),
         playing_audio: Some(key.1.clone()),
+        picker_preview_path: None,
         audio_errors: [(key.clone(), "error".into())].into(),
         audio_registry: Default::default(),
+        sticker_sound_registry: Default::default(),
         voice_send_pending: true,
         recording_meter: (),
         played_voice: [key.clone()].into(),
@@ -146,6 +148,8 @@ fn audio_reset_for_chat_cancels_and_clears_only_chat_playback_state() {
     assert!(audio.waveform_attempted.is_empty());
     assert!(audio.audio_errors.is_empty());
     assert!(audio.audio_registry.borrow().is_empty());
+    assert!(audio.sticker_sound_registry.borrow().is_empty());
+    assert!(audio.picker_preview_path.is_none());
     assert!(audio.playing_audio.is_none());
     assert!(audio.waveform_busy);
     assert!(audio.voice_send_pending);
@@ -1092,6 +1096,8 @@ fn plain_row(message: crate::model::Message, starred: bool) -> MessageRow<()> {
         collapsed: false,
         audio: None,
         audio_registry: Default::default(),
+        sticker_sound: None,
+        sticker_sound_registry: Default::default(),
         selected: None,
     }
 }
