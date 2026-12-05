@@ -278,6 +278,8 @@ pub(super) fn message_row<S>(
         collapsed: false,
         audio: None,
         audio_registry,
+        sticker_sound: None,
+        sticker_sound_registry: Default::default(),
         selected: None,
     }
 }

@@ -10,6 +10,170 @@ impl NativeApplication {
         self.audio.audio_registry.clone()
     }
 
+    pub(super) fn sticker_sound_registry(&self) -> StickerSoundRegistry {
+        self.audio.sticker_sound_registry.clone()
+    }
+
+    pub(super) fn project_sticker_sound(
+        &self,
+        message: &crate::model::Message,
+    ) -> Option<crate::native_sticker_sound::StickerSoundState> {
+        crate::native_sticker_sound::project(
+            message,
+            self.audio.media.playback_status(&message.id),
+        )
+    }
+
+    pub(super) fn toggle_sticker_sound(&mut self, chat: &str, id: &str, sender: &ComponentSender<Self>) {
+        let Some(snapshot) = self
+            .open_chat
+            .message_snapshots
+            .get(id)
+            .cloned()
+            .filter(|message| self.open_chat.active_chat.as_deref() == Some(&message.chat) && message.chat == chat)
+        else {
+            return;
+        };
+        let Some(state) = self.project_sticker_sound(&snapshot) else {
+            return;
+        };
+        match state.control {
+            crate::native_sticker_sound::StickerSoundControl::Download => {
+                // Mark the nested sound as downloading; the worker fetches it
+                // alongside the picture when needed.
+                if let Some(message) = self.open_chat.message_snapshots.get_mut(id)
+                    && let Some(sound) = message.content.sticker_audio_mut()
+                {
+                    sound.media.state = crate::model::MediaState::Downloading;
+                }
+                if let Some(backend) = &self.backend {
+                    backend.send(crate::backend::Command::Download {
+                        chat: chat.to_owned(),
+                        message: id.to_owned(),
+                    });
+                    self.refresh_message_row(id);
+                    self.update_sticker_sound_row(id);
+                }
+                return;
+            }
+            crate::native_sticker_sound::StickerSoundControl::Loading => return,
+            crate::native_sticker_sound::StickerSoundControl::Play
+            | crate::native_sticker_sound::StickerSoundControl::Pause => {}
+        }
+        let Some(path) = state.path.clone().filter(|path| path.is_file()) else {
+            return;
+        };
+        // One clip at a time, like voice notes. Keep speed at 1x: sticker
+        // sounds are short effects, not speech.
+        self.audio.media.set_speed(1.0);
+        self.audio
+            .audio_errors
+            .remove(&(snapshot.chat.clone(), id.to_owned()));
+        let previous = self.audio.playing_audio.replace(id.to_owned());
+        self.audio.picker_preview_path = None;
+        if let Err(error) = self.audio.media.toggle_playback(id, &path) {
+            self.audio.audio_errors.insert(
+                (self.open_chat.active_chat.clone().unwrap_or_default(), id.to_owned()),
+                error,
+            );
+        }
+        if let Some(previous) = previous {
+            self.refresh_message_row(&previous);
+            self.update_sticker_sound_row(&previous);
+        }
+        self.refresh_message_row(id);
+        self.update_sticker_sound_row(id);
+        self.update_audio_row(id);
+        self.schedule_voice_poll(sender);
+    }
+
+    pub(super) fn update_sticker_sound_row(&mut self, id: &str) {
+        let Some(state) = self
+            .open_chat
+            .message_snapshots
+            .get(id)
+            .and_then(|message| self.project_sticker_sound(message))
+        else {
+            return;
+        };
+        if let Some(button) = self.audio.sticker_sound_registry.borrow().get(id) {
+            button.update(&state);
+        }
+        // Keep the row's cached projection in sync so rebinding does not flash
+        // the old icon.
+        if let Some(position) = self
+            .open_chat
+            .message_ids
+            .iter()
+            .position(|known| known == id)
+            && let Some(row) = self.messages.get(position as u32)
+        {
+            row.borrow_mut().sticker_sound = Some(state);
+        }
+    }
+
+    /// Picker preview id: one audible preview at a time, separate from chat
+    /// voice and sticker rows.
+    const PICKER_PREVIEW_ID: &str = "sticker-picker-preview";
+
+    /// Plays or stops a saved sticker sound from the picker without sending.
+    /// A second press on the same tile stops immediately, like chat stickers.
+    pub(super) fn preview_sticker_sound(
+        &mut self,
+        image: &std::path::Path,
+        sender: &ComponentSender<Self>,
+    ) {
+        let Some((audio, _)) = picker_preview_audio(image) else {
+            return;
+        };
+        if !audio.is_file() {
+            return;
+        }
+        // Same tile again: mute immediately instead of restarting.
+        if self.audio.playing_audio.as_deref() == Some(Self::PICKER_PREVIEW_ID)
+            && self.audio.picker_preview_path.as_deref() == Some(audio.as_path())
+        {
+            self.stop_sticker_preview();
+            return;
+        }
+        self.audio.media.set_speed(1.0);
+        let previous = self
+            .audio
+            .playing_audio
+            .replace(Self::PICKER_PREVIEW_ID.to_owned());
+        self.audio.picker_preview_path = Some(audio.clone());
+        // Previews always restart from the beginning for the newly chosen
+        // tile, so repeated clicks replay in sync with the picker icon.
+        if let Err(error) = self.audio.media.seek(Self::PICKER_PREVIEW_ID, &audio, 0.0) {
+            self.status = gettext("Sticker sound could not start.");
+            self.audio.audio_errors.insert(
+                (
+                    self.open_chat.active_chat.clone().unwrap_or_default(),
+                    Self::PICKER_PREVIEW_ID.to_owned(),
+                ),
+                error,
+            );
+            self.audio.picker_preview_path = None;
+        }
+        if let Some(previous) = previous
+            && previous != Self::PICKER_PREVIEW_ID
+        {
+            self.refresh_message_row(&previous);
+            self.update_sticker_sound_row(&previous);
+        }
+        self.schedule_voice_poll(sender);
+    }
+
+    /// Stops a picker preview, if it is the clip playing now.
+    pub(super) fn stop_sticker_preview(&mut self) {
+        if self.audio.playing_audio.as_deref() != Some(Self::PICKER_PREVIEW_ID) {
+            return;
+        }
+        self.audio.media.stop_playback();
+        self.audio.playing_audio = None;
+        self.audio.picker_preview_path = None;
+    }
+
     pub(super) fn clear_missing_selected_voice(&mut self) {
         if self
             .audio
@@ -197,6 +361,7 @@ impl NativeApplication {
                     .audio_errors
                     .remove(&(audio_message.chat.clone(), message.clone()));
                 let previous = self.audio.playing_audio.replace(message.clone());
+                self.audio.picker_preview_path = None;
                 if let Err(error) = self.audio.media.toggle_playback(&message, &path) {
                     self.audio.audio_errors.insert(
                         (
@@ -208,8 +373,10 @@ impl NativeApplication {
                 }
                 if let Some(previous) = previous {
                     self.refresh_message_row(&previous);
+                    self.update_sticker_sound_row(&previous);
                 }
                 self.refresh_message_row(&message);
+                self.update_sticker_sound_row(&message);
                 self.schedule_voice_poll(sender);
             }
             crate::model::Action::SeekVoice {
@@ -227,6 +394,7 @@ impl NativeApplication {
                     self.audio.media.set_speed(1.0);
                 }
                 let previous = self.audio.playing_audio.replace(message.clone());
+                self.audio.picker_preview_path = None;
                 if let Err(error) = self.audio.media.seek(&message, &path, fraction) {
                     self.audio.audio_errors.insert(
                         (
@@ -238,8 +406,10 @@ impl NativeApplication {
                 }
                 if let Some(previous) = previous {
                     self.refresh_message_row(&previous);
+                    self.update_sticker_sound_row(&previous);
                 }
                 self.refresh_message_row(&message);
+                self.update_sticker_sound_row(&message);
                 self.schedule_voice_poll(sender);
             }
             crate::model::Action::CycleVoiceSpeed => {
@@ -451,6 +621,7 @@ impl NativeApplication {
                 self.tell_played(&id);
             }
             self.update_audio_row(&id);
+            self.update_sticker_sound_row(&id);
         }
         self.refresh_selected_voice();
         if self.audio.media.is_recording() {
@@ -524,4 +695,22 @@ impl NativeApplication {
             });
         }
     }
+}
+
+/// Audio sidecar next to a picker `.webp`, if any. Duplicates the worker's
+/// saved sticker convention on the UI side so previews need no backend
+/// round-trip.
+fn picker_preview_audio(image: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+    let stem = image.file_stem()?.to_str()?;
+    let dir = image.parent()?;
+    [
+        ("ogg", "audio/ogg"),
+        ("opus", "audio/ogg; codecs=opus"),
+        ("m4a", "audio/mp4"),
+        ("mp3", "audio/mpeg"),
+        ("wav", "audio/wav"),
+    ]
+    .into_iter()
+    .map(|(extension, mime)| (dir.join(format!("{stem}.{extension}")), mime.to_owned()))
+    .find(|(candidate, _)| candidate.is_file())
 }

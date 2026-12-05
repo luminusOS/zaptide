@@ -318,6 +318,11 @@ pub enum Content {
     Sticker {
         media: Media,
         animated: bool,
+        /// Sound attached to the sticker, if any. Kept separate from the
+        /// image so existing archives read back with `None` and the sticker
+        /// itself keeps working when the sound is missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<StickerSound>,
     },
     Location {
         latitude: f64,
@@ -772,6 +777,22 @@ impl Content {
         }
     }
 
+    /// Sound attached to a sticker, if any.
+    pub fn sticker_audio(&self) -> Option<&StickerSound> {
+        match self {
+            Self::Sticker { audio, .. } => audio.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Sound attached to a sticker, for downloads and playback state.
+    pub fn sticker_audio_mut(&mut self) -> Option<&mut StickerSound> {
+        match self {
+            Self::Sticker { audio, .. } => audio.as_mut(),
+            _ => None,
+        }
+    }
+
     /// Which automatic-download preference governs this content, if any.
     pub fn attachment_category(&self) -> Option<crate::settings::AttachmentCategory> {
         use crate::settings::AttachmentCategory;
@@ -835,6 +856,15 @@ pub struct Media {
     /// Omitted from the stored JSON when false, so ordinary media is unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub view_once: bool,
+}
+
+/// Sound attached to a sticker. The image stays in `Content::Sticker::media`;
+/// this holds the separate audio download so a missing or failed sound never
+/// breaks the picture itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StickerSound {
+    pub media: Media,
+    pub seconds: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1042,6 +1072,7 @@ mod tests {
                 Content::Sticker {
                     media: media(),
                     animated: true,
+                    audio: None,
                 },
                 "Sticker",
             ),

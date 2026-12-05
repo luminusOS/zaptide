@@ -100,6 +100,25 @@ impl Worker {
             }
             Err(error) => log::warn!("could not list unfetched starred stickers: {error}"),
         }
+        // Sounds of stickers whose picture is already on disk. The picture
+        // stays; only the nested audio downloads.
+        match self.archive.stickers_without_audio(STICKER_FETCH_LIMIT) {
+            Ok(list) => {
+                for (chat, id) in list {
+                    let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
+                        continue;
+                    };
+                    let fingerprint = message_raw_fingerprint(&raw);
+                    if self
+                        .sticker_downloads
+                        .insert((chat.clone(), id.clone(), fingerprint))
+                    {
+                        self.download(chat, id);
+                    }
+                }
+            }
+            Err(error) => log::warn!("could not list stickers without sound: {error}"),
+        }
     }
 
     /// Lists distinct recent and saved stickers for the picker, newest first.
@@ -180,10 +199,16 @@ impl Worker {
             return;
         };
         for (_, file) in self.folder_stickers() {
-            if sticker_content_key(&file).as_deref() == Some(key.as_str())
-                && let Err(error) = std::fs::remove_file(&file)
-            {
-                log::warn!("could not remove a saved sticker: {error}");
+            if sticker_content_key(&file).as_deref() == Some(key.as_str()) {
+                if let Err(error) = std::fs::remove_file(&file) {
+                    log::warn!("could not remove a saved sticker: {error}");
+                }
+                // Keep no orphan sound next to a removed image.
+                if let Some((audio, _)) = sticker_audio_sidecar(&file)
+                    && let Err(error) = std::fs::remove_file(&audio)
+                {
+                    log::warn!("could not remove a saved sticker sound: {error}");
+                }
             }
         }
         self.emit_stickers();
@@ -294,8 +319,29 @@ impl Worker {
     }
 }
 
+/// Audio sidecar next to a saved `.webp` sticker, if any. The picker sends
+/// image paths, so a user-copied sticker keeps its sound in a sibling file
+/// with the same stem: `.ogg` first, then `.opus`, `.m4a`, `.mp3`, `.wav`.
+pub(crate) fn sticker_audio_sidecar(image: &Path) -> Option<(PathBuf, String)> {
+    let stem = image.file_stem()?.to_str()?;
+    let dir = image.parent()?;
+    for (extension, mime) in [
+        ("ogg", "audio/ogg"),
+        ("opus", "audio/ogg; codecs=opus"),
+        ("m4a", "audio/mp4"),
+        ("mp3", "audio/mpeg"),
+        ("wav", "audio/wav"),
+    ] {
+        let candidate = dir.join(format!("{stem}.{extension}"));
+        if candidate.is_file() {
+            return Some((candidate, mime.to_owned()));
+        }
+    }
+    None
+}
+
 /// Hash of a sticker file's bytes, cached by size and modification time.
-fn sticker_content_key(path: &Path) -> Option<String> {
+pub(super) fn sticker_content_key(path: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
     use std::sync::{Mutex, OnceLock};
     type Entry = (u64, Option<std::time::SystemTime>, String);
@@ -320,6 +366,26 @@ fn sticker_content_key(path: &Path) -> Option<String> {
 mod tests {
     use super::*;
     use crate::backend::worker::tests::worker;
+
+    #[test]
+    fn audio_sidecar_prefers_ogg_next_to_saved_webp() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("saved.webp");
+        std::fs::write(&image, b"synthetic image").unwrap();
+        assert!(sticker_audio_sidecar(&image).is_none());
+        let mp3 = dir.path().join("saved.mp3");
+        std::fs::write(&mp3, b"synthetic sound").unwrap();
+        assert_eq!(
+            sticker_audio_sidecar(&image),
+            Some((mp3.clone(), "audio/mpeg".to_owned()))
+        );
+        let ogg = dir.path().join("saved.ogg");
+        std::fs::write(&ogg, b"synthetic sound").unwrap();
+        assert_eq!(
+            sticker_audio_sidecar(&image),
+            Some((ogg, "audio/ogg".to_owned()))
+        );
+    }
 
     #[test]
     fn saved_copy_remains_removable_when_a_recent_duplicate_is_newer() {
@@ -414,6 +480,7 @@ mod tests {
                 view_once: false,
             },
             animated: false,
+            audio: None,
         };
         worker.archive.ensure_chat(chat, "Fixture").unwrap();
         worker.archive.insert_message(&message, None).unwrap();

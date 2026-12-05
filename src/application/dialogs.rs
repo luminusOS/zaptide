@@ -12,6 +12,7 @@ pub(super) enum DialogAction {
     InsertMentionId(String),
     ForwardSelected(Vec<String>),
     SendSticker(std::path::PathBuf),
+    PreviewStickerSound(std::path::PathBuf),
     RemoveSticker(std::path::PathBuf),
     UnstarSticker(std::path::PathBuf),
     ShowStarred(ChatTarget),
@@ -1003,7 +1004,13 @@ fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32)
 
 /// Plays an animated sticker while the pointer is over its picker button,
 /// and puts the still preview back when it leaves.
-fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
+fn animate_sticker_on_hover(
+    button: &gtk::Button,
+    path: &std::path::Path,
+) -> (
+    std::rc::Rc<dyn Fn()>,
+    std::rc::Rc<dyn Fn()>,
+) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let hovering = std::sync::Arc::new(AtomicBool::new(false));
     // Known after the first decode; still stickers are not decoded again.
@@ -1016,6 +1023,71 @@ fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
             )>,
         >,
     > = Default::default();
+    // Restart from frame 0 for sound previews; a no-op for still stickers.
+    let replay: std::rc::Rc<dyn Fn()> = {
+        let (hovering, playing, still, path) = (
+            hovering.clone(),
+            playing.clone(),
+            still.clone(),
+            path.to_path_buf(),
+        );
+        let button = button.downgrade();
+        std::rc::Rc::new(move || {
+            if still.get() {
+                return;
+            }
+            // Keep hover state true while the manual replay decodes, so a
+            // concurrent hover enter does not start a second decode.
+            hovering.store(true, Ordering::Release);
+            let (hovering, playing, still, path) = (
+                hovering.clone(),
+                playing.clone(),
+                still.clone(),
+                path.clone(),
+            );
+            let button = button.clone();
+            gtk::glib::spawn_future_local(async move {
+                let current = hovering.clone();
+                let frames = gtk::gio::spawn_blocking(move || {
+                    crate::native_media_widgets::decode_sticker_file(&path, || {
+                        current.load(Ordering::Acquire)
+                    })
+                })
+                .await
+                .ok()
+                .flatten();
+                let Some(frames) = frames else {
+                    still.set(hovering.load(Ordering::Acquire));
+                    return;
+                };
+                if frames.len() < 2 {
+                    still.set(true);
+                    return;
+                }
+                let Some(image) = button
+                    .upgrade()
+                    .and_then(|button| button.child())
+                    .and_downcast::<gtk::Image>()
+                else {
+                    return;
+                };
+                if !hovering.load(Ordering::Acquire) {
+                    return;
+                }
+                let Some(preview) = image.paintable() else {
+                    return;
+                };
+                let animation =
+                    crate::native_media_widgets::StickerAnimation::new(&image, frames);
+                // Restart in sync with the sound instead of resuming mid-loop.
+                if let Some((old, _)) = playing.borrow().as_ref() {
+                    old.stop();
+                }
+                animation.play(None);
+                *playing.borrow_mut() = Some((animation, preview));
+            });
+        })
+    };
     let hover = gtk::EventControllerMotion::new();
     {
         let (hovering, playing, path) = (hovering.clone(), playing.clone(), path.to_path_buf());
@@ -1089,8 +1161,19 @@ fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
             }
         });
     }
+    let tile = button.downgrade();
+    let stop: std::rc::Rc<dyn Fn()> = {
+        let rest = rest.clone();
+        std::rc::Rc::new(move || {
+            if let Some(button) = tile.upgrade() {
+                rest(&button);
+            }
+        })
+    };
+    let stop_hover = stop.clone();
     button.connect_unmap(move |button| rest(button));
     button.add_controller(hover);
+    (replay, stop_hover)
 }
 
 /// Right-click or long-press menu on a picker sticker that can be removed.
@@ -1176,6 +1259,9 @@ pub(super) fn sticker_picker_content(
             }
             paths
         });
+    // One audible preview at a time across both tabs.
+    let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> =
+        std::rc::Rc::default();
     let build_page = |stickers: &[std::path::PathBuf], title: String, text: String| {
         if stickers.is_empty() {
             let empty = adw::StatusPage::builder()
@@ -1202,14 +1288,17 @@ pub(super) fn sticker_picker_content(
             .valign(gtk::Align::Start)
             .build();
         for (index, path) in stickers.iter().enumerate() {
-            let accessible_name = format!("Sticker {}", index + 1);
+            let accessible_name = gettext("Sticker {number}").replace(
+                "{number}",
+                &(index + 1).to_string(),
+            );
             let button = gtk::Button::builder()
                 .css_classes(["flat", "zaptide-sticker"])
                 .tooltip_text(&accessible_name)
                 .build();
             button.update_property(&[gtk::accessible::Property::Label(&accessible_name)]);
             load_sticker_preview(&button, path, 72);
-            animate_sticker_on_hover(&button, path);
+            let (replay_sticker, stop_sticker) = animate_sticker_on_hover(&button, path);
             if path.starts_with(saved_dir) {
                 attach_sticker_menu(
                     &button,
@@ -1229,10 +1318,55 @@ pub(super) fn sticker_picker_content(
             }
             let path = path.clone();
             let on_action = on_action.clone();
-            button.connect_clicked(move |_| on_action(DialogAction::SendSticker(path.clone())));
+            let send_path = path.clone();
+            let send_action = on_action.clone();
+            button.connect_clicked(move |_| send_action(DialogAction::SendSticker(send_path.clone())));
+            let tile: gtk::Widget = if picker_sound_sidecar(&path).is_some() {
+                let overlay = gtk::Overlay::new();
+                overlay.set_child(Some(&button));
+                let sound = gtk::Button::builder()
+                    .halign(gtk::Align::End)
+                    .valign(gtk::Align::Start)
+                    .css_classes(["osd", "circular", "zaptide-sticker-sound"])
+                    .tooltip_text(gettext("Play sticker sound"))
+                    .icon_name("audio-volume-muted-symbolic")
+                    .build();
+                sound.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Play sticker sound",
+                ))]);
+                sound.set_margin_top(2);
+                sound.set_margin_end(2);
+                sound.set_can_target(true);
+                sound.set_focusable(true);
+                let playing = playing.clone();
+                let preview_path = path.clone();
+                let preview_action = on_action.clone();
+                sound.connect_clicked(move |sound| {
+                    // Second press on the playing tile mutes immediately,
+                    // like chat stickers. A new tile restarts from frame 0.
+                    let is_current = playing.borrow().as_ref().is_some_and(|prev| prev == sound);
+                    if is_current {
+                        sound.set_icon_name("audio-volume-muted-symbolic");
+                        *playing.borrow_mut() = None;
+                        stop_sticker();
+                    } else {
+                        if let Some(previous) = playing.borrow().as_ref() {
+                            previous.set_icon_name("audio-volume-muted-symbolic");
+                        }
+                        sound.set_icon_name("audio-volume-high-symbolic");
+                        *playing.borrow_mut() = Some(sound.clone());
+                        replay_sticker();
+                    }
+                    preview_action(DialogAction::PreviewStickerSound(preview_path.clone()));
+                });
+                overlay.add_overlay(&sound);
+                overlay.upcast()
+            } else {
+                button.upcast()
+            };
             let tile = gtk::FlowBoxChild::builder()
                 .focusable(false)
-                .child(&button)
+                .child(&tile)
                 .build();
             grid.append(&tile);
         }
@@ -1273,6 +1407,18 @@ pub(super) fn sticker_picker_content(
     content.append(&stack);
     content.append(&switcher);
     (content, stack)
+}
+
+/// Audio sidecar next to a picker `.webp`, if any. Mirrors the worker's saved
+/// sticker convention so the menu can offer a listen button without backend
+/// round-trips: same stem with an audio extension in the same folder.
+fn picker_sound_sidecar(image: &std::path::Path) -> Option<std::path::PathBuf> {
+    let stem = image.file_stem()?.to_str()?;
+    let dir = image.parent()?;
+    ["ogg", "opus", "m4a", "mp3", "wav"]
+        .into_iter()
+        .map(|extension| dir.join(format!("{stem}.{extension}")))
+        .find(|candidate| candidate.is_file())
 }
 
 pub(super) fn forward_search_key(chat: &crate::model::Chat) -> String {

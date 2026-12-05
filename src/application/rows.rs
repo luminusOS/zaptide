@@ -241,6 +241,8 @@ impl MessageRowWidgets {
         message: &crate::model::Message,
         album: &[crate::model::Message],
         send: RowAction,
+        sticker_sound: Option<&crate::native_sticker_sound::StickerSoundState>,
+        sticker_registry: &super::StickerSoundRegistry,
     ) {
         let same_album = self.rendered_album.len() == album.len()
             && self
@@ -306,6 +308,14 @@ impl MessageRowWidgets {
         self.decode_token = Some(rendered.decode_token);
         self.rendered_message = Some(message.clone());
         self.rendered_album = album.to_vec();
+        if let Some(button) = rendered.sticker_sound {
+            if let Some(state) = sticker_sound {
+                button.update(state);
+            }
+            sticker_registry
+                .borrow_mut()
+                .insert(message.id.clone(), button);
+        }
     }
 
     fn set_body(&mut self, id: &str, text: &str, mentions: &[crate::safety::MentionLabel]) {
@@ -778,6 +788,7 @@ impl RelmListItem for MessageRow {
             && previous.id != self.id
         {
             self.audio_registry.borrow_mut().remove(&previous.id);
+            self.sticker_sound_registry.borrow_mut().remove(&previous.id);
         }
         let sender = self.pointer_sender.clone();
         let account = self.account;
@@ -796,7 +807,14 @@ impl RelmListItem for MessageRow {
                 };
                 sender.input(input);
             }),
+            self.sticker_sound.as_ref(),
+            &self.sticker_sound_registry,
         );
+        if let Some(sound) = &self.sticker_sound
+            && let Some(button) = self.sticker_sound_registry.borrow().get(&self.id)
+        {
+            button.update(sound);
+        }
         if let Some(voice) = &self.audio {
             if widgets.audio_controls.is_none() {
                 let sender = self.pointer_sender.clone();
@@ -892,13 +910,15 @@ mod tests {
             }
             (choices, vote)
         };
-        widgets.bind_media(&message, &[], send.clone());
+        let no_sound = None;
+        let no_registry = super::super::StickerSoundRegistry::default();
+        widgets.bind_media(&message, &[], send.clone(), no_sound, &no_registry);
         let (choices, _) = controls(&widgets);
         choices[1].set_active(true);
         if let crate::model::Content::Poll { state, .. } = &mut message.content {
             state.counts = vec![1, 0];
         }
-        widgets.bind_media(&message, &[], send.clone());
+        widgets.bind_media(&message, &[], send.clone(), no_sound, &no_registry);
         let (choices, vote) = controls(&widgets);
         assert!(choices[1].is_active());
         let vote = vote.unwrap();
@@ -911,7 +931,7 @@ mod tests {
         if let crate::model::Content::Poll { options, .. } = &mut message.content {
             options[1] = "changed".into();
         }
-        widgets.bind_media(&message, &[], send.clone());
+        widgets.bind_media(&message, &[], send.clone(), no_sound, &no_registry);
         assert!(
             controls(&widgets)
                 .0
@@ -920,7 +940,7 @@ mod tests {
         );
         controls(&widgets).0[0].set_active(true);
         message.id = "other".into();
-        widgets.bind_media(&message, &[], send.clone());
+        widgets.bind_media(&message, &[], send.clone(), no_sound, &no_registry);
         assert!(
             controls(&widgets)
                 .0
@@ -931,12 +951,12 @@ mod tests {
         if let crate::model::Content::Poll { state, .. } = &mut message.content {
             state.selected = vec![0];
         }
-        widgets.bind_media(&message, &[], send.clone());
+        widgets.bind_media(&message, &[], send.clone(), no_sound, &no_registry);
         assert_eq!(*widgets.poll_choices.borrow(), None);
         if let crate::model::Content::Poll { state, .. } = &mut message.content {
             state.selected.clear();
         }
-        widgets.bind_media(&message, &[], send);
+        widgets.bind_media(&message, &[], send, no_sound, &no_registry);
         controls(&widgets).0[0].set_active(true);
         widgets.clear_poll_choices();
         assert_eq!(*widgets.poll_choices.borrow(), None);

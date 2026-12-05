@@ -210,6 +210,7 @@ impl NativeApplication {
             self.cancel_portal_requests();
             self.audio.media.stop_playback();
             self.audio.playing_audio = None;
+            self.audio.picker_preview_path = None;
             self.audio.waveform_queue.clear();
             if let Some(cancel) = self.audio.waveform_cancel.take() {
                 cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -218,6 +219,7 @@ impl NativeApplication {
             self.audio.waveform_attempted.clear();
             self.audio.audio_errors.clear();
             self.audio.audio_registry.borrow_mut().clear();
+            self.audio.sticker_sound_registry.borrow_mut().clear();
         }
         self.notifications.clear_chat(self.active_account, &chat);
         if let Some(previous) = self.open_chat.active_chat.as_deref() {
