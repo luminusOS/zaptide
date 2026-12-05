@@ -114,6 +114,24 @@ impl NativeApplication {
         self.focus_composer();
     }
 
+    pub(super) fn reply_to_message(&mut self, target: ChatTarget, id: String) {
+        if target.account != self.active_account
+            || self.open_chat.active_chat.as_deref() != Some(target.chat.as_str())
+            || !self.open_chat.message_ids.contains(&id)
+            || self.message_selection.is_some()
+            || self.open_chat.pending_edit.is_some()
+        {
+            return;
+        }
+        if self.open_chat.editing.is_some() {
+            self.cancel_edit();
+        }
+        self.composer.begin_reply(&target.chat, id.clone());
+        self.open_chat.reply_to = Some((target.chat, id));
+        self.status = gettext("Replying to selected message");
+        self.focus_composer();
+    }
+
     pub(super) fn edit_selected(&mut self) {
         if self.open_chat.pending_edit.is_some() {
             self.status = gettext("Saving edit");

@@ -1338,6 +1338,7 @@ impl NativeApplication {
                 }
             }
             Input::ReplySelected => self.reply_selected(),
+            Input::ReplyTo(target, id) => self.reply_to_message(target, id),
             Input::EditSelected => self.edit_selected(),
             Input::CancelReply => self.cancel_reply(),
             Input::CancelEdit => self.cancel_edit(),

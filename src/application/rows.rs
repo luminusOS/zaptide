@@ -177,6 +177,9 @@ pub(super) struct MessageRowWidgets {
     avatar: adw::Avatar,
     leading_space: gtk::Box,
     trailing_space: gtk::Box,
+    reply_before: gtk::Button,
+    reply_after: gtk::Button,
+    reply_target: std::rc::Rc<std::cell::RefCell<Option<(ChatTarget, String, RowAction)>>>,
     check: gtk::CheckButton,
     bubble: gtk::Box,
     header: gtk::Box,
@@ -396,6 +399,20 @@ impl RelmListItem for MessageRow {
         let avatar = adw::Avatar::new(36, None, true);
         avatar.set_valign(gtk::Align::Start);
         row.append(&avatar);
+        let make_reply = || {
+            let label = gettext("Reply");
+            let button = gtk::Button::builder()
+                .icon_name("mail-reply-sender-symbolic")
+                .tooltip_text(&label)
+                .valign(gtk::Align::Center)
+                .css_classes(["flat", "circular", "zaptide-quick-reply"])
+                .build();
+            button.update_property(&[gtk::accessible::Property::Label(&label)]);
+            button
+        };
+        let reply_before = make_reply();
+        let reply_after = make_reply();
+        row.append(&reply_before);
         let bubble = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(2)
@@ -454,11 +471,22 @@ impl RelmListItem for MessageRow {
             .child(&column)
             .build();
         row.append(&clamp);
+        row.append(&reply_after);
         let trailing_space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         trailing_space.set_hexpand(true);
         row.append(&trailing_space);
         root.append(&row);
         let menu_target: MenuTarget = std::rc::Rc::default();
+        let reply_target: std::rc::Rc<std::cell::RefCell<Option<(ChatTarget, String, RowAction)>>> =
+            Default::default();
+        for button in [&reply_before, &reply_after] {
+            let target = reply_target.clone();
+            button.connect_clicked(move |_| {
+                if let Some((chat, id, sender)) = target.borrow().as_ref() {
+                    sender(Input::ReplyTo(chat.clone(), id.clone()));
+                }
+            });
+        }
         let text_click_focus: TextClickFocus = Default::default();
         let text_click = gtk::GestureClick::new();
         text_click.set_button(gtk::gdk::BUTTON_PRIMARY);
@@ -626,6 +654,9 @@ impl RelmListItem for MessageRow {
                 avatar,
                 leading_space,
                 trailing_space,
+                reply_before,
+                reply_after,
+                reply_target,
                 check,
                 bubble,
                 header,
@@ -666,6 +697,22 @@ impl RelmListItem for MessageRow {
             }),
         ]);
         let outgoing = self.message.from_me;
+        let reply_available = self.selected.is_none()
+            && !matches!(self.message.content, crate::model::Content::System { .. });
+        widgets
+            .reply_before
+            .set_visible(reply_available && outgoing);
+        widgets
+            .reply_after
+            .set_visible(reply_available && !outgoing);
+        let sender = self.pointer_sender.clone();
+        *widgets.reply_target.borrow_mut() = reply_available.then(|| {
+            (
+                ChatTarget::new(self.account, self.message.chat.clone()),
+                self.id.clone(),
+                std::rc::Rc::new(move |input| sender.input(input)) as RowAction,
+            )
+        });
         widgets.bubble.set_halign(if outgoing {
             gtk::Align::End
         } else {
@@ -835,6 +882,7 @@ impl RelmListItem for MessageRow {
     }
 
     fn unbind(&mut self, widgets: &mut Self::Widgets, _root: &mut Self::Root) {
+        *widgets.reply_target.borrow_mut() = None;
         widgets.unbind_body();
         widgets.clear_poll_choices();
     }

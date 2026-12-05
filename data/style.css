@@ -223,3 +223,11 @@ button.call-primary { color: #ffffff; background-color: color-mix(in srgb, var(-
 .zaptide-call-window .call-pip-off label { font-size: 12px; color: rgba(255, 255, 255, 0.85); }
 row.zaptide-call-missed .title { color: var(--error-color); }
 image.zaptide-call-missed-icon { color: var(--error-color); -gtk-icon-palette: error var(--error-color); }
+.zaptide-message-row .zaptide-quick-reply {
+  opacity: 0;
+}
+
+.zaptide-message-row:hover .zaptide-quick-reply,
+.zaptide-message-row .zaptide-quick-reply:focus-visible {
+  opacity: 1;
+}
