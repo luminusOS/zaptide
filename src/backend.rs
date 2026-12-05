@@ -428,6 +428,12 @@ pub enum Done {
     },
     /// Internal number-lookup failure; never treat an API error as registration.
     ContactCheckFailed {},
+    LinkPhoneChecked {
+        phone: String,
+        request: u64,
+        status: LinkPhoneStatus,
+        lid: Option<String>,
+    },
     /// Internal send result.
     Sent {
         chat: ChatId,
@@ -522,6 +528,9 @@ impl Done {
 #[derive(Clone, Debug)]
 pub enum Command {
     Completed(Completion),
+    SaveSharedLink(String, u64),
+    LoadSharedLinks,
+    RemoveSharedLink(usize, String),
     /// Deletes downloaded attachments older than this many days; `None`
     /// keeps them.
     SetMediaRetention(Option<u32>),
@@ -734,6 +743,10 @@ pub enum Command {
         first_name: Option<String>,
         to_phone: bool,
     },
+    CheckLinkPhone {
+        phone: String,
+        request: u64,
+    },
 
     /// Loads recent and saved stickers for the picker.
     RecentStickers,
@@ -922,8 +935,23 @@ pub enum DownloadFailure {
     Other(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkPhoneStatus {
+    Registered,
+    NotRegistered,
+    Uncertain,
+}
+
 #[derive(Debug)]
 pub enum Event {
+    SharedLinkSaved {
+        uri: String,
+        request: u64,
+        saved: bool,
+    },
+    SharedLinksLoaded {
+        links: Option<Vec<String>>,
+    },
     /// Whether this archive has a previously authenticated account identity.
     AccountKnown(bool),
     /// The phone changed this account's link-preview setting.
@@ -1123,6 +1151,11 @@ pub enum Event {
         id: String,
         name: Option<String>,
     },
+    LinkPhoneChecked {
+        phone: String,
+        request: u64,
+        status: LinkPhoneStatus,
+    },
     /// The call in progress, whenever its state changes. A finished call is
     /// reported once more and then forgotten.
     Call(crate::model::call::CallSession),
@@ -1233,10 +1266,41 @@ impl Backend {
         (backend, signals)
     }
 
+    #[cfg(test)]
+    pub(crate) fn spawn_shared_link_fixture(
+        dirs: AppDirs,
+        path: std::path::PathBuf,
+        waker: impl Wake + 'static,
+        chats: Vec<Chat>,
+    ) -> Self {
+        Self::spawn_with(move |events, commands, inbox| {
+            worker::run_shared_link_fixture(
+                dirs,
+                path,
+                events,
+                commands,
+                inbox,
+                Arc::new(waker),
+                chats,
+            )
+        })
+        .expect("spawn shared link fixture")
+    }
+
     /// Creates a disconnected backend and event sender for tests and demos.
     #[cfg(any(test, feature = "demo"))]
     pub fn detached() -> (Self, std::sync::mpsc::Sender<Event>) {
-        let (command_tx, _command_rx) = mpsc::unbounded_channel();
+        let (backend, events, _) = Self::detached_with_commands();
+        (backend, events)
+    }
+
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) fn detached_with_commands() -> (
+        Self,
+        std::sync::mpsc::Sender<Event>,
+        mpsc::UnboundedReceiver<Command>,
+    ) {
+        let (command_tx, command_rx) = mpsc::unbounded_channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
         (
             Self {
@@ -1246,6 +1310,7 @@ impl Backend {
                 thread: None,
             },
             event_tx,
+            command_rx,
         )
     }
 
@@ -1255,6 +1320,19 @@ impl Backend {
         {
             completion.done.discard();
         }
+    }
+
+    pub(crate) fn send_shared_link(
+        &self,
+        uri: String,
+        request: u64,
+    ) -> std::result::Result<(), String> {
+        self.commands
+            .send(Command::SaveSharedLink(uri, request))
+            .map_err(|error| match error.0 {
+                Command::SaveSharedLink(uri, _) => uri,
+                _ => unreachable!(),
+            })
     }
 
     pub(crate) fn send_avatar_preview(&self, id: String, request: u64) -> bool {

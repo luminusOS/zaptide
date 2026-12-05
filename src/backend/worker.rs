@@ -52,6 +52,7 @@ mod groups;
 mod history;
 mod identity;
 mod ingest;
+mod link_phone;
 mod list_allocation;
 mod maintenance;
 mod newsletters;
@@ -90,8 +91,8 @@ use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_
 use protocol::{base_message, classify};
 
 use super::{
-    Command, Completion, Done, DownloadFailure, Event, LinkStatus, ListRefreshOutcome, PageKey,
-    Wake, read_sync::ReadSync,
+    Command, Completion, Done, DownloadFailure, Event, LinkPhoneStatus, LinkStatus,
+    ListRefreshOutcome, PageKey, Wake, read_sync::ReadSync,
 };
 use crate::archive::Archive;
 use crate::link_preview;
@@ -845,6 +846,39 @@ impl ListFixture {
             },
             events,
         )
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn run_shared_link_fixture(
+    dirs: AppDirs,
+    path: std::path::PathBuf,
+    events: std::sync::mpsc::Sender<Event>,
+    commands: mpsc::UnboundedSender<Command>,
+    mut inbox: mpsc::UnboundedReceiver<Command>,
+    waker: Arc<dyn Wake>,
+    chats: Vec<Chat>,
+) {
+    let archive = Archive::open_encrypted_for_test(&path, &[42; 32]).unwrap();
+    let (wa_sender, wa_events) = mpsc::unbounded_channel();
+    let mut worker = Worker::new(WorkerParts {
+        dirs,
+        events,
+        commands,
+        waker,
+        archive,
+        wa_sender,
+        wa_events,
+    });
+    worker.privacy.privacy_ready = true;
+    worker.privacy.privacy_confirmed = true;
+    worker.set_status(LinkStatus::Connected);
+    worker.emit(Event::Chats(chats));
+    while let Some(command) = inbox.recv().await {
+        if matches!(command, Command::Shutdown) {
+            break;
+        }
+        worker.handle_command(command).await;
     }
 }
 

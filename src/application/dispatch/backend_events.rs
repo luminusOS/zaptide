@@ -58,9 +58,32 @@ pub(super) fn handle_backend_ready(
             app.toast(&feedback);
         }
         match event {
+            Event::SharedLinkSaved {
+                uri,
+                request,
+                saved,
+            } => {
+                app.shared_link_saved(account, uri, request, saved, &sender);
+                if saved
+                    && (!app.link.is_connected() || !app.link_ready_accounts.contains(&account))
+                {
+                    app.toast(&gettext("The link is saved until you connect"));
+                }
+            }
+            Event::SharedLinksLoaded { links } => {
+                app.show_saved_shared_links(links, &sender);
+            }
+            Event::LinkPhoneChecked {
+                phone,
+                request,
+                status,
+            } => {
+                app.finish_link_lookup(phone, request, status, &sender);
+            }
             Event::Link(link) => {
                 app.close_chat_row_menu();
                 if matches!(link, LinkStatus::LoggedOut) {
+                    app.link_ready_accounts.remove(&account);
                     app.account_known = false;
                     app.leave_screen();
                     clear_avatar_textures();
@@ -94,6 +117,7 @@ pub(super) fn handle_backend_ready(
                     }
                 }
                 app.link = link;
+                app.process_waiting_shared_links(&sender);
                 app.list_creating = None;
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
@@ -106,6 +130,8 @@ pub(super) fn handle_backend_ready(
             Event::Chats(chats) => {
                 app.close_chat_row_menu();
                 app.apply_chat_changes(vec![ChatChange::Snapshot(chats)]);
+                app.link_ready_accounts.insert(account);
+                app.process_waiting_shared_links(&sender);
                 app.sync_list_name_dialog();
             }
             Event::CustomLists(lists) => {

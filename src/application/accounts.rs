@@ -262,14 +262,26 @@ impl NativeApplication {
         let mut withdrawn = Vec::new();
         let mut call_events = Vec::new();
         let mut poll_errors = Vec::new();
+        let mut shared_links = Vec::new();
+        let mut chats_ready = false;
+        let mut logged_out = false;
         for event in events {
             if let Some(error) = super::dispatch::poll_error_message(&event) {
                 poll_errors.push(error);
             }
             if matches!(event, Event::Link(LinkStatus::LoggedOut)) {
+                logged_out = true;
                 withdrawn.extend(session.chat_snapshots.iter().map(|chat| chat.id.clone()));
             }
+            if matches!(event, Event::Chats(_)) {
+                chats_ready = true;
+            }
             match event {
+                Event::SharedLinkSaved {
+                    uri,
+                    request,
+                    saved,
+                } => shared_links.push((uri, request, saved)),
                 Event::Profile { phone, name } => profiles.push((phone, name)),
                 event @ (Event::Call(_)
                 | Event::CallWaiting(_)
@@ -280,10 +292,18 @@ impl NativeApplication {
                 }
             }
         }
+        if logged_out {
+            self.link_ready_accounts.remove(&id);
+        } else if chats_ready {
+            self.link_ready_accounts.insert(id);
+        }
         if session.settings != previous_settings
             && let Err(error) = session.settings.save(&session.dirs.account_settings_file())
         {
             log::warn!("could not save hidden account preferences: {error}");
+        }
+        for (uri, request, saved) in shared_links {
+            self.shared_link_saved(id, uri, request, saved, sender);
         }
         for event in call_events {
             self.handle_call_event(id, event, sender);
@@ -568,6 +588,16 @@ impl NativeApplication {
         let Some(mut session) = self.accounts.remove(&id) else {
             return;
         };
+        if let Some((_, account, phone, text)) = self.link_lookup.take() {
+            self.link_lookup_inflight = false;
+            let mut uri = url::Url::parse("whatsapp://send").expect("static URL");
+            uri.query_pairs_mut().append_pair("phone", &phone);
+            if let Some(text) = text {
+                uri.query_pairs_mut().append_pair("text", &text);
+            }
+            self.waiting_shared_links
+                .push_back((account, uri.to_string()));
+        }
         if self.save_settings().is_err() {
             log::warn!("could not save account {}'s settings", self.active_account);
         }
@@ -629,6 +659,8 @@ impl NativeApplication {
         session.id = self.active_account;
         self.accounts.insert(session.id, session);
         self.active_account = id;
+        self.process_waiting_shared_links(sender);
+        self.show_unsaved_link(sender);
         self.list_batch_completed.switch_account(id);
         self.registry.active = Some(id);
         self.save_registry();
@@ -653,6 +685,16 @@ impl NativeApplication {
     /// Clears everything on screen that belongs to the open conversation, so
     /// nothing of one account shows or acts in another.
     pub(super) fn leave_screen(&mut self) {
+        if let Some((_, account, phone, text)) = self.link_lookup.take() {
+            let mut uri = url::Url::parse("whatsapp://send").expect("static URL");
+            uri.query_pairs_mut().append_pair("phone", &phone);
+            if let Some(text) = text {
+                uri.query_pairs_mut().append_pair("text", &text);
+            }
+            self.waiting_shared_links
+                .push_back((account, uri.to_string()));
+            self.link_lookup_inflight = false;
+        }
         self.dismiss_list_change_toast();
         self.list_batch_completed.clear();
         self.list_manager = None;

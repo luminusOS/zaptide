@@ -7154,3 +7154,88 @@ fn transcript_correlation_queued_older_retries_after_timeout() {
     ));
     assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
 }
+#[tokio::test]
+async fn link_phone_check_reports_unavailable_without_a_connection() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .handle_command(Command::CheckLinkPhone {
+            phone: "12025550137".into(),
+            request: 42,
+        })
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::LinkPhoneChecked {
+            request: 42,
+            status: crate::backend::LinkPhoneStatus::Uncertain,
+            ..
+        }
+    )));
+}
+
+#[tokio::test]
+async fn stale_link_phone_result_is_not_delivered() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation.wrapping_add(1),
+            done: Done::LinkPhoneChecked {
+                phone: "12025550137".into(),
+                request: 42,
+                status: crate::backend::LinkPhoneStatus::Registered,
+                lid: None,
+            },
+        }))
+        .await;
+    assert!(
+        !events
+            .try_iter()
+            .any(|event| matches!(event, Event::LinkPhoneChecked { .. }))
+    );
+}
+
+#[tokio::test]
+async fn shared_links_are_stored_loaded_and_removed() {
+    let (mut worker, events, _, _) = worker();
+    let uri = "whatsapp://send?text=synthetic".to_owned();
+    worker
+        .handle_command(Command::SaveSharedLink(uri.clone(), 1))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinkSaved { uri: saved_uri, saved: true, request: 1 } if saved_uri == uri
+    )));
+    worker.handle_command(Command::LoadSharedLinks).await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinksLoaded { links: Some(links) } if links == vec![uri.clone()]
+    )));
+    worker
+        .handle_command(Command::RemoveSharedLink(0, uri))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinksLoaded { links: Some(links) } if links.is_empty()
+    )));
+}
+
+#[tokio::test]
+async fn shared_link_save_reports_invalid_stored_data() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .archive
+        .set_meta("shared_link_texts", "invalid")
+        .unwrap();
+    let uri = "whatsapp://send?text=synthetic".to_owned();
+    worker
+        .handle_command(Command::SaveSharedLink(uri.clone(), 2))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinkSaved { uri: saved_uri, saved: false, request: 2 } if saved_uri == uri
+    )));
+    assert_eq!(
+        worker.archive.meta("shared_link_texts").unwrap().as_deref(),
+        Some("invalid")
+    );
+}

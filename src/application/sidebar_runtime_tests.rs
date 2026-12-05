@@ -19,6 +19,589 @@ fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
+#[test]
+#[ignore = "needs a display"]
+fn application_open_forwards_uri_to_window_action() {
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenFixture");
+    let app = relm4::main_application();
+    app.set_flags(app.flags() | gtk::gio::ApplicationFlags::NON_UNIQUE);
+    install_link_open_handler(&app);
+    app.register(None::<&gtk::gio::Cancellable>).unwrap();
+    let window = gtk::ApplicationWindow::new(&app);
+    let received = Rc::new(RefCell::new(None::<String>));
+    let observed = received.clone();
+    let action =
+        gtk::gio::SimpleAction::new("open-whatsapp-link", Some(&String::static_variant_type()));
+    action.connect_activate(move |_, value| {
+        *observed.borrow_mut() = value.and_then(|value| value.get::<String>());
+    });
+    window.add_action(&action);
+    window.present();
+    let uri = "whatsapp://send?phone=12025550137&text=hello%20world";
+    app.open(&[gtk::gio::File::for_uri(uri)], "");
+    wait_until("open action", || received.borrow().is_some());
+    assert_eq!(
+        whatsapp_link::parse(received.borrow().as_deref().unwrap()),
+        whatsapp_link::parse(uri)
+    );
+}
+
+#[test]
+#[ignore = "needs a display and a private session bus"]
+fn application_open_reaches_primary_on_cold_and_remote_launch() {
+    const TEST_NAME: &str = "application::sidebar_runtime_tests::application_open_reaches_primary_on_cold_and_remote_launch";
+    const CHILD: &str = "ZAPTIDE_OPEN_TEST_CHILD";
+    const OUTPUT: &str = "ZAPTIDE_OPEN_TEST_OUTPUT";
+    if let Ok(uri) = std::env::var(CHILD) {
+        use std::io::Write;
+        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenProcessFixture");
+        let app = relm4::main_application();
+        install_link_open_handler(&app);
+        app.connect_startup(|app| {
+            let window = gtk::ApplicationWindow::new(app);
+            let action = gtk::gio::SimpleAction::new(
+                "open-whatsapp-link",
+                Some(&String::static_variant_type()),
+            );
+            let app = app.downgrade();
+            action.connect_activate(move |_, value| {
+                let uri = value.and_then(|value| value.get::<String>()).unwrap();
+                let path = std::env::var_os(OUTPUT).unwrap();
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+                    .unwrap();
+                writeln!(file, "{uri}").unwrap();
+                if std::fs::read_to_string(path).unwrap().lines().count() == 2
+                    && let Some(app) = app.upgrade()
+                {
+                    app.quit();
+                }
+            });
+            window.add_action(&action);
+            window.present();
+        });
+        let status = app.run_with_args(&["zaptide-open-fixture", &uri]);
+        assert_eq!(status, gtk::glib::ExitCode::SUCCESS);
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("received");
+    let executable = std::env::current_exe().unwrap();
+    let spawn = |uri: &str| {
+        std::process::Command::new(&executable)
+            .args(["--exact", TEST_NAME, "--ignored"])
+            .env(CHILD, uri)
+            .env(OUTPUT, &output)
+            .spawn()
+            .unwrap()
+    };
+    let mut primary = spawn("whatsapp://send?text=first");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !output.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if !output.exists() {
+        let _ = primary.kill();
+        let _ = primary.wait();
+        panic!("cold launch did not deliver the link");
+    }
+    let mut secondary = spawn("whatsapp://send?text=second");
+    while Instant::now() < deadline {
+        if primary.try_wait().unwrap().is_some() && secondary.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let primary_status = primary.try_wait().unwrap();
+    let secondary_status = secondary.try_wait().unwrap();
+    if primary_status.is_none() {
+        let _ = primary.kill();
+        let _ = primary.wait();
+    }
+    if secondary_status.is_none() {
+        let _ = secondary.kill();
+        let _ = secondary.wait();
+    }
+    assert!(primary_status.is_some_and(|status| status.success()));
+    assert!(secondary_status.is_some_and(|status| status.success()));
+    let received = std::fs::read_to_string(output).unwrap();
+    let links: Vec<_> = received
+        .lines()
+        .map(|line| whatsapp_link::parse(line).unwrap().text.unwrap())
+        .collect();
+    assert_eq!(links, ["first", "second"]);
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn whatsapp_link_opens_existing_chat_with_decoded_unsent_text() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("chat snapshot", || app.model().chat_snapshots.len() == 1);
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Hello%20world".into(),
+    ));
+    wait_until("link draft", || app.model().draft == "Hello world");
+    assert_eq!(
+        app.model().open_chat.active_chat.as_deref(),
+        Some("12025550137@s.whatsapp.net")
+    );
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn whatsapp_link_asks_before_changing_an_existing_draft() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkDraftFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.widget().present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("chat snapshot", || app.model().chat_snapshots.len() == 1);
+    app.emit(Input::OpenChatId("12025550137@s.whatsapp.net".into()));
+    wait_until("chat opened", || {
+        app.model().open_chat.active_chat.as_deref() == Some("12025550137@s.whatsapp.net")
+    });
+    app.model().composer_buffer.set_text("Existing draft");
+    wait_until("existing draft", || app.model().draft == "Existing draft");
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Shared".into(),
+    ));
+    wait_until("draft conflict dialog", || {
+        app.widget().visible_dialog().is_some()
+    });
+    let buffer = app.model().composer_buffer.clone();
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false),
+        "Existing draft"
+    );
+    let dialog = app
+        .widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap();
+    dialog.emit_by_name::<()>("response", &[&"append"]);
+    wait_until("appended text", || {
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) == "Existing draft\nShared"
+    });
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn whatsapp_link_without_number_asks_for_a_chat() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkRecipientFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.widget().present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("chat snapshot", || app.model().chat_snapshots.len() == 1);
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?text=Shared".into(),
+    ));
+    wait_until("recipient picker", || {
+        app.widget().visible_dialog().is_some()
+    });
+    app.widget().visible_dialog().unwrap().close();
+    wait_until("picker closed", || !app.model().link_picker_open);
+    assert_eq!(app.model().pending_link_recipients.len(), 1);
+    app.emit(Input::ReviewLinkText);
+    wait_until("recipient picker reopened", || app.model().link_picker_open);
+    let account = app.model().active_account;
+    app.emit(Input::LinkRecipientChosen(
+        account,
+        "12025550137@s.whatsapp.net".into(),
+    ));
+    wait_until("shared text", || app.model().draft == "Shared");
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn whatsapp_link_retries_an_inconclusive_number_check() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkLookupFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.widget().present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(&events, &notifier, Event::Chats(Vec::new()));
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Shared".into(),
+    ));
+    wait_until("lookup requested", || app.model().link_lookup.is_some());
+    let request = app.model().link_lookup.as_ref().unwrap().0;
+    send_event(
+        &events,
+        &notifier,
+        Event::LinkPhoneChecked {
+            phone: "12025550137".into(),
+            request,
+            status: crate::backend::LinkPhoneStatus::Uncertain,
+        },
+    );
+    wait_until("retry dialog", || app.widget().visible_dialog().is_some());
+    app.widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap()
+        .emit_by_name::<()>("response", &[&"retry"]);
+    wait_until("retry requested", || {
+        app.model()
+            .link_lookup
+            .as_ref()
+            .is_some_and(|lookup| lookup.0 != request)
+    });
+    let request = app.model().link_lookup.as_ref().unwrap().0;
+    send_event(
+        &events,
+        &notifier,
+        Event::LinkPhoneChecked {
+            phone: "12025550137".into(),
+            request,
+            status: crate::backend::LinkPhoneStatus::Registered,
+        },
+    );
+    wait_until("verified link draft", || app.model().draft == "Shared");
+    assert_eq!(
+        app.model().open_chat.active_chat.as_deref(),
+        Some("12025550137@s.whatsapp.net")
+    );
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn saved_link_waits_for_chat_snapshot_and_connection() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkStartupFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events, _commands) = Backend::detached_with_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.emit(Input::OpenExternalWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Shared".into(),
+    ));
+    wait_until("save queued", || {
+        !app.model().shared_link_saves_inflight.is_empty()
+    });
+    let request = app.model().shared_link_saves_inflight[0].2;
+    send_event(
+        &events,
+        &notifier,
+        Event::SharedLinkSaved {
+            uri: "whatsapp://send?phone=12025550137&text=Shared".into(),
+            request,
+            saved: true,
+        },
+    );
+    wait_until("saved link waiting", || {
+        app.model().waiting_shared_links.len() == 1
+    });
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    assert!(app.model().draft.is_empty());
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("shared draft", || app.model().draft == "Shared");
+    assert!(app.model().waiting_shared_links.is_empty());
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn unknown_number_offers_to_copy_shared_text() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MissingLinkFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.widget().present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(&events, &notifier, Event::Chats(Vec::new()));
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Shared".into(),
+    ));
+    wait_until("lookup requested", || app.model().link_lookup.is_some());
+    let request = app.model().link_lookup.as_ref().unwrap().0;
+    send_event(
+        &events,
+        &notifier,
+        Event::LinkPhoneChecked {
+            phone: "12025550137".into(),
+            request,
+            status: crate::backend::LinkPhoneStatus::NotRegistered,
+        },
+    );
+    wait_until("missing number dialog", || {
+        app.widget().visible_dialog().is_some()
+    });
+    let dialog = app
+        .widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap();
+    assert!(dialog.has_response("copy"));
+    assert!(!dialog.has_response("retry"));
+    dialog.emit_by_name::<()>("response", &[&"close"]);
+    wait_until("lookup finished", || app.model().link_lookup.is_none());
+    assert!(app.model().draft.is_empty());
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn consecutive_links_do_not_replace_the_first_text() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ConsecutiveLinksFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    app.widget().present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    send_event(
+        &events,
+        &notifier,
+        Event::Chats(vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )]),
+    );
+    wait_until("chat snapshot", || app.model().chat_snapshots.len() == 1);
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=First".into(),
+    ));
+    app.emit(Input::OpenWhatsAppLink(
+        "whatsapp://send?phone=12025550137&text=Second".into(),
+    ));
+    wait_until("draft conflict", || app.widget().visible_dialog().is_some());
+    let buffer = app.model().composer_buffer.clone();
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false),
+        "First"
+    );
+    assert_eq!(app.model().pending_link_texts.front().unwrap().2, "Second");
+    app.widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap()
+        .emit_by_name::<()>("response", &[&"append"]);
+    wait_until("appended draft", || {
+        let buffer = &app.model().composer_buffer;
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) == "First\nSecond"
+    });
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn failed_shared_text_save_is_retained_and_blocks_quit_until_copied() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.UnsavedLinkFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, _events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    app.widget().present();
+    app.emit(Input::OpenExternalWhatsAppLink(
+        "whatsapp://send?text=Unsaved".into(),
+    ));
+    wait_until("save failure", || app.widget().visible_dialog().is_some());
+    assert_eq!(app.model().waiting_unsaved_shared_links.len(), 1);
+    let dialog = app
+        .widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap();
+    dialog.emit_by_name::<()>("response", &[&"keep"]);
+    wait_until("dialog dismissed", || !app.model().unsaved_link_dialog_open);
+    app.emit(Input::Quit);
+    wait_until("quit shows unsaved warning", || {
+        app.model().unsaved_link_dialog_open
+    });
+    assert!(!app.model().shutdown_started);
+    let dialog = app
+        .widget()
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap();
+    dialog.emit_by_name::<()>("response", &[&"copy"]);
+    wait_until("copied link removed from unsaved queue", || {
+        app.model().waiting_unsaved_shared_links.is_empty()
+    });
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn shared_link_reaches_composer_and_survives_encrypted_archive_reopen() {
+    use std::sync::{Arc, OnceLock};
+
+    struct AttachNotifier(Arc<OnceLock<EventNotifier>>);
+    impl crate::backend::Wake for AttachNotifier {
+        fn wake(&self) {
+            crate::backend::Wake::wake(self.0.get().expect("notifier attached"));
+        }
+    }
+
+    let data = tempfile::tempdir().unwrap();
+    let dirs = AppDirs::under(data.path());
+    dirs.ensure().unwrap();
+    let archive_path = data.path().join("synthetic-shared-links.db");
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.EncryptedSharedLinkFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let notifier_slot = Arc::new(OnceLock::new());
+    let backend = Backend::spawn_shared_link_fixture(
+        dirs.clone(),
+        archive_path.clone(),
+        AttachNotifier(notifier_slot.clone()),
+        vec![crate::model::Chat::new(
+            "12025550137@s.whatsapp.net".into(),
+            "Synthetic contact".into(),
+        )],
+    );
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init { dirs });
+    assert!(notifier_slot.set(app.model().notifier.clone()).is_ok());
+    app.widget().present();
+    wait_until("fixture backend", || {
+        app.model().link.is_connected() && app.model().chat_snapshots.len() == 1
+    });
+    let uri = "whatsapp://send?phone=12025550137&text=Encrypted%20fixture";
+    app.emit(Input::OpenExternalWhatsAppLink(uri.into()));
+    wait_until("shared draft", || app.model().draft == "Encrypted fixture");
+    assert!(app.model().waiting_unsaved_shared_links.is_empty());
+    app.emit(Input::Quit);
+    wait_until("backend shutdown", || {
+        app.model().status == gettext("Shutdown complete")
+    });
+    let archive =
+        crate::archive::Archive::open_encrypted_for_test(&archive_path, &[42; 32]).unwrap();
+    assert_eq!(archive.shared_link_texts().unwrap(), [uri]);
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn switching_accounts_requeues_the_pending_number_lookup() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkSwitchFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, _events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let (first, second) = {
+        let mut state = app.state().get_mut();
+        let model = &mut state.model;
+        let first = model.active_account;
+        let second = model.registry.add();
+        let mut session = super::accounts::AccountSession::detached_for_tests(second);
+        session.dirs = AppDirs::under(&data.path().join("second"));
+        session.dirs.ensure().unwrap();
+        model.accounts.insert(second, session);
+        model.link_lookup = Some((17, first, "12025550137".into(), Some("Shared".into())));
+        model.link_lookup_inflight = true;
+        (first, second)
+    };
+    app.emit(Input::SwitchAccount(second));
+    wait_until("account switched", || app.model().active_account == second);
+    assert!(app.model().link_lookup.is_none());
+    assert!(!app.model().link_lookup_inflight);
+    let (account, uri) = app.model().waiting_shared_links.front().unwrap().clone();
+    assert_eq!(account, first);
+    let link = whatsapp_link::parse(&uri).unwrap();
+    assert_eq!(link.phone.as_deref(), Some("12025550137"));
+    assert_eq!(link.text.as_deref(), Some("Shared"));
+}
+
 fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
     let frames = Rc::new(Cell::new(0));
     let observed = frames.clone();

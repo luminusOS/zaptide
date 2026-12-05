@@ -31,6 +31,7 @@ mod polls;
 mod receipts;
 mod remote_deletions;
 mod row;
+mod shared_links;
 mod stars;
 #[allow(unused_imports)]
 pub use expiry::ExpiredMessage;

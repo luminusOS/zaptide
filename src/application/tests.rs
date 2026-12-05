@@ -1461,3 +1461,32 @@ fn transcript_correlation_same_chat_reload_and_account_switch() {
     assert!(requests.messages(true, None, false, false, &mut complete, &mut loading));
     assert!(!complete);
 }
+#[test]
+fn whatsapp_links_decode_text_and_require_a_valid_destination_or_message() {
+    use super::whatsapp_link::{WhatsAppLink, parse};
+
+    assert_eq!(
+        parse("whatsapp://send?phone=12025550137&text=Hello%20world%0A%F0%9F%91%8B"),
+        Some(WhatsAppLink {
+            phone: Some("12025550137".into()),
+            text: Some("Hello world\n👋".into()),
+        })
+    );
+    assert_eq!(
+        parse("whatsapp://send?text=Hello+world"),
+        Some(WhatsAppLink {
+            phone: None,
+            text: Some("Hello world".into()),
+        })
+    );
+    for link in [
+        "whatsapp://join?code=abc",
+        "https://example.com/send?text=hello",
+        "whatsapp://send",
+        "whatsapp://send?phone=not-a-phone&text=hello",
+        "whatsapp://send?phone=12025550137&phone=12025550138",
+        "whatsapp://send?text=hello%00world",
+    ] {
+        assert_eq!(parse(link), None, "{link}");
+    }
+}

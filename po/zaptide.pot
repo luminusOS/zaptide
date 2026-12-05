@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-04 02:46-0300\n"
+"POT-Creation-Date: 2026-12-04 15:12-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -19,9 +19,9 @@ msgstr ""
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
 #: src/application/accounts.rs:160 src/application/accounts.rs:161
-#: src/application/dispatch/backend_events.rs:546
+#: src/application/dispatch/backend_events.rs:572
 #: src/application/dispatch.rs:233 src/application/dispatch.rs:234
-#: src/application/dispatch.rs:371 src/application.rs:2631
+#: src/application/dispatch.rs:371 src/application.rs:2691
 msgid "Could not save preferences"
 msgstr ""
 
@@ -481,8 +481,8 @@ msgstr ""
 #: src/application/dispatch.rs:603 src/application/document_safety.rs:196
 #: src/application/link_page.rs:115 src/application/list_manager.rs:778
 #: src/application/list_members_picker.rs:192
-#: src/application/list_name_dialog.rs:233 src/application.rs:1210
-#: src/application.rs:2671
+#: src/application/list_name_dialog.rs:233 src/application.rs:1239
+#: src/application.rs:2731
 msgid "Cancel"
 msgstr ""
 
@@ -562,8 +562,8 @@ msgstr ""
 #: src/application/contact_sharing.rs:78 src/application/dispatch.rs:266
 #: src/application/dispatch.rs:414 src/application/dispatch.rs:797
 #: src/application/dispatch.rs:812 src/application/dispatch.rs:827
-#: src/application/dispatch.rs:834 src/application/dispatch.rs:1084
-#: src/application/dispatch.rs:1151
+#: src/application/dispatch.rs:834 src/application/dispatch.rs:1252
+#: src/application/dispatch.rs:1319
 msgid "Backend unavailable"
 msgstr ""
 
@@ -822,6 +822,7 @@ msgid "Forward To"
 msgstr ""
 
 #: src/application/dialogs.rs:762 src/application/sidebar.rs:194
+#: src/application/whatsapp_link.rs:426
 msgid "Search chats"
 msgstr ""
 
@@ -829,11 +830,11 @@ msgstr ""
 msgid "Forwarding"
 msgstr ""
 
-#: src/application/dialogs.rs:827 src/application.rs:1227
+#: src/application/dialogs.rs:827 src/application.rs:1256
 msgid "Forward"
 msgstr ""
 
-#: src/application/dialogs.rs:1224 src/application.rs:2261
+#: src/application/dialogs.rs:1224 src/application.rs:2308
 msgid "Unstar"
 msgstr ""
 
@@ -880,7 +881,8 @@ msgstr ""
 
 #: src/application/dialogs.rs:1451 src/application/list_manager.rs:901
 #: src/application/list_manager.rs:981
-#: src/application/sidebar_runtime_tests.rs:236
+#: src/application/sidebar_runtime_tests.rs:780
+#: src/application/whatsapp_link.rs:153
 msgid "Close"
 msgstr ""
 
@@ -935,7 +937,7 @@ msgid "The poll was sent, but its voting key could not be saved."
 msgstr ""
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:624
+#: src/application/dispatch/backend_events.rs:650
 msgid "Poll creation could not be completed."
 msgstr ""
 
@@ -944,20 +946,25 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr ""
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:628
+#: src/application/dispatch/backend_events.rs:654
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:314
+#: src/application/dispatch/backend_events.rs:70
+#: src/application/dispatch.rs:1054
+msgid "The link is saved until you connect"
+msgstr ""
+
+#: src/application/dispatch/backend_events.rs:340
 msgid "No older messages available"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:540
+#: src/application/dispatch/backend_events.rs:566
 msgid "Profile saved"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:571
+#: src/application/dispatch/backend_events.rs:597
 msgid "Contact is on WhatsApp"
 msgstr ""
 
@@ -969,7 +976,7 @@ msgstr ""
 msgid "Close window"
 msgstr ""
 
-#: src/application/dispatch.rs:174 src/application.rs:2672
+#: src/application/dispatch.rs:174 src/application.rs:2732
 msgid "Quit"
 msgstr ""
 
@@ -1046,11 +1053,11 @@ msgid "Refreshing messages"
 msgstr ""
 
 #: src/application/dispatch.rs:394 src/application/dispatch.rs:395
-#: src/application/dispatch.rs:1143 src/application/dispatch.rs:1144
+#: src/application/dispatch.rs:1311 src/application/dispatch.rs:1312
 msgid "Enter valid phone number with country code"
 msgstr ""
 
-#: src/application/dispatch.rs:412
+#: src/application/dispatch.rs:412 src/application/whatsapp_link.rs:94
 msgid "Checking contact on WhatsApp"
 msgstr ""
 
@@ -1074,39 +1081,40 @@ msgstr ""
 msgid "Could not open themes folder"
 msgstr ""
 
-#: src/application/dispatch.rs:1066
+#: src/application/dispatch.rs:1234
 msgid "Reconnecting to WhatsApp"
 msgstr ""
 
-#: src/application/dispatch.rs:1082
+#: src/application/dispatch.rs:1250
 msgid "Unlinking this computer"
 msgstr ""
 
-#: src/application/dispatch.rs:1127 src/application/dispatch.rs:1135
+#: src/application/dispatch.rs:1295 src/application/dispatch.rs:1303
 msgid "Code copied"
 msgstr ""
 
-#: src/application/dispatch.rs:1149
+#: src/application/dispatch.rs:1317
 msgid "Requesting a pairing code from WhatsApp"
 msgstr ""
 
-#: src/application/dispatch.rs:1218
+#: src/application/dispatch.rs:1386
 msgid "Contact opened"
 msgstr ""
 
-#: src/application/dispatch.rs:1279
+#: src/application/dispatch.rs:1447
 msgid "Could not save attachment"
 msgstr ""
 
-#: src/application/dispatch.rs:1284
+#: src/application/dispatch.rs:1452
 msgid "Clipboard or portal action failed"
 msgstr ""
 
-#: src/application/dispatch.rs:1307
+#: src/application/dispatch.rs:1475
 msgid "Copied"
 msgstr ""
 
-#: src/application/dispatch.rs:1505
+#: src/application/dispatch.rs:1673
+#: src/application/sidebar_runtime_tests.rs:554
 msgid "Shutdown complete"
 msgstr ""
 
@@ -1251,12 +1259,13 @@ msgstr ""
 msgid "Get Code"
 msgstr ""
 
-#: src/application/link_page.rs:239
+#: src/application/link_page.rs:239 src/application/whatsapp_link.rs:158
+#: src/application/whatsapp_link.rs:291
 msgid "Try Again"
 msgstr ""
 
 #: src/application/list_batch_flow.rs:244
-#: src/application/sidebar_runtime_tests.rs:10095
+#: src/application/sidebar_runtime_tests.rs:10642
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -1373,7 +1382,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr ""
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8382
+#: src/application/sidebar_runtime_tests.rs:8929
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -1381,7 +1390,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8384
+#: src/application/sidebar_runtime_tests.rs:8931
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -1389,7 +1398,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8388
+#: src/application/sidebar_runtime_tests.rs:8935
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -1397,7 +1406,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8395
+#: src/application/sidebar_runtime_tests.rs:8942
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -1629,10 +1638,10 @@ msgstr ""
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8724
-#: src/application/sidebar_runtime_tests.rs:10873
-#: src/application/sidebar_runtime_tests.rs:10880
-#: src/application/sidebar_runtime_tests.rs:10881
+#: src/application/sidebar_runtime_tests.rs:9271
+#: src/application/sidebar_runtime_tests.rs:11420
+#: src/application/sidebar_runtime_tests.rs:11427
+#: src/application/sidebar_runtime_tests.rs:11428
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -1697,7 +1706,7 @@ msgid "ZapTide will try to add “{chat}” after creating the list."
 msgstr ""
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8716
+#: src/application/sidebar_runtime_tests.rs:9263
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -1734,7 +1743,7 @@ msgstr ""
 msgid "Wait for the current list to finish creating."
 msgstr ""
 
-#: src/application/list_name_dialog.rs:507 src/application.rs:2586
+#: src/application/list_name_dialog.rs:507 src/application.rs:2633
 msgid "This chat is no longer available."
 msgstr ""
 
@@ -1866,8 +1875,8 @@ msgid "Loading pinned message"
 msgstr ""
 
 #: src/application/profile_dialog.rs:27
-#: src/application/sidebar_runtime_tests.rs:1900
-#: src/application/sidebar_runtime_tests.rs:2021
+#: src/application/sidebar_runtime_tests.rs:2447
+#: src/application/sidebar_runtime_tests.rs:2568
 #, rust-format
 msgid "{count} list"
 msgid_plural "{count} lists"
@@ -1948,170 +1957,178 @@ msgstr ""
 msgid "Unread messages"
 msgstr ""
 
-#: src/application.rs:1060
+#: src/application.rs:1089
 msgid "Chat"
 msgstr ""
 
-#: src/application.rs:1073
+#: src/application.rs:1102
 msgid "Chat details"
 msgstr ""
 
-#: src/application.rs:1090
+#: src/application.rs:1119
 msgid "Chat menu"
 msgstr ""
 
-#: src/application.rs:1097 src/application.rs:1098
+#: src/application.rs:1126 src/application.rs:1127
 msgid "Start video call"
 msgstr ""
 
-#: src/application.rs:1107 src/application.rs:1108
+#: src/application.rs:1136 src/application.rs:1137
 msgid "Start voice call"
 msgstr ""
 
-#: src/application.rs:1117
+#: src/application.rs:1146
 msgid "Connection lost"
 msgstr ""
 
-#: src/application.rs:1137
+#: src/application.rs:1166
 msgid "Go to pinned message"
 msgstr ""
 
-#: src/application.rs:1223
+#: src/application.rs:1252
 msgid "Forward selected messages"
 msgstr ""
 
-#: src/application.rs:1253
+#: src/application.rs:1282
 msgid "Drop Files to Attach"
 msgstr ""
 
-#: src/application.rs:1463 src/application.rs:1499
+#: src/application.rs:1492 src/application.rs:1532
 msgid "_Remove Account…"
 msgstr ""
 
-#: src/application.rs:1464 src/application.rs:1502
+#: src/application.rs:1493 src/application.rs:1535
 msgid "_Preferences"
 msgstr ""
 
-#: src/application.rs:1465 src/application.rs:1504
+#: src/application.rs:1494 src/application.rs:1537
 msgid "_About ZapTide"
 msgstr ""
 
-#: src/application.rs:1466 src/application.rs:1505
+#: src/application.rs:1495 src/application.rs:1538
 msgid "_Quit"
 msgstr ""
 
-#: src/application.rs:1498
+#: src/application.rs:1527
 msgid "_New Chat"
 msgstr ""
 
-#: src/application.rs:1503
+#: src/application.rs:1529 src/application/whatsapp_link.rs:320
+msgid "Saved Shared Texts"
+msgstr ""
+
+#: src/application.rs:1536
 msgid "_Keyboard Shortcuts"
 msgstr ""
 
-#: src/application.rs:1948 src/application.rs:1973
+#: src/application.rs:1995 src/application.rs:2020
 msgid "Load older messages"
 msgstr ""
 
-#: src/application.rs:1971 src/application/transcript_view.rs:825
+#: src/application.rs:2018 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr ""
 
-#: src/application.rs:2206 src/application.rs:2312
+#: src/application.rs:2253 src/application.rs:2359
 msgid "Delete for Me"
 msgstr ""
 
-#: src/application.rs:2218
+#: src/application.rs:2265
 msgid "Open Attachment"
 msgstr ""
 
-#: src/application.rs:2220
+#: src/application.rs:2267
 msgid "Download Attachment"
 msgstr ""
 
-#: src/application.rs:2225 src/native_media_widgets/photo.rs:446
+#: src/application.rs:2272 src/native_media_widgets/photo.rs:446
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr ""
 
-#: src/application.rs:2226
+#: src/application.rs:2273
 msgid "Save Attachment…"
 msgstr ""
 
-#: src/application.rs:2236
+#: src/application.rs:2283
 msgid "Open Link"
 msgstr ""
 
-#: src/application.rs:2240
+#: src/application.rs:2287
 msgid "Go to Quoted Message"
 msgstr ""
 
-#: src/application.rs:2250 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2297 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr ""
 
-#: src/application.rs:2253
+#: src/application.rs:2300
 msgid "Copy Text"
 msgstr ""
 
-#: src/application.rs:2255
+#: src/application.rs:2302
 msgid "Reply"
 msgstr ""
 
-#: src/application.rs:2257
+#: src/application.rs:2304
 msgid "Edit"
 msgstr ""
 
-#: src/application.rs:2259
+#: src/application.rs:2306
 msgid "Forward…"
 msgstr ""
 
-#: src/application.rs:2263
+#: src/application.rs:2310
 msgid "Star"
 msgstr ""
 
-#: src/application.rs:2268
+#: src/application.rs:2315
 msgid "Unkeep"
 msgstr ""
 
-#: src/application.rs:2270
+#: src/application.rs:2317
 msgid "Keep"
 msgstr ""
 
-#: src/application.rs:2276
+#: src/application.rs:2323
 msgid "Unpin"
 msgstr ""
 
-#: src/application.rs:2288
+#: src/application.rs:2335
 msgid "Pin"
 msgstr ""
 
-#: src/application.rs:2291
+#: src/application.rs:2338
 msgid "Select"
 msgstr ""
 
-#: src/application.rs:2301
+#: src/application.rs:2348
 #, rust-format
 msgid "Vote: {option}"
 msgstr ""
 
-#: src/application.rs:2315
+#: src/application.rs:2362
 msgid "Delete for Everyone"
 msgstr ""
 
-#: src/application.rs:2385
+#: src/application.rs:2432
 msgid "Enter a question and two different poll options"
 msgstr ""
 
-#: src/application.rs:2393
+#: src/application.rs:2440
 msgid "Creating poll"
 msgstr ""
 
-#: src/application.rs:2579
+#: src/application.rs:2626
 msgid "Message deleted"
 msgstr ""
 
-#: src/application.rs:2633
+#: src/application.rs:2673
+msgid "Saving shared text"
+msgstr ""
+
+#: src/application.rs:2693
 msgid "Shutdown requested"
 msgstr ""
 
@@ -2200,7 +2217,7 @@ msgstr ""
 msgid "Voice and video calls appear here"
 msgstr ""
 
-#: src/application/sidebar.rs:667 src/application/sidebar_runtime_tests.rs:4894
+#: src/application/sidebar.rs:667 src/application/sidebar_runtime_tests.rs:5441
 #: src/model/mod.rs:631
 #, rust-format
 msgid "List: {title}"
@@ -2262,6 +2279,91 @@ msgstr ""
 
 #: src/application/transcript_view.rs:157
 msgid "New messages"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:72
+msgid "The link is saved for later"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:143
+msgid "Number Not on WhatsApp"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:145
+msgid "Could Not Check Number"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:148
+msgid "This number is not registered on WhatsApp."
+msgstr ""
+
+#: src/application/whatsapp_link.rs:150
+msgid "The number could not be checked. Try again when connected."
+msgstr ""
+
+#: src/application/whatsapp_link.rs:155 src/application/whatsapp_link.rs:369
+#: src/application/whatsapp_link.rs:371 src/application/whatsapp_link.rs:567
+msgid "Copy Shared Text"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:285
+msgid "Could Not Save Shared Text"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:287
+msgid "This text is not saved. Try again, or copy it before quitting."
+msgstr ""
+
+#: src/application/whatsapp_link.rs:290 src/application/whatsapp_link.rs:566
+msgid "Not Now"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:292
+msgid "Copy and Remove"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:315
+msgid "Could not load saved shared texts"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:333
+msgid "No saved shared texts"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:341
+msgid "Choose a chat"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:348 src/application/whatsapp_link.rs:350
+msgid "Remove saved text"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:421
+msgid "Share Text"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:440
+msgid "No chats available"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:563
+msgid "Existing Draft"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:564
+msgid "Add the shared text to the existing draft?"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:568
+msgid "Add to Draft"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:625
+msgid "Shared text is waiting"
+msgstr ""
+
+#: src/application/whatsapp_link.rs:626
+msgid "Review"
 msgstr ""
 
 #: src/backend/worker/calls.rs:377

@@ -38,6 +38,7 @@ src/application/stars.rs
 src/application/storage_preferences.rs
 src/application/themes.rs
 src/application/transcript_view.rs
+src/application/whatsapp_link.rs
 src/backend/worker/calls.rs
 src/backend/worker/calls/runtime.rs
 src/calls/mod.rs

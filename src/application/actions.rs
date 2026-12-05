@@ -194,6 +194,16 @@ pub(super) fn install_window_actions(
         })
     });
     add("new-chat", input(|| Input::ShowNewChat));
+    add("saved-shared-texts", input(|| Input::ShowSavedSharedLinks));
+    let open_link =
+        gtk::gio::SimpleAction::new("open-whatsapp-link", Some(&String::static_variant_type()));
+    let link_sender = sender.clone();
+    open_link.connect_activate(move |_, value| {
+        if let Some(uri) = value.and_then(|value| value.get::<String>()) {
+            link_sender.input(Input::OpenExternalWhatsAppLink(uri));
+        }
+    });
+    window.add_action(&open_link);
     add("unlink", input(|| Input::ConfirmRemoveAccount));
 }
 

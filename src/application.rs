@@ -44,6 +44,7 @@ mod stars;
 mod storage_preferences;
 mod themes;
 mod transcript_view;
+mod whatsapp_link;
 
 use crate::i18n::gettext;
 use actions::*;
@@ -639,6 +640,20 @@ pub struct NativeApplication {
     favorite_stickers: Vec<std::path::PathBuf>,
     draft: String,
     drafts: std::collections::HashMap<String, String>,
+    pending_link_texts: std::collections::VecDeque<(crate::account::AccountId, String, String)>,
+    link_text_dialog_open: bool,
+    pending_link_recipients: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    link_picker_open: bool,
+    link_lookup_sequence: u64,
+    link_lookup: Option<(u64, crate::account::AccountId, String, Option<String>)>,
+    link_lookup_inflight: bool,
+    saved_link_dialog_open: bool,
+    link_ready_accounts: std::collections::HashSet<crate::account::AccountId>,
+    waiting_shared_links: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    waiting_unsaved_shared_links: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    shared_link_saves_inflight: Vec<(crate::account::AccountId, String, u64)>,
+    shared_link_save_sequence: u64,
+    unsaved_link_dialog_open: bool,
     composer: crate::native_composer::NativeComposerState,
     composer_buffer: gtk::TextBuffer,
     /// The open sticker picker and its page stack, refreshed as lists arrive.
@@ -742,6 +757,20 @@ pub enum Input {
     SelectChat(crate::account::AccountId, String),
     HighlightChat(u32),
     OpenChatId(String),
+    OpenWhatsAppLink(String),
+    OpenExternalWhatsAppLink(String),
+    LinkLookupResponse(crate::account::AccountId, u64, String),
+    LinkLookupTimedOut(crate::account::AccountId, u64),
+    ShowSavedSharedLinks,
+    OpenSavedSharedLink(crate::account::AccountId, String),
+    RemoveSavedSharedLink(crate::account::AccountId, usize, String),
+    SavedLinkDialogClosed,
+    UnsavedLinkResponse(crate::account::AccountId, String, String),
+    SharedLinkSaveTimedOut(crate::account::AccountId, u64),
+    LinkTextResponse(crate::account::AccountId, String),
+    ReviewLinkText,
+    LinkRecipientChosen(crate::account::AccountId, String),
+    LinkPickerClosed,
     OpenAccountChat(crate::account::AccountId, String),
     ScrollToRecentMessages,
     TranscriptAtEnd,
@@ -1496,6 +1525,10 @@ impl SimpleComponent for NativeApplication {
         let primary_menu = gtk::gio::Menu::new();
         let section = gtk::gio::Menu::new();
         section.append(Some(&gettext("_New Chat")), Some("win.new-chat"));
+        section.append(
+            Some(&gettext("Saved Shared Texts")),
+            Some("win.saved-shared-texts"),
+        );
         section.append(Some(&gettext("_Remove Account…")), Some("win.unlink"));
         primary_menu.append_section(None, &section);
         let section = gtk::gio::Menu::new();
@@ -1701,6 +1734,20 @@ impl SimpleComponent for NativeApplication {
             favorite_stickers: Vec::new(),
             draft: String::new(),
             drafts: std::collections::HashMap::new(),
+            pending_link_texts: std::collections::VecDeque::new(),
+            link_text_dialog_open: false,
+            pending_link_recipients: std::collections::VecDeque::new(),
+            link_picker_open: false,
+            link_lookup_sequence: 0,
+            link_lookup: None,
+            link_lookup_inflight: false,
+            saved_link_dialog_open: false,
+            link_ready_accounts: std::collections::HashSet::new(),
+            waiting_shared_links: std::collections::VecDeque::new(),
+            waiting_unsaved_shared_links: std::collections::VecDeque::new(),
+            shared_link_saves_inflight: Vec::new(),
+            shared_link_save_sequence: 0,
+            unsaved_link_dialog_open: false,
             composer: crate::native_composer::NativeComposerState::default(),
             composer_buffer,
             sticker_picker: None,
@@ -2614,6 +2661,19 @@ impl NativeApplication {
     }
 
     fn request_shutdown(&mut self, sender: ComponentSender<Self>) {
+        if !self.waiting_unsaved_shared_links.is_empty() {
+            self.window.present();
+            if let Some((account, _)) = self.waiting_unsaved_shared_links.front()
+                && *account != self.active_account
+            {
+                self.switch_account(*account, &sender);
+            }
+            self.show_unsaved_link(&sender);
+            if !self.unsaved_link_dialog_open {
+                self.toast(&gettext("Saving shared text"));
+            }
+            return;
+        }
         if std::mem::replace(&mut self.shutdown_started, true) {
             return;
         }
@@ -2707,10 +2767,32 @@ fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
 }
 
 /// Runs the native shell and starts the backend only after the first main-context turn.
+fn install_link_open_handler(gtk_app: &gtk::Application) {
+    gtk_app.set_flags(gtk_app.flags() | gtk::gio::ApplicationFlags::HANDLES_OPEN);
+    gtk_app.connect_open(|app, files, _| {
+        if let Some(window) = app
+            .active_window()
+            .or_else(|| app.windows().into_iter().next())
+        {
+            window.present();
+            for file in files {
+                let uri = file.uri();
+                let _ = gtk::prelude::WidgetExt::activate_action(
+                    &window,
+                    "win.open-whatsapp-link",
+                    Some(&uri.as_str().to_variant()),
+                );
+            }
+        }
+    });
+}
+
 pub fn run(dirs: AppDirs) {
     let application_id =
         std::env::var("FLATPAK_ID").unwrap_or_else(|_| "dev.luminusos.ZapTide".into());
     let app = RelmApp::new(&application_id);
+    let gtk_app = relm4::main_application();
+    install_link_open_handler(&gtk_app);
     // GTK reports `screensaver-active` only for an app registered with the session.
     relm4::main_application().set_register_session(true);
     app.run::<NativeApplication>(Init { dirs });
