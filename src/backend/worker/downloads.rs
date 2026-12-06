@@ -2,6 +2,26 @@ use super::*;
 use whatsapp_rust::download::DownloadLimits;
 use whatsapp_rust::{MessageId, MessageRef};
 
+fn audio_needs_download(stored: Option<&Path>) -> bool {
+    stored.is_none_or(|path| !path.is_file())
+}
+
+#[cfg(test)]
+mod sound_cache_tests {
+    use super::*;
+
+    #[test]
+    fn missing_cached_sound_is_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sound.ogg");
+        assert!(audio_needs_download(Some(&path)));
+        std::fs::write(&path, b"sound").unwrap();
+        assert!(!audio_needs_download(Some(&path)));
+        std::fs::remove_file(&path).unwrap();
+        assert!(audio_needs_download(Some(&path)));
+    }
+}
+
 async fn download_with_reupload<T, F, Fut, R, Retry, U>(
     downloadable: T,
     retry_allowed: bool,
@@ -165,7 +185,7 @@ impl Worker {
             (Some(jid), Some(row)) if jid.is_group() => Self::jid_of(&row.sender),
             _ => None,
         };
-        let mut fresh_base = base;
+        let mut fresh_base = base.clone();
         let mut refreshed = move |direct: String| -> Option<Box<dyn Downloadable>> {
             if let Some(media) = fresh_base.image_message.as_option_mut() {
                 media.direct_path = Some(direct);
@@ -200,76 +220,223 @@ impl Worker {
         };
         let dir = self.effective_media_dir();
         let destination = media_path(&dir, &chat, &id, &mime, file_name.as_deref());
+        // A sound sticker also carries a nested audio message with its own
+        // keys. Download it alongside the image so the mute button can play
+        // it later. The image keeps its own result; the sound gets
+        // `StickerAudioDownloaded` and its own destination by audio mime.
+        let sticker_audio = base
+            .sticker_message
+            .as_option()
+            .and_then(|sticker| sticker.audio.as_ref())
+            .and_then(|audio| match audio {
+                wa::message::sticker_message::Audio::AudioMessage(audio) => Some((**audio).clone()),
+                _ => None,
+            });
+        let audio_destination = sticker_audio.as_ref().map(|audio| {
+            media_path(
+                &dir,
+                &chat,
+                &id,
+                &audio.mimetype.clone().unwrap_or_default(),
+                None,
+            )
+        });
+        // Skip the sound when the archive already has it on disk.
+        let audio_destination = audio_destination.filter(|_| {
+            let stored = row
+                .as_ref()
+                .and_then(|row| row.content.sticker_audio())
+                .and_then(|sound| sound.media.path.as_deref());
+            audio_needs_download(stored)
+        });
+        // When the picture is already on disk but the sound is not, fetch
+        // only the sound. This covers stickers downloaded before sound
+        // support without re-fetching their image.
+        let image_present = row
+            .as_ref()
+            .and_then(|row| row.content.media())
+            .and_then(|media| media.path.as_ref())
+            .is_some_and(|path| path.is_file());
+        let audio_only = base.sticker_message.as_option().is_some()
+            && image_present
+            && audio_destination.is_some();
         let commands = self.commands.clone();
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        tokio::spawn(async move {
-            let fetch = |downloadable: Box<dyn Downloadable>| {
-                let client = client.clone();
-                let dir = dir.clone();
-                let session_generation_shared = session_generation_shared.clone();
-                let session_cache_lock = session_cache_lock.clone();
-                async move {
-                    let path = download_staging_path(&dir)
-                        .map_err(|error| StagedDownload::Local(error.to_string()))?;
-                    stream_session_cache_file(
-                        &dir,
-                        &path,
-                        session_generation,
-                        &session_generation_shared,
-                        &session_cache_lock,
-                        |file| async move {
-                            client
-                                .download_to_writer(&*downloadable, file, DownloadLimits::default())
-                                .await
-                                .map_err(anyhow::Error::new)
-                        },
-                    )
-                    .await
-                }
-            };
-            let result = download_with_reupload(
-                downloadable,
-                jid.is_some() && !media_key.is_empty(),
-                fetch,
-                || async {
-                    let jid = jid.as_ref()?;
-                    let media_key: &[u8; 32] = media_key.as_slice().try_into().ok()?;
-                    let target = match MessageId::new(&id).and_then(|message_id| {
-                        MessageRef::new(jid, message_id, participant.as_ref(), is_from_me)
-                    }) {
-                        Ok(target) => target,
-                        Err(error) => {
-                            log::info!("media re-upload has no valid target: {error}");
-                            return None;
-                        }
-                    };
-                    let request = MediaReuploadRequest { target, media_key };
-                    match client.media_reupload().request(&request).await {
-                        Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
-                        Ok(_) => None,
-                        Err(_error) => {
-                            log::info!("media re-upload was not granted");
-                            None
-                        }
+        // The image task moves `chat`/`id`; keep copies for the sound task.
+        let audio_chat = chat.clone();
+        let audio_id = id.clone();
+        if !audio_only {
+            tokio::spawn(async move {
+                let fetch = |downloadable: Box<dyn Downloadable>| {
+                    let client = client.clone();
+                    let dir = dir.clone();
+                    let session_generation_shared = session_generation_shared.clone();
+                    let session_cache_lock = session_cache_lock.clone();
+                    async move {
+                        let path = download_staging_path(&dir)
+                            .map_err(|error| StagedDownload::Local(error.to_string()))?;
+                        stream_session_cache_file(
+                            &dir,
+                            &path,
+                            session_generation,
+                            &session_generation_shared,
+                            &session_cache_lock,
+                            |file| async move {
+                                client
+                                    .download_to_writer(
+                                        &*downloadable,
+                                        file,
+                                        DownloadLimits::default(),
+                                    )
+                                    .await
+                                    .map_err(anyhow::Error::new)
+                            },
+                        )
+                        .await
                     }
-                },
-                &mut refreshed,
-            )
-            .await;
-            let _ = Completion {
-                generation: session_generation,
-                done: Done::Downloaded {
-                    chat,
-                    id,
-                    raw_fingerprint,
-                    destination,
-                    result,
-                },
-            }
-            .send(&commands);
-        });
+                };
+                let result = download_with_reupload(
+                    downloadable,
+                    jid.is_some() && !media_key.is_empty(),
+                    fetch,
+                    || async {
+                        let jid = jid.as_ref()?;
+                        let media_key: &[u8; 32] = media_key.as_slice().try_into().ok()?;
+                        let target = match MessageId::new(&id).and_then(|message_id| {
+                            MessageRef::new(jid, message_id, participant.as_ref(), is_from_me)
+                        }) {
+                            Ok(target) => target,
+                            Err(error) => {
+                                log::info!("media re-upload has no valid target: {error}");
+                                return None;
+                            }
+                        };
+                        let request = MediaReuploadRequest { target, media_key };
+                        match client.media_reupload().request(&request).await {
+                            Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
+                            Ok(_) => None,
+                            Err(_error) => {
+                                log::info!("media re-upload was not granted");
+                                None
+                            }
+                        }
+                    },
+                    &mut refreshed,
+                )
+                .await;
+                let _ = Completion {
+                    generation: session_generation,
+                    done: Done::Downloaded {
+                        chat,
+                        id,
+                        raw_fingerprint,
+                        destination,
+                        result,
+                    },
+                }
+                .send(&commands);
+            });
+        }
+        // Fetch the nested sound in parallel. It has its own keys and
+        // destination, so a failed sound never fails the picture.
+        if let (Some(audio), Some(audio_destination)) = (sticker_audio, audio_destination) {
+            let audio_client = self.client.clone().expect("client checked above");
+            let audio_commands = self.commands.clone();
+            let audio_generation = self.session_generation;
+            let audio_generation_shared = self.session_generation_shared.clone();
+            let audio_cache_lock = self.session_cache_lock.clone();
+            let audio_dir = self.effective_media_dir();
+            let audio_media_key = audio.media_key.clone().unwrap_or_default();
+            let audio_jid = Self::jid_of(&audio_chat);
+            let audio_row = self.archive.message(&audio_chat, &audio_id).ok().flatten();
+            let audio_is_from_me = audio_row.as_ref().is_some_and(|row| row.from_me);
+            let audio_participant = match (&audio_jid, &audio_row) {
+                (Some(jid), Some(row)) if jid.is_group() => Self::jid_of(&row.sender),
+                _ => None,
+            };
+            let mut audio_base = audio;
+            tokio::spawn(async move {
+                let fetch = |downloadable: Box<dyn Downloadable>| {
+                    let client = audio_client.clone();
+                    let dir = audio_dir.clone();
+                    let session_generation_shared = audio_generation_shared.clone();
+                    let session_cache_lock = audio_cache_lock.clone();
+                    async move {
+                        let path = download_staging_path(&dir)
+                            .map_err(|error| StagedDownload::Local(error.to_string()))?;
+                        stream_session_cache_file(
+                            &dir,
+                            &path,
+                            audio_generation,
+                            &session_generation_shared,
+                            &session_cache_lock,
+                            |file| async move {
+                                client
+                                    .download_to_writer(
+                                        &*downloadable,
+                                        file,
+                                        DownloadLimits::default(),
+                                    )
+                                    .await
+                                    .map_err(anyhow::Error::new)
+                            },
+                        )
+                        .await
+                    }
+                };
+                let result = download_with_reupload(
+                    Box::new(audio_base.clone()) as Box<dyn Downloadable>,
+                    audio_jid.is_some() && !audio_media_key.is_empty(),
+                    fetch,
+                    || async {
+                        let jid = audio_jid.as_ref()?;
+                        let media_key: &[u8; 32] = audio_media_key.as_slice().try_into().ok()?;
+                        let target = match MessageId::new(&audio_id).and_then(|message_id| {
+                            MessageRef::new(
+                                jid,
+                                message_id,
+                                audio_participant.as_ref(),
+                                audio_is_from_me,
+                            )
+                        }) {
+                            Ok(target) => target,
+                            Err(error) => {
+                                log::info!("media re-upload has no valid target: {error}");
+                                return None;
+                            }
+                        };
+                        let request = MediaReuploadRequest { target, media_key };
+                        match audio_client.media_reupload().request(&request).await {
+                            Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
+                            Ok(_) => None,
+                            Err(_error) => {
+                                log::info!("media re-upload was not granted");
+                                None
+                            }
+                        }
+                    },
+                    &mut |direct: String| {
+                        audio_base.direct_path = Some(direct);
+                        audio_base.url = None;
+                        Some(Box::new(audio_base.clone()) as Box<dyn Downloadable>)
+                    },
+                )
+                .await;
+                let _ = Completion {
+                    generation: audio_generation,
+                    done: Done::StickerAudioDownloaded {
+                        chat: audio_chat,
+                        id: audio_id,
+                        raw_fingerprint,
+                        destination: audio_destination,
+                        result,
+                    },
+                }
+                .send(&audio_commands);
+            });
+        }
     }
 }
 

@@ -51,6 +51,7 @@ fn peel_wrappers(message: &wa::Message) -> (&wa::Message, bool) {
             &current.associated_child_message,
             &current.spoiler_message,
             &current.lottie_sticker_message,
+            &current.audio_sticker_message,
         ]
         .into_iter()
         .find_map(|wrapper| wrapper.as_option()?.message.as_option());
@@ -158,6 +159,19 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(sticker) = base.sticker_message.as_option() {
+        // Sound stickers carry a nested audio message (oneof `audio`,
+        // field 26). The picture stays usable when the sound is missing.
+        let audio = sticker
+            .audio
+            .as_ref()
+            .and_then(|audio| match audio {
+                wa::message::sticker_message::Audio::AudioMessage(audio) => Some(audio),
+                _ => None,
+            })
+            .map(|audio| crate::model::StickerSound {
+                media: media(audio.mimetype.as_ref(), audio.file_length, None, None),
+                seconds: audio.seconds,
+            });
         return Some(Content::Sticker {
             media: media(
                 sticker.mimetype.as_ref(),
@@ -167,6 +181,7 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
             ),
             animated: sticker.is_animated.unwrap_or(false)
                 || sticker.mimetype.as_deref() == Some("application/was"),
+            audio,
         });
     }
     if let Some(location) = base.location_message.as_option() {

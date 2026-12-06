@@ -25,20 +25,32 @@ impl Worker {
             return true;
         };
         relocation.after = last;
-        for (_, chat, id, path) in rows {
-            let Some(path) = path.filter(|path| !path.exists()) else {
-                continue;
-            };
-            let candidate = path.file_name().map(|name| dir.join(name));
-            match candidate.filter(|candidate| candidate.exists()) {
-                Some(candidate) => {
-                    if self.archive.set_media_path(&chat, &id, &candidate).is_ok() {
-                        relocation.moved += 1;
+        for (_, chat, id, path, audio_path) in rows {
+            for (path, audio) in [(path, false), (audio_path, true)] {
+                let Some(path) = path.filter(|path| !path.exists()) else {
+                    continue;
+                };
+                let candidate = path.file_name().map(|name| dir.join(name));
+                match candidate.filter(|candidate| candidate.exists()) {
+                    Some(candidate) => {
+                        let result = if audio {
+                            self.archive.set_sticker_audio_path(&chat, &id, &candidate)
+                        } else {
+                            self.archive.set_media_path(&chat, &id, &candidate)
+                        };
+                        if result.is_ok() {
+                            relocation.moved += 1;
+                        }
                     }
-                }
-                None => {
-                    if self.archive.clear_media_path(&chat, &id).is_ok() {
-                        relocation.forgotten += 1;
+                    None => {
+                        let result = if audio {
+                            self.archive.clear_sticker_audio_path(&chat, &id, &path)
+                        } else {
+                            self.archive.clear_media_path(&chat, &id)
+                        };
+                        if result.is_ok() {
+                            relocation.forgotten += 1;
+                        }
                     }
                 }
             }
@@ -181,6 +193,14 @@ impl Worker {
             } else {
                 if let (Some(new), Some(old)) = (content.media_mut(), source.content.media()) {
                     new.path = old.path.clone();
+                }
+                // Keep an already downloaded sticker sound: re-deriving from
+                // raw rebuilds the metadata with no path.
+                if let (Some(new_sound), Some(old_sound)) =
+                    (content.sticker_audio_mut(), source.content.sticker_audio())
+                    && old_sound.media.path.is_some()
+                {
+                    new_sound.media.path = old_sound.media.path.clone();
                 }
                 batch.mentions_of(&mentioned_of(base))
             };

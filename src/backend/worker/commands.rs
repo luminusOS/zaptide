@@ -1327,6 +1327,93 @@ impl Worker {
                 }
             }
             Command::Completed(Completion {
+                generation: session_generation,
+                done:
+                    Done::StickerAudioDownloaded {
+                        chat,
+                        id,
+                        raw_fingerprint,
+                        destination,
+                        mut result,
+                    },
+            }) => {
+                let current_raw = match self.archive.raw(&chat, &id) {
+                    Ok(raw) => raw,
+                    Err(_) => {
+                        log::warn!(
+                            "sticker sound validation deferred because the archive could not be read"
+                        );
+                        self.deferred_downloads.push(DeferredDownload {
+                            retry_at: Instant::now() + DOWNLOAD_VALIDATION_RETRY,
+                            completion: Some(Command::Completed(Completion {
+                                generation: session_generation,
+                                done: Done::StickerAudioDownloaded {
+                                    chat,
+                                    id,
+                                    raw_fingerprint,
+                                    destination,
+                                    result,
+                                },
+                            })),
+                        });
+                        return;
+                    }
+                };
+                if !current_raw
+                    .as_deref()
+                    .is_some_and(|raw| super::message_raw_fingerprint(raw) == raw_fingerprint)
+                {
+                    if let Ok(path) = &result {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    return;
+                }
+                if let Ok(staged) = &result {
+                    let recorded =
+                        self.archive
+                            .message(&chat, &id)
+                            .ok()
+                            .flatten()
+                            .and_then(|message| {
+                                message
+                                    .content
+                                    .sticker_audio()
+                                    .and_then(|sound| sound.media.path.clone())
+                            });
+                    match super::outbound::promote_download(
+                        staged,
+                        &destination,
+                        recorded.as_deref(),
+                    ) {
+                        Ok(promoted) => {
+                            let _ = self.archive.set_sticker_audio_path(&chat, &id, &promoted);
+                            result = Ok(promoted);
+                        }
+                        Err(_error) => {
+                            let _ = std::fs::remove_file(staged);
+                            result = Err(DownloadFailure::Other(
+                                "The sticker sound could not be saved".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                // Refresh the row in place so the mute button flips without
+                // leaving the chat. A failed sound still leaves the picture.
+                match (&result, self.archive.message(&chat, &id).ok().flatten()) {
+                    (Ok(_), Some(message)) => {
+                        self.emit(Event::MessageUpdated(Box::new(message)));
+                    }
+                    (Err(_), Some(mut message)) => {
+                        if let Some(sound) = message.content.sticker_audio_mut() {
+                            sound.media.state =
+                                crate::model::MediaState::Failed("Download failed".to_owned());
+                        }
+                        self.emit(Event::MessageUpdated(Box::new(message)));
+                    }
+                    _ => {}
+                }
+            }
+            Command::Completed(Completion {
                 generation: _,
                 done:
                     Done::AvatarFetched {

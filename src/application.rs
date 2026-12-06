@@ -101,6 +101,7 @@ fn dialog_action_callback(
             dialogs::DialogAction::InsertMentionId(id) => Input::InsertMentionId(id),
             dialogs::DialogAction::ForwardSelected(ids) => Input::ForwardSelected(ids),
             dialogs::DialogAction::SendSticker(path) => Input::SendSticker(path),
+            dialogs::DialogAction::PreviewStickerSound(path) => Input::PreviewStickerSound(path),
             dialogs::DialogAction::RemoveSticker(path) => Input::RemoveSticker(path),
             dialogs::DialogAction::UnstarSticker(path) => Input::UnstarSticker(path),
             dialogs::DialogAction::ShowStarred(target) => Input::ShowStarred(target),
@@ -403,6 +404,8 @@ struct MessageRow<S = ComponentSender<NativeApplication>> {
     collapsed: bool,
     audio: Option<crate::native_voice::VoiceMessage>,
     audio_registry: AudioRegistry,
+    sticker_sound: Option<crate::native_sticker_sound::StickerSoundState>,
+    sticker_sound_registry: StickerSoundRegistry,
     /// `None` outside selection mode; otherwise whether the row is picked.
     selected: Option<bool>,
 }
@@ -417,6 +420,7 @@ impl<S> MessageRow<S> {
             && self.album == other.album
             && self.collapsed == other.collapsed
             && self.audio == other.audio
+            && self.sticker_sound == other.sticker_sound
             && self.mentions == other.mentions
             && self.quote == other.quote
             && self.separator == other.separator
@@ -454,6 +458,12 @@ type AudioRegistry = std::rc::Rc<
     >,
 >;
 
+type StickerSoundRegistry = std::rc::Rc<
+    std::cell::RefCell<
+        std::collections::HashMap<String, crate::native_media_widgets::StickerSoundButton>,
+    >,
+>;
+
 struct AudioState<M = crate::native_media_widgets::RecordingMeter> {
     selected_voice: Option<crate::native_voice::VoiceMessage>,
     selected_voice_message: Option<String>,
@@ -464,8 +474,10 @@ struct AudioState<M = crate::native_media_widgets::RecordingMeter> {
     waveform_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     waveform_attempted: std::collections::HashSet<(String, String)>,
     playing_audio: Option<String>,
+    picker_preview_path: Option<std::path::PathBuf>,
     audio_errors: std::collections::HashMap<(String, String), String>,
     audio_registry: AudioRegistry,
+    sticker_sound_registry: StickerSoundRegistry,
     voice_send_pending: bool,
     recording_meter: M,
     played_voice: std::collections::HashSet<(String, String)>,
@@ -475,6 +487,7 @@ impl<M> AudioState<M> {
     fn reset_for_chat(&mut self) {
         self.media.stop_playback();
         self.playing_audio = None;
+        self.picker_preview_path = None;
         self.waveform_queue.clear();
         if let Some(cancel) = self.waveform_cancel.take() {
             cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -483,6 +496,7 @@ impl<M> AudioState<M> {
         self.waveform_attempted.clear();
         self.audio_errors.clear();
         self.audio_registry.borrow_mut().clear();
+        self.sticker_sound_registry.borrow_mut().clear();
     }
 }
 
@@ -492,9 +506,30 @@ impl<M> AudioState<M> {
 fn same_media(a: &crate::model::Message, b: &crate::model::Message) -> bool {
     use crate::model::Content;
     let same_content = match (&a.content, &b.content) {
-        (Content::Sticker { media: old, .. }, Content::Sticker { media: new, .. }) => {
-            old == new
-                || (new.path.is_some() && old.path.as_ref().is_some_and(|path| path.is_file()))
+        (
+            Content::Sticker {
+                media: old,
+                audio: old_audio,
+                ..
+            },
+            Content::Sticker {
+                media: new,
+                audio: new_audio,
+                ..
+            },
+        ) => {
+            // The picture optimisation stays, but a new or changed sound must
+            // rebuild so the mute button appears or becomes playable.
+            let same_audio = match (old_audio, new_audio) {
+                (None, None) => true,
+                (Some(old), Some(new)) => {
+                    old.media.path == new.media.path && old.seconds == new.seconds
+                }
+                _ => false,
+            };
+            same_audio
+                && (old == new
+                    || (new.path.is_some() && old.path.as_ref().is_some_and(|path| path.is_file())))
         }
         (old, new) => old == new,
     };
@@ -958,6 +993,8 @@ pub enum Input {
     },
     ContactActionFinished(Result<(), String>),
     SendSticker(std::path::PathBuf),
+    PreviewStickerSound(std::path::PathBuf),
+    StopStickerPreview,
     RemoveSticker(std::path::PathBuf),
     UnstarSticker(std::path::PathBuf),
     ClearTyping(String),
@@ -1712,8 +1749,10 @@ impl SimpleComponent for NativeApplication {
                 waveform_cancel: None,
                 waveform_attempted: Default::default(),
                 playing_audio: None,
+                picker_preview_path: None,
                 audio_errors: Default::default(),
                 audio_registry: Default::default(),
+                sticker_sound_registry: Default::default(),
                 voice_send_pending: false,
                 recording_meter,
                 played_voice: Default::default(),

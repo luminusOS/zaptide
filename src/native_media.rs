@@ -541,6 +541,13 @@ pub enum NativeMediaAction {
         chat: String,
         message: String,
     },
+    /// Toggles the nested sound of a sticker with audio. Downloading and
+    /// playback both go through here so the floating mute button has one
+    /// entry point.
+    ToggleStickerSound {
+        chat: String,
+        message: String,
+    },
     VoteQuiz {
         chat: String,
         message: String,
@@ -576,6 +583,7 @@ impl fmt::Debug for NativeMediaAction {
             Self::ViewPhotos { .. } => formatter.write_str("ViewPhotos { .. }"),
             Self::ViewVideo { .. } => formatter.write_str("ViewVideo { .. }"),
             Self::Download { .. } => formatter.write_str("Download { .. }"),
+            Self::ToggleStickerSound { .. } => formatter.write_str("ToggleStickerSound { .. }"),
             Self::VoteQuiz { .. } => formatter.write_str("VoteQuiz { .. }"),
             Self::VotePoll { .. } => formatter.write_str("VotePoll { .. }"),
             Self::AnswerButton { .. } => formatter.write_str("AnswerButton { .. }"),
@@ -1027,6 +1035,10 @@ mod tests {
                 chat: "private-chat-id".into(),
                 message: "private-message-id".into(),
             },
+            NativeMediaAction::ToggleStickerSound {
+                chat: "private-chat-id".into(),
+                message: "private-message-id".into(),
+            },
             NativeMediaAction::AnswerButton {
                 chat: "private-chat-id".into(),
                 message: "private-message-id".into(),
@@ -1042,6 +1054,7 @@ mod tests {
         let debug = format!("{actions:?}");
         assert!(debug.contains("Open(..)"));
         assert!(debug.contains("Download { .. }"));
+        assert!(debug.contains("ToggleStickerSound { .. }"));
         assert!(debug.contains("AnswerButton { .. }"));
         assert!(!debug.contains("private-button-id"));
         assert!(debug.contains("AnswerListRow { .. }"));

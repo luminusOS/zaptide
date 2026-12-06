@@ -49,6 +49,7 @@ pub(crate) mod native_media_widgets;
 pub(crate) mod native_notifications;
 pub mod native_portals;
 pub mod native_preferences;
+pub(crate) mod native_sticker_sound;
 pub(crate) mod native_theme;
 pub(crate) mod native_transcript;
 pub(crate) mod native_tray;
