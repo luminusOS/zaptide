@@ -348,6 +348,24 @@ pub(crate) fn build_video(
         on_close,
     );
     let page = viewer.page;
+    dismiss_on_background(
+        &picture,
+        {
+            let (picture, clip) = (picture.downgrade(), clip.downgrade());
+            move |x, y| {
+                let (Some(picture), Some(clip)) = (picture.upgrade(), clip.upgrade()) else {
+                    return false;
+                };
+                let media = (
+                    f64::from(clip.intrinsic_width()),
+                    f64::from(clip.intrinsic_height()),
+                );
+                let view = (f64::from(picture.width()), f64::from(picture.height()));
+                outside_media(view, media, zoom::fit_scale(media, view), (x, y))
+            }
+        },
+        page.on_close.clone(),
+    );
     let lifetime = keep_while_open(&page, [path.to_path_buf()]);
     open.connect_clicked(open_and_close(path, &on_action, &page.on_close));
     another.connect_clicked(open_and_close(path, &on_action, &page.on_close));
