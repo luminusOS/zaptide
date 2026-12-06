@@ -22,7 +22,15 @@ mod helpers;
 mod icons;
 mod link_page;
 mod linking;
+mod list_batch_flow;
+mod list_color_picker;
+mod list_manager;
+mod list_members_picker;
+mod list_menu_check;
+mod list_name_dialog;
+mod lists;
 mod motion;
+mod pins;
 mod presence;
 mod presentation;
 mod profile_dialog;
@@ -33,8 +41,11 @@ mod selection;
 mod sidebar;
 mod sidebar_coordinates;
 mod stars;
+mod storage_preferences;
+mod swipe_reply;
 mod themes;
 mod transcript_view;
+mod whatsapp_link;
 
 use crate::i18n::gettext;
 use actions::*;
@@ -84,7 +95,6 @@ fn dialog_action_callback(
     let sender = sender.clone();
     std::rc::Rc::new(move |action| {
         sender.input(match action {
-            dialogs::DialogAction::ArchiveChat(id) => Input::ArchiveChat(id),
             dialogs::DialogAction::UnlinkConfirmed => Input::UnlinkConfirmed,
             dialogs::DialogAction::CreatePoll(draft) => Input::CreatePoll(draft),
             dialogs::DialogAction::StartChat { id, name } => Input::StartChat { id, name },
@@ -92,12 +102,25 @@ fn dialog_action_callback(
             dialogs::DialogAction::InsertMentionId(id) => Input::InsertMentionId(id),
             dialogs::DialogAction::ForwardSelected(ids) => Input::ForwardSelected(ids),
             dialogs::DialogAction::SendSticker(path) => Input::SendSticker(path),
+            dialogs::DialogAction::PreviewStickerSound(path) => Input::PreviewStickerSound(path),
             dialogs::DialogAction::RemoveSticker(path) => Input::RemoveSticker(path),
             dialogs::DialogAction::UnstarSticker(path) => Input::UnstarSticker(path),
-            dialogs::DialogAction::ShowStarred => Input::ShowStarred,
-            dialogs::DialogAction::OpenStarred { chat, id } => Input::OpenStarred { chat, id },
+            dialogs::DialogAction::ShowStarred(target) => Input::ShowStarred(target),
+            dialogs::DialogAction::OpenStarred { target, id } => Input::OpenStarred { target, id },
+            dialogs::DialogAction::SetDisappearing(target, seconds) => {
+                Input::SetDisappearing(target, seconds)
+            }
+            dialogs::DialogAction::ShowFullAvatar(id, preview) => {
+                Input::ShowFullAvatar(id, preview)
+            }
         });
     })
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct ListTag {
+    name: String,
+    slot: Option<u8>,
 }
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -106,6 +129,7 @@ struct ChatRow {
     last_activity: i64,
     name: String,
     preview: String,
+    list_labels: Vec<ListTag>,
     unread: Option<String>,
     avatar: Option<std::path::PathBuf>,
     pinned: bool,
@@ -176,6 +200,9 @@ fn avatar_texture_is_referenced(path: &std::path::Path) -> bool {
 enum ChatChange {
     Snapshot(Vec<crate::model::Chat>),
     Update(crate::model::Chat),
+    /// The chat was deleted here or on another device; it reappears, as a
+    /// fresh `Update`, on its own next activity.
+    Remove(String),
 }
 
 #[derive(Default)]
@@ -189,12 +216,17 @@ struct TranscriptRequests {
 #[derive(Default)]
 struct OpenChatState {
     active_chat: Option<String>,
+    /// One pin snapshot for both the message menu and the bar.
+    pinned: Option<pins::OpenChatPins>,
     pending_edit: Option<(String, String, String)>,
     reply_to: Option<(String, String)>,
     editing: Option<(String, String)>,
     message_ids: Vec<String>,
     message_snapshots: std::collections::HashMap<String, crate::model::Message>,
     editable_messages: std::collections::HashMap<String, String>,
+    /// Messages of the open transcript that someone kept from disappearing.
+    kept: std::collections::HashSet<String>,
+    keepable: std::collections::HashMap<String, i64>,
     transcript: Vec<crate::native_transcript::TranscriptRow>,
     pending_transcript: conversation::PendingTranscript,
 }
@@ -208,6 +240,8 @@ impl OpenChatState {
         self.message_ids.clear();
         self.message_snapshots.clear();
         self.editable_messages.clear();
+        self.kept.clear();
+        self.keepable.clear();
     }
 }
 
@@ -371,6 +405,8 @@ struct MessageRow<S = ComponentSender<NativeApplication>> {
     collapsed: bool,
     audio: Option<crate::native_voice::VoiceMessage>,
     audio_registry: AudioRegistry,
+    sticker_sound: Option<crate::native_sticker_sound::StickerSoundState>,
+    sticker_sound_registry: StickerSoundRegistry,
     /// `None` outside selection mode; otherwise whether the row is picked.
     selected: Option<bool>,
 }
@@ -381,9 +417,11 @@ impl<S> MessageRow<S> {
         self.message == other.message
             && self.account == other.account
             && self.starred == other.starred
+            && self.notes == other.notes
             && self.album == other.album
             && self.collapsed == other.collapsed
             && self.audio == other.audio
+            && self.sticker_sound == other.sticker_sound
             && self.mentions == other.mentions
             && self.quote == other.quote
             && self.separator == other.separator
@@ -421,6 +459,12 @@ type AudioRegistry = std::rc::Rc<
     >,
 >;
 
+type StickerSoundRegistry = std::rc::Rc<
+    std::cell::RefCell<
+        std::collections::HashMap<String, crate::native_media_widgets::StickerSoundButton>,
+    >,
+>;
+
 struct AudioState<M = crate::native_media_widgets::RecordingMeter> {
     selected_voice: Option<crate::native_voice::VoiceMessage>,
     selected_voice_message: Option<String>,
@@ -431,8 +475,10 @@ struct AudioState<M = crate::native_media_widgets::RecordingMeter> {
     waveform_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     waveform_attempted: std::collections::HashSet<(String, String)>,
     playing_audio: Option<String>,
+    picker_preview_path: Option<std::path::PathBuf>,
     audio_errors: std::collections::HashMap<(String, String), String>,
     audio_registry: AudioRegistry,
+    sticker_sound_registry: StickerSoundRegistry,
     voice_send_pending: bool,
     recording_meter: M,
     played_voice: std::collections::HashSet<(String, String)>,
@@ -442,6 +488,7 @@ impl<M> AudioState<M> {
     fn reset_for_chat(&mut self) {
         self.media.stop_playback();
         self.playing_audio = None;
+        self.picker_preview_path = None;
         self.waveform_queue.clear();
         if let Some(cancel) = self.waveform_cancel.take() {
             cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -450,6 +497,7 @@ impl<M> AudioState<M> {
         self.waveform_attempted.clear();
         self.audio_errors.clear();
         self.audio_registry.borrow_mut().clear();
+        self.sticker_sound_registry.borrow_mut().clear();
     }
 }
 
@@ -459,9 +507,30 @@ impl<M> AudioState<M> {
 fn same_media(a: &crate::model::Message, b: &crate::model::Message) -> bool {
     use crate::model::Content;
     let same_content = match (&a.content, &b.content) {
-        (Content::Sticker { media: old, .. }, Content::Sticker { media: new, .. }) => {
-            old == new
-                || (new.path.is_some() && old.path.as_ref().is_some_and(|path| path.is_file()))
+        (
+            Content::Sticker {
+                media: old,
+                audio: old_audio,
+                ..
+            },
+            Content::Sticker {
+                media: new,
+                audio: new_audio,
+                ..
+            },
+        ) => {
+            // The picture optimisation stays, but a new or changed sound must
+            // rebuild so the mute button appears or becomes playable.
+            let same_audio = match (old_audio, new_audio) {
+                (None, None) => true,
+                (Some(old), Some(new)) => {
+                    old.media.path == new.media.path && old.seconds == new.seconds
+                }
+                _ => false,
+            };
+            same_audio
+                && (old == new
+                    || (new.path.is_some() && old.path.as_ref().is_some_and(|path| path.is_file())))
         }
         (old, new) => old == new,
     };
@@ -533,6 +602,18 @@ pub struct NativeApplication {
     chats: TypedListView<ChatRow, gtk::SingleSelection>,
     chat_projection: crate::native_chat_list::ChatListProjection,
     chat_filters: crate::native_chat_list::ChatListFilters,
+    custom_lists: Option<Vec<crate::model::CustomChatList>>,
+    lists_updating: bool,
+    list_manager: Option<list_manager::ListManager>,
+    list_name_dialog: Option<list_name_dialog::ListNameDialog>,
+    list_batch_next: u64,
+    list_batch_pending: std::collections::HashMap<u64, list_batch_flow::PendingBatch>,
+    list_batch_completed:
+        crate::model::batch_chat_results::CompletedBatchResults<crate::account::AccountId>,
+    /// The name of the list a creation request is waiting on.
+    list_creating: Option<String>,
+    list_change_toast: Option<adw::Toast>,
+    selected_custom_list: Option<String>,
     chat_ids: Vec<String>,
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
     chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
@@ -540,6 +621,8 @@ pub struct NativeApplication {
     contact_share_generation: u64,
     /// Header menu for the open chat, relabelled by `sync_chat_menu`.
     chat_menu: gtk::gio::Menu,
+    chat_row_menu: gtk::glib::WeakRef<gtk::PopoverMenu>,
+    chat_row_menu_target: std::cell::RefCell<Option<ChatTarget>>,
     /// (group, pinned, muted, archived) the chat menu was last labelled for.
     chat_menu_state: Option<(bool, bool, bool, bool)>,
     tray: Option<crate::native_tray::TrayHandle>,
@@ -572,6 +655,10 @@ pub struct NativeApplication {
     audio: AudioState,
     /// About row of the open contact-info dialog, filled when the fetch returns.
     info_about: Option<(String, adw::ActionRow)>,
+    /// Chat whose full-size picture was asked for and has not arrived yet.
+    info_dialog: gtk::glib::WeakRef<adw::Dialog>,
+    full_avatar: Option<dialogs::AvatarPreview>,
+    avatar_preview_request: u64,
     message_target: Option<String>,
     message_target_selection: Option<String>,
     /// Unread count when the chat was opened, until the first page pins it
@@ -589,6 +676,20 @@ pub struct NativeApplication {
     favorite_stickers: Vec<std::path::PathBuf>,
     draft: String,
     drafts: std::collections::HashMap<String, String>,
+    pending_link_texts: std::collections::VecDeque<(crate::account::AccountId, String, String)>,
+    link_text_dialog_open: bool,
+    pending_link_recipients: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    link_picker_open: bool,
+    link_lookup_sequence: u64,
+    link_lookup: Option<(u64, crate::account::AccountId, String, Option<String>)>,
+    link_lookup_inflight: bool,
+    saved_link_dialog_open: bool,
+    link_ready_accounts: std::collections::HashSet<crate::account::AccountId>,
+    waiting_shared_links: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    waiting_unsaved_shared_links: std::collections::VecDeque<(crate::account::AccountId, String)>,
+    shared_link_saves_inflight: Vec<(crate::account::AccountId, String, u64)>,
+    shared_link_save_sequence: u64,
+    unsaved_link_dialog_open: bool,
     composer: crate::native_composer::NativeComposerState,
     composer_buffer: gtk::TextBuffer,
     /// The open sticker picker and its page stack, refreshed as lists arrive.
@@ -622,6 +723,7 @@ pub struct NativeApplication {
     sidebar: relm4::Controller<Sidebar>,
     calls: calls::CallsUi,
     media_viewer: Option<crate::native_media_widgets::viewer::MediaViewer>,
+    media_viewer_messages: Vec<String>,
     media_viewer_host: gtk::Box,
     sidebar_visible: bool,
     split_view: Option<adw::NavigationSplitView>,
@@ -644,6 +746,35 @@ pub enum ChatFilterInput {
     Kind(crate::native_chat_list::ChatKindFilter),
 }
 
+/// What the chat list's context menu can do to one chat.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChatRowAction {
+    Info,
+    Pin(bool),
+    Mute(bool),
+    Archive(bool),
+    Close,
+    CopyTranscript,
+    Clear,
+    Delete,
+}
+
+/// A conversation in the account that was displayed when the action began.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatTarget {
+    account: crate::account::AccountId,
+    chat: String,
+}
+
+impl ChatTarget {
+    fn new(account: crate::account::AccountId, chat: impl Into<String>) -> Self {
+        Self {
+            account,
+            chat: chat.into(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Input {
     WindowMapped,
@@ -662,12 +793,27 @@ pub enum Input {
     SelectChat(crate::account::AccountId, String),
     HighlightChat(u32),
     OpenChatId(String),
+    OpenWhatsAppLink(String),
+    OpenExternalWhatsAppLink(String),
+    LinkLookupResponse(crate::account::AccountId, u64, String),
+    LinkLookupTimedOut(crate::account::AccountId, u64),
+    ShowSavedSharedLinks,
+    OpenSavedSharedLink(crate::account::AccountId, String),
+    RemoveSavedSharedLink(crate::account::AccountId, usize, String),
+    SavedLinkDialogClosed,
+    UnsavedLinkResponse(crate::account::AccountId, String, String),
+    SharedLinkSaveTimedOut(crate::account::AccountId, u64),
+    LinkTextResponse(crate::account::AccountId, String),
+    ReviewLinkText,
+    LinkRecipientChosen(crate::account::AccountId, String),
+    LinkPickerClosed,
     OpenAccountChat(crate::account::AccountId, String),
     ScrollToRecentMessages,
     TranscriptAtEnd,
     LoadOlder(u64),
     SearchChats(String),
     Filter(ChatFilterInput),
+    FilterCustomList(crate::account::AccountId, Option<String>),
     ShowCalls(bool),
     SelectCall(usize),
     OpenCallChat,
@@ -701,6 +847,7 @@ pub enum Input {
     OpenQuoted,
     OpenQuotedOf(String),
     ReplySelected,
+    ReplyTo(ChatTarget, String),
     EditSelected,
     CancelReply,
     CancelEdit,
@@ -750,12 +897,85 @@ pub enum Input {
     EscapePressed,
     CloseChat,
     ToggleSelectedStar,
-    ShowStarred,
+    /// Keeps the selected disappearing message, or lets it run out again.
+    ToggleSelectedKeep,
+    /// Fetches the full-size picture of a chat and shows it.
+    ShowFullAvatar(String, dialogs::AvatarPreview),
+    /// Opens the context menu of the pointed or keyboard-focused chat.
+    ChatRowMenu {
+        target: ChatTarget,
+        x: f64,
+        y: f64,
+    },
+    /// An entry of that menu, for the chat it was opened on.
+    ChatRowAction(ChatTarget, ChatRowAction),
+    /// The "Add to list" entry of that menu, with the id of the chosen list.
+    AddChatToList {
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    },
+    /// The checked entry of that submenu: takes the chat out of that list.
+    RemoveChatFromList {
+        target: ChatTarget,
+        list: String,
+        list_name: String,
+    },
+    /// The "New list…" entry of the chat menu: creates a list and adds the chat.
+    NewListForChat(ChatTarget),
+    ListNameAction(
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        list_name_dialog::ListNameAction,
+    ),
+    ListBatchEvent(
+        crate::account::AccountId,
+        u64,
+        list_batch_flow::BatchPhase,
+        Option<crate::backend::ListBatchResult>,
+    ),
+    ListResultsAction(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::Widget>,
+        list_manager::ListResultsAction,
+    ),
+    OpenListManager(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::MenuButton>,
+    ),
+    OpenProfileListManager(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        gtk::glib::SendWeakRef<gtk::Widget>,
+    ),
+    NewListFromFilters(
+        crate::account::AccountId,
+        gtk::glib::SendWeakRef<gtk::MenuButton>,
+    ),
+    ListManagerAction(
+        gtk::glib::SendWeakRef<adw::Dialog>,
+        list_manager::ListManagerAction,
+    ),
+    /// Pins the selected message for this many seconds.
+    PinSelected(u32),
+    UnpinSelected,
+    JumpToPinned,
+    /// Changes the dialog's chat timer; 0 turns it off.
+    SetDisappearing(ChatTarget, u32),
+    ShowStarred(ChatTarget),
     OpenStarred {
-        chat: String,
+        target: ChatTarget,
         id: String,
     },
     DeleteSelected(bool),
+    /// Asks to clear the open chat's messages, with a confirmation dialog.
+    ClearSelectedChat,
+    /// The clear was confirmed; sends `Command::ClearChat`.
+    ConfirmClearChat(ChatTarget),
+    /// Asks to delete the open chat entirely, with a confirmation dialog.
+    DeleteSelectedChat,
+    /// The delete was confirmed; sends `Command::DeleteChat`.
+    ConfirmDeleteChat(ChatTarget),
+    ConfirmRowChatDeletion(ChatTarget, bool),
     VoteOption(usize),
     CreatePoll(crate::model::PollDraft),
     Recording(crate::native_voice::RecordingIntent),
@@ -774,6 +994,8 @@ pub enum Input {
     },
     ContactActionFinished(Result<(), String>),
     SendSticker(std::path::PathBuf),
+    PreviewStickerSound(std::path::PathBuf),
+    StopStickerPreview,
     RemoveSticker(std::path::PathBuf),
     UnstarSticker(std::path::PathBuf),
     ClearTyping(String),
@@ -797,7 +1019,8 @@ pub enum Input {
     ToggleSelectedPin,
     ToggleSelectedArchive,
     /// Flips this chat's archive state; archiving is confirmed first.
-    ArchiveChat(String),
+    SetChatArchived(ChatTarget, bool),
+    SetRowChatArchived(ChatTarget, bool),
     ToggleSelectedMute,
     Close,
     Quit,
@@ -811,6 +1034,11 @@ pub enum Input {
     OpenThemesFolder,
     ThemesFolderPrepared(bool),
     ThemesFolderFinished(bool),
+    /// User activated the Storage preferences' folder picker.
+    ChooseDownloadDirectory,
+    /// A new download folder was chosen, or "Restore default location" was
+    /// activated (`None`). Not sent when the picker was cancelled.
+    DownloadDirectoryChosen(Option<std::path::PathBuf>),
     SplitCollapsed(bool),
     ApplyPreferences,
     /// A per-account setting changed in the profile dialog.
@@ -969,6 +1197,29 @@ impl SimpleComponent for NativeApplication {
                                         set_orientation: gtk::Orientation::Vertical,
                                         add_css_class: "zaptide-conversation",
 
+                                         // The message this chat has pinned; a click goes to it.
+                                         append = &gtk::Button {
+                                             set_css_classes: &["flat", "zaptide-pinned-bar"],
+                                             #[watch]
+                                             set_visible: model.open_chat.pinned.is_some(),
+                                             set_tooltip_text: Some(&gettext("Go to pinned message")),
+                                             connect_clicked => Input::JumpToPinned,
+                                             #[wrap(Some)]
+                                             set_child = &gtk::Box {
+                                                 set_spacing: 8,
+                                                 append = &gtk::Image {
+                                                     set_icon_name: Some("view-pin-symbolic"),
+                                                 },
+                                                 append = &gtk::Label {
+                                                     set_hexpand: true,
+                                                     set_xalign: 0.0,
+                                                     set_single_line_mode: true,
+                                                     set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                                     #[watch]
+                                                     set_label: &model.pinned_text(),
+                                                 },
+                                             },
+                                         },
                                          append = model.transcript_view.widget(),
                                          append = &gtk::Revealer {
                                              // Laid out like an incoming message row so it
@@ -1155,9 +1406,17 @@ impl SimpleComponent for NativeApplication {
         let chat_selection = chats.selection_model.clone();
         let chat_key_sender = sender.clone();
         let key_targets = chat_targets.clone();
-        chat_keys.connect_key_pressed(move |_, key, _, _| {
+        chat_keys.connect_key_pressed(move |controller, key, _, _| {
             let selected = chat_selection.selected();
             let count = chat_selection.n_items();
+            let highlight = |position| {
+                chat_selection.set_selected(position);
+                if let Some(view) = controller.widget().and_downcast::<gtk::ListView>() {
+                    view.scroll_to(position, gtk::ListScrollFlags::FOCUS, None);
+                }
+                chat_key_sender.input(Input::HighlightChat(position));
+                gtk::glib::Propagation::Stop
+            };
             match key {
                 gtk::gdk::Key::Up if count > 0 => {
                     let current = if selected == gtk::INVALID_LIST_POSITION {
@@ -1165,9 +1424,7 @@ impl SimpleComponent for NativeApplication {
                     } else {
                         selected.saturating_sub(1)
                     };
-                    chat_selection.set_selected(current);
-                    chat_key_sender.input(Input::HighlightChat(current));
-                    gtk::glib::Propagation::Stop
+                    highlight(current)
                 }
                 gtk::gdk::Key::Down if count > 0 => {
                     let current = if selected == gtk::INVALID_LIST_POSITION {
@@ -1175,9 +1432,7 @@ impl SimpleComponent for NativeApplication {
                     } else {
                         (selected + 1).min(count - 1)
                     };
-                    chat_selection.set_selected(current);
-                    chat_key_sender.input(Input::HighlightChat(current));
-                    gtk::glib::Propagation::Stop
+                    highlight(current)
                 }
                 gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if count > 0 => {
                     let current = if selected == gtk::INVALID_LIST_POSITION {
@@ -1309,6 +1564,10 @@ impl SimpleComponent for NativeApplication {
         let primary_menu = gtk::gio::Menu::new();
         let section = gtk::gio::Menu::new();
         section.append(Some(&gettext("_New Chat")), Some("win.new-chat"));
+        section.append(
+            Some(&gettext("Saved Shared Texts")),
+            Some("win.saved-shared-texts"),
+        );
         section.append(Some(&gettext("_Remove Account…")), Some("win.unlink"));
         primary_menu.append_section(None, &section);
         let section = gtk::gio::Menu::new();
@@ -1358,8 +1617,15 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::SetMutedFilter(active) => {
                     Input::Filter(ChatFilterInput::Muted(active))
                 }
+                SidebarOutput::SetCustomList(account, list) => {
+                    Input::FilterCustomList(account, list)
+                }
+                SidebarOutput::NewList(account, button) => {
+                    Input::NewListFromFilters(account, button.downgrade().into())
+                }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
+                SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
                 SidebarOutput::NewChat => Input::ShowNewChat,
                 SidebarOutput::ShowLiveCall => Input::ShowLiveCall,
             });
@@ -1430,12 +1696,26 @@ impl SimpleComponent for NativeApplication {
             chats,
             chat_projection: crate::native_chat_list::ChatListProjection::default(),
             chat_filters: crate::native_chat_list::ChatListFilters::default(),
+            custom_lists: None,
+            lists_updating: false,
+            list_manager: None,
+            list_name_dialog: None,
+            list_batch_next: 0,
+            list_batch_pending: std::collections::HashMap::new(),
+            list_batch_completed: crate::model::batch_chat_results::CompletedBatchResults::new(
+                active_account,
+            ),
+            list_creating: None,
+            list_change_toast: None,
+            selected_custom_list: None,
             chat_ids: Vec::new(),
             chat_targets,
             chat_snapshots: Vec::new(),
             contacts: std::collections::HashMap::new(),
             contact_share_generation: 0,
             chat_menu: gtk::gio::Menu::new(),
+            chat_row_menu: gtk::glib::WeakRef::new(),
+            chat_row_menu_target: std::cell::RefCell::new(None),
             chat_menu_state: None,
             tray: None,
             tray_state: crate::native_tray::TrayState::default(),
@@ -1470,13 +1750,18 @@ impl SimpleComponent for NativeApplication {
                 waveform_cancel: None,
                 waveform_attempted: Default::default(),
                 playing_audio: None,
+                picker_preview_path: None,
                 audio_errors: Default::default(),
                 audio_registry: Default::default(),
+                sticker_sound_registry: Default::default(),
                 voice_send_pending: false,
                 recording_meter,
                 played_voice: Default::default(),
             },
             info_about: None,
+            info_dialog: Default::default(),
+            full_avatar: None,
+            avatar_preview_request: 0,
             message_target: None,
             message_target_selection: None,
             opened_unread: 0,
@@ -1490,6 +1775,20 @@ impl SimpleComponent for NativeApplication {
             favorite_stickers: Vec::new(),
             draft: String::new(),
             drafts: std::collections::HashMap::new(),
+            pending_link_texts: std::collections::VecDeque::new(),
+            link_text_dialog_open: false,
+            pending_link_recipients: std::collections::VecDeque::new(),
+            link_picker_open: false,
+            link_lookup_sequence: 0,
+            link_lookup: None,
+            link_lookup_inflight: false,
+            saved_link_dialog_open: false,
+            link_ready_accounts: std::collections::HashSet::new(),
+            waiting_shared_links: std::collections::VecDeque::new(),
+            waiting_unsaved_shared_links: std::collections::VecDeque::new(),
+            shared_link_saves_inflight: Vec::new(),
+            shared_link_save_sequence: 0,
+            unsaved_link_dialog_open: false,
             composer: crate::native_composer::NativeComposerState::default(),
             composer_buffer,
             sticker_picker: None,
@@ -1517,6 +1816,7 @@ impl SimpleComponent for NativeApplication {
             calls,
             sidebar_visible: true,
             media_viewer: None,
+            media_viewer_messages: Vec::new(),
             media_viewer_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             split_view: None,
             phone_linking: false,
@@ -1560,6 +1860,7 @@ impl SimpleComponent for NativeApplication {
             .message_menu
             .connect_closed(|_| reaction_drawer::resume());
         install_message_actions(&root, &sender);
+        install_chat_row_actions(&root, &sender);
         let selection_keys = gtk::EventControllerKey::new();
         let selection_sender = sender.clone();
         selection_keys.connect_key_pressed(move |_, key, _, _| {
@@ -1684,6 +1985,7 @@ impl SimpleComponent for NativeApplication {
                     paste_sender.input(Input::PasteClipboardImage);
                 }
             });
+        install_list_theme_classes(&root);
         model.install_zoom_provider();
         model.apply_runtime_settings();
         #[cfg(feature = "demo")]
@@ -1761,6 +2063,42 @@ fn set_older_button_available(button: &gtk::Button, available: bool, loading: bo
     button.set_tooltip_text(Some(&label));
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button.update_state(&[gtk::accessible::State::Busy(loading)]);
+}
+
+fn install_list_theme_classes(window: &adw::ApplicationWindow) {
+    fn update(style: &adw::StyleManager, window: &adw::ApplicationWindow) {
+        for (class, enabled) in [
+            ("zaptide-list-light", !style.is_dark()),
+            ("zaptide-list-high-contrast", style.is_high_contrast()),
+        ] {
+            if enabled {
+                window.add_css_class(class);
+            } else {
+                window.remove_css_class(class);
+            }
+        }
+    }
+    let style = adw::StyleManager::default();
+    update(&style, window);
+    let weak = window.downgrade();
+    let dark = style.connect_dark_notify(move |style| {
+        if let Some(window) = weak.upgrade() {
+            update(style, &window);
+        }
+    });
+    let weak = window.downgrade();
+    let contrast = style.connect_high_contrast_notify(move |style| {
+        if let Some(window) = weak.upgrade() {
+            update(style, &window);
+        }
+    });
+    let handlers = std::cell::RefCell::new(Some((dark, contrast)));
+    window.connect_destroy(move |_| {
+        if let Some((dark, contrast)) = handlers.borrow_mut().take() {
+            style.disconnect(dark);
+            style.disconnect(contrast);
+        }
+    });
 }
 
 fn apply_theme(settings: &crate::settings::Settings, theme_provider: &gtk::CssProvider) {
@@ -1916,10 +2254,15 @@ impl NativeApplication {
         self.message_menu.popup();
     }
 
-    fn present_media_viewer(&mut self, page: crate::native_media_widgets::viewer::MediaViewer) {
+    fn present_media_viewer(
+        &mut self,
+        page: crate::native_media_widgets::viewer::MediaViewer,
+        messages: Vec<String>,
+    ) {
         self.media_viewer_host.append(&page.widget);
         self.sidebar_visible = false;
         self.media_viewer = Some(page);
+        self.media_viewer_messages = messages;
         let host = self.media_viewer_host.downgrade();
         gtk::glib::idle_add_local_once(move || {
             if let Some(host) = host.upgrade() {
@@ -1932,6 +2275,7 @@ impl NativeApplication {
         if self.media_viewer.take().is_none() {
             return;
         }
+        self.media_viewer_messages.clear();
         while let Some(child) = self.media_viewer_host.first_child() {
             self.media_viewer_host.remove(&child);
         }
@@ -1944,6 +2288,13 @@ impl NativeApplication {
         let Some(message) = self.selected_message() else {
             return menu;
         };
+        if matches!(message.content, crate::model::Content::System { .. }) {
+            // A line about the chat has nothing to reply to, copy or forward.
+            let delete = gtk::gio::Menu::new();
+            delete.append(Some(&gettext("Delete for Me")), Some("message.delete"));
+            menu.append_section(None, &delete);
+            return menu;
+        }
         let open = gtk::gio::Menu::new();
         if self.attachment_action_available() {
             let downloaded = message
@@ -1951,10 +2302,10 @@ impl NativeApplication {
                 .media()
                 .is_some_and(|media| media.path.is_some());
             open.append(
-                Some(if downloaded {
-                    "Open Attachment"
+                Some(&if downloaded {
+                    gettext("Open Attachment")
                 } else {
-                    "Download Attachment"
+                    gettext("Download Attachment")
                 }),
                 Some("message.attachment"),
             );
@@ -2000,6 +2351,31 @@ impl NativeApplication {
             gettext("Star")
         };
         respond.append(Some(&star), Some("message.star"));
+        if self.keep_offered(message) {
+            let keep = if self.open_chat.kept.contains(&message.id) {
+                gettext("Unkeep")
+            } else {
+                gettext("Keep")
+            };
+            respond.append(Some(&keep), Some("message.keep"));
+        }
+        if pins::can_pin(message) {
+            if self.is_pinned(&message.id) {
+                respond.append(Some(&gettext("Unpin")), Some("message.unpin"));
+            } else {
+                let durations = gtk::gio::Menu::new();
+                for seconds in pins::PIN_CHOICES {
+                    let item =
+                        gtk::gio::MenuItem::new(Some(&pins::pin_choice_label(seconds)), None);
+                    item.set_action_and_target_value(
+                        Some("message.pin"),
+                        Some(&seconds.to_variant()),
+                    );
+                    durations.append_item(&item);
+                }
+                respond.append_submenu(Some(&gettext("Pin")), &durations);
+            }
+        }
         respond.append(Some(&gettext("Select")), Some("message.select"));
         let vote = gtk::gio::Menu::new();
         if self.selected_poll_can_vote() {
@@ -2009,7 +2385,10 @@ impl NativeApplication {
                 .iter()
                 .enumerate()
             {
-                let item = gtk::gio::MenuItem::new(Some(&format!("Vote: {option}")), None);
+                let item = gtk::gio::MenuItem::new(
+                    Some(&gettext("Vote: {option}").replace("{option}", option)),
+                    None,
+                );
                 item.set_action_and_target_value(
                     Some("message.vote"),
                     Some(&(index as u32).to_variant()),
@@ -2168,11 +2547,10 @@ impl NativeApplication {
     /// Stickers are small and meaningless as placeholders, so loaded history
     /// fetches them the way live messages are fetched.
     fn download_missing_stickers(&mut self) {
-        let Some(backend) = self
-            .backend
-            .as_ref()
-            .filter(|_| self.settings.auto_download)
-        else {
+        let Some(backend) = self.backend.as_ref().filter(|_| {
+            self.settings
+                .auto_download_enabled(crate::settings::AttachmentCategory::Other)
+        }) else {
             return;
         };
         for message in self.open_chat.message_snapshots.values_mut() {
@@ -2229,8 +2607,13 @@ impl NativeApplication {
         if self.open_chat.active_chat.as_deref() != Some(chat) {
             return;
         }
+        if self.media_viewer_messages.iter().any(|source| source == id) {
+            self.close_media_viewer();
+        }
         // Deferred updates land first, so the deletion changes only its row.
         self.flush_transcript();
+        self.open_chat.kept.remove(id);
+        self.open_chat.keepable.remove(id);
         if self.audio.playing_audio.as_deref() == Some(id) {
             self.audio.media.stop_playback();
             self.audio.playing_audio = None;
@@ -2304,6 +2687,7 @@ impl NativeApplication {
     fn reset_open_chat_state(&mut self) {
         self.audio.reset_for_chat();
         self.open_chat.active_chat = None;
+        self.open_chat.pinned = None;
     }
 
     /// Whether messages are being brought up to date: syncing with the phone,
@@ -2318,6 +2702,19 @@ impl NativeApplication {
     }
 
     fn request_shutdown(&mut self, sender: ComponentSender<Self>) {
+        if !self.waiting_unsaved_shared_links.is_empty() {
+            self.window.present();
+            if let Some((account, _)) = self.waiting_unsaved_shared_links.front()
+                && *account != self.active_account
+            {
+                self.switch_account(*account, &sender);
+            }
+            self.show_unsaved_link(&sender);
+            if !self.unsaved_link_dialog_open {
+                self.toast(&gettext("Saving shared text"));
+            }
+            return;
+        }
         if std::mem::replace(&mut self.shutdown_started, true) {
             return;
         }
@@ -2403,7 +2800,7 @@ fn show_toast(window: &adw::ApplicationWindow, text: &str) {
 }
 
 fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
-    if let Some(child) = gtk::prelude::GtkWindowExt::child(window)
+    if let Some(child) = window.content()
         && let Ok(overlay) = child.downcast::<adw::ToastOverlay>()
     {
         overlay.add_toast(toast);
@@ -2411,10 +2808,32 @@ fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
 }
 
 /// Runs the native shell and starts the backend only after the first main-context turn.
+fn install_link_open_handler(gtk_app: &gtk::Application) {
+    gtk_app.set_flags(gtk_app.flags() | gtk::gio::ApplicationFlags::HANDLES_OPEN);
+    gtk_app.connect_open(|app, files, _| {
+        if let Some(window) = app
+            .active_window()
+            .or_else(|| app.windows().into_iter().next())
+        {
+            window.present();
+            for file in files {
+                let uri = file.uri();
+                let _ = gtk::prelude::WidgetExt::activate_action(
+                    &window,
+                    "win.open-whatsapp-link",
+                    Some(&uri.as_str().to_variant()),
+                );
+            }
+        }
+    });
+}
+
 pub fn run(dirs: AppDirs) {
     let application_id =
         std::env::var("FLATPAK_ID").unwrap_or_else(|_| "org.luminusos.ZapTide".into());
     let app = RelmApp::new(&application_id);
+    let gtk_app = relm4::main_application();
+    install_link_open_handler(&gtk_app);
     // GTK reports `screensaver-active` only for an app registered with the session.
     relm4::main_application().set_register_session(true);
     app.run::<NativeApplication>(Init { dirs });
@@ -2443,6 +2862,10 @@ mod history_runtime_tests;
 #[cfg(test)]
 #[path = "application/viewer_runtime_tests.rs"]
 mod viewer_runtime_tests;
+
+#[cfg(test)]
+#[path = "application/avatar_preview_tests.rs"]
+mod avatar_preview_tests;
 
 #[cfg(test)]
 #[path = "application/poll_runtime_tests.rs"]

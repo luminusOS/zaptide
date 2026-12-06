@@ -13,6 +13,7 @@ fn copy_image_is_available_only_for_downloaded_images() {
         height: Some(1),
         path: Some(path.clone()),
         state: crate::model::MediaState::Idle,
+        view_once: false,
     };
     message.content = crate::model::Content::Image {
         caption: None,
@@ -128,8 +129,10 @@ fn audio_reset_for_chat_cancels_and_clears_only_chat_playback_state() {
         waveform_cancel: Some(cancel.clone()),
         waveform_attempted: [key.clone()].into(),
         playing_audio: Some(key.1.clone()),
+        picker_preview_path: None,
         audio_errors: [(key.clone(), "error".into())].into(),
         audio_registry: Default::default(),
+        sticker_sound_registry: Default::default(),
         voice_send_pending: true,
         recording_meter: (),
         played_voice: [key.clone()].into(),
@@ -145,6 +148,8 @@ fn audio_reset_for_chat_cancels_and_clears_only_chat_playback_state() {
     assert!(audio.waveform_attempted.is_empty());
     assert!(audio.audio_errors.is_empty());
     assert!(audio.audio_registry.borrow().is_empty());
+    assert!(audio.sticker_sound_registry.borrow().is_empty());
+    assert!(audio.picker_preview_path.is_none());
     assert!(audio.playing_audio.is_none());
     assert!(audio.waveform_busy);
     assert!(audio.voice_send_pending);
@@ -401,6 +406,7 @@ fn photos_sent_together_form_one_album() {
                 height: None,
                 path: None,
                 state: MediaState::Idle,
+                view_once: false,
             },
             caption: caption.map(Into::into),
         };
@@ -439,6 +445,44 @@ fn photos_sent_together_form_one_album() {
     assert_eq!(
         &album_roles(&messages, &separated)[..3],
         [AlbumRole::Leader(2), AlbumRole::Follower, AlbumRole::Single]
+    );
+}
+
+#[test]
+fn view_once_photos_never_join_an_album() {
+    use crate::model::{Content, Media, MediaState};
+    let photo = |id: &str, timestamp: i64, view_once: bool| {
+        let mut message = grouping_message(id, "Alice", false, timestamp);
+        message.content = Content::Image {
+            media: Media {
+                mime: "image/jpeg".into(),
+                size: 1,
+                width: None,
+                height: None,
+                path: None,
+                state: MediaState::Idle,
+                view_once,
+            },
+            caption: None,
+        };
+        message
+    };
+    let messages = vec![
+        photo("a", 100, false),
+        photo("b", 101, true),
+        photo("c", 102, true),
+        photo("d", 103, false),
+        photo("e", 104, false),
+    ];
+    assert_eq!(
+        album_roles(&messages, &[false; 5]),
+        [
+            AlbumRole::Single,
+            AlbumRole::Single,
+            AlbumRole::Single,
+            AlbumRole::Leader(2),
+            AlbumRole::Follower,
+        ]
     );
 }
 
@@ -669,6 +713,7 @@ fn auto_download_requires_unfetched_idle_media_within_size_limit() {
         height: None,
         path: None,
         state: crate::model::MediaState::Idle,
+        view_once: false,
     };
     assert!(should_auto_download(Some(&media)));
 
@@ -708,6 +753,58 @@ fn pairing_and_contact_phone_numbers_normalize_to_international_digits() {
     );
     assert_eq!(normalized_phone("123456").as_deref(), None);
     assert_eq!(normalized_phone("1234567890123456").as_deref(), None);
+}
+
+#[test]
+fn new_contact_phone_previews_the_number_that_will_be_checked() {
+    for (input, iso, digits, country) in [
+        ("(11) 96123-4567", "BR", "5511961234567", "Brazil"),
+        ("(11) 2345-6789", "BR", "551123456789", "Brazil"),
+        ("011 96123-4567", "BR", "5511961234567", "Brazil"),
+        ("0 21 11 96123-4567", "BR", "5511961234567", "Brazil"),
+        ("+55 (11) 96123-4567", "AR", "5511961234567", "Brazil"),
+        ("0055 11 2345-6789", "AR", "551123456789", "Brazil"),
+        ("011 15 2345-6789", "AR", "5491123456789", "Argentina"),
+        ("11 2345-6789", "AR", "5491123456789", "Argentina"),
+        ("+54 9 11 2345 6789", "BR", "5491123456789", "Argentina"),
+        ("+54 11 2345-6789", "AR", "541123456789", "Argentina"),
+        ("0054 11 2345-6789", "BR", "541123456789", "Argentina"),
+        ("+1 (202) 555-0137", "AR", "12025550137", "United States"),
+        ("0044 7981 555555", "AR", "447981555555", "United Kingdom"),
+    ] {
+        let (actual, preview) = new_contact_phone(input, iso).expect(input);
+        assert_eq!(actual, digits, "{input}");
+        let (number, label) = preview.split_once(" · ").expect(&preview);
+        assert_eq!(label, country);
+        assert_eq!(normalized_phone(number).as_deref(), Some(digits));
+        match digits {
+            "5491123456789" => assert_eq!(number, "+54 9 11 2345-6789"),
+            "5511961234567" => assert_eq!(number, "+55 11 96123-4567"),
+            "551123456789" => assert_eq!(number, "+55 11 2345-6789"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn new_contact_phone_accepts_a_national_trunk_equal_to_the_calling_code() {
+    let (digits, preview) = new_contact_phone("1 (202) 555-0137", "US").unwrap();
+    assert_eq!(digits, "12025550137");
+    assert_eq!(preview, "+1 202-555-0137 · United States");
+}
+
+#[test]
+fn new_contact_phone_rejects_invalid_or_incomplete_input() {
+    for input in [
+        "11 2345 abcd",
+        "11 96123–4567",
+        "96123-4567",
+        "+55+11 96123-4567",
+        "55 11 96123-4567",
+        "+1234567890123456",
+    ] {
+        assert!(new_contact_phone(input, "BR").is_none(), "{input}");
+    }
 }
 
 #[test]
@@ -944,6 +1041,26 @@ fn footer_notes_name_forwarded_and_edited_messages_only() {
     assert_eq!(footer_notes(&message), "Edited ·");
 }
 
+#[test]
+fn footer_notes_mark_view_once_media_first() {
+    let mut message = grouping_message("m", "ana", false, 0);
+    message.content = crate::model::Content::Image {
+        caption: None,
+        media: crate::model::Media {
+            mime: "image/jpeg".into(),
+            size: 1,
+            width: None,
+            height: None,
+            path: None,
+            state: crate::model::MediaState::Idle,
+            view_once: true,
+        },
+    };
+    assert_eq!(footer_notes(&message), "View once ·");
+    message.forwarded = true;
+    assert_eq!(footer_notes(&message), "View once · Forwarded ·");
+}
+
 fn star_of(row: &gtk::Box) -> gtk::Image {
     let mut child = row.first_child();
     while let Some(widget) = child {
@@ -979,6 +1096,8 @@ fn plain_row(message: crate::model::Message, starred: bool) -> MessageRow<()> {
         collapsed: false,
         audio: None,
         audio_registry: Default::default(),
+        sticker_sound: None,
+        sticker_sound_registry: Default::default(),
         selected: None,
     }
 }
@@ -1347,4 +1466,33 @@ fn transcript_correlation_same_chat_reload_and_account_switch() {
     assert!(complete && !loading);
     assert!(requests.messages(true, None, false, false, &mut complete, &mut loading));
     assert!(!complete);
+}
+#[test]
+fn whatsapp_links_decode_text_and_require_a_valid_destination_or_message() {
+    use super::whatsapp_link::{WhatsAppLink, parse};
+
+    assert_eq!(
+        parse("whatsapp://send?phone=12025550137&text=Hello%20world%0A%F0%9F%91%8B"),
+        Some(WhatsAppLink {
+            phone: Some("12025550137".into()),
+            text: Some("Hello world\n👋".into()),
+        })
+    );
+    assert_eq!(
+        parse("whatsapp://send?text=Hello+world"),
+        Some(WhatsAppLink {
+            phone: None,
+            text: Some("Hello world".into()),
+        })
+    );
+    for link in [
+        "whatsapp://join?code=abc",
+        "https://example.com/send?text=hello",
+        "whatsapp://send",
+        "whatsapp://send?phone=not-a-phone&text=hello",
+        "whatsapp://send?phone=12025550137&phone=12025550138",
+        "whatsapp://send?text=hello%00world",
+    ] {
+        assert_eq!(parse(link), None, "{link}");
+    }
 }

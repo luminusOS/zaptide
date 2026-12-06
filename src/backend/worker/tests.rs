@@ -451,9 +451,11 @@ mod downloads;
 
 mod avatars;
 
+mod disappearing;
 mod previews;
 mod session;
 mod synthetic_archive;
+mod view_once;
 
 fn stored(worker: &Worker, chat: &str, id: &str) -> crate::model::Message {
     worker.archive.message(chat, id).unwrap().unwrap()
@@ -521,6 +523,7 @@ fn snapshot_history(update_id: &str, sender: &str, alias: (&str, &str)) -> Parse
         thumbnail: None,
         raw: Vec::new(),
         poll_secret: None,
+        expiration: None,
         poll_votes: vec![from_default!(wa::PollUpdate {
             poll_update_message_key: MessageField::some(from_default!(wa::MessageKey {
                 id: Some(update_id.into()),
@@ -659,7 +662,7 @@ fn group_message_id_sender_alt_cannot_poison_colliding_envelope() {
     info.source.sender_alt = Some("111@s.whatsapp.net".parse().unwrap());
     let raw = Arc::new(wa_text("forged"));
     worker.ingest(&raw, &info);
-    worker.ingest_undecryptable(&info);
+    worker.ingest_unavailable(&info, crate::model::unsupported::UNDECRYPTED);
     assert_eq!(stored(&worker, chat, "collision"), original);
     assert_eq!(
         worker.archive.raw(chat, "collision").unwrap(),
@@ -722,7 +725,7 @@ fn group_statuses_stay_out_of_the_group_chat() {
         }));
 
         worker.ingest(&Arc::new(wa_text("status")), &status);
-        worker.ingest_undecryptable(&status);
+        worker.ingest_unavailable(&status, crate::model::unsupported::UNDECRYPTED);
 
         assert!(
             worker
@@ -801,6 +804,7 @@ fn group_message_id_history_mapping_cannot_authorize_same_chunk_collision() {
         thumbnail: None,
         raw: b"forged".to_vec(),
         poll_secret: None,
+        expiration: None,
         poll_votes: Vec::new(),
     });
     let (_, committed) = worker.apply_history(
@@ -1019,6 +1023,7 @@ fn group_message_id_lookup_error_rolls_back_history_and_keeps_request_retryable(
         thumbnail: None,
         raw: Vec::new(),
         poll_secret: None,
+        expiration: None,
         poll_votes: Vec::new(),
     });
     let (filed, committed) = worker.apply_history(
@@ -1179,7 +1184,7 @@ async fn deleted_contact_completion_cannot_complete_a_later_text_send() {
 fn fallback_names_read_as_phones_or_ids() {
     assert_eq!(
         fallback_name("393331234567@s.whatsapp.net"),
-        "+39 333 123 456 7"
+        "+39 333 123 4567"
     );
     assert_eq!(fallback_name("1-2@g.us"), "Group");
     assert_eq!(fallback_name("42@lid"), "42");
@@ -1508,7 +1513,7 @@ fn classification_reads_quick_reply_buttons_and_lists() {
 
 #[test]
 fn business_templates_show_their_text_and_web_buttons() {
-    use wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+    use wa::hydrated_template_button::HydratedButton;
     let url_button = |label: &str, url: &str| {
         from_default!(wa::HydratedTemplateButton {
             hydrated_button: Some(HydratedButton::UrlButton(Box::new(from_default!(
@@ -1542,31 +1547,31 @@ fn business_templates_show_their_text_and_web_buttons() {
 
     use wa::message::interactive_message as flow;
     let native = from_default!(wa::Message {
-            interactive_message: MessageField::some(from_default!(wa::message::InteractiveMessage {
-                body: MessageField::some(from_default!(flow::Body {
-                    text: Some("Track it".into()),
-                })),
-                interactive_message: Some(
-                wa::__buffa::oneof::message::interactive_message::InteractiveMessage::NativeFlowMessage(
-                    Box::new(from_default!(flow::NativeFlowMessage {
-                            buttons: vec![
+        interactive_message: MessageField::some(from_default!(wa::message::InteractiveMessage {
+            body: MessageField::some(from_default!(flow::Body {
+                text: Some("Track it".into()),
+            })),
+            interactive_message: Some(
+                wa::message::interactive_message::InteractiveMessage::NativeFlowMessage(Box::new(
+                    from_default!(flow::NativeFlowMessage {
+                        buttons: vec![
                             from_default!(flow::native_flow_message::NativeFlowButton {
-                                    name: Some("cta_url".into()),
-                                    button_params_json: Some(
+                                name: Some("cta_url".into()),
+                                button_params_json: Some(
                                     r#"{"display_text":"Open","url":"https://example.com/t"}"#
                                         .into(),
                                 ),
-                                }),
+                            }),
                             from_default!(flow::native_flow_message::NativeFlowButton {
-                                    name: Some("cta_copy".into()),
-                                    button_params_json: Some(r#"{"display_text":"Copy"}"#.into()),
-                                }),
+                                name: Some("cta_copy".into()),
+                                button_params_json: Some(r#"{"display_text":"Copy"}"#.into()),
+                            }),
                         ],
-                        })),
-                ),
+                    })
+                ),),
             ),
-            })),
-        });
+        })),
+    });
     let Some(Content::Template { text, links, .. }) = classify(&native) else {
         panic!("a native-flow message is shown");
     };
@@ -1576,7 +1581,7 @@ fn business_templates_show_their_text_and_web_buttons() {
 
 #[test]
 fn button_answers_carry_the_id_label_and_quote() {
-    use wa::__buffa::oneof::message::buttons_response_message::Response;
+    use wa::message::buttons_response_message::Response;
     let context = from_default!(wa::ContextInfo {
         stanza_id: Some("ORIGINAL".into()),
     });
@@ -4150,6 +4155,7 @@ async fn identity_merge_preserves_download_fingerprint_and_picker_ownership() {
             height: Some(2),
             path: None,
             state: Default::default(),
+            view_once: false,
         },
     };
     worker.archive.ensure_chat(ALIAS, "Contact").unwrap();
@@ -4238,6 +4244,7 @@ async fn simultaneous_download_completions_for_same_attachment_both_succeed() {
             height: Some(2),
             path: None,
             state: Default::default(),
+            view_once: false,
         },
     };
     worker.archive.ensure_chat(chat, "A").unwrap();
@@ -4303,8 +4310,10 @@ async fn archive_read_failure_preserves_download_until_revalidation() {
                 height: Some(2),
                 path: None,
                 state: Default::default(),
+                view_once: false,
             },
             animated: false,
+            audio: None,
         };
         worker.archive.ensure_chat(chat, "Fixture").unwrap();
         worker.archive.insert_message(&message, Some(raw)).unwrap();
@@ -4439,6 +4448,7 @@ async fn stale_download_cannot_attach_file_to_replaced_message() {
             height: Some(2),
             path: None,
             state: Default::default(),
+            view_once: false,
         },
     };
     worker.archive.ensure_chat(chat, "A").unwrap();
@@ -4496,8 +4506,10 @@ async fn stale_download_does_not_release_replacement_picker_request() {
                 height: Some(2),
                 path: None,
                 state: Default::default(),
+                view_once: false,
             },
             animated: false,
+            audio: None,
         };
         worker.archive.ensure_chat(chat, "Fixture").unwrap();
         worker
@@ -4621,6 +4633,28 @@ fn picture_update_invalidates_only_that_contacts_avatar_requests() {
 
     assert_eq!(first.load(Ordering::Acquire), first_before + 1);
     assert_eq!(other.load(Ordering::Acquire), other_before);
+}
+
+#[test]
+fn offline_avatar_preview_replies_without_queueing_a_thumbnail_retry() {
+    let (mut worker, events, _, _) = worker();
+    let dir = tempfile::tempdir().expect("avatar cache fixture");
+    worker.dirs = AppDirs::under(dir.path());
+    let id = "15550000200@s.whatsapp.net";
+
+    worker.fetch_avatar_preview(id.into(), 17);
+    assert!(matches!(
+        events.try_recv().expect("offline response"),
+        Event::AvatarPreview {
+            request: 17,
+            path: None
+        }
+    ));
+    assert!(worker.pending_avatars.is_empty());
+
+    worker.fetch_avatar(id.into(), false);
+    assert!(events.try_recv().is_err());
+    assert!(worker.pending_avatars.contains_key(&(id.into(), false)));
 }
 
 #[test]
@@ -5591,10 +5625,7 @@ pub(super) mod receipt_tests {
                 .expect("sync creates the chat");
             assert_eq!(before.muted_until, enabled.then_some(0));
             assert_eq!(before.pinned, enabled);
-            assert_eq!(
-                before.pinned_at,
-                if enabled { time.timestamp_millis() } else { 0 }
-            );
+            assert_eq!(before.pinned_at, if enabled { time.as_millis() } else { 0 });
 
             let mut stale = history(0);
             stale.chats[0].pinned_at = Some(if enabled { 0 } else { 123_000 });
@@ -5899,6 +5930,7 @@ pub(super) mod receipt_tests {
             .handle_command(Command::Completed(Completion {
                 generation: 0,
                 done: Done::GroupInfo {
+                    admin: false,
                     chat: group.into(),
                     name: Some("Stale group name".into()),
                     participants: vec![ME.into()],
@@ -6253,9 +6285,7 @@ mod stars {
             .chat_jid(PEER.parse().unwrap())
             .message_id("STAR".to_owned())
             .from_me(false)
-            .timestamp(
-                whatsapp_rust::wacore::chrono::DateTime::from_timestamp_millis(millis).unwrap(),
-            )
+            .timestamp(whatsapp_rust::wacore::time::from_millis(millis).unwrap())
             .from_full_sync(true)
             .action(Box::new(from_default!(wa::sync_action_value::StarAction {
                 starred: Some(starred),
@@ -6552,6 +6582,50 @@ mod maintenance {
                 .try_iter()
                 .any(|event| matches!(event, Event::RefreshTranscript))
         );
+    }
+
+    #[test]
+    fn media_relocation_repairs_and_forgets_sticker_sounds() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut worker, _, _, _) = worker();
+        worker.dirs = AppDirs::under(root.path());
+        worker.archive.ensure_chat(PEER, "Fixture").unwrap();
+        let cache = worker.dirs.media_cache_dir();
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("moved.ogg"), b"sound").unwrap();
+        let image = root.path().join("image.webp");
+        std::fs::write(&image, b"image").unwrap();
+        for (id, name) in [("MOVED", "moved.ogg"), ("MISSING", "missing.ogg")] {
+            let mut row = crate::archive::tests::message(PEER, id, 10, false);
+            let image_media = media(Some(&"image/webp".to_owned()), None, None, None);
+            let audio_media = media(Some(&"audio/ogg".to_owned()), None, None, None);
+            row.content = Content::Sticker {
+                media: crate::model::Media {
+                    path: Some(image.clone()),
+                    ..image_media
+                },
+                animated: false,
+                audio: Some(crate::model::StickerSound {
+                    media: crate::model::Media {
+                        path: Some(root.path().join("old").join(name)),
+                        ..audio_media
+                    },
+                    seconds: Some(2),
+                }),
+            };
+            worker.archive.insert_message(&row, None).unwrap();
+        }
+        let mut relocation = Relocation::default();
+        while !worker.relocate_step(&mut relocation, 1) {}
+        let sound_path = |id| {
+            stored(&worker, PEER, id)
+                .content
+                .sticker_audio()
+                .and_then(|sound| sound.media.path.clone())
+        };
+        assert_eq!(sound_path("MOVED"), Some(cache.join("moved.ogg")));
+        assert_eq!(sound_path("MISSING"), None);
+        assert_eq!((relocation.moved, relocation.forgotten), (1, 1));
     }
 
     #[test]
@@ -7125,4 +7199,89 @@ fn transcript_correlation_queued_older_retries_after_timeout() {
         })
     ));
     assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+}
+#[tokio::test]
+async fn link_phone_check_reports_unavailable_without_a_connection() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .handle_command(Command::CheckLinkPhone {
+            phone: "12025550137".into(),
+            request: 42,
+        })
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::LinkPhoneChecked {
+            request: 42,
+            status: crate::backend::LinkPhoneStatus::Uncertain,
+            ..
+        }
+    )));
+}
+
+#[tokio::test]
+async fn stale_link_phone_result_is_not_delivered() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation.wrapping_add(1),
+            done: Done::LinkPhoneChecked {
+                phone: "12025550137".into(),
+                request: 42,
+                status: crate::backend::LinkPhoneStatus::Registered,
+                lid: None,
+            },
+        }))
+        .await;
+    assert!(
+        !events
+            .try_iter()
+            .any(|event| matches!(event, Event::LinkPhoneChecked { .. }))
+    );
+}
+
+#[tokio::test]
+async fn shared_links_are_stored_loaded_and_removed() {
+    let (mut worker, events, _, _) = worker();
+    let uri = "whatsapp://send?text=synthetic".to_owned();
+    worker
+        .handle_command(Command::SaveSharedLink(uri.clone(), 1))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinkSaved { uri: saved_uri, saved: true, request: 1 } if saved_uri == uri
+    )));
+    worker.handle_command(Command::LoadSharedLinks).await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinksLoaded { links: Some(links) } if links == vec![uri.clone()]
+    )));
+    worker
+        .handle_command(Command::RemoveSharedLink(0, uri))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinksLoaded { links: Some(links) } if links.is_empty()
+    )));
+}
+
+#[tokio::test]
+async fn shared_link_save_reports_invalid_stored_data() {
+    let (mut worker, events, _, _) = worker();
+    worker
+        .archive
+        .set_meta("shared_link_texts", "invalid")
+        .unwrap();
+    let uri = "whatsapp://send?text=synthetic".to_owned();
+    worker
+        .handle_command(Command::SaveSharedLink(uri.clone(), 2))
+        .await;
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::SharedLinkSaved { uri: saved_uri, saved: false, request: 2 } if saved_uri == uri
+    )));
+    assert_eq!(
+        worker.archive.meta("shared_link_texts").unwrap().as_deref(),
+        Some("invalid")
+    );
 }

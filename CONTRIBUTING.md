@@ -6,6 +6,18 @@ Contributions can be bug reports, translations, documentation or code. Read
 [AGENTS.md](AGENTS.md) and the relevant
 [architecture contracts](docs/architecture-contracts.md).
 
+## Project scope
+
+ZapTide aims for feature parity with WhatsApp as a native GNOME client.
+Contributions should support features available in WhatsApp or improve the
+client's native integration, accessibility, reliability, or security.
+
+Features that go beyond WhatsApp's functionality are out of scope. This includes
+recovering messages deleted by their sender, bypassing privacy controls, and
+other hacks that change the service's intended behavior. ZapTide is an
+unofficial client, and following this policy does not guarantee that an account
+will not be suspended.
+
 ## Discuss the change
 
 Search existing issues and pull requests before opening another one. Use the

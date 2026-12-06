@@ -49,12 +49,14 @@ impl Worker {
                     alias: format!("{lid}@lid"),
                     canonical: format!("{pn}@s.whatsapp.net"),
                 });
+                self.refresh_custom_list_alias(lid);
                 if let Ok(Some(contact)) = self.archive.contact(&format!("{pn}@s.whatsapp.net")) {
                     self.emit(Event::Contacts(vec![contact]));
                 }
                 if changed {
                     self.emit_chats();
                     self.emit(Event::RefreshTranscript);
+                    self.emit_pin(&canonical);
                 }
             }
             Err(error) => log::warn!("could not remember an id mapping: {error}"),

@@ -20,6 +20,13 @@ struct Prepared {
     data: PreparedData,
     mime: String,
     file_name: Option<String>,
+    audio: Option<PreparedAudio>,
+}
+
+struct PreparedAudio {
+    bytes: Vec<u8>,
+    mime: String,
+    seconds: Option<u32>,
 }
 
 enum PreparedData {
@@ -210,6 +217,7 @@ async fn prepare_voice(
         data: PreparedData::Bytes(bytes),
         mime,
         file_name: None,
+        audio: None,
     })
 }
 
@@ -272,6 +280,7 @@ async fn prepare_media(
             data: PreparedData::Bytes(jpeg),
             mime: "image/jpeg".to_owned(),
             file_name: None,
+            audio: None,
         });
     }
     let size = bytes.len() as u64;
@@ -300,6 +309,7 @@ async fn prepare_media(
             data: PreparedData::Bytes(bytes),
             mime: mime_owned,
             file_name: file_name.map(str::to_owned),
+            audio: None,
         });
     }
     if kind == "audio" {
@@ -326,6 +336,7 @@ async fn prepare_media(
             data: PreparedData::Bytes(bytes),
             mime: mime_owned,
             file_name: file_name.map(str::to_owned),
+            audio: None,
         });
     }
     prepare_document(client, bytes, mime, file_name).await
@@ -365,6 +376,7 @@ async fn prepare_document(
         data: PreparedData::Bytes(bytes),
         mime: mime_owned,
         file_name: Some(name),
+        audio: None,
     })
 }
 
@@ -453,6 +465,7 @@ async fn prepare_streamed_file(
         data: PreparedData::Snapshot(snapshot),
         mime,
         file_name,
+        audio: None,
     })
 }
 
@@ -540,6 +553,7 @@ async fn prepare_streamed_photo(
         data: PreparedData::Snapshot(photo.snapshot),
         mime: "image/jpeg".to_owned(),
         file_name: None,
+        audio: None,
     })
 }
 
@@ -586,11 +600,111 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
                 Some(height),
             ),
             animated,
+            audio: None,
         },
         thumbnail: None,
         data: PreparedData::Bytes(bytes),
         mime: "image/webp".to_owned(),
         file_name: None,
+        audio: None,
+    })
+}
+
+/// Uploads a WebP sticker plus its nested sound and builds the message with
+/// the `audioMessage` field set, so saved stickers keep their sound.
+async fn prepare_sticker_with_audio(
+    client: &Client,
+    bytes: Vec<u8>,
+    audio_bytes: Vec<u8>,
+    audio_mime: String,
+    audio_seconds: Option<u32>,
+) -> Result<Prepared, String> {
+    let (animated, width, height) = tokio::task::spawn_blocking({
+        let bytes = bytes.clone();
+        move || {
+            let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&bytes))
+                .map_err(|error| error.to_string())?;
+            let animated = decoder.has_animation();
+            let (width, height) = image::ImageDecoder::dimensions(&decoder);
+            Ok::<_, String>((animated, width, height))
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let upload = client
+        .upload(bytes.clone(), MediaType::Sticker, UploadOptions::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    let audio_upload = client
+        .upload(
+            audio_bytes.clone(),
+            MediaType::Audio,
+            UploadOptions::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    let audio_msg = audio_message(
+        audio_upload,
+        from_default!(AudioOptions {
+            mimetype: Some(audio_mime.clone()),
+            duration_seconds: audio_seconds,
+            ptt: Some(false),
+        }),
+    );
+    let nested = audio_msg
+        .audio_message
+        .as_option()
+        .cloned()
+        .ok_or_else(|| "Audio upload did not produce a message".to_owned())?;
+    let mut message = from_default!(wa::Message {
+        sticker_message: MessageField::some(from_default!(wa::message::StickerMessage {
+            url: Some(upload.url),
+            direct_path: Some(upload.direct_path),
+            media_key: Some(upload.media_key.to_vec()),
+            file_enc_sha256: Some(upload.file_enc_sha256.to_vec()),
+            file_sha256: Some(upload.file_sha256.to_vec()),
+            file_length: Some(upload.file_length),
+            mimetype: Some("image/webp".to_owned()),
+            media_key_timestamp: Some(upload.media_key_timestamp),
+            is_animated: Some(animated),
+            width: Some(width),
+            height: Some(height),
+        })),
+    });
+    if let Some(sticker) = message.sticker_message.as_option_mut() {
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            nested,
+        )));
+    }
+    Ok(Prepared {
+        message,
+        content: Content::Sticker {
+            media: media(
+                Some(&"image/webp".to_owned()),
+                Some(bytes.len() as u64),
+                Some(width),
+                Some(height),
+            ),
+            animated,
+            audio: Some(crate::model::StickerSound {
+                media: media(
+                    Some(&audio_mime),
+                    Some(audio_bytes.len() as u64),
+                    None,
+                    None,
+                ),
+                seconds: audio_seconds,
+            }),
+        },
+        thumbnail: None,
+        data: PreparedData::Bytes(bytes),
+        mime: "image/webp".to_owned(),
+        file_name: None,
+        audio: Some(PreparedAudio {
+            bytes: audio_bytes,
+            mime: audio_mime,
+            seconds: audio_seconds,
+        }),
     })
 }
 
@@ -677,6 +791,25 @@ async fn file_outbound(
     let mut content = prepared.content;
     if let Some(media) = content.media_mut() {
         media.path = Some(path);
+    }
+    // Persist a sticker sound next to its picture so playback and resends
+    // keep working. The image keeps its own destination by mime.
+    if let (Some(audio), Some(sound)) = (prepared.audio, content.sticker_audio_mut()) {
+        let audio_path = media_path(dir, chat, &id, &audio.mime, None);
+        write_session_cache_file(
+            dir,
+            &audio_path,
+            &audio.bytes,
+            session_generation,
+            session_generation_shared,
+            None,
+            session_cache_lock,
+        )
+        .await?;
+        sound.media.path = Some(audio_path);
+        sound.media.size = audio.bytes.len() as u64;
+        sound.media.mime = audio.mime;
+        sound.seconds = audio.seconds;
     }
     let row = Message {
         id,
@@ -1037,7 +1170,7 @@ impl Worker {
     /// Clears staging files left by transfers that a crash or a quit cut
     /// short, off the async threads.
     pub(super) fn remove_stale_staging(&self) {
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         tokio::task::spawn_blocking(move || {
             let removed =
                 remove_stale_staging_files(&dir, STALE_STAGING_AGE, std::time::SystemTime::now());
@@ -1080,7 +1213,7 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let me = self.me();
         let (context, quoted) = self.quote_context(&chat, quoting.as_deref());
         tokio::spawn(async move {
@@ -1207,7 +1340,7 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let me = self.me();
         let (context, quoted) = self.quote_context(&chat, request.quoting.as_deref());
         tokio::spawn(async move {
@@ -1283,7 +1416,7 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let me = self.me();
         tokio::spawn(async move {
             let outcome = async {
@@ -1360,13 +1493,40 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let me = self.me();
+        let saved_audio: Option<(PathBuf, String, Option<u32>)> = self
+            .archive
+            .sticker_audio_for_image(&path)
+            .ok()
+            .flatten()
+            .and_then(|sound| {
+                sound
+                    .media
+                    .path
+                    .clone()
+                    .filter(|path| path.is_file())
+                    .map(|path| (path, sound.media.mime.clone(), sound.seconds))
+            })
+            .or_else(|| {
+                (path.parent() == Some(self.dirs.saved_sticker_dir().as_path()))
+                    .then(|| super::stickers::sticker_audio_sidecar(&path))
+                    .flatten()
+                    .map(|(path, mime)| (path, mime, None))
+            });
         // Show the sticker at once, as text sends do; the upload fills in
         // the same row, or marks it failed.
         let id = client.generate_message_id().into_string();
         let mut preview = media(Some(&"image/webp".to_owned()), None, None, None);
         preview.path = Some(path.clone());
+        let preview_audio = saved_audio.as_ref().map(|(path, mime, seconds)| {
+            let mut audio_media = media(Some(mime), None, None, None);
+            audio_media.path = Some(path.clone());
+            crate::model::StickerSound {
+                media: audio_media,
+                seconds: *seconds,
+            }
+        });
         self.store_message(
             Message {
                 id: id.clone(),
@@ -1378,6 +1538,7 @@ impl Worker {
                 content: Content::Sticker {
                     media: preview,
                     animated: false,
+                    audio: preview_audio,
                 },
                 status: Delivery::Pending,
                 delivered_at: None,
@@ -1397,7 +1558,22 @@ impl Worker {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
-                let prepared = prepare_sticker(&client, bytes).await?;
+                let prepared = match saved_audio {
+                    Some((audio_path, audio_mime, audio_seconds)) => {
+                        let audio_bytes = tokio::fs::read(&audio_path)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        prepare_sticker_with_audio(
+                            &client,
+                            bytes,
+                            audio_bytes,
+                            audio_mime,
+                            audio_seconds,
+                        )
+                        .await?
+                    }
+                    None => prepare_sticker(&client, bytes).await?,
+                };
                 file_outbound(
                     FileOutboundContext {
                         client: &client,
@@ -1537,7 +1713,7 @@ impl Worker {
             forwarded: false,
             thumbnail,
         };
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        self.store_message_with_expiry(row, Some(message.encode_to_vec()), None, expiration);
         let session = OutgoingSession {
             client,
             commands: self.commands.clone(),
@@ -1550,6 +1726,9 @@ impl Worker {
     }
 
     pub(super) fn set_link_previews(&self, enabled: bool) {
+        if self.archive.set_meta(LOCAL_LINK_PREVIEWS, "1").is_err() {
+            log::warn!("could not record the local link-preview override");
+        }
         let Some(client) = self.client.clone() else {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
@@ -1627,6 +1806,7 @@ impl Worker {
         if matches!(
             source.content,
             Content::Revoked
+                | Content::System { .. }
                 | Content::Unsupported { .. }
                 | Content::Call { .. }
                 | Content::Poll { .. }
@@ -1672,7 +1852,7 @@ impl Worker {
             mentions,
             thumbnail,
         );
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        self.store_message_with_expiry(row, Some(message.encode_to_vec()), None, expiration);
         self.forward_tails.retain(|_, send| !send.is_finished());
         let previous = self.forward_tails.remove(&to_chat);
         let destination = to_chat.clone();
@@ -1786,7 +1966,7 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = message.encode_to_vec();
         let id = row.id.clone();
-        self.store_message(row, Some(raw), None);
+        self.store_message_with_expiry(row, Some(raw), None, expiration);
         let session_generation_shared = self.session_generation_shared.clone();
         tokio::spawn(send_outgoing(
             OutgoingSession {
@@ -1827,7 +2007,7 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = message.encode_to_vec();
         let id = row.id.clone();
-        self.store_message(row, Some(raw), None);
+        self.store_message_with_expiry(row, Some(raw), None, expiration);
         let commands = self.commands.clone();
         let session_generation_shared = self.session_generation_shared.clone();
         tokio::spawn(async move {

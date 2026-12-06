@@ -48,6 +48,7 @@ impl Worker {
                 self.qr = None;
                 self.pair_code = None;
                 self.pairing_phone = None;
+                self.mark_new_link_for_lists();
                 self.remember_identity(Some(pair.id.clone()), Some(pair.lid.clone()), None);
                 self.set_status(LinkStatus::Connecting);
             }
@@ -123,6 +124,15 @@ impl Worker {
                         }
                     });
                 }
+                self.refresh_custom_lists().await;
+            }
+            E::LabelEditUpdate(_) | E::LabelAssociationUpdate(_) => {
+                if !self.defers_label_reread() {
+                    self.refresh_custom_lists().await;
+                }
+            }
+            E::AppStateSyncFailed(_) => {
+                self.refresh_custom_lists().await;
             }
             E::Disconnected(disconnected) => {
                 if matches!(self.status, LinkStatus::Connected | LinkStatus::Connecting) {
@@ -168,7 +178,16 @@ impl Worker {
                 }
             }
             E::UndecryptableMessage(undecryptable) => {
-                self.ingest_undecryptable(&undecryptable.info);
+                // A view-once body is never delivered to a linked device, so
+                // say what it was rather than a generic wait.
+                let what = if undecryptable.unavailable_type
+                    == whatsapp_rust::types::events::UnavailableType::ViewOnce
+                {
+                    crate::model::unsupported::VIEW_ONCE
+                } else {
+                    crate::model::unsupported::UNDECRYPTED
+                };
+                self.ingest_unavailable(&undecryptable.info, what);
             }
             E::Receipt(receipt) => self.on_receipt(receipt),
             E::ChatPresence(presence) => {
@@ -187,7 +206,10 @@ impl Worker {
                     ),
                 });
             }
-            E::DisableLinkPreviewsUpdate(update) => {
+            E::DisableLinkPreviewsUpdate(update)
+                if !update.from_full_sync
+                    || (!self.drops_replayed_mutation(true) && self.can_seed_link_previews()) =>
+            {
                 self.emit(Event::LinkPreviewsChanged(!update.previews_disabled));
             }
             E::Presence(presence) => {
@@ -195,7 +217,7 @@ impl Worker {
                     id: self.canonical(&presence.from),
                     online: presence.status
                         == whatsapp_rust::types::presence::PresenceStatus::Available,
-                    last_seen: presence.last_seen.map(|when| when.timestamp()),
+                    last_seen: presence.last_seen.map(|when| when.as_secs()),
                 });
             }
             E::ContactUpdate(update) => self.on_contact_update(update),
@@ -207,7 +229,7 @@ impl Worker {
                 } = &*update.action
                 {
                     self.ensure_chat(&chat, None);
-                    let timestamp = update.timestamp.timestamp();
+                    let timestamp = update.timestamp.as_secs();
                     let accepted = self
                         .archive
                         .set_ephemeral(&chat, *expiration, timestamp)
@@ -217,6 +239,30 @@ impl Worker {
                         "group timer update: duration={expiration}s timestamp={timestamp} accepted={accepted}"
                     );
                     if accepted {
+                        if !self.syncing {
+                            let participant =
+                                update.participant.as_ref().map(|jid| self.canonical(jid));
+                            let from_me = participant.as_deref() == Some(self.me().as_str());
+                            let id = format!(
+                                "timer-{}-{}",
+                                update
+                                    .notification_id
+                                    .clone()
+                                    .unwrap_or_else(|| timestamp.to_string()),
+                                update.action_index
+                            );
+                            self.store_system_line(
+                                &chat,
+                                &id,
+                                participant.unwrap_or_else(|| chat.clone()),
+                                update.notify.clone(),
+                                from_me,
+                                timestamp,
+                                crate::model::SystemEvent::Timer {
+                                    seconds: *expiration,
+                                },
+                            );
+                        }
                         self.emit_chat(&chat);
                     }
                 }
@@ -236,7 +282,7 @@ impl Worker {
                     &chat,
                     &update.message_id,
                     starred,
-                    update.timestamp.timestamp_millis(),
+                    update.timestamp.as_millis(),
                 );
                 if applied.unwrap_or(false) {
                     self.emit(Event::StarChanged {
@@ -256,7 +302,7 @@ impl Worker {
                 let _ = self.archive.set_pinned_at(
                     &chat,
                     update.action.pinned.unwrap_or(false),
-                    update.timestamp.timestamp_millis(),
+                    update.timestamp.as_millis(),
                 );
                 self.emit_chat(&chat);
             }
@@ -268,19 +314,73 @@ impl Worker {
                 } else {
                     None
                 };
-                let _ =
-                    self.archive
-                        .set_muted_at(&chat, until, update.timestamp.timestamp_millis());
+                let _ = self
+                    .archive
+                    .set_muted_at(&chat, until, update.timestamp.as_millis());
                 self.emit_chat(&chat);
             }
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);
                 self.ensure_chat(&chat, None);
                 let locked = update.action.locked.unwrap_or(false);
-                let _ =
-                    self.archive
-                        .set_locked_at(&chat, locked, update.timestamp.timestamp_millis());
+                let _ = self
+                    .archive
+                    .set_locked_at(&chat, locked, update.timestamp.as_millis());
                 self.emit_chat(&chat);
+            }
+            E::DeleteChatUpdate(update) => {
+                let chat = self.canonical(&update.jid);
+                let Some(through) = deletion_bound(
+                    update
+                        .action
+                        .message_range
+                        .as_option()
+                        .and_then(|range| range.last_message_timestamp),
+                ) else {
+                    log::warn!("ignored a chat deletion that names no bound");
+                    return;
+                };
+                if self.archive.delete_chat(&chat, through).unwrap_or(false) {
+                    self.emit(Event::ChatDeleted(chat));
+                } else {
+                    self.emit(Event::RefreshTranscript);
+                    self.emit_chat(&chat);
+                    self.emit_pin(&chat);
+                }
+            }
+            E::ClearChatUpdate(update) => {
+                let chat = self.canonical(&update.jid);
+                let Some(through) = deletion_bound(
+                    update
+                        .action
+                        .message_range
+                        .as_option()
+                        .and_then(|range| range.last_message_timestamp),
+                ) else {
+                    log::warn!("ignored a chat clear that names no bound");
+                    return;
+                };
+                let _ = self
+                    .archive
+                    .clear_chat_messages(&chat, through, !update.delete_starred);
+                self.emit(Event::RefreshTranscript);
+                self.emit_chat(&chat);
+                self.emit_pin(&chat);
+            }
+            E::DeleteMessageForMeUpdate(update) => {
+                let chat = self.canonical(&update.chat_jid);
+                if self
+                    .archive
+                    .delete_message(&chat, &update.message_id)
+                    .unwrap_or(false)
+                {
+                    self.emit(Event::MessageDeleted {
+                        chat: chat.clone(),
+                        id: update.message_id.clone(),
+                    });
+                    self.emit_chat(&chat);
+                    self.emit_pin(&chat);
+                }
             }
             E::MarkChatAsReadUpdate(update) => {
                 let chat = self.canonical(&update.jid);
@@ -314,7 +414,7 @@ impl Worker {
                 // timer change in an existing chat. Per-chat changes arrive
                 // as EPHEMERAL_SETTING or a typed group Ephemeral action.
                 let id = self.canonical(&update.from);
-                let timestamp = update.setting_timestamp.timestamp();
+                let timestamp = update.setting_timestamp.as_secs();
                 if self.is_me(&id) {
                     let stored = self
                         .archive
@@ -368,12 +468,61 @@ impl Worker {
             E::OfflineSyncCompleted(_) => {
                 self.emit_chats();
                 self.flush_call_history();
+                self.refresh_custom_lists().await;
             }
             E::IncomingCall(call) => self.on_call_signal(call),
             E::MissedCall(missed) => self.on_missed_call(missed),
             E::CallEndedElsewhere(ended) => self.on_call_elsewhere(ended),
-            E::CallLogSync(sync) => self.on_call_log(sync),
+            E::CallLogSync(sync) if !self.drops_replayed_mutation(sync.from_full_sync) => {
+                self.on_call_log(sync);
+            }
             _ => {}
         }
+    }
+}
+
+impl Worker {
+    fn can_seed_link_previews(&self) -> bool {
+        // A snapshot timestamp can be the time of receipt. Use a full sync
+        // only to seed the preference, never to replace a saved local value.
+        self.archive
+            .meta(LOCAL_LINK_PREVIEWS)
+            .is_ok_and(|value| value.is_none())
+            && self
+                .dirs
+                .account_settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
+            && self
+                .dirs
+                .settings_file()
+                .try_exists()
+                .is_ok_and(|saved| !saved)
+    }
+}
+
+fn deletion_bound(range_end: Option<i64>) -> Option<i64> {
+    range_end.map(seconds).filter(|bound| *bound > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_message_range_bounds_a_deletion() {
+        assert_eq!(deletion_bound(Some(100)), Some(100));
+    }
+
+    #[test]
+    fn millisecond_bounds_are_read_as_seconds() {
+        assert_eq!(deletion_bound(Some(1_700_000_000_000)), Some(1_700_000_000));
+    }
+
+    #[test]
+    fn an_unknown_reach_deletes_nothing() {
+        assert_eq!(deletion_bound(None), None);
+        assert_eq!(deletion_bound(Some(0)), None);
+        assert_eq!(deletion_bound(Some(-5)), None);
     }
 }

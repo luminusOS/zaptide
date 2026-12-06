@@ -175,15 +175,45 @@ impl NativeApplication {
             loading_older: self.loading_older,
             recent_messages_pending: self.recent_messages_pending,
         };
-        if !self.transcript_view.model().is_synced(&state) {
+        let view = self.transcript_view.model();
+        if !view.is_synced(&state) {
             self.transcript_view.emit(TranscriptViewInput::Sync(state));
         }
+        let list_name = self
+            .selected_custom_list
+            .as_ref()
+            .filter(|_| !state.active)
+            .and_then(|id| {
+                self.custom_lists
+                    .as_ref()?
+                    .iter()
+                    .find(|list| &list.id == id)
+            })
+            .map(|list| sidebar::list_display_name(list.name.as_deref()));
+        view.set_empty_list_name(list_name.as_deref());
     }
 
-    fn sync_sidebar(&self) {
+    pub(super) fn sync_sidebar(&self) {
         let state = SidebarState {
             search_resets: self.search_resets,
             filters: self.chat_filters,
+            list_account: Some(self.active_account),
+            custom_lists: self.custom_lists.as_ref().map(|lists| {
+                lists
+                    .iter()
+                    .map(|list| {
+                        (
+                            list.id.clone(),
+                            list.name.clone(),
+                            crate::model::list_color::list_color_slot(list.color),
+                        )
+                    })
+                    .collect()
+            }),
+            list_creation_unavailable: self.list_creation_unavailable(None),
+            lists_updating: self.lists_updating,
+            selected_list: self.selected_custom_list.clone(),
+            selected_list_empty: self.chat_projection.list_filter_is_empty(),
             archived: self.showing_archived(),
             archived_unread: self.archived_unread_count(),
             calls: self.calls.tab,

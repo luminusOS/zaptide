@@ -11,8 +11,10 @@ use crate::model::{Chat, ChatKind, Content, Delivery, Message};
 
 mod calls;
 mod contacts;
+mod deletion;
 mod encryption;
 mod identity;
+mod lists;
 mod secrets;
 pub(crate) use encryption::{
     Database as EncryptedDatabase, device_store_key, key_literal as sqlcipher_key_literal,
@@ -21,12 +23,21 @@ pub(crate) use encryption::{
 pub use encryption::{
     archive_key_identity, copy_archive_key, forget_archive_key, forget_handed_over_key,
 };
+mod expiry;
 mod media;
+mod pins;
 mod polls;
 mod receipts;
+mod remote_deletions;
 mod row;
+mod shared_links;
 mod stars;
+#[allow(unused_imports)]
+pub use expiry::ExpiredMessage;
+pub use lists::{ListRecovery, RecoveryOutcome};
+pub use pins::PinnedMessage;
 pub use polls::PollVote;
+pub use remote_deletions::{RemoteDeletion, RemoteDeletionKind};
 pub use stars::StarredMessage;
 
 #[derive(Clone, Debug)]
@@ -66,7 +77,13 @@ pub struct Archive {
 pub type Result<T> = std::result::Result<T, rusqlite::Error>;
 type PendingQuotedMessage = (String, String, String, Vec<u8>);
 type FailedQuotedMessage = (String, Vec<u8>);
-type MediaPathRow = (i64, String, String, Option<std::path::PathBuf>);
+type MediaPathRow = (
+    i64,
+    String,
+    String,
+    Option<std::path::PathBuf>,
+    Option<std::path::PathBuf>,
+);
 
 struct StoredMessageProjection {
     status: i64,
@@ -77,6 +94,12 @@ struct StoredMessageProjection {
     reactions: String,
 }
 
+pub(crate) fn expiration_deadline(timestamp: i64, expiration: Option<u32>) -> Option<i64> {
+    expiration
+        .filter(|seconds| *seconds != 0)
+        .map(|seconds| timestamp.saturating_add(i64::from(seconds)))
+}
+
 const BATCH: &str = "archive_batch";
 
 /// Statements prepared once and reused: the hot reads and the history,
@@ -85,7 +108,7 @@ const BATCH: &str = "archive_batch";
 const CACHED_STATEMENTS: usize = 20;
 
 fn preserve_media_path(existing: &Content, incoming: &mut Content) {
-    let (existing_media, incoming_media) = match (existing, incoming) {
+    let (existing_media, incoming_media) = match (existing, &mut *incoming) {
         (Content::Image { media: old, .. }, Content::Image { media: new, .. })
         | (Content::Video { media: old, .. }, Content::Video { media: new, .. })
         | (Content::Audio { media: old, .. }, Content::Audio { media: new, .. })
@@ -95,6 +118,23 @@ fn preserve_media_path(existing: &Content, incoming: &mut Content) {
     };
     if existing_media.path.is_some() {
         incoming_media.path = existing_media.path.clone();
+    }
+    // Keep an already downloaded sticker sound across re-derives: the raw
+    // message has the keys, but the file on disk is the only copy once
+    // fetched. A missing sound still downloads again.
+    if let (
+        Content::Sticker {
+            audio: Some(old_audio),
+            ..
+        },
+        Content::Sticker {
+            audio: Some(new_audio),
+            ..
+        },
+    ) = (existing, &mut *incoming)
+        && old_audio.media.path.is_some()
+    {
+        new_audio.media.path = old_audio.media.path.clone();
     }
 }
 
@@ -200,9 +240,10 @@ END;
 const CHAT_COLUMNS: &str =
     "c.id, c.name, c.kind, c.last_activity, c.unread, c.archived, c.pinned, c.muted_until,
                     m.from_me, m.sender_name, m.content, m.status, m.sender, c.participants, c.read_only,
-                    c.pinned_at, c.ephemeral_expiration, c.locked";
+                    c.pinned_at, c.ephemeral_expiration, c.locked, c.admin";
 
 const MIGRATIONS: &[(&str, &str, &str)] = &[
+    ("messages", "hd_image_parent", "TEXT"),
     ("messages", "thumbnail", "BLOB"),
     ("messages", "mentions", "TEXT NOT NULL DEFAULT '[]'"),
     ("chats", "participants", "TEXT NOT NULL DEFAULT '[]'"),
@@ -229,10 +270,16 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("chats", "mute_updated_at", "INTEGER"),
     ("chats", "locked", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "lock_updated_at", "INTEGER"),
+    // When a disappearing message runs out, in seconds; null when it never does.
+    ("messages", "expires_at", "INTEGER"),
+    ("messages", "kept", "INTEGER NOT NULL DEFAULT 0"),
+    ("chats", "admin", "INTEGER NOT NULL DEFAULT 0"),
 ];
 const CHAT_JOIN: &str = "FROM chats c
              LEFT JOIN messages m ON m.chat = c.id AND m.rowid = (
-                 SELECT rowid FROM messages WHERE chat = c.id ORDER BY timestamp DESC, rowid DESC LIMIT 1
+                 SELECT rowid FROM messages WHERE chat = c.id
+                 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
+                 ORDER BY timestamp DESC, rowid DESC LIMIT 1
              )";
 
 const MESSAGE_COLUMNS: &str = "id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at";
@@ -324,6 +371,8 @@ impl Archive {
         transaction.execute_batch(SCHEMA)?;
         transaction.execute_batch(polls::SCHEMA)?;
         transaction.execute_batch(stars::SCHEMA)?;
+        transaction.execute_batch(pins::SCHEMA)?;
+        transaction.execute_batch(remote_deletions::SCHEMA)?;
         for (table, column, definition) in MIGRATIONS {
             let columns = transaction
                 .prepare(&format!("PRAGMA table_xinfo({table})"))?
@@ -343,8 +392,14 @@ impl Archive {
                  chat, (CASE WHEN json_valid(quoted) THEN json_extract(quoted, '$.id') END), status)
              WHERE from_me = 1 AND quoted IS NOT NULL AND raw IS NOT NULL;",
         )?;
+        transaction.execute_batch(expiry::INDEX)?;
         transaction.execute_batch(&calls::schema())?;
         transaction.execute_batch(media::SCHEMA)?;
+        transaction.execute_batch(
+            "CREATE INDEX IF NOT EXISTS messages_hd_image_parent
+             ON messages (chat, hd_image_parent)
+             WHERE hd_image_parent IS NOT NULL;",
+        )?;
         transaction.commit()?;
         connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
         let archive = Self { connection };
@@ -379,7 +434,7 @@ impl Archive {
     }
 
     /// Runs `work` as one unit: all of its writes or none.
-    fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         self.begin_batch()?;
         match work() {
             Ok(value) => {
@@ -443,6 +498,16 @@ impl Archive {
                 serde_json::to_string(participants).unwrap_or_else(|_| "[]".into()),
                 read_only
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Records whether this account administers a group, which decides who may
+    /// change its settings.
+    pub fn set_group_admin(&self, id: &str, admin: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE chats SET admin = ?2 WHERE id = ?1",
+            params![id, admin],
         )?;
         Ok(())
     }
@@ -745,9 +810,22 @@ impl Archive {
     /// Upserts a message, preserves the furthest delivery state, and updates
     /// chat activity. `raw` contains attachment metadata.
     pub fn insert_message(&self, message: &Message, raw: Option<&[u8]>) -> Result<()> {
+        self.insert_message_with_expiry(message, raw, None)
+            .map(drop)
+    }
+
+    /// Upserts the message and its deadline in one statement. Returns whether
+    /// the stored row can be shown; an overdue row remains pending cleanup.
+    pub(crate) fn insert_message_with_expiry(
+        &self,
+        message: &Message,
+        raw: Option<&[u8]>,
+        expiration: Option<u32>,
+    ) -> Result<bool> {
         if self.sender_collision(message)? {
-            return Ok(());
+            return Ok(false);
         }
+        let expires_at = expiration_deadline(message.timestamp, expiration);
         // One read for everything the merge needs; SQLite compares the raw
         // blobs, so the stored one is never copied out.
         let existing: Option<StoredMessageProjection> = self
@@ -804,24 +882,31 @@ impl Archive {
                 preserve_media_path(&existing_content, &mut content);
             }
         }
-        self.connection.prepare_cached(
-            "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        let visible: bool = self.connection.prepare_cached(
+             "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, expires_at, kept)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                  CASE WHEN ?18 IS NOT NULL THEN COALESCE(
+                      (SELECT kept FROM message_keeps WHERE chat = ?1 AND id = ?2), 0
+                  ) ELSE 0 END)
              ON CONFLICT(chat, id) DO UPDATE SET
                 sender_name = COALESCE(excluded.sender_name, sender_name),
                 content = excluded.content,
                 status = excluded.status,
                 quoted = COALESCE(excluded.quoted, quoted),
                 reactions = excluded.reactions,
-                edited = ?18,
+                 edited = ?19,
                 raw = COALESCE(excluded.raw, raw),
                 thumbnail = COALESCE(excluded.thumbnail, thumbnail),
                 mentions = excluded.mentions,
                 forwarded = excluded.forwarded,
                 delivered_at = COALESCE(delivered_at, excluded.delivered_at),
-                read_at = COALESCE(read_at, excluded.read_at)",
+                 read_at = COALESCE(read_at, excluded.read_at),
+                 expires_at = COALESCE(expires_at, excluded.expires_at),
+                 kept = CASE WHEN expires_at IS NULL AND excluded.expires_at IS NOT NULL
+                             THEN excluded.kept ELSE kept END
+              RETURNING kept != 0 OR expires_at IS NULL OR expires_at > unixepoch()",
         )?
-        .execute(params![
+        .query_row(params![
             message.chat,
             message.id,
             message.sender,
@@ -842,14 +927,17 @@ impl Archive {
             message.forwarded,
             message.delivered_at,
             message.read_at,
+            expires_at,
             edited,
-        ])?;
-        self.connection
-            .prepare_cached(
-                "UPDATE chats SET last_activity = MAX(last_activity, ?2) WHERE id = ?1",
-            )?
-            .execute(params![message.chat, message.timestamp])?;
-        Ok(())
+        ], |row| row.get(0))?;
+        if visible && !matches!(message.content, Content::System { .. }) {
+            self.connection
+                .prepare_cached(
+                    "UPDATE chats SET last_activity = MAX(last_activity, ?2) WHERE id = ?1",
+                )?
+                .execute(params![message.chat, message.timestamp])?;
+        }
+        Ok(visible)
     }
 
     /// Returns up to `limit` messages before an optional timestamp/id boundary,
@@ -863,8 +951,41 @@ impl Archive {
         let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {MESSAGE_COLUMNS}
              FROM messages
-             WHERE chat = ?1 AND (timestamp < ?2 OR (timestamp = ?2 AND rowid <
+             WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
+             AND (timestamp < ?2 OR (timestamp = ?2 AND rowid <
                  (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?3)))
+             ORDER BY timestamp DESC, rowid DESC
+             LIMIT ?4"
+        ))?;
+        let (before_time, before_id) = before.unwrap_or((i64::MAX, ""));
+        let rows = statement
+            .query_map(params![chat, before_time, before_id, limit as i64], |row| {
+                row::message_from_row(chat, row)
+            })?;
+        let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
+        messages.reverse();
+        Ok(messages)
+    }
+
+    pub(crate) fn visible_messages(
+        &self,
+        chat: &str,
+        before: Option<(i64, &str)>,
+        limit: usize,
+    ) -> Result<Vec<Message>> {
+        let mut statement = self.connection.prepare_cached(&format!(
+            "SELECT {MESSAGE_COLUMNS}
+             FROM messages
+             WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
+             AND (timestamp < ?2 OR (timestamp = ?2 AND rowid <
+                 (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?3)))
+             AND (kind IS NOT 'image' OR NOT EXISTS (
+                 SELECT 1 FROM messages child
+                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
+                   AND child.sender = messages.sender AND child.from_me = messages.from_me
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             ))
              ORDER BY timestamp DESC, rowid DESC
              LIMIT ?4"
         ))?;
@@ -889,8 +1010,16 @@ impl Archive {
         let mut statement = self.connection.prepare_cached(&format!(
             "SELECT {MESSAGE_COLUMNS}
              FROM messages
-             WHERE chat = ?1 AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND rowid <
+             WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
+             AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND rowid <
                  (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?4)))
+             AND (kind IS NOT 'image' OR NOT EXISTS (
+                 SELECT 1 FROM messages child
+                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
+                   AND child.sender = messages.sender AND child.from_me = messages.from_me
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             ))
              ORDER BY timestamp ASC, rowid ASC
              LIMIT ?5"
         ))?;
@@ -1021,6 +1150,17 @@ impl Archive {
             })
         })?;
         rows.collect()
+    }
+
+    pub(crate) fn backfill_expiry(&self, source: &DerivedSource, seconds: u32) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE messages SET expires_at = timestamp + ?3, kept = COALESCE(
+                 (SELECT kept FROM message_keeps WHERE chat = messages.chat AND id = messages.id),
+                 kept
+             )
+             WHERE rowid = ?1 AND raw = ?2 AND expires_at IS NULL",
+            params![source.rowid, source.raw, seconds],
+        )? != 0)
     }
 
     /// Replaces protobuf-derived fields while preserving local file state.
@@ -1298,7 +1438,7 @@ impl Archive {
         let clear = (|| {
             let transaction = self.connection.unchecked_transaction()?;
             transaction.execute_batch(
-                "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM messages; DELETE FROM chats; DELETE FROM contacts; DELETE FROM meta WHERE key <> 'logout_cleanup_required'; DELETE FROM lids; DELETE FROM stickers;",
+                "DELETE FROM remote_deletions; DELETE FROM expiry_media_cleanup; DELETE FROM message_keeps; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM messages; DELETE FROM chats; DELETE FROM contacts; DELETE FROM meta WHERE key <> 'logout_cleanup_required'; DELETE FROM lids; DELETE FROM stickers;",
             )?;
             transaction.commit()
         })();
@@ -1334,8 +1474,10 @@ mod sticker_tests {
                     height: Some(512),
                     path: path.map(std::path::PathBuf::from),
                     state: MediaState::Idle,
+                    view_once: false,
                 },
                 animated: false,
+                audio: None,
             },
             status: Delivery::None,
             delivered_at: None,
@@ -1464,6 +1606,7 @@ mod media_path_tests {
                     height: None,
                     path: None,
                     state: MediaState::Idle,
+                    view_once: false,
                 },
                 caption: None,
             },
@@ -1522,6 +1665,7 @@ mod media_path_tests {
         sticker.content = Content::Sticker {
             media,
             animated: false,
+            audio: None,
         };
         filed(&archive, sticker, Some(b"raw"));
 

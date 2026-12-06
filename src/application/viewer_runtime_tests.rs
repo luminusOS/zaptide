@@ -187,6 +187,7 @@ fn viewer_album_displays_sender_profiles_and_clears_missing_picture() {
                 height: Some(32),
                 path: Some(paths[index].clone()),
                 state: crate::model::MediaState::Idle,
+                view_once: false,
             },
         };
         message
@@ -196,12 +197,16 @@ fn viewer_album_displays_sender_profiles_and_clears_missing_picture() {
     send(Event::Messages {
         chat: chat.into(),
         messages,
+        keep_states: Vec::new(),
         older: false,
         complete: true,
         request,
     });
     app.emit(Input::MediaAction(NativeMediaAction::ViewPhotos {
-        paths,
+        chat: chat.into(),
+        messages: (0..paths.len())
+            .map(|index| format!("viewer-photo-{index}"))
+            .collect(),
         start: 0,
     }));
     settle();

@@ -18,6 +18,17 @@ pub(super) struct ProfileInit {
     pub(super) send_read_receipts: bool,
     pub(super) send_typing: bool,
     pub(super) link_previews: bool,
+    pub(super) list_count: Option<usize>,
+    pub(super) lists_updating: bool,
+}
+
+fn lists_subtitle(count: Option<usize>, updating: bool) -> String {
+    match count {
+        Some(count) => crate::i18n::ngettext("{count} list", "{count} lists", count)
+            .replace("{count}", &count.to_string()),
+        None if updating => gettext("Updating lists…"),
+        None => gettext("Lists aren’t available yet"),
+    }
 }
 
 /// Settings kept per account: they apply at once and are not part of Save.
@@ -90,14 +101,20 @@ pub(super) struct ProfileDialog {
     content: gtk::Widget,
     state: Rc<RefCell<State>>,
     refresh: Rc<dyn Fn()>,
+    manage_lists: adw::ActionRow,
 }
 
 impl ProfileDialog {
+    pub(super) fn is_dialog(&self, dialog: &adw::Dialog) -> bool {
+        self.dialog == *dialog
+    }
+
     pub(super) fn present(
         parent: &adw::ApplicationWindow,
         init: ProfileInit,
         on_save: impl Fn(ProfileEdit) + 'static,
         on_setting: impl Fn(PreferenceChange) + 'static,
+        on_manage_lists: impl Fn(&adw::Dialog, &gtk::Widget) + 'static,
     ) -> Self {
         let on_setting: Rc<dyn Fn(PreferenceChange)> = Rc::new(on_setting);
         let state = Rc::new(RefCell::new(State {
@@ -164,6 +181,19 @@ impl ProfileDialog {
         page.append(&group);
         page.append(&hint);
         page.append(&save);
+        let lists = adw::PreferencesGroup::builder()
+            .title(gettext("Lists"))
+            .build();
+        let manage_lists = adw::ActionRow::builder()
+            .title(gettext("Manage lists"))
+            .subtitle(lists_subtitle(init.list_count, init.lists_updating))
+            .activatable(true)
+            .build();
+        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
+        arrow.add_css_class("dim-label");
+        manage_lists.add_suffix(&arrow);
+        lists.add(&manage_lists);
+        page.append(&lists);
         page.append(&privacy_group(&init, on_setting));
         let scroller = gtk::ScrolledWindow::builder()
             .child(&adw::Clamp::builder().maximum_size(420).child(&page).build())
@@ -182,6 +212,12 @@ impl ProfileDialog {
             .child(&toolbar)
             .default_widget(&save)
             .build();
+        let profile = dialog.downgrade();
+        manage_lists.connect_activated(move |row| {
+            if let Some(profile) = profile.upgrade() {
+                on_manage_lists(&profile, row.upcast_ref());
+            }
+        });
 
         let refresh: Rc<dyn Fn()> = {
             let (state, name, about, save) =
@@ -295,7 +331,18 @@ impl ProfileDialog {
             content: scroller.upcast(),
             state,
             refresh,
+            manage_lists,
         }
+    }
+
+    pub(super) fn set_lists(&self, count: Option<usize>, updating: bool) {
+        let subtitle = lists_subtitle(count, updating);
+        self.manage_lists.set_subtitle(&subtitle);
+        self.manage_lists
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(
+                &gettext("Manage lists: {subtitle}").replace("{subtitle}", &subtitle),
+            )]);
     }
 
     pub(super) fn is_for(&self, id: &str) -> bool {
@@ -352,6 +399,8 @@ mod tests {
             send_read_receipts: true,
             send_typing: false,
             link_previews: true,
+            list_count: None,
+            lists_updating: false,
         };
         let changes = Rc::new(RefCell::new(Vec::new()));
         let captured = changes.clone();

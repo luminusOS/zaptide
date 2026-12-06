@@ -1,10 +1,10 @@
 use super::*;
 use crate::i18n::gettext;
+use gtk::glib;
 
 pub(super) type DialogActionCallback = std::rc::Rc<dyn Fn(DialogAction)>;
 
 pub(super) enum DialogAction {
-    ArchiveChat(String),
     UnlinkConfirmed,
     CreatePoll(crate::model::PollDraft),
     StartChat { id: String, name: String },
@@ -12,10 +12,13 @@ pub(super) enum DialogAction {
     InsertMentionId(String),
     ForwardSelected(Vec<String>),
     SendSticker(std::path::PathBuf),
+    PreviewStickerSound(std::path::PathBuf),
     RemoveSticker(std::path::PathBuf),
     UnstarSticker(std::path::PathBuf),
-    ShowStarred,
-    OpenStarred { chat: String, id: String },
+    ShowStarred(ChatTarget),
+    OpenStarred { target: ChatTarget, id: String },
+    SetDisappearing(ChatTarget, u32),
+    ShowFullAvatar(String, AvatarPreview),
 }
 
 pub(super) fn attach_tile(icon: &str, label: &str, tone: &str) -> gtk::Box {
@@ -41,8 +44,8 @@ pub(super) fn attach_tile(icon: &str, label: &str, tone: &str) -> gtk::Box {
 
 pub(super) fn show_archive_confirmation(
     parent: &adw::ApplicationWindow,
-    on_action: &DialogActionCallback,
     chat: &crate::model::Chat,
+    on_confirm: impl Fn() + 'static,
 ) {
     let dialog = adw::AlertDialog::builder()
         .heading(gettext("Archive Chat?"))
@@ -56,12 +59,47 @@ pub(super) fn show_archive_confirmation(
     dialog.set_response_appearance("archive", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("archive"));
     dialog.set_close_response("cancel");
-    let (on_action, id) = (on_action.clone(), chat.id.clone());
     dialog.connect_response(None, move |_, response| {
         if response == "archive" {
-            on_action(DialogAction::ArchiveChat(id.clone()));
+            on_confirm();
         }
     });
+    dialog.present(Some(parent));
+}
+
+pub(super) fn show_chat_deletion_confirmation(
+    parent: &adw::ApplicationWindow,
+    chat: &crate::model::Chat,
+    delete_chat: bool,
+    on_confirm: impl Fn() + 'static,
+) {
+    let (heading, body, response) = if delete_chat {
+        (
+            gettext("Delete chat?"),
+            gettext(
+                "This chat will be removed from the list here and on your other linked devices. It reappears if a new message arrives.",
+            ),
+            gettext("Delete"),
+        )
+    } else {
+        (
+            gettext("Clear chat?"),
+            gettext(
+                "This chat's messages will be cleared here and on your other linked devices. Starred messages are kept.",
+            ),
+            gettext("Clear"),
+        )
+    };
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .body(format!("{}\n\n{body}", chat.name))
+        .body_use_markup(false)
+        .build();
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("confirm", &response);
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+    dialog.connect_response(Some("confirm"), move |_, _| on_confirm());
     dialog.present(Some(parent));
 }
 
@@ -319,6 +357,7 @@ pub(super) fn show_new_chat_dialog(
     parent: &adw::ApplicationWindow,
     on_action: &DialogActionCallback,
     contacts: Vec<(String, String, String)>,
+    contact_country: Option<usize>,
 ) {
     let dialog = adw::Dialog::builder()
         .title(gettext("New Chat"))
@@ -351,11 +390,12 @@ pub(super) fn show_new_chat_dialog(
         .build();
     add.add_prefix(&gtk::Image::from_icon_name("contact-new-symbolic"));
     add.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    let (close, window, contact_action) = (dialog.downgrade(), parent.clone(), on_action.clone());
+    let (close, window, contact_action) =
+        (dialog.downgrade(), parent.downgrade(), on_action.clone());
     add.connect_activated(move |_| {
-        if let Some(close) = close.upgrade() {
+        if let (Some(close), Some(window)) = (close.upgrade(), window.upgrade()) {
             close.close();
-            show_new_contact_dialog(&window, &contact_action);
+            new_contact_dialog(&window, &contact_action, contact_country).present(Some(&window));
         }
     });
     actions.append(&add);
@@ -428,15 +468,14 @@ pub(super) fn show_new_chat_dialog(
     dialog.present(Some(parent));
 }
 
-pub(super) fn show_new_contact_dialog(
-    parent: &adw::ApplicationWindow,
+fn new_contact_dialog(
+    _parent: &adw::ApplicationWindow,
     on_action: &DialogActionCallback,
-) {
-    let dialog = gtk::Window::builder()
+    contact_country: Option<usize>,
+) -> adw::Dialog {
+    let dialog = adw::Dialog::builder()
         .title(gettext("New contact"))
-        .transient_for(parent)
-        .modal(true)
-        .default_width(380)
+        .content_width(440)
         .build();
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -446,42 +485,108 @@ pub(super) fn show_new_contact_dialog(
         .margin_start(18)
         .margin_end(18)
         .build();
-    let phone = gtk::Entry::builder()
-        .placeholder_text(gettext("Phone number, including country code"))
+    let picker = country_picker();
+    let country = adw::ComboRow::builder()
+        .title(gettext("Country"))
+        .model(&picker.model().unwrap())
+        .expression(gtk::PropertyExpression::new(
+            gtk::StringObject::static_type(),
+            None::<gtk::Expression>,
+            "string",
+        ))
+        .enable_search(true)
+        .search_match_mode(gtk::StringFilterMatchMode::Substring)
+        .selected(contact_country.map_or(picker.selected(), |position| position as u32))
+        .build();
+    let phone = adw::EntryRow::builder()
+        .title(gettext("Phone number"))
         .input_purpose(gtk::InputPurpose::Phone)
         .activates_default(true)
         .build();
-    let name = gtk::Entry::builder()
-        .placeholder_text(gettext("Name (optional)"))
+    let preview = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .visible(false)
+        .build();
+    let name = adw::EntryRow::builder()
+        .title(gettext("Name (optional)"))
         .activates_default(true)
         .build();
-    let buttons = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .halign(gtk::Align::End)
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
         .build();
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
-    let add = gtk::Button::with_label(&gettext("Add contact"));
+    let add = gtk::Button::with_label(&gettext("Open Chat"));
     add.add_css_class("suggested-action");
-    buttons.append(&cancel);
-    buttons.append(&add);
-    content.append(&phone);
-    content.append(&name);
-    content.append(&buttons);
-    dialog.set_child(Some(&content));
+    add.add_css_class("pill");
+    add.set_halign(gtk::Align::Center);
+    add.set_sensitive(false);
+    let header = adw::HeaderBar::new();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    list.append(&country);
+    list.append(&phone);
+    list.append(&name);
+    content.append(&list);
+    content.append(&preview);
+    content.append(&add);
+    toolbar.set_content(Some(&content));
+    dialog.set_child(Some(&toolbar));
     dialog.set_default_widget(Some(&add));
-    let close = dialog.downgrade();
-    cancel.connect_clicked(move |_| {
-        if let Some(close) = close.upgrade() {
-            close.close();
+    let current_number = |country: &adw::ComboRow, phone: &adw::EntryRow| {
+        let region = crate::countries::COUNTRIES.get(country.selected() as usize)?;
+        new_contact_phone(&phone.text(), region.iso)
+    };
+    let invalid_number = gettext("Enter a valid phone number");
+    let refresh = glib::clone!(
+        #[weak]
+        country,
+        #[weak]
+        phone,
+        #[weak]
+        preview,
+        #[weak]
+        add,
+        move || {
+            let number = current_number(&country, &phone);
+            add.set_sensitive(number.is_some());
+            let label = match number {
+                Some(_) => String::new(),
+                None if phone.text().trim().is_empty() => String::new(),
+                None => invalid_number.clone(),
+            };
+            preview.set_label(&label);
+            preview.set_visible(!label.is_empty());
+            phone
+                .upcast_ref::<gtk::Widget>()
+                .update_property(&[gtk::accessible::Property::Description(&label)]);
         }
-    });
+    );
+    let refresh_country = refresh.clone();
+    country.connect_selected_notify(move |_| refresh_country());
+    phone.connect_changed(move |_| refresh());
+    let open_chat_label = gettext("Open Chat");
+    let add_contact_label = gettext("Add Contact");
+    name.connect_changed(glib::clone!(
+        #[weak]
+        add,
+        move |name| {
+            add.set_label(if name.text().trim().is_empty() {
+                &open_chat_label
+            } else {
+                &add_contact_label
+            });
+        }
+    ));
     let close = dialog.downgrade();
     let on_action = on_action.clone();
     let phone_input = phone.clone();
     add.connect_clicked(move |_| {
+        let Some((digits, _)) = current_number(&country, &phone_input) else {
+            return;
+        };
         on_action(DialogAction::NewContact {
-            phone: phone_input.text().to_string(),
+            phone: digits,
             name: Some(name.text().to_string()),
         });
         if let Some(close) = close.upgrade() {
@@ -491,7 +596,7 @@ pub(super) fn show_new_contact_dialog(
     phone.connect_map(|entry| {
         entry.grab_focus();
     });
-    dialog.present();
+    dialog
 }
 
 pub(super) fn show_mention_dialog(
@@ -897,9 +1002,14 @@ fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32)
     });
 }
 
+type StickerAnimationCallback = std::rc::Rc<dyn Fn()>;
+
 /// Plays an animated sticker while the pointer is over its picker button,
 /// and puts the still preview back when it leaves.
-fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
+fn animate_sticker_on_hover(
+    button: &gtk::Button,
+    path: &std::path::Path,
+) -> (StickerAnimationCallback, StickerAnimationCallback) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let hovering = std::sync::Arc::new(AtomicBool::new(false));
     // Known after the first decode; still stickers are not decoded again.
@@ -912,6 +1022,70 @@ fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
             )>,
         >,
     > = Default::default();
+    // Restart from frame 0 for sound previews; a no-op for still stickers.
+    let replay: std::rc::Rc<dyn Fn()> = {
+        let (hovering, playing, still, path) = (
+            hovering.clone(),
+            playing.clone(),
+            still.clone(),
+            path.to_path_buf(),
+        );
+        let button = button.downgrade();
+        std::rc::Rc::new(move || {
+            if still.get() {
+                return;
+            }
+            // Keep hover state true while the manual replay decodes, so a
+            // concurrent hover enter does not start a second decode.
+            hovering.store(true, Ordering::Release);
+            let (hovering, playing, still, path) = (
+                hovering.clone(),
+                playing.clone(),
+                still.clone(),
+                path.clone(),
+            );
+            let button = button.clone();
+            gtk::glib::spawn_future_local(async move {
+                let current = hovering.clone();
+                let frames = gtk::gio::spawn_blocking(move || {
+                    crate::native_media_widgets::decode_sticker_file(&path, || {
+                        current.load(Ordering::Acquire)
+                    })
+                })
+                .await
+                .ok()
+                .flatten();
+                let Some(frames) = frames else {
+                    still.set(hovering.load(Ordering::Acquire));
+                    return;
+                };
+                if frames.len() < 2 {
+                    still.set(true);
+                    return;
+                }
+                let Some(image) = button
+                    .upgrade()
+                    .and_then(|button| button.child())
+                    .and_downcast::<gtk::Image>()
+                else {
+                    return;
+                };
+                if !hovering.load(Ordering::Acquire) {
+                    return;
+                }
+                let Some(preview) = image.paintable() else {
+                    return;
+                };
+                let animation = crate::native_media_widgets::StickerAnimation::new(&image, frames);
+                // Restart in sync with the sound instead of resuming mid-loop.
+                if let Some((old, _)) = playing.borrow().as_ref() {
+                    old.stop();
+                }
+                animation.play(None);
+                *playing.borrow_mut() = Some((animation, preview));
+            });
+        })
+    };
     let hover = gtk::EventControllerMotion::new();
     {
         let (hovering, playing, path) = (hovering.clone(), playing.clone(), path.to_path_buf());
@@ -985,8 +1159,19 @@ fn animate_sticker_on_hover(button: &gtk::Button, path: &std::path::Path) {
             }
         });
     }
+    let tile = button.downgrade();
+    let stop: std::rc::Rc<dyn Fn()> = {
+        let rest = rest.clone();
+        std::rc::Rc::new(move || {
+            if let Some(button) = tile.upgrade() {
+                rest(&button);
+            }
+        })
+    };
+    let stop_hover = stop.clone();
     button.connect_unmap(move |button| rest(button));
     button.add_controller(hover);
+    (replay, stop_hover)
 }
 
 /// Right-click or long-press menu on a picker sticker that can be removed.
@@ -1072,6 +1257,8 @@ pub(super) fn sticker_picker_content(
             }
             paths
         });
+    // One audible preview at a time across both tabs.
+    let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> = std::rc::Rc::default();
     let build_page = |stickers: &[std::path::PathBuf], title: String, text: String| {
         if stickers.is_empty() {
             let empty = adw::StatusPage::builder()
@@ -1098,14 +1285,15 @@ pub(super) fn sticker_picker_content(
             .valign(gtk::Align::Start)
             .build();
         for (index, path) in stickers.iter().enumerate() {
-            let accessible_name = format!("Sticker {}", index + 1);
+            let accessible_name =
+                gettext("Sticker {number}").replace("{number}", &(index + 1).to_string());
             let button = gtk::Button::builder()
                 .css_classes(["flat", "zaptide-sticker"])
                 .tooltip_text(&accessible_name)
                 .build();
             button.update_property(&[gtk::accessible::Property::Label(&accessible_name)]);
             load_sticker_preview(&button, path, 72);
-            animate_sticker_on_hover(&button, path);
+            let (replay_sticker, stop_sticker) = animate_sticker_on_hover(&button, path);
             if path.starts_with(saved_dir) {
                 attach_sticker_menu(
                     &button,
@@ -1125,10 +1313,57 @@ pub(super) fn sticker_picker_content(
             }
             let path = path.clone();
             let on_action = on_action.clone();
-            button.connect_clicked(move |_| on_action(DialogAction::SendSticker(path.clone())));
+            let send_path = path.clone();
+            let send_action = on_action.clone();
+            button.connect_clicked(move |_| {
+                send_action(DialogAction::SendSticker(send_path.clone()))
+            });
+            let tile: gtk::Widget = if picker_sound_sidecar(&path).is_some() {
+                let overlay = gtk::Overlay::new();
+                overlay.set_child(Some(&button));
+                let sound = gtk::Button::builder()
+                    .halign(gtk::Align::End)
+                    .valign(gtk::Align::Start)
+                    .css_classes(["osd", "circular", "zaptide-sticker-sound"])
+                    .tooltip_text(gettext("Play sticker sound"))
+                    .icon_name("audio-volume-muted-symbolic")
+                    .build();
+                sound.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Play sticker sound",
+                ))]);
+                sound.set_margin_top(2);
+                sound.set_margin_end(2);
+                sound.set_can_target(true);
+                sound.set_focusable(true);
+                let playing = playing.clone();
+                let preview_path = path.clone();
+                let preview_action = on_action.clone();
+                sound.connect_clicked(move |sound| {
+                    // Second press on the playing tile mutes immediately,
+                    // like chat stickers. A new tile restarts from frame 0.
+                    let is_current = playing.borrow().as_ref().is_some_and(|prev| prev == sound);
+                    if is_current {
+                        sound.set_icon_name("audio-volume-muted-symbolic");
+                        *playing.borrow_mut() = None;
+                        stop_sticker();
+                    } else {
+                        if let Some(previous) = playing.borrow().as_ref() {
+                            previous.set_icon_name("audio-volume-muted-symbolic");
+                        }
+                        sound.set_icon_name("audio-volume-high-symbolic");
+                        *playing.borrow_mut() = Some(sound.clone());
+                        replay_sticker();
+                    }
+                    preview_action(DialogAction::PreviewStickerSound(preview_path.clone()));
+                });
+                overlay.add_overlay(&sound);
+                overlay.upcast()
+            } else {
+                button.upcast()
+            };
             let tile = gtk::FlowBoxChild::builder()
                 .focusable(false)
-                .child(&button)
+                .child(&tile)
                 .build();
             grid.append(&tile);
         }
@@ -1171,6 +1406,18 @@ pub(super) fn sticker_picker_content(
     (content, stack)
 }
 
+/// Audio sidecar next to a picker `.webp`, if any. Mirrors the worker's saved
+/// sticker convention so the menu can offer a listen button without backend
+/// round-trips: same stem with an audio extension in the same folder.
+fn picker_sound_sidecar(image: &std::path::Path) -> Option<std::path::PathBuf> {
+    let stem = image.file_stem()?.to_str()?;
+    let dir = image.parent()?;
+    ["ogg", "opus", "m4a", "mp3", "wav"]
+        .into_iter()
+        .map(|extension| dir.join(format!("{stem}.{extension}")))
+        .find(|candidate| candidate.is_file())
+}
+
 pub(super) fn forward_search_key(chat: &crate::model::Chat) -> String {
     format!("{} {}", chat.name, chat.phone().unwrap_or_default()).to_lowercase()
 }
@@ -1185,10 +1432,231 @@ pub(super) fn forward_chat_detail(chat: &crate::model::Chat) -> String {
     }
 }
 
+/// Where the disappearing-messages picker starts, or `None` when this chat's
+/// timer cannot be changed here: a group needs its admin, and a timer that is
+/// not one of the offered choices is only shown.
+pub(super) fn timer_picker_position(chat: &crate::model::Chat, timer: u32) -> Option<u32> {
+    let allowed = if chat.is_group() {
+        chat.admin
+    } else {
+        chat.phone().is_some()
+    };
+    allowed
+        .then(|| {
+            crate::model::TIMER_CHOICES
+                .iter()
+                .position(|choice| *choice == timer)
+        })
+        .flatten()
+        .map(|position| position as u32)
+}
+
+#[derive(Clone)]
+pub struct AvatarPreview {
+    popover: gtk::glib::SendWeakRef<gtk::Popover>,
+    viewport: gtk::glib::SendWeakRef<gtk::ScrolledWindow>,
+    picture: gtk::glib::SendWeakRef<gtk::Picture>,
+    spinner: gtk::glib::SendWeakRef<gtk::Spinner>,
+    status: gtk::glib::SendWeakRef<gtk::Label>,
+    token: crate::native_media::DecodeToken,
+    ticket: crate::native_media::DecodeTicket,
+}
+
+impl std::fmt::Debug for AvatarPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AvatarPreview").finish_non_exhaustive()
+    }
+}
+
+impl AvatarPreview {
+    fn mapped_popover(&self) -> Option<gtk::Popover> {
+        self.popover
+            .upgrade()
+            .filter(|popover| self.ticket.is_current() && popover.is_mapped())
+    }
+
+    pub(super) fn belongs_to(&self, dialog: &adw::Dialog) -> bool {
+        self.mapped_popover()
+            .and_then(|popover| popover.ancestor(adw::Dialog::static_type()))
+            .as_ref()
+            == Some(dialog.upcast_ref())
+    }
+
+    pub(super) fn cancel(&self) {
+        self.token.cancel();
+        if let Some(popover) = self.popover.upgrade() {
+            popover.popdown();
+        }
+    }
+
+    pub(super) fn finish(&self, path: Option<std::path::PathBuf>) {
+        if let Some(path) = path {
+            let preview = self.clone();
+            crate::native_media_widgets::decode_avatar_async(
+                path,
+                self.ticket.clone(),
+                move |texture| preview.present_result(texture.as_ref()),
+            );
+        } else {
+            self.present_result(None);
+        }
+    }
+
+    fn present_result(&self, texture: Option<&gtk::gdk::Texture>) {
+        let Some(popover) = self.mapped_popover() else {
+            return;
+        };
+        let has_image = self.picture.upgrade().is_some_and(|picture| {
+            if let Some(texture) = texture {
+                picture.set_paintable(Some(texture));
+            }
+            picture.paintable().is_some()
+        });
+        if let Some(viewport) = self.viewport.upgrade() {
+            size_avatar_preview(&popover, &viewport);
+            viewport.set_visible(has_image);
+        }
+        if let Some(spinner) = self.spinner.upgrade() {
+            spinner.stop();
+            spinner.set_visible(false);
+        }
+        if let Some(status) = self.status.upgrade() {
+            if texture.is_some() {
+                status.set_visible(false);
+            } else {
+                status.set_label(&if has_image {
+                    gettext("Showing smaller picture")
+                } else {
+                    gettext("No profile picture")
+                });
+                status.set_visible(true);
+            }
+        }
+    }
+}
+
+fn size_avatar_preview(popover: &gtk::Popover, viewport: &gtk::ScrolledWindow) {
+    let Some(info) = popover
+        .ancestor(adw::ToolbarView::static_type())
+        .and_downcast::<adw::ToolbarView>()
+    else {
+        return;
+    };
+    // Reserve space for the popover's arrow, padding, Close button and feedback.
+    let width = (info.width() - 80).clamp(1, 240);
+    let height = (info.height() - 160).clamp(1, 240);
+    viewport.set_size_request(width, height);
+}
+
+fn avatar_preview_button(
+    avatar: &adw::Avatar,
+    fallback: Option<gtk::gdk::Texture>,
+    id: String,
+    on_action: DialogActionCallback,
+) -> (gtk::MenuButton, crate::native_media::DecodeToken) {
+    let label = gettext("View larger picture");
+    let button = gtk::MenuButton::builder()
+        .halign(gtk::Align::Center)
+        .tooltip_text(&label)
+        .css_classes(["flat", "circular"])
+        .build();
+    button.set_child(Some(avatar));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    let popover = gtk::Popover::builder()
+        .autohide(true)
+        .position(gtk::PositionType::Bottom)
+        .build();
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let picture = gtk::Picture::builder()
+        .alternative_text(gettext("Profile picture"))
+        .can_shrink(true)
+        .content_fit(gtk::ContentFit::Contain)
+        .build();
+    // A size request alone is only a minimum; the viewport drops the texture's natural size.
+    let viewport = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .focusable(false)
+        .propagate_natural_width(false)
+        .propagate_natural_height(false)
+        .child(&picture)
+        .build();
+    let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).build();
+    let status = gtk::Label::builder().wrap(true).build();
+    let close = gtk::Button::builder()
+        .label(gettext("Close"))
+        .halign(gtk::Align::Center)
+        .build();
+    let close_popover = popover.downgrade();
+    let avatar_button = button.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(popover) = close_popover.upgrade() {
+            popover.popdown();
+        }
+        if let Some(button) = avatar_button.upgrade() {
+            button.grab_focus();
+        }
+    });
+    content.append(&viewport);
+    content.append(&spinner);
+    content.append(&status);
+    content.append(&close);
+    popover.set_child(Some(&content));
+    button.set_popover(Some(&popover));
+
+    let owner_token = crate::native_media::DecodeToken::default();
+    let token = owner_token.clone();
+    let cancel = owner_token.clone();
+    popover.connect_unmap(move |_| cancel.cancel());
+    let (viewport, picture, spinner, status) = (
+        viewport.downgrade(),
+        picture.downgrade(),
+        spinner.downgrade(),
+        status.downgrade(),
+    );
+    popover.connect_map(move |popover| {
+        let (Some(frame), Some(image), Some(progress), Some(feedback)) = (
+            viewport.upgrade(),
+            picture.upgrade(),
+            spinner.upgrade(),
+            status.upgrade(),
+        ) else {
+            return;
+        };
+        image.set_paintable(fallback.as_ref());
+        size_avatar_preview(popover, &frame);
+        frame.set_visible(fallback.is_some());
+        progress.set_visible(true);
+        progress.start();
+        feedback.set_label(&gettext("Loading profile picture…"));
+        feedback.set_visible(true);
+        on_action(DialogAction::ShowFullAvatar(
+            id.clone(),
+            AvatarPreview {
+                popover: popover.downgrade().into(),
+                viewport: viewport.clone().into(),
+                picture: picture.clone().into(),
+                spinner: spinner.clone().into(),
+                status: status.clone().into(),
+                ticket: token.issue(),
+                token: token.clone(),
+            },
+        ));
+    });
+    (button, owner_token)
+}
+
 /// Contact or group details: photo, name, number, and group members.
 pub(super) fn show_chat_info_dialog(
     parent: &adw::ApplicationWindow,
-    chat: &crate::model::Chat,
+    chat: (crate::account::AccountId, &crate::model::Chat),
     contacts: &std::collections::HashMap<String, crate::model::Contact>,
     avatar: Option<&std::path::Path>,
     presence: Option<(bool, Option<i64>)>,
@@ -1198,6 +1666,8 @@ pub(super) fn show_chat_info_dialog(
     ),
     on_action: &DialogActionCallback,
 ) -> Option<(String, adw::ActionRow)> {
+    let (account, chat) = chat;
+    let target = ChatTarget::new(account, &chat.id);
     let (chats, avatars) = directory;
     let name_of = |id: &str| {
         sender_label(
@@ -1216,8 +1686,10 @@ pub(super) fn show_chat_info_dialog(
     let picture = adw::Avatar::new(96, Some(&chat.name), true);
     let image = avatar.and_then(crate::native_media_widgets::avatar_texture);
     picture.set_custom_image(image.as_ref());
-    picture.set_margin_bottom(6);
-    header.append(&picture);
+    let (preview, preview_token) =
+        avatar_preview_button(&picture, image, chat.id.clone(), on_action.clone());
+    preview.set_margin_bottom(6);
+    header.append(&preview);
     header.append(
         &gtk::Label::builder()
             .label(&chat.name)
@@ -1311,7 +1783,6 @@ pub(super) fn show_chat_info_dialog(
     settings.add(&property(
         "Notifications",
         match chat.muted_until {
-            // Muting from the app stores `i64::MAX`, which has no date.
             Some(until) if until > now && !crate::util::moment_stamp(until).is_empty() => {
                 format!("Muted until {}", crate::util::moment_stamp(until))
             }
@@ -1320,14 +1791,39 @@ pub(super) fn show_chat_info_dialog(
         }
         .as_str(),
     ));
-    if let Some(seconds) = chat.ephemeral_expiration.filter(|seconds| *seconds > 0) {
-        let label = match seconds {
-            86_400 => "24 hours".to_owned(),
-            604_800 => "7 days".to_owned(),
-            7_776_000 => "90 days".to_owned(),
-            other => format!("{other} seconds"),
-        };
-        settings.add(&property("Disappearing messages", &label));
+    let timer = chat.ephemeral_expiration.unwrap_or(0);
+    match timer_picker_position(chat, timer) {
+        Some(position) => {
+            // Direct chats may always change it; a group only for its admins.
+            let labels: Vec<String> = crate::model::TIMER_CHOICES
+                .iter()
+                .map(|seconds| crate::model::timer_label(*seconds))
+                .collect();
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let row = adw::ComboRow::builder()
+                .title(gettext("Disappearing messages"))
+                .subtitle(gettext(
+                    "New messages in this chat disappear after this time",
+                ))
+                .model(&gtk::StringList::new(&labels))
+                .selected(position)
+                .build();
+            let on_action = on_action.clone();
+            let target = target.clone();
+            row.connect_selected_notify(move |row| {
+                if let Some(seconds) = crate::model::TIMER_CHOICES.get(row.selected() as usize) {
+                    on_action(DialogAction::SetDisappearing(target.clone(), *seconds));
+                }
+            });
+            settings.add(&row);
+        }
+        None if timer > 0 => {
+            settings.add(&property(
+                &gettext("Disappearing messages"),
+                &crate::model::timer_label(timer),
+            ));
+        }
+        None => {}
     }
     let flags: Vec<&str> = [(chat.pinned, "Pinned"), (chat.archived, "Archived")]
         .into_iter()
@@ -1353,7 +1849,7 @@ pub(super) fn show_chat_info_dialog(
         {
             dialog.close();
         }
-        on_action(DialogAction::ShowStarred);
+        on_action(DialogAction::ShowStarred(target.clone()));
     });
     starred_group.add(&starred);
     page.add(&starred_group);
@@ -1424,6 +1920,13 @@ pub(super) fn show_chat_info_dialog(
         .content_height(if chat.is_group() { 600 } else { 560 })
         .child(&view)
         .build();
+    let preview = preview.downgrade();
+    dialog.connect_closed(move |_| {
+        preview_token.cancel();
+        if let Some(preview) = preview.upgrade() {
+            preview.popdown();
+        }
+    });
     dialog.present(Some(parent));
     chat.phone().map(|_| (chat.id.clone(), about))
 }
@@ -1440,6 +1943,7 @@ pub(super) struct StarredEntry {
 /// Starred messages of the open chat; choosing one scrolls to it.
 pub(super) fn show_starred_dialog(
     parent: &adw::ApplicationWindow,
+    account: crate::account::AccountId,
     on_action: &DialogActionCallback,
     entries: Vec<StarredEntry>,
 ) {
@@ -1485,14 +1989,18 @@ pub(super) fn show_starred_dialog(
                     .build(),
             );
             row.add_suffix(&when);
-            let (on_action, dialog, chat, id) =
-                (on_action.clone(), dialog.clone(), entry.chat, entry.id);
+            let (on_action, dialog) = (on_action.clone(), dialog.downgrade());
+            let target = ChatTarget::new(account, entry.chat);
+            let id = entry.id;
             row.connect_activated(move |_| {
-                dialog.close();
-                on_action(DialogAction::OpenStarred {
-                    chat: chat.clone(),
-                    id: id.clone(),
-                });
+                if let Some(dialog) = dialog.upgrade()
+                    && dialog.close()
+                {
+                    on_action(DialogAction::OpenStarred {
+                        target: target.clone(),
+                        id: id.clone(),
+                    });
+                }
             });
             list.append(&row);
         }
@@ -1523,6 +2031,282 @@ pub(super) fn show_starred_dialog(
 
 fn glib_escape(text: &str) -> String {
     gtk::glib::markup_escape_text(text).to_string()
+}
+
+#[cfg(test)]
+mod contact_dialog_tests {
+    use super::*;
+
+    fn capture(window: &adw::ApplicationWindow, name: &str) {
+        let Some(directory) = std::env::var_os("ZAPTIDE_CONTACT_SHOTS") else {
+            return;
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
+        while std::time::Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let paintable = gtk::WidgetPaintable::new(Some(window));
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(
+            snapshot.upcast_ref::<gtk::gdk::Snapshot>(),
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        let texture = window
+            .native()
+            .unwrap()
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None);
+        texture
+            .save_to_png(std::path::Path::new(&directory).join(name))
+            .unwrap();
+    }
+
+    fn settle() {
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn press_key(keysym: u32) {
+        let status = std::process::Command::new("python3")
+            .args(["-c", r#"
+import ctypes as c
+import sys
+x = c.CDLL('libX11.so.6')
+xt = c.CDLL('libXtst.so.6')
+D, W = c.c_void_p, c.c_ulong
+x.XOpenDisplay.argtypes = [c.c_char_p]
+x.XOpenDisplay.restype = D
+x.XDefaultRootWindow.argtypes = [D]
+x.XDefaultRootWindow.restype = W
+x.XQueryTree.argtypes = [D, W, c.POINTER(W), c.POINTER(W), c.POINTER(c.POINTER(W)), c.POINTER(c.c_uint)]
+x.XFetchName.argtypes = [D, W, c.POINTER(c.c_char_p)]
+x.XFree.argtypes = [c.c_void_p]
+x.XSetInputFocus.argtypes = [D, W, c.c_int, W]
+x.XKeysymToKeycode.argtypes = [D, W]
+x.XKeysymToKeycode.restype = c.c_uint
+xt.XTestFakeKeyEvent.argtypes = [D, c.c_uint, c.c_int, W]
+x.XSync.argtypes = [D, c.c_int]
+x.XCloseDisplay.argtypes = [D]
+d = x.XOpenDisplay(None)
+assert d
+root = x.XDefaultRootWindow(d)
+r, parent, children, count = W(), W(), c.POINTER(W)(), c.c_uint()
+assert x.XQueryTree(d, root, c.byref(r), c.byref(parent), c.byref(children), c.byref(count))
+found = None
+names = []
+for child in children[:count.value]:
+    name = c.c_char_p()
+    if x.XFetchName(d, child, c.byref(name)):
+        names.append(name.value)
+        if name.value in (b'ZapTide contact keyboard fixture', b'New contact'):
+            found = child
+        x.XFree(name)
+x.XFree(children)
+assert found is not None, names
+x.XSetInputFocus(d, found, 2, 0)
+key = x.XKeysymToKeycode(d, int(sys.argv[1]))
+assert key
+assert xt.XTestFakeKeyEvent(d, key, 1, 0)
+assert xt.XTestFakeKeyEvent(d, key, 0, 0)
+x.XSync(d, 0)
+x.XCloseDisplay(d)
+"#])
+            .arg(keysym.to_string())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        settle();
+    }
+
+    #[test]
+    #[ignore = "needs private Xvfb, Python, X11 and XTest"]
+    fn new_contact_escape_cancels_and_return_submits_only_valid_numbers() {
+        adw::init().unwrap();
+        let parent = adw::ApplicationWindow::builder()
+            .title("ZapTide contact keyboard fixture")
+            .default_width(800)
+            .default_height(600)
+            .build();
+        let submissions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = submissions.clone();
+        let action: DialogActionCallback = std::rc::Rc::new(move |action| {
+            if let DialogAction::NewContact { phone, .. } = action {
+                observed.borrow_mut().push(phone);
+            }
+        });
+        let brazil = contact_country_for_account("5511961234567").unwrap();
+        parent.present();
+        let dialog = new_contact_dialog(&parent, &action, Some(brazil));
+        dialog.present(Some(&parent));
+        settle();
+        press_key(0xff0d);
+        assert!(submissions.borrow().is_empty());
+        let content = dialog
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap()
+            .content()
+            .unwrap();
+        let phone = content
+            .first_child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        phone.set_text("(11) 96123-4567");
+        press_key(0xff0d);
+        assert_eq!(&*submissions.borrow(), &["5511961234567"]);
+
+        let dialog = new_contact_dialog(&parent, &action, Some(brazil));
+        let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let observed_closed = closed.clone();
+        dialog.connect_closed(move |_| observed_closed.set(true));
+        dialog.present(Some(&parent));
+        settle();
+        press_key(0xff1b);
+        assert!(closed.get());
+        assert_eq!(submissions.borrow().len(), 1);
+        parent.destroy();
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn new_contact_only_submits_the_previewed_number_on_confirmation() {
+        adw::init().unwrap();
+        let parent = adw::ApplicationWindow::builder()
+            .default_width(800)
+            .default_height(600)
+            .build();
+        let submissions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = submissions.clone();
+        let action: DialogActionCallback = std::rc::Rc::new(move |action| {
+            if let DialogAction::NewContact { phone, .. } = action {
+                observed.borrow_mut().push(phone);
+            }
+        });
+        let brazil = contact_country_for_account("5511961234567").unwrap();
+        let dialog = new_contact_dialog(&parent, &action, Some(brazil));
+        let toolbar = dialog
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap();
+        let content = toolbar.content().unwrap().downcast::<gtk::Box>().unwrap();
+        let list = content
+            .first_child()
+            .unwrap()
+            .downcast::<gtk::ListBox>()
+            .unwrap();
+        let picker = list
+            .first_child()
+            .unwrap()
+            .downcast::<adw::ComboRow>()
+            .unwrap();
+        let phone = picker
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        let name = phone
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        let label = list
+            .next_sibling()
+            .unwrap()
+            .downcast::<gtk::Label>()
+            .unwrap();
+        let confirm = dialog
+            .default_widget()
+            .unwrap()
+            .downcast::<gtk::Button>()
+            .unwrap();
+        parent.present();
+        dialog.present(Some(&parent));
+        assert_eq!(picker.selected(), brazil as u32);
+        assert!(picker.enables_search());
+        assert!(!confirm.is_sensitive());
+        assert_eq!(confirm.halign(), gtk::Align::Center);
+        assert!(confirm.has_css_class("pill"));
+        assert_eq!(
+            confirm.parent().unwrap(),
+            content.clone().upcast::<gtk::Widget>()
+        );
+        assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
+        name.set_text("Alice Example");
+        assert_eq!(confirm.label().as_deref(), Some("Add Contact"));
+        name.set_text("");
+        assert_eq!(confirm.label().as_deref(), Some("Open Chat"));
+        phone.set_text("11 2345 abcd");
+        assert_eq!(label.text(), gettext("Enter a valid phone number"));
+        assert!(label.is_visible());
+        assert!(!confirm.is_sensitive());
+        confirm.emit_clicked();
+
+        phone.set_text("(11) 96123-4567");
+        assert!(!label.is_visible());
+        assert!(confirm.is_sensitive());
+        let argentina = contact_country_for_account("5491123456789").unwrap();
+        picker.set_selected(argentina as u32);
+        phone.set_text("+55 (11) 96123-4567");
+        assert!(!label.is_visible());
+        assert!(confirm.is_sensitive());
+        assert!(submissions.borrow().is_empty());
+        picker.set_selected(brazil as u32);
+        capture(&parent, "new-contact-open-chat.png");
+        name.set_text("Alice Example");
+        capture(&parent, "new-contact-add-contact.png");
+        if std::env::var_os("ZAPTIDE_CONTACT_SHOTS").is_some() {
+            parent.set_default_size(360, 600);
+            capture(&parent, "new-contact-narrow.png");
+            parent.set_default_size(800, 600);
+        }
+        name.set_text("");
+        confirm.emit_clicked();
+        assert_eq!(&*submissions.borrow(), &["5511961234567"]);
+
+        let reopened = new_contact_dialog(&parent, &action, Some(brazil));
+        let toolbar = reopened
+            .child()
+            .unwrap()
+            .downcast::<adw::ToolbarView>()
+            .unwrap();
+        let content = toolbar.content().unwrap();
+        let list = content.first_child().unwrap();
+        let phone = list
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        reopened.present(Some(&parent));
+        phone.set_text("(11) 2345-6789");
+        reopened.close();
+        assert_eq!(&*submissions.borrow(), &["5511961234567"]);
+
+        parent.present();
+        let child = new_contact_dialog(&parent, &action, Some(brazil));
+        child.present(Some(&parent));
+        let weak_child = child.downgrade();
+        drop(child);
+        parent.destroy();
+        drop(parent);
+        assert!(weak_child.upgrade().is_none());
+    }
 }
 
 #[cfg(test)]

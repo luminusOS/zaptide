@@ -52,7 +52,7 @@ impl Worker {
             return;
         }
         self.retention.running = true;
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let commands = self.commands.clone();
         let session_generation = self.session_generation;
         tokio::spawn(async move {
@@ -135,11 +135,13 @@ mod tests {
             height: Some(2),
             path: Some(path.to_path_buf()),
             state: Default::default(),
+            view_once: false,
         };
         message.content = if sticker {
             Content::Sticker {
                 media,
                 animated: false,
+                audio: None,
             }
         } else {
             Content::Image {

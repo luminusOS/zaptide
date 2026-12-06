@@ -71,6 +71,12 @@ impl Worker {
         };
         let push_name = (!info.push_name.is_empty()).then(|| info.push_name.clone());
         let base = base_message(message);
+        if base.keep_in_chat_message.is_set() {
+            if let Some(change) = super::expiry::keep_change(base, info.timestamp.as_millis()) {
+                self.apply_live_keep(&chat, change, false);
+            }
+            return;
+        }
         if let Some(expiration) = base.get_ephemeral_expiration()
             && self
                 .archive
@@ -83,13 +89,18 @@ impl Worker {
             let _ = self.archive.set_ephemeral(&chat, expiration, 0);
         }
 
+        if base.pin_in_chat_message.is_set() {
+            self.apply_pin(info, &chat, base);
+            return;
+        }
+
         if let Some(protocol) = base.protocol_message.as_option() {
             use wa::message::protocol_message::Type;
             if protocol.r#type == Some(Type::EPHEMERAL_SETTING) {
                 if let Some(expiration) = protocol.ephemeral_expiration {
                     let timestamp = protocol
                         .ephemeral_setting_timestamp
-                        .unwrap_or_else(|| info.timestamp.timestamp());
+                        .unwrap_or_else(|| info.timestamp.as_secs());
                     let used_fallback = protocol.ephemeral_setting_timestamp.is_none();
                     self.ensure_chat(&chat, push_name.as_deref());
                     let accepted = self
@@ -101,6 +112,26 @@ impl Worker {
                         "protocol timer update: duration={expiration}s timestamp={timestamp} fallback_timestamp={used_fallback} accepted={accepted}"
                     );
                     if accepted {
+                        // Only a change made now gets a line; an older setting
+                        // that merely reaches us late does not.
+                        if !self.syncing {
+                            let sender = if from_me {
+                                self.me()
+                            } else {
+                                self.canonical(&info.source.sender)
+                            };
+                            self.store_system_line(
+                                &chat,
+                                &info.id,
+                                sender,
+                                push_name.as_ref().map(ToString::to_string),
+                                from_me,
+                                info.timestamp.as_secs(),
+                                crate::model::SystemEvent::Timer {
+                                    seconds: expiration,
+                                },
+                            );
+                        }
                         self.emit_chat(&chat);
                     }
                 } else {
@@ -128,6 +159,8 @@ impl Worker {
                                 (content.media_mut(), existing.content.media())
                         {
                             new.path = old.path.clone();
+                            // An edit carries no wrapper of its own.
+                            new.view_once = old.view_once;
                         }
                         if let Ok(true) = self.archive.set_content(&chat, &target, &content, true) {
                             self.emit_message(&chat, &target);
@@ -153,12 +186,12 @@ impl Worker {
                 &info.id,
                 &info.source.sender.to_non_ad_string(),
                 from_me,
-                info.timestamp.timestamp(),
+                info.timestamp.as_secs(),
                 update,
             );
             return;
         }
-        let Some(content) = classify(base) else {
+        let Some(content) = classify(message) else {
             return;
         };
         let quoted = self.quoted_of(base);
@@ -173,7 +206,7 @@ impl Worker {
                 push_name.as_ref().map(ToString::to_string)
             },
             from_me,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content,
             status: if from_me {
                 Delivery::Sent
@@ -191,7 +224,12 @@ impl Worker {
         };
         let is_poll = matches!(row.content, Content::Poll { .. });
         self.remember_poll(&row, message, &info.source.sender.to_non_ad_string(), None);
-        self.store_message(row, Some(message.encode_to_vec()), push_name.as_deref());
+        self.store_message_with_expiry(
+            row,
+            Some(message.encode_to_vec()),
+            push_name.as_deref(),
+            base.get_ephemeral_expiration(),
+        );
         if is_poll {
             self.pump_poll_votes();
         }
@@ -204,7 +242,9 @@ impl Worker {
         }
     }
 
-    pub(super) fn ingest_undecryptable(&mut self, info: &MessageInfo) {
+    /// Files a placeholder for a message whose body did not arrive; `what` is
+    /// the `Content::Unsupported` label that says why.
+    pub(super) fn ingest_unavailable(&mut self, info: &MessageInfo, what: &str) {
         if info.has_status_receipt_class() || info.source.is_from_me {
             return;
         }
@@ -226,9 +266,9 @@ impl Worker {
             sender: self.canonical(&info.source.sender),
             sender_name: push_name.as_ref().map(ToString::to_string),
             from_me: false,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content: Content::Unsupported {
-                what: crate::model::unsupported::UNDECRYPTED.to_owned(),
+                what: what.to_owned(),
             },
             status: Delivery::None,
             delivered_at: None,
@@ -246,9 +286,19 @@ impl Worker {
     /// Archives a message and emits chat and row updates.
     pub(super) fn store_message(
         &mut self,
+        message: Message,
+        raw: Option<Vec<u8>>,
+        push_name: Option<&str>,
+    ) {
+        self.store_message_with_expiry(message, raw, push_name, None);
+    }
+
+    pub(super) fn store_message_with_expiry(
+        &mut self,
         mut message: Message,
         raw: Option<Vec<u8>>,
         push_name: Option<&str>,
+        expiration: Option<u32>,
     ) {
         message.chat = self.canonical_str(&message.chat);
         match self.archive.sender_collision(&message) {
@@ -277,9 +327,50 @@ impl Worker {
             .ok()
             .flatten()
             .is_none();
-        if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
-            log::warn!("could not store a message: {error}");
+        let saved = self.archive.atomic(|| {
+            let visible =
+                self.archive
+                    .insert_message_with_expiry(&message, raw.as_deref(), expiration)?;
+            if let Some(raw) = raw.as_deref() {
+                self.index_hd_image(&chat, &message.id, raw)?;
+            }
+            Ok(visible)
+        });
+        match saved {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                log::warn!("could not store a message: {error}");
+                return;
+            }
+        }
+        if matches!(message.content, Content::Image { .. })
+            && self
+                .archive
+                .hd_image_child(&message)
+                .is_ok_and(|child| child.is_some())
+        {
             return;
+        }
+        let replaced_parent = raw.as_deref().and_then(|raw| {
+            let decoded = wa::Message::decode_from_slice(raw).ok()?;
+            let parent = protocol::hd_image_parent(&decoded)?.id.as_deref()?;
+            let parent = self.archive.message(&chat, parent).ok().flatten()?;
+            (matches!(parent.content, Content::Image { .. })
+                && self
+                    .archive
+                    .hd_image_child(&parent)
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    == Some(message.id.as_str()))
+            .then_some(parent.id)
+        });
+        if let Some(id) = replaced_parent.as_ref() {
+            self.emit(Event::MessageDeleted {
+                chat: chat.clone(),
+                id: id.clone(),
+            });
         }
         if message.from_me
             && matches!(
@@ -296,9 +387,25 @@ impl Worker {
         ) {
             self.confirm_answers_for(&chat, &message.id);
         }
+        let now = jiff::Timestamp::now().as_second();
+        if is_new
+            && crate::archive::expiration_deadline(message.timestamp, expiration)
+                .is_some_and(|deadline| deadline <= now)
+        {
+            // A pending Keep can make an overdue replay visible, but it did not just arrive.
+            match self.archive.keep_state(&chat, &message.id) {
+                Ok(Some((deadline, true))) => {
+                    self.emit_keep(&chat, message.id, true, deadline, false);
+                }
+                Ok(_) => {}
+                Err(_) => log::warn!("could not read Keep in Chat state for a replay"),
+            }
+            return;
+        }
         let read_elsewhere = is_new && !message.from_me && self.read_elsewhere.take(&message.id);
         let unread = is_new
             && !message.from_me
+            && replaced_parent.is_none()
             && !read_elsewhere
             && self
                 .archive
@@ -329,16 +436,34 @@ impl Worker {
             .flatten()
             .unwrap_or(message);
         self.polish(&mut stored);
+        let refresh_pin = self
+            .archive
+            .active_pin_targets(&chat, jiff::Timestamp::now().as_millisecond())
+            .is_ok_and(|targets| targets.contains(&stored.id));
         // Notify only for live incoming messages, not history replay.
         let incoming = (unread && !self.syncing).then(|| stored.clone());
-        self.emit(Event::Messages {
-            request: None,
-            chat: chat.clone(),
-            messages: vec![stored],
-            older: false,
-            complete: false,
-        });
+        if !is_new
+            && self
+                .archive
+                .keep_state(&chat, &stored.id)
+                .is_ok_and(|state| state.is_some_and(|(deadline, kept)| kept && deadline <= now))
+        {
+            // Refresh a loaded row without appending it outside the loaded history.
+            self.emit(Event::MessageUpdated(Box::new(stored)));
+        } else {
+            self.emit(Event::Messages {
+                request: None,
+                chat: chat.clone(),
+                messages: vec![stored],
+                keep_states: Vec::new(),
+                older: false,
+                complete: false,
+            });
+        }
         self.emit_chat(&chat);
+        if refresh_pin {
+            self.emit_pin(&chat);
+        }
         if let Some(message) = incoming {
             self.emit(Event::Incoming {
                 chat,

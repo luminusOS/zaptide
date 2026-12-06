@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use whatsapp_rust::download::{
     DownloadLimits, DownloadParams, MediaDownloader, MediaHost, MediaRoute,
 };
-use whatsapp_rust::http::{HttpClient, HttpRequest, HttpResponse};
+use whatsapp_rust::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use whatsapp_rust::wacore::net::StreamingHttpResponse;
 
 type Body = Box<dyn Fn() -> Box<dyn Read + Send> + Send + Sync>;
@@ -13,9 +13,11 @@ struct FakeCdn(u16, Body);
 
 #[whatsapp_rust::async_trait]
 impl HttpClient for FakeCdn {
-    async fn execute(&self, _request: HttpRequest) -> anyhow::Result<HttpResponse> {
+    async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let mut body = Vec::new();
-        (self.1)().read_to_end(&mut body)?;
+        (self.1)()
+            .read_to_end(&mut body)
+            .map_err(HttpError::adapter)?;
         Ok(HttpResponse::new(self.0, body))
     }
 
@@ -23,7 +25,7 @@ impl HttpClient for FakeCdn {
         true
     }
 
-    fn execute_streaming(&self, _request: HttpRequest) -> anyhow::Result<StreamingHttpResponse> {
+    fn execute_streaming(&self, _request: HttpRequest) -> Result<StreamingHttpResponse, HttpError> {
         Ok(StreamingHttpResponse::new(self.0, (self.1)()))
     }
 }

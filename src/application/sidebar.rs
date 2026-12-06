@@ -2,11 +2,24 @@ use crate::i18n::gettext;
 use gtk::prelude::*;
 use relm4::prelude::*;
 
+type ListFilterChoice = (String, Option<String>, Option<u8>);
+
+pub(super) fn list_display_name(name: Option<&str>) -> String {
+    name.filter(|name| !name.trim().is_empty())
+        .map_or_else(|| gettext("Unnamed list"), str::to_owned)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SidebarState {
     /// Changes when search is cleared from outside the entry.
     pub(super) search_resets: u64,
     pub(super) filters: crate::native_chat_list::ChatListFilters,
+    pub(super) list_account: Option<crate::account::AccountId>,
+    pub(super) custom_lists: Option<Vec<ListFilterChoice>>,
+    pub(super) list_creation_unavailable: Option<String>,
+    pub(super) lists_updating: bool,
+    pub(super) selected_list: Option<String>,
+    pub(super) selected_list_empty: bool,
     pub(super) archived: bool,
     pub(super) archived_unread: usize,
     pub(super) calls: bool,
@@ -15,8 +28,8 @@ pub(super) struct SidebarState {
     pub(super) live_call: bool,
     pub(super) refreshing: bool,
     pub(super) empty: bool,
-    pub(super) empty_title: &'static str,
-    pub(super) empty_description: &'static str,
+    pub(super) empty_title: String,
+    pub(super) empty_description: String,
 }
 
 impl Default for SidebarState {
@@ -24,6 +37,12 @@ impl Default for SidebarState {
         Self {
             search_resets: 0,
             filters: Default::default(),
+            list_account: None,
+            custom_lists: None,
+            list_creation_unavailable: None,
+            lists_updating: false,
+            selected_list: None,
+            selected_list_empty: false,
             archived: false,
             archived_unread: 0,
             calls: false,
@@ -32,8 +51,8 @@ impl Default for SidebarState {
             live_call: false,
             refreshing: false,
             empty: true,
-            empty_title: "No Chats Yet",
-            empty_description: "Conversations appear here as WhatsApp syncs.",
+            empty_title: gettext("No Chats Yet"),
+            empty_description: gettext("Conversations appear here as WhatsApp syncs."),
         }
     }
 }
@@ -50,6 +69,10 @@ pub(super) struct SidebarInit {
 pub(super) struct Sidebar {
     state: SidebarState,
     search_entry: Option<gtk::SearchEntry>,
+    list_filter: adw::WrapBox,
+    list_buttons: std::cell::RefCell<Vec<(String, gtk::ToggleButton)>>,
+    filters_popover: Option<gtk::Popover>,
+    filters_button: Option<gtk::glib::WeakRef<gtk::MenuButton>>,
 }
 
 #[derive(Debug)]
@@ -65,10 +88,41 @@ pub(super) enum SidebarOutput {
     SetChatKindFilter(crate::native_chat_list::ChatKindFilter),
     SetArchivedFilter(bool),
     SetMutedFilter(bool),
+    SetCustomList(crate::account::AccountId, Option<String>),
+    NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     SelectChat(crate::account::AccountId, String),
+    /// A popup for the pointed or focused row, in chat list coordinates.
+    ChatMenu {
+        target: super::ChatTarget,
+        x: f64,
+        y: f64,
+    },
     NewChat,
     ShowLiveCall,
+}
+
+fn chat_list_row(list: &gtk::ListView, mut widget: gtk::Widget) -> Option<gtk::Widget> {
+    if &widget == list.upcast_ref::<gtk::Widget>() {
+        return None;
+    }
+    loop {
+        let parent = widget.parent()?;
+        if &parent == list.upcast_ref::<gtk::Widget>() {
+            return Some(widget);
+        }
+        widget = parent;
+    }
+}
+
+fn row_target(row: &gtk::Widget, targets: &super::chats::ChatTargets) -> Option<super::ChatTarget> {
+    targets.for_id(&row.first_child()?.widget_name())
+}
+
+fn keyboard_menu_key(key: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) -> bool {
+    let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+    (key == gtk::gdk::Key::Menu && modifiers.is_empty())
+        || (key == gtk::gdk::Key::F10 && modifiers == gtk::gdk::ModifierType::SHIFT_MASK)
 }
 
 #[relm4::component(pub(super))]
@@ -142,8 +196,9 @@ impl SimpleComponent for Sidebar {
                             sender.output(SidebarOutput::SearchChats(entry.text().to_string())).unwrap();
                         },
                     },
+                    #[name = "filters_button"]
                     append = &gtk::MenuButton {
-                        set_icon_name: "zaptide-filter-symbolic",
+                        add_css_class: "zaptide-filter-button",
                         set_tooltip_text: Some(&gettext("Filters")),
                         update_property: &[gtk::accessible::Property::Label(&gettext("Filter chats"))],
                         #[watch]
@@ -263,6 +318,45 @@ impl SimpleComponent for Sidebar {
                                         connect_toggled[sender] => move |button| sender.output(SidebarOutput::SetMutedFilter(button.is_active())).unwrap(),
                                     },
                                 },
+                                append = &gtk::Label {
+                                    set_label: &gettext("Lists"),
+                                    set_halign: gtk::Align::Start,
+                                    add_css_class: "heading",
+                                },
+                                append = &gtk::ScrolledWindow {
+                                    set_max_content_height: 180,
+                                    set_propagate_natural_height: true,
+                                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.is_some(),
+                                    #[wrap(Some)]
+                                    #[local_ref]
+                                    set_child = list_filter -> adw::WrapBox {},
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("No custom lists"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.as_ref().is_some_and(Vec::is_empty),
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("Updating lists…"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.is_none() && model.state.lists_updating,
+                                },
+                                append = &gtk::Label {
+                                    set_halign: gtk::Align::Start,
+                                    set_wrap: true,
+                                    add_css_class: "dim-label",
+                                    set_label: &gettext("Lists aren’t available yet"),
+                                    #[watch]
+                                    set_visible: model.state.custom_lists.is_none() && !model.state.lists_updating,
+                                },
                             },
                         },
                     },
@@ -355,9 +449,17 @@ impl SimpleComponent for Sidebar {
                     #[watch]
                     set_visible: model.state.empty && !model.state.calls,
                     #[watch]
-                    set_title: model.state.empty_title,
+                    set_title: &if model.state.selected_list_empty {
+                        gettext("No Chats in This List")
+                    } else {
+                        model.state.empty_title.clone()
+                    },
                     #[watch]
-                    set_description: Some(model.state.empty_description),
+                    set_description: if model.state.selected_list_empty {
+                        None
+                    } else {
+                        Some(model.state.empty_description.as_str())
+                    },
                 },
                 append = &gtk::ScrolledWindow {
                     set_vexpand: true,
@@ -385,12 +487,25 @@ impl SimpleComponent for Sidebar {
         _root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        let list_filter = adw::WrapBox::builder()
+            .child_spacing(8)
+            .line_spacing(8)
+            .natural_line_length(320)
+            .build();
+        list_filter
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&gettext("Lists"))]);
         let mut model = Self {
             state: init.state,
             search_entry: None,
+            list_filter: list_filter.clone(),
+            list_buttons: Default::default(),
+            filters_popover: None,
+            filters_button: None,
         };
+        let list_filter = &list_filter;
         let chat_view = &init.chat_view;
-        let chat_targets = init.chat_targets;
+        let chat_targets = init.chat_targets.clone();
         chat_view.add_css_class("navigation-sidebar");
         chat_view.add_css_class("zaptide-chat-list");
         chat_view.set_single_click_activate(true);
@@ -402,14 +517,72 @@ impl SimpleComponent for Sidebar {
                     .unwrap();
             }
         });
+        let menu_gesture = gtk::GestureClick::builder().button(3).build();
+        let menu_sender = sender.clone();
+        let menu_view = chat_view.downgrade();
+        let menu_targets = init.chat_targets.clone();
+        menu_gesture.connect_pressed(move |gesture, _, x, y| {
+            let Some(list) = menu_view.upgrade() else {
+                return;
+            };
+            let Some(target) = list
+                .pick(x, y, gtk::PickFlags::DEFAULT)
+                .and_then(|widget| chat_list_row(&list, widget))
+                .and_then(|row| row_target(&row, &menu_targets.borrow()))
+            else {
+                return;
+            };
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            menu_sender
+                .output(SidebarOutput::ChatMenu { target, x, y })
+                .unwrap();
+        });
+        chat_view.add_controller(menu_gesture);
+        let menu_keys = gtk::EventControllerKey::new();
+        let menu_sender = sender.clone();
+        let menu_view = chat_view.downgrade();
+        let menu_targets = init.chat_targets;
+        menu_keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if !keyboard_menu_key(key, modifiers) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let Some(list) = menu_view.upgrade() else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            let Some(row) = list
+                .root()
+                .and_then(|root| root.focus())
+                .and_then(|focus| chat_list_row(&list, focus))
+            else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            let (Some(target), Some(bounds)) = (
+                row_target(&row, &menu_targets.borrow()),
+                row.compute_bounds(&list),
+            ) else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            menu_sender
+                .output(SidebarOutput::ChatMenu {
+                    target,
+                    x: f64::from(bounds.x() + bounds.width() / 2.0),
+                    y: f64::from(bounds.y() + bounds.height() / 2.0),
+                })
+                .unwrap();
+            gtk::glib::Propagation::Stop
+        });
+        chat_view.add_controller(menu_keys);
         let chat_coordinates = super::sidebar_coordinates::SidebarCoordinates::new(chat_view);
         let calls_view = &init.calls_view;
         let widgets = view_output!();
+        model.filters_popover = widgets.filters_button.popover();
+        model.filters_button = Some(widgets.filters_button.downgrade());
+        model.sync_list_filter(&model.state, true, &sender, &widgets.filters_button);
         model.search_entry = Some(widgets.search_entry.clone());
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, input: Self::Input, _sender: ComponentSender<Self>) {
+    fn update(&mut self, input: Self::Input, sender: ComponentSender<Self>) {
         match input {
             SidebarInput::Sync(state) => {
                 // The entry owns its text. Writing the stored query back would
@@ -419,6 +592,29 @@ impl SimpleComponent for Sidebar {
                     && state.search_resets != self.state.search_resets
                 {
                     entry.set_text("");
+                }
+                let choices_changed = state.list_account != self.state.list_account
+                    || state.custom_lists != self.state.custom_lists
+                    || state.list_creation_unavailable != self.state.list_creation_unavailable;
+                if (choices_changed || state.selected_list != self.state.selected_list)
+                    && let Some(button) = self.filters_button.as_ref().and_then(|b| b.upgrade())
+                {
+                    self.sync_list_filter(&state, choices_changed, &sender, &button);
+                }
+                if self.state.list_account == state.list_account
+                    && self.state.lists_updating
+                    && self.state.custom_lists.is_none()
+                    && state
+                        .custom_lists
+                        .as_ref()
+                        .is_some_and(|lists| !lists.is_empty())
+                    && let Some(popover) = &self.filters_popover
+                    && popover.is_mapped()
+                {
+                    super::list_manager::announce_list_status(
+                        popover.upcast_ref(),
+                        &gettext("Lists updated"),
+                    );
                 }
                 self.state = state;
             }
@@ -430,6 +626,7 @@ impl SidebarState {
     fn filters_active(&self) -> bool {
         let filters = self.filters;
         filters.unread_only
+            || self.selected_list.is_some()
             || filters.pinned_only
             || filters.private_only
             || filters.groups_only
@@ -438,6 +635,122 @@ impl SidebarState {
 }
 
 impl Sidebar {
+    #[cfg(test)]
+    pub(super) fn list_filter_widget(&self) -> adw::WrapBox {
+        self.list_filter.clone()
+    }
+
+    fn sync_list_filter(
+        &self,
+        state: &SidebarState,
+        choices_changed: bool,
+        sender: &ComponentSender<Self>,
+        filters_button: &gtk::MenuButton,
+    ) {
+        let lists = state.custom_lists.as_deref().unwrap_or_default();
+        let selected_name = state.selected_list.as_ref().and_then(|id| {
+            lists
+                .iter()
+                .find(|(candidate, _, _)| candidate == id)
+                .map(|(_, name, _)| list_display_name(name.as_deref()))
+        });
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        content.append(&gtk::Image::from_icon_name("zaptide-filter-symbolic"));
+        if let Some(name) = &selected_name {
+            let label = gtk::Label::new(Some(name));
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_max_width_chars(12);
+            content.append(&label);
+        }
+        filters_button.set_child(Some(&content));
+        let description = selected_name.map_or_else(String::new, |name| {
+            gettext("List: {title}").replace("{title}", &name)
+        });
+        filters_button.update_property(&[gtk::accessible::Property::Description(&description)]);
+        if choices_changed {
+            let focused = self
+                .list_buttons
+                .borrow()
+                .iter()
+                .find(|(_, button)| button.has_focus())
+                .map(|(id, _)| id.clone());
+            while let Some(child) = self.list_filter.first_child() {
+                self.list_filter.remove(&child);
+            }
+            let mut buttons = Vec::new();
+            if let (Some(_), Some(account)) = (&state.custom_lists, state.list_account) {
+                for (id, name, color) in lists {
+                    let label = list_display_name(name.as_deref());
+                    let button = gtk::ToggleButton::new();
+                    button.add_css_class("zaptide-list-filter-pill");
+                    button.set_tooltip_text(Some(&label));
+                    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+                    let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    let dot = gtk::Image::from_icon_name("media-record-symbolic");
+                    dot.set_pixel_size(12);
+                    dot.set_valign(gtk::Align::Center);
+                    dot.add_css_class("zaptide-list-dot");
+                    dot.add_css_class("zaptide-list-filter-dot");
+                    dot.add_css_class(&color.map_or_else(
+                        || "zaptide-list-neutral".to_owned(),
+                        |slot| format!("zaptide-list-color-{slot}"),
+                    ));
+                    dot.set_accessible_role(gtk::AccessibleRole::Presentation);
+                    let text = gtk::Label::new(Some(&label));
+                    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    text.set_max_width_chars(24);
+                    content.append(&dot);
+                    content.append(&text);
+                    button.set_child(Some(&content));
+                    let id = id.clone();
+                    let selected_id = id.clone();
+                    let sender = sender.clone();
+                    button.connect_clicked(move |button| {
+                        let _ = sender.output(SidebarOutput::SetCustomList(
+                            account,
+                            button.is_active().then(|| selected_id.clone()),
+                        ));
+                    });
+                    self.list_filter.append(&button);
+                    buttons.push((id, button));
+                }
+                let create = gtk::Button::from_icon_name("list-add-symbolic");
+                create.add_css_class("zaptide-list-filter-new");
+                create.update_property(&[gtk::accessible::Property::Label(&gettext("New list"))]);
+                create.set_tooltip_text(Some(
+                    state
+                        .list_creation_unavailable
+                        .as_deref()
+                        .unwrap_or(&gettext("New list")),
+                ));
+                create.set_sensitive(state.list_creation_unavailable.is_none());
+                let sender = sender.clone();
+                let origin = filters_button.downgrade();
+                create.connect_clicked(move |_| {
+                    if let Some(origin) = origin.upgrade() {
+                        let _ = sender.output(SidebarOutput::NewList(account, origin));
+                    }
+                });
+                self.list_filter.append(&create);
+            }
+            if let Some(id) = focused
+                && let Some((_, button)) = buttons.iter().find(|(candidate, _)| candidate == &id)
+            {
+                button.grab_focus();
+            }
+            self.list_buttons.replace(buttons);
+        }
+        for (id, button) in self.list_buttons.borrow().iter() {
+            let selected = state.selected_list.as_ref() == Some(id);
+            button.set_active(selected);
+            if selected {
+                button.add_css_class("accent");
+            } else {
+                button.remove_css_class("accent");
+            }
+        }
+    }
+
     pub(super) fn is_synced(&self, state: &SidebarState) -> bool {
         self.state == *state
     }

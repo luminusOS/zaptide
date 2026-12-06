@@ -1,6 +1,33 @@
 use super::*;
 
 impl Worker {
+    pub(super) fn index_hd_image(
+        &self,
+        chat: &str,
+        id: &str,
+        raw: &[u8],
+    ) -> rusqlite::Result<bool> {
+        let parent = wa::Message::decode_from_slice(raw)
+            .ok()
+            .and_then(|message| {
+                let key = protocol::hd_image_parent(&message)?;
+                if key
+                    .remote_jid
+                    .as_deref()
+                    .filter(|jid| !jid.is_empty())
+                    .is_some_and(|jid| self.canonical_str(jid) != chat)
+                {
+                    return None;
+                }
+                key.id
+                    .as_ref()
+                    .filter(|parent| parent.as_str() != id)
+                    .cloned()
+            });
+        self.archive
+            .set_hd_image_parent(chat, id, raw, parent.as_deref())
+    }
+
     /// Complete only requests identified by the phone's response session id.
     pub(super) fn answer_older(
         &mut self,
@@ -100,7 +127,7 @@ impl Worker {
         let mut more = count > 0 && more_on_phone != Some(false);
         match self
             .archive
-            .messages(&archived_chat, Some((before_time, &before_id)), 501)
+            .visible_messages(&archived_chat, Some((before_time, &before_id)), 501)
         {
             Ok(mut messages) => {
                 if messages.len() > 500 {
@@ -114,6 +141,7 @@ impl Worker {
                     request: Some(request),
                     chat: chat.clone(),
                     messages,
+                    keep_states: Vec::new(),
                     older: true,
                     complete: false,
                 })
@@ -294,6 +322,9 @@ impl Worker {
                 ids,
             });
         }
+        if before.is_none() {
+            self.emit_pin(&chat);
+        }
         self.send_page(&chat, before.clone(), request);
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             self.request_group_info(&chat, false);
@@ -329,7 +360,7 @@ impl Worker {
             ));
             return;
         }
-        match self.archive.messages(
+        match self.archive.visible_messages(
             chat,
             before.as_ref().map(|(time, id)| (*time, id.as_str())),
             PAGE + 1,
@@ -346,6 +377,7 @@ impl Worker {
                     request: Some(request),
                     chat: chat.clone(),
                     messages,
+                    keep_states: Vec::new(),
                     older: before.is_some(),
                     complete,
                 });
@@ -384,6 +416,7 @@ impl Worker {
                 request: None,
                 chat: chat.clone(),
                 messages: Vec::new(),
+                keep_states: Vec::new(),
                 older: true,
                 complete: false,
             });
@@ -404,6 +437,7 @@ impl Worker {
                     request: None,
                     chat,
                     messages,
+                    keep_states: Vec::new(),
                     older: true,
                     complete: false,
                 });

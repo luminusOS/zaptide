@@ -25,6 +25,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if let Content::Contact {
@@ -36,6 +37,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if let Content::Text { preview, .. } = &message.content {
@@ -49,6 +51,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if let Content::Location {
@@ -69,13 +72,16 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
-    if let Content::Sticker { media, .. } = &message.content {
-        append_sticker(&root, media.path.clone(), &decode_token);
+    if let Content::Sticker { .. } = &message.content {
+        let on_action = std::rc::Rc::new(on_action);
+        let sound = append_sticker(&root, message, &decode_token, on_action);
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: sound,
         };
     }
     if let Content::Video {
@@ -96,6 +102,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if let Content::Document { media, .. } = &message.content {
@@ -103,6 +110,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if let Content::Image { media, .. } = &message.content {
@@ -116,6 +124,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     if matches!(&message.content, Content::Audio { .. })
@@ -131,6 +140,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         return NativeMediaWidget {
             widget: root,
             decode_token,
+            sticker_sound: None,
         };
     }
     let on_action = std::rc::Rc::new(on_action);
@@ -142,6 +152,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             | NativeMediaContent::Buttons { .. }
             | NativeMediaContent::List { .. }
             | NativeMediaContent::Call { .. }
+            | NativeMediaContent::System { .. }
     ) {
         root.add_css_class("card");
         root.add_css_class("zaptide-media-card");
@@ -367,6 +378,18 @@ pub(crate) fn build_media_widget_with_poll_choices(
             root.append(&line);
             ("", "")
         }
+        NativeMediaContent::System { icon, text } => {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            line.add_css_class("zaptide-call-event");
+            line.append(&gtk::Image::from_icon_name(icon));
+            let label = gtk::Label::new(Some(text));
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            label.add_css_class("dim-label");
+            line.append(&label);
+            root.append(&line);
+            ("", "")
+        }
         NativeMediaContent::VideoPlaceholder => ("Video", "Video preview unavailable"),
         NativeMediaContent::UnsupportedPlaceholder => {
             add_label(&root, &message.summary());
@@ -415,6 +438,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
     NativeMediaWidget {
         widget: root,
         decode_token,
+        sticker_sound: None,
     }
 }
 

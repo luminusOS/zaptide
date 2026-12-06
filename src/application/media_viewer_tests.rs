@@ -26,6 +26,27 @@ fn find_button(widget: &gtk::Widget, tooltip: &str) -> Option<gtk::Button> {
     None
 }
 
+fn background_gesture(widget: &gtk::Widget) -> Option<(gtk::Widget, gtk::GestureDrag)> {
+    let controllers = widget.observe_controllers();
+    for index in 0..controllers.n_items() {
+        if let Some(gesture) = controllers
+            .item(index)
+            .and_then(|controller| controller.downcast::<gtk::GestureDrag>().ok())
+            && gesture.name().as_deref() == Some("dismiss-background")
+        {
+            return Some((widget.clone(), gesture));
+        }
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(gesture) = background_gesture(&current) {
+            return Some(gesture);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
 fn stream(widget: &gtk::Widget) -> Option<gtk::MediaStream> {
     if let Ok(picture) = widget.clone().downcast::<gtk::Picture>()
         && let Some(stream) = picture
@@ -95,6 +116,7 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
         .unwrap()
         .set_gtk_enable_animations(false);
     let window = app.widget().clone();
+    window.set_default_size(1100, 760);
     window.present();
     settle();
     let mut message = super::tests::grouping_message("photo", "sender", false, 1);
@@ -107,11 +129,13 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
             height: Some(48),
             path: Some(path.clone()),
             state: crate::model::MediaState::Idle,
+            view_once: false,
         },
     };
     {
         let mut state = app.state().get_mut();
         state.model.link = LinkStatus::Connecting;
+        state.model.account_known = true;
         state.model.open_chat.active_chat = Some("fixture-chat".into());
         state
             .model
@@ -121,7 +145,8 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     }
     let open = || {
         app.emit(Input::MediaAction(NativeMediaAction::ViewPhotos {
-            paths: vec![path.clone()],
+            chat: "fixture-chat".into(),
+            messages: vec!["photo".into()],
             start: 0,
         }));
         settle();
@@ -149,7 +174,12 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
         assert!(crate::media_retention::is_held(&path));
     };
     open();
-    assert!(!app.widgets().main_split_view.is_collapsed());
+    assert!(
+        !app.widgets().main_split_view.is_collapsed(),
+        "window allocation: {}x{}",
+        window.width(),
+        window.height()
+    );
     assert!(app.model().sidebar.widget().is_mapped());
     screenshot(&window, "integrated-photo-wide");
     window.set_default_size(420, 640);
@@ -166,7 +196,6 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
             .is_mapped()
     );
     screenshot(&window, "integrated-photo-narrow");
-    let back = find_button(app.model().media_viewer_host.upcast_ref(), "Back").unwrap();
     back.emit_clicked();
     settle();
     assert!(app.model().media_viewer.is_none());
@@ -175,6 +204,31 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(
         app.model().composer_view.model().text_view().has_focus(),
         "Back restores composer focus"
+    );
+    open();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !find_button(app.model().media_viewer_host.upcast_ref(), "Copy Image")
+        .is_some_and(|button| button.is_sensitive())
+    {
+        assert!(std::time::Instant::now() < deadline, "photo did not load");
+        settle();
+    }
+    let (canvas, gesture) = background_gesture(app.model().media_viewer_host.upcast_ref()).unwrap();
+    let x = f64::from(canvas.width()) / 2.0;
+    gesture.emit_by_name::<()>("drag-begin", &[&x, &1.0f64]);
+    gesture.emit_by_name::<()>("drag-end", &[&0.0f64, &0.0f64]);
+    settle();
+    assert!(app.model().media_viewer.is_none());
+    assert!(!crate::media_retention::is_held(&path));
+    assert!(app.model().media_viewer_host.first_child().is_none());
+    assert!(
+        app.model().composer_view.model().text_view().has_focus(),
+        "closing the background restores composer focus"
+    );
+    assert!(window.is_visible());
+    assert_eq!(
+        app.model().open_chat.active_chat.as_deref(),
+        Some("fixture-chat")
     );
     window.set_default_size(1100, 760);
     settle();
@@ -207,26 +261,30 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(app.model().media_viewer.is_none());
     assert!(!crate::media_retention::is_held(&path));
 
-    app.state()
-        .get_mut()
-        .model
-        .open_chat
-        .message_snapshots
-        .insert("photo".into(), {
-            let mut message = super::tests::grouping_message("photo", "sender", false, 1);
-            message.content = crate::model::Content::Image {
-                caption: None,
-                media: crate::model::Media {
-                    mime: "image/png".into(),
-                    size: 100,
-                    width: Some(64),
-                    height: Some(48),
-                    path: Some(path.clone()),
-                    state: crate::model::MediaState::Idle,
-                },
-            };
-            message
-        });
+    {
+        let mut state = app.state().get_mut();
+        state.model.open_chat.active_chat = Some("fixture-chat".into());
+        state
+            .model
+            .open_chat
+            .message_snapshots
+            .insert("photo".into(), {
+                let mut message = super::tests::grouping_message("photo", "sender", false, 1);
+                message.content = crate::model::Content::Image {
+                    caption: None,
+                    media: crate::model::Media {
+                        mime: "image/png".into(),
+                        size: 100,
+                        width: Some(64),
+                        height: Some(48),
+                        path: Some(path.clone()),
+                        state: crate::model::MediaState::Idle,
+                        view_once: false,
+                    },
+                };
+                message
+            });
+    }
     open();
     app.state().get_mut().model.leave_screen();
     settle();
@@ -248,19 +306,24 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
             height: Some(240),
             path: Some(video.clone()),
             state: crate::model::MediaState::Idle,
+            view_once: false,
         },
         seconds: Some(3),
         gif: false,
     };
-    app.state()
-        .get_mut()
-        .model
-        .open_chat
-        .message_snapshots
-        .insert(video_message.id.clone(), video_message);
-    app.emit(Input::MediaAction(NativeMediaAction::ViewVideo(
-        video.clone(),
-    )));
+    {
+        let mut state = app.state().get_mut();
+        state.model.open_chat.active_chat = Some("fixture-chat".into());
+        state
+            .model
+            .open_chat
+            .message_snapshots
+            .insert(video_message.id.clone(), video_message);
+    }
+    app.emit(Input::MediaAction(NativeMediaAction::ViewVideo {
+        chat: "fixture-chat".into(),
+        message: "video".into(),
+    }));
     settle();
     assert!(app.model().media_viewer.is_some());
     let clip = stream(app.model().media_viewer_host.upcast_ref()).expect("integrated video stream");
@@ -279,4 +342,65 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(!clip.is_prepared());
     assert!(!crate::media_retention::is_held(&video));
     window.close();
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn deleted_message_releases_the_open_media_viewer() {
+    use crate::native_media::NativeMediaAction;
+
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("fixture.png");
+    image::RgbaImage::from_pixel(16, 16, image::Rgba([20, 120, 200, 255]))
+        .save(&path)
+        .unwrap();
+    let _application: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MediaExpiryTest");
+    let app = NativeApplication::builder().launch(Init {
+        dirs: crate::paths::AppDirs::under(data.path()),
+    });
+    let mut message = super::tests::grouping_message("photo", "sender", false, 1);
+    message.content = crate::model::Content::Image {
+        caption: None,
+        media: crate::model::Media {
+            mime: "image/png".into(),
+            size: 100,
+            width: Some(16),
+            height: Some(16),
+            path: Some(path.clone()),
+            state: crate::model::MediaState::Idle,
+            view_once: false,
+        },
+    };
+    {
+        let mut state = app.state().get_mut();
+        state.model.open_chat.active_chat = Some("fixture-chat".into());
+        let mut duplicate = message.clone();
+        duplicate.id = "second-photo".into();
+        state
+            .model
+            .open_chat
+            .message_snapshots
+            .insert(duplicate.id.clone(), duplicate);
+        state
+            .model
+            .open_chat
+            .message_snapshots
+            .insert(message.id.clone(), message);
+    }
+    app.emit(Input::MediaAction(NativeMediaAction::ViewPhotos {
+        chat: "fixture-chat".into(),
+        messages: vec!["photo".into(), "second-photo".into()],
+        start: 0,
+    }));
+    settle();
+    let mut state = app.state().get_mut();
+    state.model.message_deleted("different-chat", "photo");
+    state
+        .model
+        .message_deleted("fixture-chat", "different-photo");
+    assert!(state.model.media_viewer.is_some());
+    assert_eq!(state.model.media_viewer_messages, ["photo", "second-photo"]);
+    state.model.message_deleted("fixture-chat", "second-photo");
+    assert!(state.model.media_viewer.is_none());
+    assert!(!crate::media_retention::is_held(&path));
 }

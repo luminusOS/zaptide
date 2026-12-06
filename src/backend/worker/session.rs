@@ -2,6 +2,10 @@ use super::*;
 
 impl Worker {
     pub(super) async fn start_bot(&mut self) {
+        #[cfg(test)]
+        if self.offline_fixture {
+            return;
+        }
         let path = self.dirs.session_db();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -17,7 +21,7 @@ impl Worker {
         };
         let sender = self.wa_sender.clone();
         let bot = Bot::builder()
-            .with_backend(store)
+            .with_backend(store.clone())
             .with_transport_factory(super::transport::WebSocketTransportFactory::new())
             // The window owns presence; see `worker::presence`.
             .with_presence_policy(PresencePolicy::Manual)
@@ -36,7 +40,10 @@ impl Worker {
                 let handle = bot.spawn();
                 self.spawn_presence(handle.client());
                 self.client = Some(handle.client());
+                self.custom_lists.client = self.client.clone();
+                self.set_list_recovery_store(store);
                 self.handle = Some(handle);
+                self.refresh_custom_lists().await;
                 self.set_status(LinkStatus::Connecting);
             }
             Err(error) => self.set_status(LinkStatus::Failed(format!(
@@ -47,6 +54,7 @@ impl Worker {
 
     pub(super) async fn stop_bot(&mut self) -> bool {
         self.client = None;
+        self.clear_custom_lists();
         let Some(handle) = self.handle.take() else {
             return true;
         };
@@ -63,8 +71,10 @@ impl Worker {
     /// Content is hidden again and lock state must be read from the next
     /// account: used whenever a link ends, however it ends.
     pub(super) async fn on_logged_out(&mut self) {
+        self.clear_custom_lists();
         self.deferred_incoming.clear();
         self.read_elsewhere = Default::default();
+        self.remote_delete = Default::default();
         self.privacy.privacy_generation = self.privacy.privacy_generation.wrapping_add(1);
         self.pair_request_id = self.pair_request_id.wrapping_add(1);
         self.session_generation = self.session_generation.wrapping_add(1);
@@ -111,6 +121,7 @@ impl Worker {
             return;
         }
         let cleanup_result = {
+            self.wait_for_list_recovery().await;
             let _cache_guard = self.session_cache_lock.lock().await;
             clear_logged_out_data(&self.dirs, &self.archive)
         };

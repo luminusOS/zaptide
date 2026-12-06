@@ -70,6 +70,27 @@ impl Worker {
             }
         }
         match command {
+            Command::SaveSharedLink(uri, request) => {
+                let saved = !self.archive_cleanup_failed
+                    && self.archive.add_shared_link_text(uri.clone()).is_ok();
+                self.emit(Event::SharedLinkSaved {
+                    uri,
+                    request,
+                    saved,
+                });
+            }
+            Command::LoadSharedLinks => {
+                let links = self.archive.shared_link_texts().ok();
+                self.emit(Event::SharedLinksLoaded { links });
+            }
+            Command::RemoveSharedLink(index, expected) => {
+                let links = self
+                    .archive
+                    .remove_shared_link_text(index, &expected)
+                    .and_then(|_| self.archive.shared_link_texts())
+                    .ok();
+                self.emit(Event::SharedLinksLoaded { links });
+            }
             Command::Completed(Completion {
                 generation: _,
                 done:
@@ -124,6 +145,7 @@ impl Worker {
             Command::SetLinkPreviews(enabled) => self.set_link_previews(enabled),
             Command::SetOnline(online) => self.set_online(online),
             Command::SetMediaRetention(days) => self.set_media_retention(days),
+            Command::SetMediaDownloadDir(dir) => self.set_media_download_dir(dir),
             Command::Completed(Completion {
                 done: Done::MediaSwept(swept),
                 ..
@@ -194,6 +216,7 @@ impl Worker {
             Command::LoadUntil { chat, id, before } => self.load_until(chat, id, before),
             Command::Download { chat, message } => self.download(chat, message),
             Command::FetchAvatar { id, full } => self.fetch_avatar(id, full),
+            Command::FetchAvatarPreview { id, request } => self.fetch_avatar_preview(id, request),
             Command::EditText {
                 chat,
                 id,
@@ -202,20 +225,61 @@ impl Worker {
             } => self.edit_text(chat, id, text, mentions),
             Command::Revoke { chat, id } => self.revoke(chat, id),
             Command::SetStarred { chat, id, starred } => self.set_starred(chat, id, starred),
+            Command::SetKept { chat, id, kept } => self.set_kept(chat, id, kept),
             Command::LoadStarred(chat) => match self.archive.starred_messages(&chat, STARRED_LIMIT)
             {
                 Ok(list) => self.emit(Event::StarredList(list)),
                 Err(error) => log::warn!("could not list starred messages: {error}"),
             },
-            Command::DeleteLocal { chat, id } => {
-                if let Ok(true) = self.archive.delete_message(&chat, &id) {
-                    self.emit(Event::MessageDeleted {
-                        chat: chat.clone(),
+            Command::PinMessage { chat, id, seconds } => self.change_pin(chat, id, Some(seconds)),
+            Command::UnpinMessage { chat, id } => self.change_pin(chat, id, None),
+            Command::SetDisappearing { chat, seconds } => self.set_disappearing(chat, seconds),
+            Command::Completed(Completion {
+                done:
+                    Done::PinFinished {
+                        chat,
                         id,
-                    });
-                    self.emit_chat(&chat);
-                }
-            }
+                        pinned,
+                        seconds,
+                        at_ms,
+                        result,
+                    },
+                ..
+            }) => self.pin_finished(chat, id, pinned, seconds, at_ms, result),
+            Command::Completed(Completion {
+                done:
+                    Done::DisappearingSet {
+                        chat,
+                        seconds,
+                        at,
+                        result,
+                    },
+                ..
+            }) => self.disappearing_set(chat, seconds, at, result),
+            Command::Completed(Completion {
+                done:
+                    Done::KeepSet {
+                        chat,
+                        id,
+                        kept,
+                        result,
+                    },
+                ..
+            }) => self.keep_set(chat, id, kept, result),
+            Command::DeleteLocal { chat, id } => self.delete_message_everywhere(chat, id),
+            // Starred messages stay until #20 adds a user-facing choice.
+            Command::ClearChat(chat) => self.clear_chat_everywhere(chat),
+            Command::DeleteChat(chat) => self.delete_chat_everywhere(chat),
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::RemoteDeletionFinished {
+                        attempt_id,
+                        key,
+                        bound,
+                        success,
+                    },
+            }) => self.remote_deletion_finished(attempt_id, &key, bound, success),
             Command::Completed(Completion {
                 generation: _,
                 done:
@@ -345,6 +409,65 @@ impl Worker {
                 self.emit(Event::Contacts(vec![stored]));
                 self.emit(Event::Info(format!("Added {name} to contacts")));
                 self.emit_chat(&id);
+            }
+            Command::CheckLinkPhone { phone, request } => {
+                if !self.privacy.privacy_ready || self.archive_cleanup_failed {
+                    self.emit(Event::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status: LinkPhoneStatus::Uncertain,
+                    });
+                    return;
+                }
+                let Some(client) = self.client.clone() else {
+                    self.emit(Event::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status: LinkPhoneStatus::Uncertain,
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                let generation = self.session_generation;
+                tokio::spawn(async move {
+                    let (status, lid) = link_phone::check(&client, &phone).await;
+                    let _ = Completion {
+                        generation,
+                        done: Done::LinkPhoneChecked {
+                            phone,
+                            request,
+                            status,
+                            lid,
+                        },
+                    }
+                    .send(&commands);
+                });
+            }
+            Command::Completed(Completion {
+                done:
+                    Done::LinkPhoneChecked {
+                        phone,
+                        request,
+                        status,
+                        lid,
+                    },
+                ..
+            }) => {
+                let status = if !self.privacy.privacy_ready || self.archive_cleanup_failed {
+                    LinkPhoneStatus::Uncertain
+                } else {
+                    status
+                };
+                if status == LinkPhoneStatus::Registered
+                    && let Some(lid) = lid
+                {
+                    self.learn_lid(&lid, &phone);
+                }
+                self.emit(Event::LinkPhoneChecked {
+                    phone,
+                    request,
+                    status,
+                });
             }
             Command::NewContact {
                 phone,
@@ -555,11 +678,29 @@ impl Worker {
             Command::SetArchived(chat, archived) => {
                 let _ = self.archive.set_archived(&chat, archived);
                 self.emit_chat(&chat);
+                // Other devices ignore an archive patch that names no message
+                // range, so bound it by the chat's newest message.
+                let through = self
+                    .archive
+                    .newest_message(&self.canonical_str(&chat))
+                    .ok()
+                    .flatten()
+                    .map(|newest| newest.timestamp)
+                    .or_else(|| {
+                        self.archive
+                            .chat(&self.canonical_str(&chat))
+                            .ok()
+                            .flatten()
+                            .map(|row| row.last_activity)
+                            .filter(|activity| *activity > 0)
+                    });
                 self.tell_phone(&chat, move |client, jid| async move {
+                    let range = through
+                        .map(|through| whatsapp_rust::message_range(through, None, Vec::new()));
                     if archived {
-                        client.chat_actions().archive_chat(&jid, None).await
+                        client.chat_actions().archive_chat(&jid, range).await
                     } else {
-                        client.chat_actions().unarchive_chat(&jid, None).await
+                        client.chat_actions().unarchive_chat(&jid, range).await
                     }
                     .map_err(|error| error.to_string())
                 });
@@ -576,6 +717,203 @@ impl Worker {
                     .map_err(|error| error.to_string())
                 });
             }
+            Command::AddChatToList {
+                chat,
+                list,
+                list_name,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::AddChat,
+                        id: chat,
+                    },
+                    list,
+                    list_name,
+                )
+                .await
+            }
+            Command::RemoveChatFromList {
+                chat,
+                list,
+                list_name,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Chat {
+                        kind: crate::model::ListChangeKind::RemoveChat,
+                        id: chat,
+                    },
+                    list,
+                    list_name,
+                )
+                .await
+            }
+            Command::EditListMembers {
+                list,
+                list_name,
+                add,
+                remove,
+            } => {
+                for (kind, chats) in [
+                    (crate::model::ListChangeKind::AddChat, add),
+                    (crate::model::ListChangeKind::RemoveChat, remove),
+                ] {
+                    for id in chats {
+                        self.change_list(
+                            super::custom_lists::ListChangeTarget::BatchChat { kind, id },
+                            list.clone(),
+                            list_name.clone(),
+                        )
+                        .await;
+                    }
+                }
+            }
+            Command::EditListMembersBatch {
+                batch_id,
+                list,
+                list_name,
+                add,
+                remove,
+                results,
+            } => {
+                let batch = super::custom_lists::BatchContext {
+                    id: batch_id,
+                    results,
+                };
+                for (kind, chats) in [
+                    (crate::model::ListChangeKind::AddChat, add),
+                    (crate::model::ListChangeKind::RemoveChat, remove),
+                ] {
+                    for (index, id) in chats.into_iter().enumerate() {
+                        self.change_list(
+                            super::custom_lists::ListChangeTarget::CorrelatedChat {
+                                kind,
+                                requested: id.clone(),
+                                id,
+                                index,
+                                batch: batch.clone(),
+                                definition: None,
+                            },
+                            list.clone(),
+                            list_name.clone(),
+                        )
+                        .await;
+                    }
+                }
+            }
+            Command::CreateListBatch {
+                batch_id,
+                name,
+                color,
+                members,
+                results,
+            } => {
+                let name = crate::model::list_name::normalized(&name).to_owned();
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::BatchCreate {
+                        name: name.clone(),
+                        color,
+                        members,
+                        batch: super::custom_lists::BatchContext {
+                            id: batch_id,
+                            results,
+                        },
+                    },
+                    String::new(),
+                    name,
+                )
+                .await;
+            }
+            Command::DeleteList {
+                list,
+                list_name,
+                confirmed_name,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Delete { confirmed_name },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::CreateList {
+                name,
+                color,
+                then_add,
+            } => {
+                let name = crate::model::list_name::normalized(&name).to_owned();
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Create {
+                        name: name.clone(),
+                        color,
+                        then_add,
+                    },
+                    String::new(),
+                    name,
+                )
+                .await;
+            }
+            Command::RenameList {
+                list,
+                list_name,
+                expected_name,
+                name,
+                color,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Rename {
+                        expected_name,
+                        name: crate::model::list_name::normalized(&name).to_owned(),
+                        color,
+                        batch: None,
+                    },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::RenameListBatch {
+                batch_id,
+                list,
+                list_name,
+                expected_name,
+                name,
+                color,
+                results,
+            } => {
+                self.change_list(
+                    super::custom_lists::ListChangeTarget::Rename {
+                        expected_name,
+                        name: crate::model::list_name::normalized(&name).to_owned(),
+                        color,
+                        batch: Some(super::custom_lists::BatchContext {
+                            id: batch_id,
+                            results,
+                        }),
+                    },
+                    list,
+                    list_name,
+                )
+                .await;
+            }
+            Command::RefreshCustomLists { reply } => {
+                let outcome = if self.status.is_connected() {
+                    tokio::time::timeout(Duration::from_secs(4), self.read_custom_lists())
+                        .await
+                        .unwrap_or(ListRefreshOutcome::Failed)
+                } else {
+                    ListRefreshOutcome::Failed
+                };
+                let _ = reply.try_send(outcome);
+            }
+            Command::ForgetPendingListChanges => self.invalidate_list_changes(),
+            Command::Completed(Completion {
+                done: Done::ListChangeFinished { request, reconcile },
+                ..
+            }) => self.list_change_finished(request, reconcile).await,
+            Command::Completed(Completion {
+                done: Done::ListRecoveryFinished { token, verdict },
+                ..
+            }) => self.list_recovery_finished(token, verdict).await,
             Command::SetMuted(chat, until) => {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);
@@ -989,24 +1327,111 @@ impl Worker {
                 }
             }
             Command::Completed(Completion {
+                generation: session_generation,
+                done:
+                    Done::StickerAudioDownloaded {
+                        chat,
+                        id,
+                        raw_fingerprint,
+                        destination,
+                        mut result,
+                    },
+            }) => {
+                let current_raw = match self.archive.raw(&chat, &id) {
+                    Ok(raw) => raw,
+                    Err(_) => {
+                        log::warn!(
+                            "sticker sound validation deferred because the archive could not be read"
+                        );
+                        self.deferred_downloads.push(DeferredDownload {
+                            retry_at: Instant::now() + DOWNLOAD_VALIDATION_RETRY,
+                            completion: Some(Command::Completed(Completion {
+                                generation: session_generation,
+                                done: Done::StickerAudioDownloaded {
+                                    chat,
+                                    id,
+                                    raw_fingerprint,
+                                    destination,
+                                    result,
+                                },
+                            })),
+                        });
+                        return;
+                    }
+                };
+                if !current_raw
+                    .as_deref()
+                    .is_some_and(|raw| super::message_raw_fingerprint(raw) == raw_fingerprint)
+                {
+                    if let Ok(path) = &result {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    return;
+                }
+                if let Ok(staged) = &result {
+                    let recorded =
+                        self.archive
+                            .message(&chat, &id)
+                            .ok()
+                            .flatten()
+                            .and_then(|message| {
+                                message
+                                    .content
+                                    .sticker_audio()
+                                    .and_then(|sound| sound.media.path.clone())
+                            });
+                    match super::outbound::promote_download(
+                        staged,
+                        &destination,
+                        recorded.as_deref(),
+                    ) {
+                        Ok(promoted) => {
+                            let _ = self.archive.set_sticker_audio_path(&chat, &id, &promoted);
+                            result = Ok(promoted);
+                        }
+                        Err(_error) => {
+                            let _ = std::fs::remove_file(staged);
+                            result = Err(DownloadFailure::Other(
+                                "The sticker sound could not be saved".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                // Refresh the row in place so the mute button flips without
+                // leaving the chat. A failed sound still leaves the picture.
+                match (&result, self.archive.message(&chat, &id).ok().flatten()) {
+                    (Ok(_), Some(message)) => {
+                        self.emit(Event::MessageUpdated(Box::new(message)));
+                    }
+                    (Err(_), Some(mut message)) => {
+                        if let Some(sound) = message.content.sticker_audio_mut() {
+                            sound.media.state =
+                                crate::model::MediaState::Failed("Download failed".to_owned());
+                        }
+                        self.emit(Event::MessageUpdated(Box::new(message)));
+                    }
+                    _ => {}
+                }
+            }
+            Command::Completed(Completion {
                 generation: _,
                 done:
                     Done::AvatarFetched {
                         id,
                         full,
-
+                        request,
                         avatar_generation,
                         path,
                     },
             }) => {
-                if self
+                let current = self
                     .avatar_generations
                     .get(&(id.clone(), full))
                     .is_some_and(|generation| {
                         avatar_generation == generation.load(Ordering::Acquire)
-                    })
-                {
-                    self.emit(Event::Avatar { id, full, path });
+                    });
+                if current || request.is_some() {
+                    self.avatar_result(id, full, request, path.filter(|_| current));
                 }
             }
             Command::Completed(Completion {
@@ -1015,11 +1440,13 @@ impl Worker {
                     Done::AvatarFailed {
                         id,
                         full,
-
+                        request,
                         avatar_generation,
                     },
             }) => {
-                if self
+                if request.is_some() {
+                    self.avatar_result(id, full, request, None);
+                } else if self
                     .avatar_generations
                     .get(&(id.clone(), full))
                     .is_some_and(|generation| {
@@ -1050,6 +1477,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::GroupInfo {
+                        admin,
                         chat,
                         name,
                         participants,
@@ -1062,6 +1490,7 @@ impl Worker {
                 let _ =
                     self.archive
                         .set_group_info(&chat, name.as_deref(), &participants, read_only);
+                let _ = self.archive.set_group_admin(&chat, admin);
                 if let Some(expiration) = ephemeral_expiration {
                     let _ = self.archive.set_ephemeral(
                         &chat,

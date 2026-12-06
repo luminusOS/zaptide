@@ -119,6 +119,14 @@ impl NativeApplication {
         dialog
             .open_themes_folder_button()
             .connect_clicked(move |_| input_sender.input(Input::OpenThemesFolder));
+        let input_sender = sender.clone();
+        dialog
+            .choose_download_directory_button()
+            .connect_clicked(move |_| input_sender.input(Input::ChooseDownloadDirectory));
+        let input_sender = sender.clone();
+        dialog
+            .restore_download_directory_button()
+            .connect_clicked(move |_| input_sender.input(Input::DownloadDirectoryChosen(None)));
         self.preferences = Some(dialog);
     }
 
@@ -315,21 +323,24 @@ impl NativeApplication {
     }
 
     fn show_chat_info(&mut self, sender: ComponentSender<Self>) {
-        if let Some(chat) = self
-            .open_chat
-            .active_chat
-            .as_ref()
-            .and_then(|id| self.chat_snapshots.iter().find(|chat| &chat.id == id))
-        {
+        if let Some(chat) = &self.open_chat.active_chat {
+            self.show_chat_info_of(ChatTarget::new(self.active_account, chat), sender);
+        }
+    }
+
+    pub(super) fn show_chat_info_of(&mut self, target: ChatTarget, sender: ComponentSender<Self>) {
+        if let Some(chat) = self.targeted_chat(&target).cloned() {
+            self.close_chat_info();
             self.info_about = show_chat_info_dialog(
                 &self.window,
-                chat,
+                (target.account, &chat),
                 &self.contacts,
                 self.avatars.get(&chat.id).map(std::path::PathBuf::as_path),
                 self.presence.get(&chat.id).copied(),
                 (&self.chat_snapshots, &self.avatars),
                 &dialog_action_callback(&sender),
             );
+            self.info_dialog.set(self.window.visible_dialog().as_ref());
             if self.info_about.is_some()
                 && let Some(backend) = &self.backend
             {
@@ -349,6 +360,7 @@ impl NativeApplication {
         match action {
             TrayAction::ToggleWindow if self.window.is_visible() => self.window.set_visible(false),
             TrayAction::ToggleWindow => self.window.present(),
+            TrayAction::ShowWindow => self.window.present(),
             TrayAction::NewChat => {
                 self.window.present();
                 sender.input(Input::ShowNewChat);
@@ -436,7 +448,9 @@ impl NativeApplication {
             .position(gtk::PositionType::Top)
             .css_classes(["zaptide-sticker-picker"])
             .build();
-        popover.connect_closed(|popover| {
+        let stop = sender.clone();
+        popover.connect_closed(move |popover| {
+            stop.input(Input::StopStickerPreview);
             let popover = popover.clone();
             gtk::glib::idle_add_local_once(move || popover.unparent());
         });
@@ -600,6 +614,39 @@ impl NativeApplication {
         dialog.present(Some(&self.window));
     }
 
+    fn confirm_open_chat_deletion(&self, delete_chat: bool, sender: ComponentSender<Self>) {
+        if let Some(chat) = &self.open_chat.active_chat {
+            let target = ChatTarget::new(self.active_account, chat);
+            self.confirm_chat_deletion(target, delete_chat, false, sender);
+        }
+    }
+
+    pub(super) fn confirm_chat_deletion(
+        &self,
+        target: ChatTarget,
+        delete_chat: bool,
+        row_action: bool,
+        sender: ComponentSender<Self>,
+    ) {
+        let Some(chat) = self.targeted_chat(&target) else {
+            return;
+        };
+        super::dialogs::show_chat_deletion_confirmation(
+            &self.window,
+            chat,
+            delete_chat,
+            move || {
+                sender.input(if row_action {
+                    Input::ConfirmRowChatDeletion(target.clone(), delete_chat)
+                } else if delete_chat {
+                    Input::ConfirmDeleteChat(target.clone())
+                } else {
+                    Input::ConfirmClearChat(target.clone())
+                });
+            },
+        );
+    }
+
     fn viewer_details(
         &self,
         message: &crate::model::Message,
@@ -630,27 +677,35 @@ impl NativeApplication {
         sender: ComponentSender<Self>,
     ) {
         match action {
-            crate::native_media::NativeMediaAction::ViewPhotos { paths, start } => {
+            crate::native_media::NativeMediaAction::ViewPhotos {
+                chat,
+                messages,
+                start,
+            } => {
                 use crate::native_media_widgets::viewer::{PhotoItem, build_photo};
-                let target = paths.get(start).cloned();
-                let items: Vec<_> = paths
+                if self.open_chat.active_chat.as_deref() != Some(&chat) {
+                    return;
+                }
+                let target = messages.get(start).cloned();
+                let (messages, items): (Vec<_>, Vec<_>) = messages
                     .iter()
-                    .filter_map(|path| {
-                        self.open_chat
-                            .message_snapshots
-                            .values()
-                            .find(|message| copy_image_path(message) == Some(path.as_path()))
-                            .map(|message| PhotoItem {
-                                path: path.clone(),
+                    .filter_map(|id| {
+                        let message = self.open_chat.message_snapshots.get(id)?;
+                        let path = copy_image_path(message)?.to_owned();
+                        Some((
+                            id.clone(),
+                            PhotoItem {
+                                path,
                                 details: self.viewer_details(message),
-                            })
+                            },
+                        ))
                     })
-                    .collect();
+                    .unzip();
                 if items.is_empty() {
                     return;
                 }
                 let start = target
-                    .and_then(|path| items.iter().position(|item| item.path == path))
+                    .and_then(|target| messages.iter().position(|id| *id == target))
                     .unwrap_or(0);
                 self.close_media_viewer();
                 let output = sender.clone();
@@ -662,14 +717,23 @@ impl NativeApplication {
                     std::rc::Rc::new(move |action| output.input(Input::MediaAction(action))),
                     std::rc::Rc::new(move || back.input(Input::CloseMediaViewer)),
                 );
-                self.present_media_viewer(page);
+                self.present_media_viewer(page, messages);
             }
-            crate::native_media::NativeMediaAction::ViewVideo(path) => {
+            crate::native_media::NativeMediaAction::ViewVideo { chat, message } => {
                 use crate::native_media_widgets::viewer::build_video;
-                let Some(message) = self.open_chat.message_snapshots.values().find(|message| {
-                    matches!(&message.content, crate::model::Content::Video { media, .. } if media.path.as_ref() == Some(&path))
-                }) else { return; };
-                let details = self.viewer_details(message);
+                if self.open_chat.active_chat.as_deref() != Some(&chat) {
+                    return;
+                }
+                let Some(snapshot) = self.open_chat.message_snapshots.get(&message) else {
+                    return;
+                };
+                let crate::model::Content::Video { media, .. } = &snapshot.content else {
+                    return;
+                };
+                let Some(path) = media.path.clone() else {
+                    return;
+                };
+                let details = self.viewer_details(snapshot);
                 self.close_media_viewer();
                 let output = sender.clone();
                 let back = sender.clone();
@@ -680,7 +744,7 @@ impl NativeApplication {
                     std::rc::Rc::new(move |action| output.input(Input::MediaAction(action))),
                     std::rc::Rc::new(move || back.input(Input::CloseMediaViewer)),
                 );
-                self.present_media_viewer(page);
+                self.present_media_viewer(page, vec![message]);
             }
             crate::native_media::NativeMediaAction::CopyContactPhone(number) => {
                 crate::native_portals::NativePortals::write_clipboard_text(
@@ -699,6 +763,9 @@ impl NativeApplication {
             }
             crate::native_media::NativeMediaAction::Download { message, .. } => {
                 self.activate_attachment(&message)
+            }
+            crate::native_media::NativeMediaAction::ToggleStickerSound { chat, message } => {
+                self.toggle_sticker_sound(&chat, &message, &sender);
             }
             crate::native_media::NativeMediaAction::VotePoll {
                 chat,
@@ -839,6 +906,8 @@ impl NativeApplication {
                     self.toast(&gettext("Could not open themes folder"));
                 }
             }
+            Input::ChooseDownloadDirectory => self.choose_download_directory(&sender),
+            Input::DownloadDirectoryChosen(path) => self.download_directory_chosen(path),
             Input::ShowAbout => self.show_about(),
             Input::ShowShortcuts => self.show_shortcuts(),
             Input::ApplyPreferences => self.apply_preferences(),
@@ -926,6 +995,174 @@ impl NativeApplication {
                     self.select_chat(position as u32);
                 }
             }
+            Input::OpenExternalWhatsAppLink(uri) => {
+                self.window.present();
+                if let Some(link) = whatsapp_link::parse(&uri) {
+                    if link.text.as_deref().is_some_and(|text| !text.is_empty()) {
+                        self.waiting_unsaved_shared_links
+                            .push_back((self.active_account, uri.clone()));
+                        self.save_shared_link(self.active_account, uri, &sender);
+                    } else {
+                        self.waiting_shared_links
+                            .push_back((self.active_account, uri));
+                        self.process_waiting_shared_links(&sender);
+                    }
+                }
+            }
+            Input::ShowSavedSharedLinks => {
+                if self
+                    .waiting_unsaved_shared_links
+                    .iter()
+                    .any(|(account, _)| *account == self.active_account)
+                {
+                    self.show_unsaved_link(&sender);
+                } else if let Some(backend) = &self.backend {
+                    backend.send(crate::backend::Command::LoadSharedLinks);
+                }
+            }
+            Input::UnsavedLinkResponse(account, uri, response) => {
+                self.unsaved_link_dialog_open = false;
+                if response == "retry" {
+                    self.save_shared_link(account, uri, &sender);
+                } else if response == "copy" {
+                    if let Some(text) = whatsapp_link::parse(&uri).and_then(|link| link.text) {
+                        crate::native_portals::NativePortals::write_clipboard_text(
+                            &self.window.clipboard(),
+                            &text,
+                        );
+                    }
+                    if let Some(index) = self
+                        .waiting_unsaved_shared_links
+                        .iter()
+                        .position(|item| item.0 == account && item.1 == uri)
+                    {
+                        self.waiting_unsaved_shared_links.remove(index);
+                    }
+                    self.show_unsaved_link(&sender);
+                }
+            }
+            Input::SharedLinkSaveTimedOut(account, request) => {
+                if let Some(index) = self
+                    .shared_link_saves_inflight
+                    .iter()
+                    .position(|item| item.0 == account && item.2 == request)
+                {
+                    self.shared_link_saves_inflight.remove(index);
+                    self.show_unsaved_link(&sender);
+                }
+            }
+            Input::OpenSavedSharedLink(account, uri) => {
+                if account == self.active_account {
+                    self.waiting_shared_links.push_back((account, uri));
+                    self.process_waiting_shared_links(&sender);
+                    if !self.link.is_connected() || !self.link_ready_accounts.contains(&account) {
+                        self.toast(&gettext("The link is saved until you connect"));
+                    }
+                }
+            }
+            Input::RemoveSavedSharedLink(account, index, uri) => {
+                if account == self.active_account
+                    && let Some(backend) = &self.backend
+                {
+                    backend.send(crate::backend::Command::RemoveSharedLink(index, uri));
+                }
+            }
+            Input::SavedLinkDialogClosed => self.saved_link_dialog_open = false,
+            Input::LinkLookupResponse(account, request, response) => {
+                if self.link_lookup.as_ref().is_some_and(|lookup| {
+                    lookup.0 == request && lookup.1 == account && account == self.active_account
+                }) {
+                    self.link_lookup_response(&response, &sender);
+                }
+            }
+            Input::LinkLookupTimedOut(account, request) => {
+                if let Some((pending, owner, phone, _)) = self.link_lookup.clone()
+                    && pending == request
+                    && owner == account
+                    && account == self.active_account
+                {
+                    self.finish_link_lookup(
+                        phone,
+                        request,
+                        crate::backend::LinkPhoneStatus::Uncertain,
+                        &sender,
+                    );
+                }
+            }
+            Input::OpenWhatsAppLink(uri) => {
+                self.window.present();
+                let Some(link) = whatsapp_link::parse(&uri) else {
+                    return;
+                };
+                if let Some(phone) = link.phone {
+                    let id = format!("{phone}@s.whatsapp.net");
+                    if self.chat_snapshots.iter().any(|chat| chat.id == id) {
+                        if self.open_chat.active_chat.as_deref() != Some(id.as_str()) {
+                            self.handle_input(Input::OpenChatId(id.clone()), sender.clone());
+                        }
+                        if let Some(text) = link.text {
+                            if self.open_chat.active_chat.as_deref() == Some(&id)
+                                && self.open_chat.editing.is_none()
+                                && !self.composer_has_text()
+                                && !self
+                                    .pending_link_texts
+                                    .iter()
+                                    .any(|(account, _, _)| *account == self.active_account)
+                            {
+                                self.composer_buffer.set_text(&text);
+                            } else {
+                                self.pending_link_texts
+                                    .push_back((self.active_account, id, text));
+                                if self.open_chat.editing.is_none() {
+                                    self.show_link_text_dialog(&sender);
+                                } else {
+                                    self.notify_pending_link_text(&sender);
+                                }
+                            }
+                        }
+                    } else {
+                        if self.link_lookup.is_some() {
+                            self.waiting_shared_links
+                                .push_back((self.active_account, uri));
+                        } else {
+                            self.begin_link_lookup(phone, link.text, &sender);
+                        }
+                    }
+                } else if let Some(text) = link.text {
+                    self.pending_link_recipients
+                        .push_back((self.active_account, text));
+                    self.show_link_recipient_picker(&sender);
+                }
+            }
+            Input::ReviewLinkText => {
+                if self
+                    .pending_link_texts
+                    .iter()
+                    .any(|(account, _, _)| *account == self.active_account)
+                {
+                    self.show_link_text_dialog(&sender);
+                } else {
+                    self.show_link_recipient_picker(&sender);
+                }
+            }
+            Input::LinkTextResponse(account, response) => {
+                if account == self.active_account {
+                    self.resolve_link_text(&response, &sender);
+                } else {
+                    self.link_text_dialog_open = false;
+                }
+            }
+            Input::LinkRecipientChosen(account, chat) => {
+                if account == self.active_account {
+                    self.choose_link_recipient(chat, &sender);
+                }
+            }
+            Input::LinkPickerClosed => {
+                self.link_picker_open = false;
+                if !self.pending_link_recipients.is_empty() {
+                    self.notify_pending_link_text(&sender);
+                }
+            }
             Input::SearchChats(query) => {
                 self.chat_projection.set_query(query);
                 self.sync_chat_projection();
@@ -934,6 +1171,18 @@ impl NativeApplication {
                 filter.apply(&mut self.chat_filters);
                 self.chat_projection.set_filters(self.chat_filters);
                 self.sync_chat_projection();
+            }
+            Input::FilterCustomList(account, id) => {
+                if account == self.active_account
+                    && id.as_ref().is_none_or(|id| {
+                        self.custom_lists
+                            .as_ref()
+                            .is_some_and(|lists| lists.iter().any(|list| &list.id == id))
+                    })
+                {
+                    self.set_custom_list_filter(id);
+                    self.sync_chat_projection();
+                }
             }
             Input::ShowCalls(on) => self.show_calls_tab(on),
             Input::SelectCall(index) => self.select_call(index),
@@ -963,22 +1212,14 @@ impl NativeApplication {
             }
             Input::ToggleSelectedArchive => {
                 if let Some(chat) = self.selected_chat() {
-                    if chat.archived {
-                        sender.input(Input::ArchiveChat(chat.id.clone()));
-                    } else {
-                        show_archive_confirmation(
-                            &self.window,
-                            &dialog_action_callback(&sender),
-                            chat,
-                        );
-                    }
+                    let target = ChatTarget::new(self.active_account, &chat.id);
+                    self.archive_chat(target, !chat.archived, false, &sender);
                 }
             }
-            Input::ArchiveChat(id) => {
-                if let Some(chat) = self.chat_snapshots.iter().find(|chat| chat.id == id)
-                    && let Some(backend) = &self.backend
-                {
-                    backend.send(crate::backend::Command::SetArchived(id, !chat.archived));
+            Input::SetChatArchived(target, archived) => self.set_chat_archived(target, archived),
+            Input::SetRowChatArchived(target, archived) => {
+                if self.visible_targeted_chat(&target) {
+                    self.set_chat_archived(target, archived);
                 }
             }
             Input::ToggleSelectedMute => {
@@ -988,7 +1229,7 @@ impl NativeApplication {
                     let muted = chat.muted(crate::util::now());
                     backend.send(crate::backend::Command::SetMuted(
                         chat.id,
-                        (!muted).then_some(i64::MAX),
+                        (!muted).then_some(0),
                     ));
                 }
             }
@@ -1021,6 +1262,10 @@ impl NativeApplication {
                 &self.window,
                 &dialog_action_callback(&sender),
                 new_chat_contacts(&self.contacts),
+                self.registry
+                    .entry(self.active_account)
+                    .and_then(|entry| entry.phone.as_deref())
+                    .and_then(contact_country_for_account),
             ),
             Input::StartChat { id, name } => {
                 if !self.chat_snapshots.iter().any(|chat| chat.id == id) {
@@ -1098,6 +1343,7 @@ impl NativeApplication {
                 }
             }
             Input::ReplySelected => self.reply_selected(),
+            Input::ReplyTo(target, id) => self.reply_to_message(target, id),
             Input::EditSelected => self.edit_selected(),
             Input::CancelReply => self.cancel_reply(),
             Input::CancelEdit => self.cancel_edit(),
@@ -1150,6 +1396,7 @@ impl NativeApplication {
                 }
             },
             Input::SendSticker(path) => {
+                self.stop_sticker_preview();
                 if let Some((popover, _)) = self.sticker_picker.take() {
                     popover.popdown();
                 }
@@ -1159,6 +1406,12 @@ impl NativeApplication {
                         path,
                     });
                 }
+            }
+            Input::PreviewStickerSound(path) => {
+                self.preview_sticker_sound(&path, &sender);
+            }
+            Input::StopStickerPreview => {
+                self.stop_sticker_preview();
             }
             Input::RemoveSticker(path) => {
                 if let Some(backend) = &self.backend {
@@ -1298,10 +1551,111 @@ impl NativeApplication {
             }
             Input::CloseChat => self.close_chat(),
             Input::ToggleSelectedStar => self.toggle_selected_star(),
-            Input::ShowStarred => self.show_starred(),
-            Input::OpenStarred { chat, id } => self.open_starred(chat, id),
+            Input::ToggleSelectedKeep => self.toggle_selected_keep(),
+            Input::ShowFullAvatar(id, preview) => self.request_full_avatar(id, preview),
+            Input::ChatRowMenu { target, x, y } => self.show_chat_row_menu(&target, x, y, &sender),
+            Input::ChatRowAction(target, action) => self.chat_row_action(target, action, sender),
+            Input::AddChatToList {
+                target,
+                list,
+                list_name,
+            } => self.add_chat_to_list(target, list, list_name),
+            Input::RemoveChatFromList {
+                target,
+                list,
+                list_name,
+            } => self.remove_chat_from_list(target, list, list_name),
+            Input::NewListForChat(target) => {
+                if self.visible_targeted_chat(&target)
+                    && super::lists::can_join_list(&target.chat)
+                    && self.can_create_list()
+                {
+                    self.open_list_name_dialog(Some(target), &sender);
+                }
+            }
+            Input::ListNameAction(dialog, action) => {
+                if let Some(dialog) = dialog.upgrade() {
+                    self.handle_list_name_action(dialog, action, &sender);
+                }
+            }
+            Input::ListBatchEvent(account, id, phase, result) => {
+                self.handle_list_batch_event(account, id, phase, result, &sender);
+            }
+            Input::ListResultsAction(account, parent, action) => {
+                if let Some(parent) = parent.upgrade() {
+                    self.handle_list_results_action(account, &parent, action, &sender);
+                }
+            }
+            Input::OpenListManager(account, button) => {
+                if let Some(button) = button.upgrade() {
+                    self.open_list_manager(account, button.upcast(), &sender);
+                }
+            }
+            Input::OpenProfileListManager(account, profile, origin) => {
+                if let (Some(profile), Some(origin)) = (profile.upgrade(), origin.upgrade())
+                    && self
+                        .profile_dialog
+                        .as_ref()
+                        .is_some_and(|dialog| dialog.is_dialog(&profile))
+                    && self.window.visible_dialog().as_ref() == Some(&profile)
+                {
+                    self.open_list_manager(account, origin, &sender);
+                }
+            }
+            Input::NewListFromFilters(account, button) => {
+                if account == self.active_account
+                    && self.can_create_list()
+                    && let Some(button) = button.upgrade()
+                {
+                    button.popdown();
+                    self.open_list_name_dialog(None, &sender);
+                    if let Some(dialog) = &self.list_name_dialog {
+                        let origin = button.downgrade();
+                        dialog.dialog.connect_closed(move |_| {
+                            if let Some(button) = origin.upgrade() {
+                                button.grab_focus();
+                            }
+                        });
+                    }
+                }
+            }
+            Input::ListManagerAction(dialog, action) => {
+                if let Some(dialog) = dialog.upgrade() {
+                    self.handle_list_manager_action(dialog, action, &sender);
+                }
+            }
+            Input::PinSelected(seconds) => self.pin_selected(seconds),
+            Input::UnpinSelected => self.unpin_selected(),
+            Input::JumpToPinned => self.jump_to_pinned(),
+            Input::SetDisappearing(target, seconds) => self.set_disappearing(target, seconds),
+            Input::ShowStarred(target) => {
+                if self.targeted_chat(&target).is_some() {
+                    self.show_starred(target.chat);
+                }
+            }
+            Input::OpenStarred { target, id } => {
+                if self.targeted_chat(&target).is_some() {
+                    if self.open_chat.active_chat.as_deref() != Some(&target.chat) {
+                        self.handle_input(Input::OpenChatId(target.chat.clone()), sender);
+                    }
+                    self.open_starred(target.chat, id);
+                }
+            }
             Input::DeleteSelected(everyone) => self.confirm_delete(everyone, sender),
             Input::ConfirmDelete(everyone) => self.delete_selected(everyone),
+            Input::ClearSelectedChat => self.confirm_open_chat_deletion(false, sender),
+            Input::ConfirmClearChat(target) => {
+                self.send_chat_deletion(target, false);
+            }
+            Input::DeleteSelectedChat => self.confirm_open_chat_deletion(true, sender),
+            Input::ConfirmDeleteChat(target) => {
+                self.send_chat_deletion(target, true);
+            }
+            Input::ConfirmRowChatDeletion(target, delete_chat) => {
+                if self.visible_targeted_chat(&target) {
+                    self.send_chat_deletion(target, delete_chat);
+                }
+            }
             Input::VoteOption(choice) => {
                 self.poll_choice = choice;
                 self.vote_selected();
@@ -1330,7 +1684,13 @@ impl NativeApplication {
             }
             Input::ShutdownComplete => {
                 self.status = gettext("Shutdown complete");
-                relm4::main_application().quit();
+                if self.waiting_unsaved_shared_links.is_empty() {
+                    relm4::main_application().quit();
+                } else {
+                    self.shutdown_started = false;
+                    self.window.present();
+                    self.show_unsaved_link(&sender);
+                }
             }
         }
     }

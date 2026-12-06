@@ -114,6 +114,24 @@ impl NativeApplication {
         self.focus_composer();
     }
 
+    pub(super) fn reply_to_message(&mut self, target: ChatTarget, id: String) {
+        if target.account != self.active_account
+            || self.open_chat.active_chat.as_deref() != Some(target.chat.as_str())
+            || !self.open_chat.message_ids.contains(&id)
+            || self.message_selection.is_some()
+            || self.open_chat.pending_edit.is_some()
+        {
+            return;
+        }
+        if self.open_chat.editing.is_some() {
+            self.cancel_edit();
+        }
+        self.composer.begin_reply(&target.chat, id.clone());
+        self.open_chat.reply_to = Some((target.chat, id));
+        self.status = gettext("Replying to selected message");
+        self.focus_composer();
+    }
+
     pub(super) fn edit_selected(&mut self) {
         if self.open_chat.pending_edit.is_some() {
             self.status = gettext("Saving edit");
@@ -391,6 +409,8 @@ impl NativeApplication {
         {
             self.open_chat.editable_messages.remove(&id);
             self.open_chat.message_snapshots.remove(&id);
+            self.open_chat.kept.remove(&id);
+            self.open_chat.keepable.remove(&id);
         }
         self.download_missing_stickers();
         self.queue_waveforms();
@@ -407,6 +427,53 @@ impl NativeApplication {
             motion::restore_reading_anchor(&self.messages.view, position as u32, anchor, offset);
         }
         self.status = gettext("Conversation loaded");
+    }
+
+    pub(super) fn restore_kept_message(&mut self, message: crate::model::Message) -> bool {
+        self.flush_transcript();
+        let ids = &mut self.open_chat.message_ids;
+        let snapshots = &mut self.open_chat.message_snapshots;
+        if !self.history_complete
+            && ids
+                .first()
+                .and_then(|id| snapshots.get(id))
+                .is_none_or(|first| message.timestamp < first.timestamp)
+        {
+            return false;
+        }
+        let anchor = motion::reading_anchor(&self.messages.view, ids);
+        let position = ids
+            .iter()
+            .position(|id| {
+                snapshots
+                    .get(id)
+                    .is_some_and(|row| row.timestamp > message.timestamp)
+            })
+            .unwrap_or(ids.len());
+        let id = message.id.clone();
+        if let Some(text) = editable_text(&message) {
+            self.open_chat.editable_messages.insert(id.clone(), text);
+        }
+        ids.insert(position, id.clone());
+        snapshots.insert(id.clone(), message);
+        for trimmed in trim_message_window(ids, false, ACTIVE_MESSAGE_LIMIT) {
+            self.open_chat.editable_messages.remove(&trimmed);
+            snapshots.remove(&trimmed);
+            self.open_chat.kept.remove(&trimmed);
+            self.open_chat.keepable.remove(&trimmed);
+        }
+        self.rebuild_message_rows(false);
+        self.sync_transcript();
+        if let Some((anchor, offset)) = anchor
+            && let Some(position) = self
+                .open_chat
+                .message_ids
+                .iter()
+                .position(|id| id == &anchor)
+        {
+            motion::restore_reading_anchor(&self.messages.view, position as u32, anchor, offset);
+        }
+        self.open_chat.message_snapshots.contains_key(&id)
     }
 
     /// Applies a message update or contact change from a backend batch.
@@ -656,6 +723,7 @@ impl NativeApplication {
             .filter_map(|id| self.open_chat.message_snapshots.get(id).cloned())
             .collect::<Vec<_>>();
         let voice = |message: &crate::model::Message| self.project_voice(message);
+        let sticker_sound = |message: &crate::model::Message| self.project_sticker_sound(message);
         let (mut rows, unread_row) = message_rows(
             messages,
             unread,
@@ -663,11 +731,14 @@ impl NativeApplication {
                 contacts: &self.contacts,
                 avatars: &self.avatars,
                 starred: &self.starred,
+                kept: &self.open_chat.kept,
                 selection: self.message_selection.as_deref(),
                 link_previews: self.settings.link_previews,
                 pointer_sender: &self.pointer_sender,
                 audio_registry: &self.audio_registry(),
+                sticker_sound_registry: &self.sticker_sound_registry(),
                 voice: &voice,
+                sticker_sound: &sticker_sound,
             },
         );
         for row in &mut rows {
@@ -962,12 +1033,18 @@ pub(super) struct RowInputs<'a, S> {
     pub(super) contacts: &'a std::collections::HashMap<String, crate::model::Contact>,
     pub(super) avatars: &'a std::collections::HashMap<String, std::path::PathBuf>,
     pub(super) starred: &'a std::collections::HashSet<String>,
+    pub(super) kept: &'a std::collections::HashSet<String>,
     pub(super) selection: Option<&'a [String]>,
     pub(super) link_previews: bool,
     pub(super) pointer_sender: &'a S,
     pub(super) audio_registry: &'a AudioRegistry,
+    pub(super) sticker_sound_registry: &'a StickerSoundRegistry,
     pub(super) voice:
         &'a dyn Fn(&crate::model::Message) -> Option<crate::native_voice::VoiceMessage>,
+    pub(super) sticker_sound: &'a dyn Fn(
+        &crate::model::Message,
+    )
+        -> Option<crate::native_sticker_sound::StickerSoundState>,
 }
 
 /// Rows for the open window, and the position of the unread divider.
@@ -1003,6 +1080,7 @@ pub(super) fn message_rows<S: Clone>(
         .enumerate()
         .map(|(index, mut message)| {
             let audio = (inputs.voice)(&message);
+            let sticker_sound = (inputs.sticker_sound)(&message);
             let (show_sender, mut show_timestamp) = boundaries[index];
             if !inputs.link_previews
                 && let crate::model::Content::Text { preview, .. } = &mut message.content
@@ -1019,6 +1097,7 @@ pub(super) fn message_rows<S: Clone>(
                 .then(|| inputs.avatars.get(&message.sender).cloned())
                 .flatten();
             let starred = inputs.starred.contains(&message.id);
+            let kept = inputs.kept.contains(&message.id);
             let mut row = message_row(
                 message,
                 inputs.contacts,
@@ -1029,10 +1108,13 @@ pub(super) fn message_rows<S: Clone>(
                     show_sender,
                     show_timestamp,
                     starred,
+                    kept,
                 },
                 inputs.audio_registry.clone(),
             );
             row.audio = audio;
+            row.sticker_sound_registry = inputs.sticker_sound_registry.clone();
+            row.sticker_sound = sticker_sound;
             row.album = album;
             row.collapsed = roles[index] == AlbumRole::Follower;
             row.selected = inputs
@@ -1085,6 +1167,7 @@ mod tests {
                         height: Some(16),
                         path: Some(path.clone()),
                         state: MediaState::Idle,
+                        view_once: false,
                     },
                 };
                 message
@@ -1093,7 +1176,9 @@ mod tests {
         let contacts = Default::default();
         let avatars = Default::default();
         let starred = Default::default();
+        let kept = Default::default();
         let registry = Default::default();
+        let sticker_registry = Default::default();
         let rows = |messages| {
             message_rows(
                 messages,
@@ -1102,11 +1187,14 @@ mod tests {
                     contacts: &contacts,
                     avatars: &avatars,
                     starred: &starred,
+                    kept: &kept,
                     selection: None,
                     link_previews: true,
                     pointer_sender: &(),
                     audio_registry: &registry,
+                    sticker_sound_registry: &sticker_registry,
                     voice: &|_| None,
+                    sticker_sound: &|_| None,
                 },
             )
             .0
@@ -1244,7 +1332,9 @@ mod batch_tests {
         pending: PendingTranscript,
         avatars: HashMap<String, std::path::PathBuf>,
         starred: HashSet<String>,
+        kept: HashSet<String>,
         registry: AudioRegistry,
+        sticker_registry: StickerSoundRegistry,
         rows: Vec<MessageRow<()>>,
         text: Vec<crate::native_transcript::TranscriptRow>,
         rebuilds: usize,
@@ -1267,7 +1357,9 @@ mod batch_tests {
                 pending: PendingTranscript::default(),
                 avatars: HashMap::new(),
                 starred: HashSet::new(),
+                kept: HashSet::new(),
                 registry: AudioRegistry::default(),
+                sticker_registry: StickerSoundRegistry::default(),
                 rows: Vec::new(),
                 text: Vec::new(),
                 rebuilds: 0,
@@ -1293,11 +1385,14 @@ mod batch_tests {
                     contacts: &self.contacts,
                     avatars: &self.avatars,
                     starred: &self.starred,
+                    kept: &self.kept,
                     selection: None,
                     link_previews: true,
                     pointer_sender: &(),
                     audio_registry: &self.registry,
+                    sticker_sound_registry: &self.sticker_registry,
                     voice: &|_| None,
+                    sticker_sound: &|_| None,
                 },
             )
             .0;
@@ -1504,6 +1599,7 @@ mod batch_tests {
                     show_sender: true,
                     show_timestamp: true,
                     starred: false,
+                    kept: false,
                 },
                 AudioRegistry::default(),
             )

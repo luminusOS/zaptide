@@ -25,6 +25,14 @@ they lack update information.
 After updating, quit with Ctrl+Q or the menu and reopen. Closing the window
 with Ctrl+W can leave the old version running. ZapTide has no built-in updater.
 
+## Interface language
+
+ZapTide follows the desktop language by default. To choose a language for
+ZapTide, open **Preferences → Appearance → Language**. Choose **English**,
+**Español** or **Português (Brasil)**, then quit with Ctrl+Q and reopen the
+application. Choose **System default** to follow the desktop again. Standard
+GTK controls and system dialogs follow the desktop language.
+
 ## Messages
 
 Enter sends and Shift+Enter adds a line; this is configurable. Escape dismisses
@@ -32,9 +40,21 @@ selection, edits or replies before closing the chat. **Close Chat** returns
 home, keeps drafts and marks nothing as read. Choosing an emoji returns focus
 to the composer.
 
+To manage a conversation without opening it, right-click its row in the
+sidebar, or focus the row and press Shift+F10. To enlarge a contact's profile
+picture, open **Contact Info** and select the picture. Press Escape or click
+outside the preview to close it.
+
 Names take priority over numbers: saved contact name, then WhatsApp name, then
 phone number. This applies to messages, sidebar previews and notifications.
 Mentions use bold text and the theme's accent color.
+
+To start a conversation by phone number, open **New Chat → New Contact**.
+Select the country and enter the number with its area code. For Brazil, you
+can enter a fixed line or mobile number with its DDD. If the number starts
+with `+` or `00`, ZapTide uses the country code you entered instead of the
+selected country. Check the international preview before choosing
+**Add contact**. ZapTide checks the number on WhatsApp only after you confirm.
 
 The composer and bubbles support WhatsApp formatting:
 
@@ -55,6 +75,16 @@ quotes and attachments may need more space.
 Formatting has not met the required work and whole-process memory bounds for
 large, densely formatted messages and is not release-ready. The private GTK
 and Pango builds used to investigate this are not supported dependencies.
+
+**Delete for Me**, **Clear Chat** and **Delete Chat** remove messages here and
+ask your phone and other linked devices to do the same. The request waits in
+the encrypted archive until ZapTide is connected and history sync has
+finished, so a delay does not lose it. After repeated failures, or after 14
+days, ZapTide gives up and your other devices keep the messages. A chat-level
+request covers only messages up to the newest one saved on this computer, so
+newer messages elsewhere stay. A chat with no saved messages is removed here
+only. Deletions made on your phone are applied here. Missing archive data, a
+reset archive or an unfinished sync never delete anything on your phone.
 
 ## Notifications
 
@@ -174,9 +204,135 @@ If phone settings cannot be read, stored chats remain available with a notice.
 Chats locked on the phone stay hidden, including their calls and starred
 messages. Manage locks on your phone; ZapTide has no lock code or bypass.
 
+## View once, pins and disappearing messages
+
+Photos, videos and voice messages sent as view once are shown like ordinary
+media and carry a **View once** note. If WhatsApp does not deliver the body to
+this device, the chat shows a placeholder instead. ZapTide does not send view
+once messages and does not delete the media after you view it.
+
+**Pin** in the message menu pins a message for everyone for 24 hours, 7 days or
+30 days; **Unpin** removes it. The newest pin shows in a bar above the
+conversation, and a click goes to the message. A line in the chat tells who
+pinned a message.
+
+Chat details show **Disappearing messages**. In a direct chat, or in a group
+where you are an admin, choose Off, 24 hours, 7 days or 90 days. ZapTide sends
+messages with the chat's timer. Messages with a known deadline no longer
+appear in new transcript pages or previews after that deadline. A periodic
+cleanup removes them from the local archive and closes any open viewer that
+contains them. ZapTide leaves on disk files that other messages still use,
+files outside its cache, and files it cannot verify as its own. Messages
+ZapTide knows were kept are exempt from cleanup. Removal is local and never
+asks other devices to delete anything. A line in the chat reports a timer
+change.
+
+Choose **Keep** in the menu of an eligible disappearing message to keep it in
+the conversation. Kept messages show a **Kept** marker. Choose **Unkeep** to
+restore the message's original deadline. If that deadline has passed, the
+message can disappear immediately.
+
 ## Other limitations
 
 Status posts, communities and group administration are not supported.
-Newsletter channels are read-only. Disappearing messages remain in the local
-archive after expiring on your phone. Keyboard shortcuts and screen-reader
-labels are available, but accessibility is incomplete.
+Custom lists made on the phone label chats and filter the chat list. In a
+chat's context menu, **Add to List** adds the chat to a list or, on a list
+that already has it (marked with a check), removes it. ZapTide reports the
+change as done only after its synced copy of the lists shows it.
+When lists are updating, unavailable or the connection is offline, the menu
+keeps **Add to list** visible and explains why it cannot be used. Channels and
+broadcasts cannot be added to a list.
+
+Open your profile, then **Manage lists** to see, create, rename and delete editable
+custom lists. **New list** asks for a name of up to 25 characters that no
+other list uses, ignoring case and surrounding spaces. If the connection or
+the lists are temporarily unavailable, the dialog keeps the name you typed.
+In a chat's context menu, **Add to List**, then **New List…** opens the
+creation dialog with that chat selected.
+The dialog also offers eight colours. The one selected at the start is the
+colour ZapTide would give the list anyway, and you can pick another with the
+mouse or the arrow keys. ZapTide places the list last and shows it only
+after its synced copy of the lists includes it. The list can take a
+moment to appear. If the synced list for the chosen identifier does not match
+the requested list, ZapTide reports a conflict and does not try again. Check
+your lists before trying again. If a name is already in use, choose a different
+one.
+
+Under **Chats**, select **Add chats and groups** to search and select
+available chats and groups. The count includes selected chats that are not
+shown in the picker. Choose **Done** to keep your selection in the list
+dialog, or **Cancel** to discard changes made in the picker. The selection
+is not saved until you choose **Create** or **Save** in the list dialog.
+For a new list, ZapTide tries to add the selected chats after creation.
+
+Choose the pencil beside a list to change its name, colour or chats. The
+current name is selected for replacement, and the current colour is already
+chosen if it is one of the eight. With a valid name and the list available,
+**Save** turns on when the name, colour or selected chats change. The old name
+and colour stay visible while the change syncs. If that
+list is the active filter, the filter keeps the same chats and shows the new
+name once it syncs. If the list changed before ZapTide could send the rename,
+close the editor and reopen it to review the current name. Simultaneous
+edits on another device can still conflict; ZapTide does not resend an
+unconfirmed rename.
+
+List creation and edits can have partial results: some chat changes can
+succeed while others fail, are not attempted or remain unconfirmed. If a name
+or colour change is not confirmed, ZapTide does not attempt the accompanying
+chat changes. Check the list after it syncs before making further changes.
+After a retryable edit involving chat changes, review the reconciled chat
+selection before saving again: previous chat choices can be discarded.
+For chat changes that need attention, choose **View Results** in the result
+dialog to see the full details. Use **Previous Page** and **Next Page** to
+move through the results, or **Close** to leave them available for later.
+
+In **Manage lists**, **View Last Results** reopens the most recent retained
+batch that needs attention. Results are kept temporarily in memory for the
+active account and are discarded when you switch accounts or quit. To remove
+a batch sooner, open it and choose **Discard Results**. If an earlier batch
+is still retained, **View Last Results** then opens the next most recent one.
+These controls do not retry the changes. See the
+[results controls](../src/application/list_manager.rs#L859-L925) and
+[account-scoped retention](../src/model/batch_chat_results.rs#L144-L224).
+
+Deleting a list removes it from your devices, not the chats or
+groups in it. The list stays visible while ZapTide waits for the deletion
+to sync. If it was the selected filter, the sidebar returns to **Any list**
+when the deletion appears in the synced copy. If the list name changed
+before the request could be sent, review the new name and confirm again.
+
+ZapTide cannot reorder lists. It shows them in the order provided by its synced
+catalogue. Check the order on your phone if an exact match matters. The colours
+are an approximation of the ZapTide design, not a verified WhatsApp palette;
+unknown colours appear neutral. The filter appears only once
+ZapTide holds a complete copy of the lists, and the active list's name stays
+visible above the chat list. A list created or emptied on the phone can take
+up to about 30 seconds to show up. If ZapTide detects that an already linked
+account never received a complete copy, it can request one from WhatsApp
+automatically. Recovery has a limit of three attempts before a verified
+baseline; an interrupted connection can consume an attempt even if no request
+was sent. Normal sync can still establish a verified baseline and reset the
+limit. See the [recovery contract](architecture-contracts.md#L388-L406).
+The filter popover and the Lists dialog show **Updating lists…**
+while recovery is under way. If the dialog shows **Lists unavailable**,
+**Try again** checks only the local copy. It never requests another download,
+so it cannot get past the automatic limit.
+The dialog distinguishes lists that are still unavailable from a check that
+could not be completed.
+
+After the third automatic attempt, or if WhatsApp refused the request,
+ZapTide stops asking and shows **Lists unavailable** instead of **Updating
+lists…**. There is no manual way to ask again. The count is kept across
+restarts, so closing and reopening ZapTide does not restore the attempts.
+The lists on your phone are not changed. They appear on their own when a
+normal sync gives ZapTide a complete copy. That also ends the limit, unless
+WhatsApp refused the request. Unlinking this device and linking it again
+starts with an empty record, but it also erases the local conversations on
+this device, so use it only as a last resort.
+
+If ZapTide is closed or you are signed out while a request to WhatsApp is
+still unanswered, ZapTide waits up to 10 seconds for it and then continues.
+The request is not cancelled. The attempt stays counted.
+Newsletter channels are read-only. Keyboard shortcuts and screen-reader
+labels are available, but accessibility is incomplete. The account-wide
+disappearing-messages default is not supported.

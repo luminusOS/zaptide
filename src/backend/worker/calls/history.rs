@@ -110,6 +110,7 @@ impl Worker {
                 request: None,
                 chat: chat.clone(),
                 messages: vec![stored],
+                keep_states: Vec::new(),
                 older: false,
                 complete: false,
             });
@@ -137,7 +138,7 @@ impl Worker {
             return;
         }
         self.ensure_chat(&chat, None);
-        let timestamp = missed.timestamp.timestamp();
+        let timestamp = missed.timestamp.as_secs();
         let mut session = CallSession::new(
             missed.call_id.clone(),
             chat,
@@ -213,10 +214,15 @@ impl Worker {
         else {
             return;
         };
+        // The archive has no way to distinguish an unknown chat from a
+        // deleted one. Snapshot history may enrich, but not create, a chat.
+        if sync.from_full_sync && !self.archive.chat(&chat).is_ok_and(|chat| chat.is_some()) {
+            return;
+        }
         let started_at = record
             .start_time
             .filter(|time| *time > 0)
-            .unwrap_or_else(|| sync.timestamp.timestamp());
+            .unwrap_or_else(|| sync.timestamp.as_secs());
         let mut session = CallSession::new(
             sync.call_id.clone(),
             chat,

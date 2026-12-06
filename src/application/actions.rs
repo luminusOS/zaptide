@@ -32,7 +32,7 @@ pub(super) fn install_message_actions(
 ) {
     let group = gtk::gio::SimpleActionGroup::new();
     type MessageAction = (&'static str, fn() -> Input);
-    let actions: [MessageAction; 14] = [
+    let actions: [MessageAction; 16] = [
         ("copy", || Input::CopySelectedText),
         ("copy-image", || Input::CopySelectedImage),
         ("attachment", || Input::ActivateSelectedAttachment),
@@ -45,6 +45,8 @@ pub(super) fn install_message_actions(
         ("forward", || Input::ShowForward),
         ("select", || Input::StartSelection),
         ("star", || Input::ToggleSelectedStar),
+        ("keep", || Input::ToggleSelectedKeep),
+        ("unpin", || Input::UnpinSelected),
         ("delete", || Input::DeleteSelected(false)),
         ("delete-everyone", || Input::DeleteSelected(true)),
     ];
@@ -62,7 +64,93 @@ pub(super) fn install_message_actions(
         }
     });
     group.add_action(&vote);
+    let pin = gtk::gio::SimpleAction::new("pin", Some(gtk::glib::VariantTy::UINT32));
+    let pin_sender = sender.clone();
+    pin.connect_activate(move |_, seconds| {
+        if let Some(seconds) = seconds.and_then(gtk::glib::Variant::get::<u32>) {
+            pin_sender.input(Input::PinSelected(seconds));
+        }
+    });
+    group.add_action(&pin);
     window.insert_action_group("message", Some(&group));
+}
+
+pub(super) fn chat_row_action_target(target: &ChatTarget, desired: bool) -> gtk::glib::Variant {
+    (target.account.0, target.chat.as_str(), desired).to_variant()
+}
+
+pub(super) fn install_chat_row_actions(
+    window: &adw::ApplicationWindow,
+    sender: &ComponentSender<NativeApplication>,
+) {
+    let group = gtk::gio::SimpleActionGroup::new();
+    type ChatRowEntry = (&'static str, fn(bool) -> ChatRowAction);
+    let entries: [ChatRowEntry; 8] = [
+        ("info", |_| ChatRowAction::Info),
+        ("pin", ChatRowAction::Pin),
+        ("mute", ChatRowAction::Mute),
+        ("archive", ChatRowAction::Archive),
+        ("close", |_| ChatRowAction::Close),
+        ("transcript", |_| ChatRowAction::CopyTranscript),
+        ("clear", |_| ChatRowAction::Clear),
+        ("delete", |_| ChatRowAction::Delete),
+    ];
+    let parameter_type = <(u32, String, bool)>::static_variant_type();
+    for (name, kind) in entries {
+        let action = gtk::gio::SimpleAction::new(name, Some(&parameter_type));
+        let sender = sender.clone();
+        action.connect_activate(move |_, parameter| {
+            if let Some((account, chat, desired)) =
+                parameter.and_then(gtk::glib::Variant::get::<(u32, String, bool)>)
+            {
+                let target = ChatTarget::new(crate::account::AccountId(account), chat);
+                sender.input(Input::ChatRowAction(target, kind(desired)));
+            }
+        });
+        group.add_action(&action);
+    }
+    let add = gtk::gio::SimpleAction::new(
+        "addtolist",
+        Some(&<(u32, String, String, String)>::static_variant_type()),
+    );
+    let add_sender = sender.clone();
+    add.connect_activate(move |_, parameter| {
+        if let Some((account, chat, list, list_name)) =
+            parameter.and_then(gtk::glib::Variant::get::<(u32, String, String, String)>)
+        {
+            let target = ChatTarget::new(crate::account::AccountId(account), chat);
+            add_sender.input(Input::AddChatToList {
+                target,
+                list,
+                list_name,
+            });
+        }
+    });
+    group.add_action(&add);
+    let new_list =
+        gtk::gio::SimpleAction::new("newlist", Some(&<(u32, String)>::static_variant_type()));
+    let new_list_sender = sender.clone();
+    new_list.connect_activate(move |_, parameter| {
+        if let Some((account, chat)) = parameter.and_then(gtk::glib::Variant::get::<(u32, String)>)
+        {
+            let target = ChatTarget::new(crate::account::AccountId(account), chat);
+            new_list_sender.input(Input::NewListForChat(target));
+        }
+    });
+    group.add_action(&new_list);
+    let unavailable = gtk::gio::SimpleAction::new("newlistoff", None);
+    unavailable.set_enabled(false);
+    group.add_action(&unavailable);
+    let unavailable = gtk::gio::SimpleAction::new("listsoff", None);
+    unavailable.set_enabled(false);
+    group.add_action(&unavailable);
+    let member = gtk::gio::SimpleAction::new_stateful("inlist", None, &true.to_variant());
+    member.set_enabled(false);
+    group.add_action(&member);
+    let waiting = gtk::gio::SimpleAction::new_stateful("listpending", None, &false.to_variant());
+    waiting.set_enabled(false);
+    group.add_action(&waiting);
+    window.insert_action_group("chatrow", Some(&group));
 }
 
 pub(super) fn install_window_actions(
@@ -89,6 +177,8 @@ pub(super) fn install_window_actions(
     add("chat-pin", input(|| Input::ToggleSelectedPin));
     add("chat-mute", input(|| Input::ToggleSelectedMute));
     add("chat-archive", input(|| Input::ToggleSelectedArchive));
+    add("chat-clear", input(|| Input::ClearSelectedChat));
+    add("chat-delete", input(|| Input::DeleteSelectedChat));
     add("chat-close", input(|| Input::CloseChat));
     add("copy-transcript", input(|| Input::CopyTranscript));
     add("close", {
@@ -104,6 +194,16 @@ pub(super) fn install_window_actions(
         })
     });
     add("new-chat", input(|| Input::ShowNewChat));
+    add("saved-shared-texts", input(|| Input::ShowSavedSharedLinks));
+    let open_link =
+        gtk::gio::SimpleAction::new("open-whatsapp-link", Some(&String::static_variant_type()));
+    let link_sender = sender.clone();
+    open_link.connect_activate(move |_, value| {
+        if let Some(uri) = value.and_then(|value| value.get::<String>()) {
+            link_sender.input(Input::OpenExternalWhatsAppLink(uri));
+        }
+    });
+    window.add_action(&open_link);
     add("unlink", input(|| Input::ConfirmRemoveAccount));
 }
 

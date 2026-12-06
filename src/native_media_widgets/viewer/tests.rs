@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn empty_background_tracks_media_shape_and_zoom() {
+    let view = (800.0, 600.0);
+    for (picture, scale, point, empty) in [
+        ((800.0, 200.0), 1.0, (400.0, 20.0), true),
+        ((800.0, 200.0), 1.0, (400.0, 300.0), false),
+        ((200.0, 600.0), 1.0, (20.0, 300.0), true),
+        ((200.0, 600.0), 1.0, (400.0, 300.0), false),
+        ((200.0, 200.0), 2.0, (200.0, 99.0), true),
+        ((200.0, 200.0), 2.0, (200.0, 300.0), false),
+        ((800.0, 600.0), 2.0, (0.0, 0.0), false),
+    ] {
+        assert_eq!(outside_media(view, picture, scale, point), empty);
+    }
+    assert!(!outside_media(view, (0.0, 0.0), 1.0, (0.0, 0.0)));
+}
+
+#[test]
 fn the_counter_shows_only_for_several_items() {
     assert_eq!(counter_text(0, 1), None);
     assert_eq!(counter_text(0, 0), None);
@@ -169,6 +186,7 @@ fn fixture_message(
             height: Some(height),
             path: Some(path),
             state: crate::model::MediaState::Idle,
+            view_once: false,
         },
     });
     message.sender_name = Some("Marina Costa".into());
@@ -410,11 +428,52 @@ fn closing_video_stops_playback_and_releases_file() {
     });
     assert!(crate::media_retention::is_held(&video));
     let clip = playing_clip(window_ref).expect("video stream");
+    wait_until("video dimensions did not arrive", || {
+        clip.intrinsic_width() > 0 && clip.intrinsic_height() > 0
+    });
     let released = clip.downgrade();
-    button(window_ref, "Back").emit_clicked();
+    let picture = tree(window_ref)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Picture>().ok())
+        .find(|picture| {
+            picture
+                .paintable()
+                .is_some_and(|paintable| paintable.is::<VideoStream>())
+        })
+        .expect("video picture");
+    background_drag(
+        &picture,
+        (
+            f64::from(picture.width()) / 2.0,
+            f64::from(picture.height()) / 2.0,
+        ),
+        &[],
+    );
+    assert!(clip.is_prepared());
+    assert!(has_button(window_ref, "Back"));
+    assert!(
+        outside_media(
+            (f64::from(picture.width()), f64::from(picture.height())),
+            (
+                f64::from(clip.intrinsic_width()),
+                f64::from(clip.intrinsic_height())
+            ),
+            zoom::fit_scale(
+                (
+                    f64::from(clip.intrinsic_width()),
+                    f64::from(clip.intrinsic_height())
+                ),
+                (f64::from(picture.width()), f64::from(picture.height())),
+            ),
+            (f64::from(picture.width()) / 2.0, 1.0),
+        ),
+        "video does not leave a top margin"
+    );
+    background_drag(&picture, (f64::from(picture.width()) / 2.0, 1.0), &[]);
     drain();
     assert!(!clip.is_prepared(), "closing releases playback");
     assert!(!crate::media_retention::is_held(&video));
+    drop(picture);
     drop(clip);
     wait_until("closed viewer kept its video stream", || {
         released.upgrade().is_none()
@@ -434,6 +493,210 @@ fn controller<T: IsA<gtk::EventController> + IsA<glib::Object>>(
         .filter_map(|index| controllers.item(index))
         .find_map(|controller| controller.downcast::<T>().ok())
         .expect("controller")
+}
+
+fn background_drag(widget: &impl IsA<gtk::Widget>, start: (f64, f64), moves: &[(f64, f64)]) {
+    let controllers = widget.observe_controllers();
+    let gesture = (0..controllers.n_items())
+        .filter_map(|index| controllers.item(index))
+        .filter_map(|item| item.downcast::<gtk::GestureDrag>().ok())
+        .find(|gesture| gesture.name().as_deref() == Some("dismiss-background"))
+        .expect("background gesture");
+    gesture.emit_by_name::<()>("drag-begin", &[&start.0, &start.1]);
+    for (x, y) in moves {
+        gesture.emit_by_name::<()>("drag-update", &[x, y]);
+    }
+    let (x, y) = moves.last().copied().unwrap_or((0.0, 0.0));
+    gesture.emit_by_name::<()>("drag-end", &[&x, &y]);
+}
+
+#[test]
+#[ignore = "requires a graphical display and glycin loaders"]
+fn background_click_closes_photo_but_media_controls_and_drags_do_not() {
+    use super::super::playback_tests::{drain, wait_until};
+    let runtime = init_display();
+    let _guard = runtime.enter();
+    let directory = tempfile::tempdir().unwrap();
+    let first = fixture_message(directory.path(), "wide.png", 1200, 300);
+    let second = fixture_message(directory.path(), "tall.png", 300, 1200);
+    let window = adw::Window::builder()
+        .default_width(800)
+        .default_height(600)
+        .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+        .build();
+    window.present();
+    drain();
+    let window_ref = window.upcast_ref::<gtk::Window>();
+    show_photo(
+        &window,
+        Rc::new(vec![photo_item(&first), photo_item(&second)]),
+        0,
+        Rc::new(|_| {}),
+    );
+    let photo = open_photo_state();
+    wait_until("photo did not load", || photo.ready.get());
+    drain();
+    let canvas = &photo.canvas;
+    let centre = (
+        f64::from(canvas.width()) / 2.0,
+        f64::from(canvas.height()) / 2.0,
+    );
+    background_drag(canvas, centre, &[]);
+    background_drag(canvas, (centre.0, 5.0), &[(30.0, 0.0), (0.0, 0.0)]);
+    assert!(has_button(window_ref, "Back"));
+    button(window_ref, "Zoom In").emit_clicked();
+    assert!(has_button(window_ref, "Back"));
+    button(window_ref, "Next Photo").emit_clicked();
+    wait_until("second photo did not load", || photo.ready.get());
+    drain();
+    background_drag(canvas, (5.0, f64::from(canvas.height()) / 2.0), &[]);
+    drain();
+    assert!(!has_button(window_ref, "Back"));
+    assert!(window.is_visible());
+    show_photo(
+        &window,
+        Rc::new(vec![photo_item(&first)]),
+        0,
+        Rc::new(|_| {}),
+    );
+    let page = tree(window_ref)
+        .into_iter()
+        .find(|widget| widget.widget_name() == "zaptide-media-viewer")
+        .unwrap();
+    let controllers = page.observe_controllers();
+    let escape = (0..controllers.n_items())
+        .filter_map(|index| controllers.item(index))
+        .filter_map(|item| item.downcast::<gtk::EventControllerKey>().ok())
+        .find(|controller| controller.name().as_deref() != Some("photo-keys"))
+        .unwrap();
+    use gtk::glib::translate::IntoGlib;
+    assert!(escape.emit_by_name::<bool>(
+        "key-pressed",
+        &[
+            &gdk::Key::Escape.into_glib(),
+            &0u32,
+            &gdk::ModifierType::empty()
+        ],
+    ));
+    drain();
+    assert!(!has_button(window_ref, "Back"));
+    assert!(window.is_visible());
+    window.close();
+}
+
+#[test]
+#[ignore = "requires X11 or nested Weston, xdotool and glycin loaders"]
+fn pointer_events_dismiss_only_the_photo_background() {
+    use super::super::playback_tests::{drain, wait_until};
+    let runtime = init_display();
+    let _guard = runtime.enter();
+    let directory = tempfile::tempdir().unwrap();
+    let message = fixture_message(directory.path(), "wide.png", 1200, 300);
+    let window = adw::Window::builder()
+        .title("ZapTide background click test")
+        .default_width(800)
+        .default_height(600)
+        .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+        .build();
+    let nested_wayland = std::env::var_os("ZAPTIDE_TEST_NESTED_WESTON").is_some();
+    if nested_wayland {
+        window.maximize();
+    }
+    window.present();
+    drain();
+    let window_ref = window.upcast_ref::<gtk::Window>();
+    show_photo(
+        &window,
+        Rc::new(vec![photo_item(&message)]),
+        0,
+        Rc::new(|_| {}),
+    );
+    let photo = open_photo_state();
+    wait_until("photo did not load", || photo.ready.get());
+    drain();
+    let search = if nested_wayland {
+        ["--class", "."]
+    } else {
+        ["--name", "^ZapTide background click test$"]
+    };
+    let output = std::process::Command::new("xdotool")
+        .arg("search")
+        .args(search)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let id = String::from_utf8(output.stdout).unwrap();
+    let id = id.lines().next().unwrap();
+    let click = |x: f32, y: f32| {
+        let point = photo
+            .canvas
+            .compute_point(&window, &gtk::graphene::Point::new(x, y))
+            .unwrap();
+        let status = std::process::Command::new("xdotool")
+            .args([
+                "mousemove",
+                "--window",
+                id,
+                &point.x().round().to_string(),
+                &point.y().round().to_string(),
+                "click",
+                "1",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        drain();
+    };
+    click(
+        photo.canvas.width() as f32 / 2.0,
+        photo.canvas.height() as f32 / 2.0,
+    );
+    assert!(has_button(window_ref, "Back"));
+    let point = photo
+        .canvas
+        .compute_point(
+            &window,
+            &gtk::graphene::Point::new(photo.canvas.width() as f32 / 2.0, 20.0),
+        )
+        .unwrap();
+    let x = point.x().round() as i32;
+    let y = point.y().round() as i32;
+    for args in [
+        vec![
+            "mousemove",
+            "--window",
+            id,
+            &x.to_string(),
+            &y.to_string(),
+            "mousedown",
+            "1",
+        ],
+        vec![
+            "mousemove",
+            "--window",
+            id,
+            &(x + 50).to_string(),
+            &y.to_string(),
+        ],
+        vec!["mousemove", "--window", id, &x.to_string(), &y.to_string()],
+        vec!["mouseup", "1"],
+    ] {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+        drain();
+    }
+    assert!(has_button(window_ref, "Back"));
+    click(photo.canvas.width() as f32 / 2.0, 20.0);
+    wait_until("background click did not close viewer", || {
+        !has_button(window_ref, "Back")
+    });
+    assert!(window.is_visible());
+    window.close();
 }
 
 struct Opening {
@@ -531,6 +794,7 @@ fn media_message(
         height: Some(height),
         path: Some(path.to_path_buf()),
         state: crate::model::MediaState::Idle,
+        view_once: false,
     });
     message
 }
@@ -1189,6 +1453,7 @@ fn viewer_steps_zooms_and_controls_video() {
             height: Some(720),
             path: Some(video.clone()),
             state: crate::model::MediaState::Idle,
+            view_once: false,
         },
         seconds: Some(3),
         gif: false,

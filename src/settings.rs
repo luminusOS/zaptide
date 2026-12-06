@@ -1,6 +1,6 @@
 //! User preferences stored in JSON.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,9 +16,86 @@ pub enum ThemeChoice {
     System,
 }
 
+/// The kinds of attachment that can each have their own automatic-download
+/// setting. `Sticker` and any other downloadable content fall back to `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttachmentCategory {
+    Images,
+    Videos,
+    Audio,
+    Documents,
+    Other,
+}
+
+/// Whether each attachment category is fetched automatically. Disabling a
+/// category never blocks a manual download of that attachment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AttachmentAutoDownload {
+    pub images: bool,
+    pub videos: bool,
+    pub audio: bool,
+    pub documents: bool,
+    pub other: bool,
+}
+
+impl Default for AttachmentAutoDownload {
+    /// Matches the behavior ZapTide had before per-category settings
+    /// existed: every category follows the single `auto_download` switch.
+    fn default() -> Self {
+        Self {
+            images: true,
+            videos: true,
+            audio: true,
+            documents: true,
+            other: true,
+        }
+    }
+}
+
+impl AttachmentAutoDownload {
+    pub fn get(&self, category: AttachmentCategory) -> bool {
+        match category {
+            AttachmentCategory::Images => self.images,
+            AttachmentCategory::Videos => self.videos,
+            AttachmentCategory::Audio => self.audio,
+            AttachmentCategory::Documents => self.documents,
+            AttachmentCategory::Other => self.other,
+        }
+    }
+
+    pub fn set(&mut self, category: AttachmentCategory, enabled: bool) {
+        match category {
+            AttachmentCategory::Images => self.images = enabled,
+            AttachmentCategory::Videos => self.videos = enabled,
+            AttachmentCategory::Audio => self.audio = enabled,
+            AttachmentCategory::Documents => self.documents = enabled,
+            AttachmentCategory::Other => self.other = enabled,
+        }
+    }
+}
+
+/// Interface language, shared by all accounts and applied on startup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "es")]
+    Spanish,
+    #[serde(rename = "pt_BR")]
+    PortugueseBrazil,
+    #[serde(rename = "tr_TR")]
+    Turkish,
+    #[default]
+    #[serde(other, rename = "system")]
+    System,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Language,
     pub theme: ThemeChoice,
     /// Filename of the selected local JSON palette.
     pub custom_theme: Option<String>,
@@ -41,6 +118,12 @@ pub struct Settings {
     /// Download attachments when they enter view instead of on click.
     #[serde(alias = "auto_download_images")]
     pub auto_download: bool,
+    /// Per-category refinement of `auto_download`. A category here is only
+    /// ever consulted while `auto_download` itself is on.
+    pub attachment_auto_download: AttachmentAutoDownload,
+    /// Custom folder for newly downloaded attachments; `None` keeps using the
+    /// application's own cache directory.
+    pub download_directory: Option<PathBuf>,
     /// Show sender avatars outside groups too.
     pub show_sender_pictures: bool,
     /// Last open chat, restored at startup.
@@ -91,6 +174,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             theme: ThemeChoice::Dark,
             custom_theme: None,
             custom_theme_cache: None,
@@ -100,6 +184,8 @@ impl Default for Settings {
             send_typing: true,
             link_previews: true,
             auto_download: true,
+            attachment_auto_download: AttachmentAutoDownload::default(),
+            download_directory: None,
             show_sender_pictures: false,
             last_chat: None,
             show_shortcut_hints: true,
@@ -125,6 +211,25 @@ impl Default for Settings {
     }
 }
 
+/// Whether `dir` can currently be used for downloads: it exists (creating it
+/// if needed) and a plain file can be created inside it. Catches a folder on
+/// a drive that is disconnected, unmounted, or no longer writable, so a
+/// chosen directory that has become unavailable falls back to the default
+/// cache directory instead of failing every download.
+pub(crate) fn directory_usable(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(format!(".zaptide-probe-{}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 impl Settings {
     pub(crate) fn cached_palette(&self) -> Option<crate::theme::Palette> {
         self.custom_theme
@@ -142,6 +247,23 @@ impl Settings {
                 crate::media_retention::MAX_DAYS,
             )
         })
+    }
+
+    /// Whether `category` should be fetched automatically. Always false while
+    /// the master `auto_download` switch is off; a manual download from the
+    /// message itself is never affected by either setting.
+    pub fn auto_download_enabled(&self, category: AttachmentCategory) -> bool {
+        self.auto_download && self.attachment_auto_download.get(category)
+    }
+
+    /// Where new attachments should be written: the user's chosen folder, or
+    /// `default_dir` (the application's own cache directory) when none was
+    /// chosen or the chosen one cannot currently be used.
+    pub fn effective_media_dir(&self, default_dir: &Path) -> PathBuf {
+        match &self.download_directory {
+            Some(custom) if directory_usable(custom) => custom.clone(),
+            _ => default_dir.to_path_buf(),
+        }
     }
 
     pub fn load(path: &Path) -> Self {
@@ -216,6 +338,32 @@ impl Settings {
 mod tests {
     use super::*;
     use hex::encode as hex;
+
+    #[test]
+    fn language_is_optional_and_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for json in [r#"{"zoom":1.5}"#, r#"{"zoom":1.5,"language":"unknown"}"#] {
+            std::fs::write(&path, json).unwrap();
+            let settings = Settings::load(&path);
+            assert_eq!(settings.language, Language::System);
+            assert_eq!(settings.zoom, 1.5);
+        }
+        let mut settings = Settings::load(&path);
+        for language in [
+            Language::Spanish,
+            Language::PortugueseBrazil,
+            Language::Turkish,
+            Language::English,
+            Language::System,
+        ] {
+            crate::native_preferences::PreferenceChange::SetLanguage(language)
+                .apply(&mut settings)
+                .unwrap();
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path), settings);
+        }
+    }
 
     #[test]
     fn byte_encoding_golden_vectors() {

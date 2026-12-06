@@ -4,7 +4,7 @@ impl Worker {
     /// Repairs moved attachment paths or clears missing files for redownload,
     /// over the next `limit` rows. Returns true once the pass has ended.
     pub(super) fn relocate_step(&mut self, relocation: &mut Relocation, limit: usize) -> bool {
-        let dir = self.dirs.media_cache_dir();
+        let dir = self.effective_media_dir();
         let rows = match self.archive.media_paths_after(relocation.after, limit) {
             Ok(rows) => rows,
             Err(error) => {
@@ -25,20 +25,32 @@ impl Worker {
             return true;
         };
         relocation.after = last;
-        for (_, chat, id, path) in rows {
-            let Some(path) = path.filter(|path| !path.exists()) else {
-                continue;
-            };
-            let candidate = path.file_name().map(|name| dir.join(name));
-            match candidate.filter(|candidate| candidate.exists()) {
-                Some(candidate) => {
-                    if self.archive.set_media_path(&chat, &id, &candidate).is_ok() {
-                        relocation.moved += 1;
+        for (_, chat, id, path, audio_path) in rows {
+            for (path, audio) in [(path, false), (audio_path, true)] {
+                let Some(path) = path.filter(|path| !path.exists()) else {
+                    continue;
+                };
+                let candidate = path.file_name().map(|name| dir.join(name));
+                match candidate.filter(|candidate| candidate.exists()) {
+                    Some(candidate) => {
+                        let result = if audio {
+                            self.archive.set_sticker_audio_path(&chat, &id, &candidate)
+                        } else {
+                            self.archive.set_media_path(&chat, &id, &candidate)
+                        };
+                        if result.is_ok() {
+                            relocation.moved += 1;
+                        }
                     }
-                }
-                None => {
-                    if self.archive.clear_media_path(&chat, &id).is_ok() {
-                        relocation.forgotten += 1;
+                    None => {
+                        let result = if audio {
+                            self.archive.clear_sticker_audio_path(&chat, &id, &path)
+                        } else {
+                            self.archive.clear_media_path(&chat, &id)
+                        };
+                        if result.is_ok() {
+                            relocation.forgotten += 1;
+                        }
                     }
                 }
             }
@@ -151,12 +163,33 @@ impl Worker {
         let mut updated = 0;
         let mut failed = 0;
         for source in rows {
+            match batch.index_hd_image(&source.chat, &source.id, &source.raw) {
+                Ok(true) => updated += 1,
+                Ok(false) => {}
+                Err(_) => {
+                    failed += 1;
+                    continue;
+                }
+            }
             // Malformed or unsupported raw messages have no derived projection to retry.
             let Ok(message) = wa::Message::decode_from_slice(&source.raw) else {
                 continue;
             };
             let base = base_message(&message);
-            let Some(mut content) = classify(base) else {
+            if let Some(seconds) = base
+                .get_ephemeral_expiration()
+                .filter(|seconds| *seconds > 0)
+            {
+                match batch.archive.backfill_expiry(&source, seconds) {
+                    Ok(true) => updated += 1,
+                    Ok(false) => {}
+                    Err(_) => {
+                        failed += 1;
+                        continue;
+                    }
+                }
+            }
+            let Some(mut content) = classify(&message) else {
                 continue;
             };
             if matches!(source.content, Content::Revoked) {
@@ -168,6 +201,14 @@ impl Worker {
             } else {
                 if let (Some(new), Some(old)) = (content.media_mut(), source.content.media()) {
                     new.path = old.path.clone();
+                }
+                // Keep an already downloaded sticker sound: re-deriving from
+                // raw rebuilds the metadata with no path.
+                if let (Some(new_sound), Some(old_sound)) =
+                    (content.sticker_audio_mut(), source.content.sticker_audio())
+                    && old_sound.media.path.is_some()
+                {
+                    new_sound.media.path = old_sound.media.path.clone();
                 }
                 batch.mentions_of(&mentioned_of(base))
             };

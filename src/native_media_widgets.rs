@@ -44,6 +44,25 @@ pub(crate) fn avatar_texture(path: &std::path::Path) -> Option<gdk::Texture> {
     decoded_texture(crate::native_media::decode_avatar_file(path))
 }
 
+pub(crate) fn decode_avatar_async(
+    path: std::path::PathBuf,
+    current: crate::native_media::DecodeTicket,
+    done: impl FnOnce(Option<gdk::Texture>) + 'static,
+) {
+    let decoding = current.clone();
+    let result = gtk::gio::spawn_blocking(move || {
+        decoding
+            .is_current()
+            .then(|| crate::native_media::decode_avatar_file(&path))
+    });
+    glib::spawn_future_local(async move {
+        let decoded = result.await.ok().flatten();
+        if current.is_current() {
+            done(decoded.and_then(decoded_texture));
+        }
+    });
+}
+
 fn decoded_texture(result: ThumbnailResult) -> Option<gdk::Texture> {
     let ThumbnailResult::Image(image) = result else {
         return None;
@@ -65,6 +84,7 @@ fn decoded_texture(result: ThumbnailResult) -> Option<gdk::Texture> {
 pub struct NativeMediaWidget {
     pub widget: gtk::Box,
     pub decode_token: DecodeToken,
+    pub sticker_sound: Option<StickerSoundButton>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -108,7 +128,9 @@ pub use audio::{AudioControls, RecordingMeter};
 pub(crate) use contacts::contact_preview;
 pub use photo::{build_album_widget, show_in_folder};
 pub(crate) use poll::PollChoices;
-pub(crate) use sticker::{StickerAnimation, decode_lottie_preview, decode_sticker_file};
+pub(crate) use sticker::{
+    StickerAnimation, StickerSoundButton, decode_lottie_preview, decode_sticker_file,
+};
 #[cfg(test)]
 pub use widget::build_media_widget_with_action;
 pub(crate) use widget::build_media_widget_with_poll_choices;
@@ -278,6 +300,7 @@ mod tests {
             height: Some(2),
             path: path.map(PathBuf::from),
             state,
+            view_once: false,
         }
     }
 
@@ -293,6 +316,7 @@ mod tests {
             message(Content::Sticker {
                 media: media(None, MediaState::Idle),
                 animated: true,
+                audio: None,
             }),
             message(Content::Contact {
                 display_name: "Contact name".into(),
@@ -670,6 +694,7 @@ mod tests {
         let sticker = message(Content::Sticker {
             media: media(None, MediaState::Idle),
             animated: true,
+            audio: None,
         });
         assert_eq!(playback_projection(&sticker), PlaybackProjection::None);
     }

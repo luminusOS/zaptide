@@ -6,11 +6,12 @@
 //! snapshots expose whether they are configured, never their contents.
 
 use crate::i18n::gettext;
-use crate::settings::{Settings, ThemeChoice};
+use crate::settings::{Language, Settings, ThemeChoice};
 
 /// Existing JSON field that persists a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsField {
+    Language,
     Theme,
     CustomTheme,
     Zoom,
@@ -35,6 +36,12 @@ pub enum SettingsField {
     VoiceSpeed,
     MediaRetention,
     MediaRetentionDays,
+    DownloadDirectory,
+    AutoDownloadImages,
+    AutoDownloadVideos,
+    AutoDownloadAudio,
+    AutoDownloadDocuments,
+    AutoDownloadOther,
 }
 
 impl SettingsField {}
@@ -53,6 +60,7 @@ pub struct NativePreferences {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppearancePreferences {
+    pub language: Language,
     pub theme: ThemeChoice,
     pub custom_theme: Option<String>,
     pub zoom: f32,
@@ -83,9 +91,17 @@ pub struct NotificationPreferences {
     pub sound_interval: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoragePreferences {
     pub auto_download: bool,
+    pub auto_download_images: bool,
+    pub auto_download_videos: bool,
+    pub auto_download_audio: bool,
+    pub auto_download_documents: bool,
+    pub auto_download_other: bool,
+    /// Custom download folder as an absolute path, if one was chosen. The
+    /// dialog shows this; `None` means the application's own cache directory.
+    pub download_directory: Option<String>,
     pub media_retention: bool,
     pub media_retention_days: u32,
 }
@@ -105,6 +121,7 @@ impl From<&Settings> for NativePreferences {
     fn from(settings: &Settings) -> Self {
         Self {
             appearance: AppearancePreferences {
+                language: settings.language,
                 theme: settings.theme,
                 custom_theme: settings.custom_theme.clone(),
                 zoom: settings.zoom,
@@ -130,6 +147,15 @@ impl From<&Settings> for NativePreferences {
             },
             storage: StoragePreferences {
                 auto_download: settings.auto_download,
+                auto_download_images: settings.attachment_auto_download.images,
+                auto_download_videos: settings.attachment_auto_download.videos,
+                auto_download_audio: settings.attachment_auto_download.audio,
+                auto_download_documents: settings.attachment_auto_download.documents,
+                auto_download_other: settings.attachment_auto_download.other,
+                download_directory: settings
+                    .download_directory
+                    .as_ref()
+                    .map(|path| path.display().to_string()),
                 media_retention: settings.media_retention,
                 media_retention_days: settings.media_retention_days,
             },
@@ -148,6 +174,7 @@ impl From<&Settings> for NativePreferences {
 /// getter in [`NativePreferences`].
 #[derive(Clone, PartialEq)]
 pub enum PreferenceChange {
+    SetLanguage(Language),
     SetTheme(ThemeChoice),
     SetCustomTheme(Option<String>),
     SetZoom(f32),
@@ -172,6 +199,14 @@ pub enum PreferenceChange {
     SetVoiceSpeed(f32),
     SetMediaRetention(bool),
     SetMediaRetentionDays(u32),
+    /// An absolute local folder, or `None` to go back to the application's
+    /// own cache directory.
+    SetDownloadDirectory(Option<String>),
+    SetAutoDownloadImages(bool),
+    SetAutoDownloadVideos(bool),
+    SetAutoDownloadAudio(bool),
+    SetAutoDownloadDocuments(bool),
+    SetAutoDownloadOther(bool),
 }
 
 impl std::fmt::Debug for PreferenceChange {
@@ -179,6 +214,9 @@ impl std::fmt::Debug for PreferenceChange {
         use PreferenceChange as Change;
 
         match self {
+            Change::SetLanguage(value) => {
+                formatter.debug_tuple("SetLanguage").field(value).finish()
+            }
             Change::SetTheme(value) => formatter.debug_tuple("SetTheme").field(value).finish(),
             Change::SetCustomTheme(value) => formatter
                 .debug_tuple("SetCustomTheme")
@@ -266,6 +304,30 @@ impl std::fmt::Debug for PreferenceChange {
                 .debug_tuple("SetMediaRetentionDays")
                 .field(value)
                 .finish(),
+            Change::SetDownloadDirectory(value) => formatter
+                .debug_tuple("SetDownloadDirectory")
+                .field(value)
+                .finish(),
+            Change::SetAutoDownloadImages(value) => formatter
+                .debug_tuple("SetAutoDownloadImages")
+                .field(value)
+                .finish(),
+            Change::SetAutoDownloadVideos(value) => formatter
+                .debug_tuple("SetAutoDownloadVideos")
+                .field(value)
+                .finish(),
+            Change::SetAutoDownloadAudio(value) => formatter
+                .debug_tuple("SetAutoDownloadAudio")
+                .field(value)
+                .finish(),
+            Change::SetAutoDownloadDocuments(value) => formatter
+                .debug_tuple("SetAutoDownloadDocuments")
+                .field(value)
+                .finish(),
+            Change::SetAutoDownloadOther(value) => formatter
+                .debug_tuple("SetAutoDownloadOther")
+                .field(value)
+                .finish(),
         }
     }
 }
@@ -274,6 +336,7 @@ impl PreferenceChange {
     /// Existing JSON field changed by this request. Secret values are never returned.
     pub const fn settings_field(&self) -> SettingsField {
         match self {
+            Self::SetLanguage(_) => SettingsField::Language,
             Self::SetTheme(_) => SettingsField::Theme,
             Self::SetCustomTheme(_) => SettingsField::CustomTheme,
             Self::SetZoom(_) => SettingsField::Zoom,
@@ -298,6 +361,12 @@ impl PreferenceChange {
             Self::SetVoiceSpeed(_) => SettingsField::VoiceSpeed,
             Self::SetMediaRetention(_) => SettingsField::MediaRetention,
             Self::SetMediaRetentionDays(_) => SettingsField::MediaRetentionDays,
+            Self::SetDownloadDirectory(_) => SettingsField::DownloadDirectory,
+            Self::SetAutoDownloadImages(_) => SettingsField::AutoDownloadImages,
+            Self::SetAutoDownloadVideos(_) => SettingsField::AutoDownloadVideos,
+            Self::SetAutoDownloadAudio(_) => SettingsField::AutoDownloadAudio,
+            Self::SetAutoDownloadDocuments(_) => SettingsField::AutoDownloadDocuments,
+            Self::SetAutoDownloadOther(_) => SettingsField::AutoDownloadOther,
         }
     }
 }
@@ -313,8 +382,12 @@ pub struct NativePreferencesDialog {
     custom_theme_row: libadwaita::ComboRow,
     custom_theme_choices: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     custom_theme_handler: gtk4::glib::SignalHandlerId,
+    download_dir_row: libadwaita::ActionRow,
+    choose_download_dir: gtk4::Button,
+    restore_download_dir: gtk4::Button,
     changes: std::rc::Rc<std::cell::RefCell<Vec<PreferenceChange>>>,
     errors: std::rc::Rc<std::cell::RefCell<Vec<ValidationError>>>,
+    on_change: std::rc::Rc<dyn Fn()>,
 }
 
 #[derive(Clone)]
@@ -340,7 +413,7 @@ impl NativePreferencesDialog {
         use libadwaita::prelude::*;
 
         let dialog = libadwaita::PreferencesDialog::new();
-        dialog.set_title("Preferences");
+        dialog.set_title(&gettext("Preferences"));
         dialog.set_can_close(true);
         dialog.set_search_enabled(true);
         let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -352,17 +425,50 @@ impl NativePreferencesDialog {
             on_change: on_change.clone(),
         };
         let appearance = libadwaita::PreferencesPage::new();
-        appearance.set_title("Appearance");
+        appearance.set_title(&gettext("Appearance"));
         appearance.set_icon_name(Some("preferences-desktop-appearance-symbolic"));
         let appearance_group = libadwaita::PreferencesGroup::new();
-        appearance_group.set_title("Display and input");
+        appearance_group.set_title(&gettext("Display and input"));
         appearance.add(&appearance_group);
         dialog.add(&appearance);
 
+        let language_row = libadwaita::ComboRow::new();
+        language_row.set_title(&gettext("Language"));
+        language_row.set_subtitle(&gettext("Quit and reopen ZapTide to apply the language"));
+        let languages = [
+            (Language::System, gettext("System default")),
+            (Language::English, "English".into()),
+            (Language::Spanish, "Español".into()),
+            (Language::PortugueseBrazil, "Português (Brasil)".into()),
+            (Language::Turkish, "Türkçe".into()),
+        ];
+        language_row.set_model(Some(&gtk4::StringList::new(
+            &languages.each_ref().map(|(_, label)| label.as_str()),
+        )));
+        if let Some(index) = languages
+            .iter()
+            .position(|(language, _)| *language == preferences.appearance.language)
+        {
+            language_row.set_selected(index as u32);
+        }
+        {
+            let change_sink = change_sink.clone();
+            language_row.connect_selected_notify(move |row| {
+                if let Some((language, _)) = languages.get(row.selected() as usize) {
+                    change_sink.push(PreferenceChange::SetLanguage(*language));
+                }
+            });
+        }
+        appearance_group.add(&language_row);
+
         let theme_row = libadwaita::ComboRow::new();
-        theme_row.set_title("Theme");
-        theme_row.set_subtitle("Choose how ZapTide looks");
-        let themes = gtk4::StringList::new(&["Follow system", "Light", "Dark"]);
+        theme_row.set_title(&gettext("Theme"));
+        theme_row.set_subtitle(&gettext("Choose how ZapTide looks"));
+        let themes = gtk4::StringList::new(&[
+            &gettext("Follow system"),
+            &gettext("Light"),
+            &gettext("Dark"),
+        ]);
         theme_row.set_model(Some(&themes));
         theme_row.set_selected(match preferences.appearance.theme {
             ThemeChoice::System => 0,
@@ -383,11 +489,11 @@ impl NativePreferencesDialog {
         appearance_group.add(&theme_row);
 
         let custom_theme_row = libadwaita::ComboRow::new();
-        custom_theme_row.set_title("Custom palette");
-        custom_theme_row.set_subtitle("Choose a palette from the themes folder");
+        custom_theme_row.set_title(&gettext("Custom palette"));
+        custom_theme_row.set_subtitle(&gettext("Choose a palette from the themes folder"));
         let custom_theme_choices =
             std::rc::Rc::new(std::cell::RefCell::new(theme_choices.to_vec()));
-        let mut custom_theme_labels = vec!["System palette".to_owned()];
+        let mut custom_theme_labels = vec![gettext("System palette")];
         custom_theme_labels.extend(theme_choices.iter().cloned());
         let custom_theme_label_refs: Vec<_> =
             custom_theme_labels.iter().map(String::as_str).collect();
@@ -421,93 +527,95 @@ impl NativePreferencesDialog {
             .valign(gtk4::Align::Center)
             .css_classes(["flat"])
             .build();
-        set_accessible_label(&open_themes_folder, "Open themes folder");
+        set_accessible_label(&open_themes_folder, &gettext("Open Themes Folder"));
         custom_theme_row.add_suffix(&open_themes_folder);
 
         add_numeric_row(
             &appearance_group,
-            "Zoom",
-            "UI scale, from 0.6× to 2.0×",
+            &gettext("Zoom"),
+            &gettext("UI scale, from 0.6× to 2.0×"),
             (f64::from(preferences.appearance.zoom), 0.6, 2.0, 0.05, 2),
             change_sink.clone(),
             PreferenceChange::SetZoom,
         );
         add_switch(
             &appearance_group,
-            "Send messages with Enter",
-            "Shift+Enter inserts a new line",
+            &gettext("Send messages with Enter"),
+            &gettext("Shift+Enter inserts a new line"),
             preferences.appearance.enter_sends,
             change_sink.clone(),
             PreferenceChange::SetEnterSends,
         );
         add_switch(
             &appearance_group,
-            "Show sender pictures",
-            "Show avatars next to messages",
+            &gettext("Show sender pictures"),
+            &gettext("Show avatars next to messages"),
             preferences.appearance.show_sender_pictures,
             change_sink.clone(),
             PreferenceChange::SetShowSenderPictures,
         );
         add_switch(
             &appearance_group,
-            "Show shortcut hints",
-            "Show keyboard shortcut hints",
+            &gettext("Show shortcut hints"),
+            &gettext("Show keyboard shortcut hints"),
             preferences.appearance.show_shortcut_hints,
             change_sink.clone(),
             PreferenceChange::SetShowShortcutHints,
         );
         add_switch(
             &appearance_group,
-            "Translucent sidebar",
-            "Blur the desktop behind the chat list. Needs a compositor that supports background blur",
+            &gettext("Translucent sidebar"),
+            &gettext(
+                "Blur the desktop behind the chat list. Needs a compositor that supports background blur",
+            ),
             preferences.appearance.translucent_sidebar,
             change_sink.clone(),
             PreferenceChange::SetTranslucentSidebar,
         );
 
         let account_page = libadwaita::PreferencesPage::new();
-        account_page.set_title("Account");
+        account_page.set_title(&gettext("Account"));
         account_page.set_icon_name(Some("avatar-default-symbolic"));
         let account_group = libadwaita::PreferencesGroup::new();
-        account_group.set_title("Contacts");
+        account_group.set_title(&gettext("Contacts"));
         account_page.add(&account_group);
         dialog.add(&account_page);
         add_switch(
             &account_group,
-            "Prefer contact names",
-            "Use address-book names instead of profile names",
+            &gettext("Prefer contact names"),
+            &gettext("Use address-book names instead of profile names"),
             preferences.account.names_from_contacts,
             change_sink.clone(),
             PreferenceChange::SetNamesFromContacts,
         );
         add_switch(
             &account_group,
-            "Save contacts to phone",
-            "Also add saved contacts to the device address book",
+            &gettext("Save contacts to phone"),
+            &gettext("Also add saved contacts to the device address book"),
             preferences.account.save_contacts_to_phone,
             change_sink.clone(),
             PreferenceChange::SetSaveContactsToPhone,
         );
 
         let notifications_page = libadwaita::PreferencesPage::new();
-        notifications_page.set_title("Notifications");
+        notifications_page.set_title(&gettext("Notifications"));
         notifications_page.set_icon_name(Some("preferences-system-notifications-symbolic"));
         let notifications_group = libadwaita::PreferencesGroup::new();
-        notifications_group.set_title("Notifications");
+        notifications_group.set_title(&gettext("Notifications"));
         notifications_page.add(&notifications_group);
         dialog.add(&notifications_page);
         add_switch(
             &notifications_group,
-            "Desktop notifications",
-            "Notify when messages arrive while away",
+            &gettext("Desktop notifications"),
+            &gettext("Notify when messages arrive while away"),
             preferences.notifications.enabled,
             change_sink.clone(),
             PreferenceChange::SetNotifications,
         );
         add_switch(
             &notifications_group,
-            "Show previews",
-            "Include the sender and message text",
+            &gettext("Show previews"),
+            &gettext("Include the sender and message text"),
             preferences.notifications.previews,
             change_sink.clone(),
             PreferenceChange::SetNotificationPreviews,
@@ -565,47 +673,57 @@ impl NativePreferencesDialog {
         );
 
         let storage_page = libadwaita::PreferencesPage::new();
-        storage_page.set_title("Storage");
+        storage_page.set_title(&gettext("Storage"));
         storage_page.set_icon_name(Some("drive-harddisk-symbolic"));
         let storage_group = libadwaita::PreferencesGroup::new();
-        storage_group.set_title("Downloads");
+        storage_group.set_title(&gettext("Downloads"));
         storage_page.add(&storage_group);
         dialog.add(&storage_page);
-        add_switch(
+        let auto_download_row = add_switch(
             &storage_group,
-            "Automatically download attachments",
-            "Download attachments when they enter view",
+            &gettext("Automatically download attachments"),
+            &gettext("Download attachments when they enter view"),
             preferences.storage.auto_download,
             change_sink.clone(),
             PreferenceChange::SetAutoDownload,
         );
+        add_attachment_type_switches(
+            &storage_page,
+            &preferences.storage,
+            &auto_download_row,
+            &change_sink,
+        );
+        let (download_dir_row, choose_download_dir, restore_download_dir) = add_download_location(
+            &storage_page,
+            preferences.storage.download_directory.as_deref(),
+        );
         add_media_retention(&storage_page, &preferences.storage, &change_sink);
 
         let background_page = libadwaita::PreferencesPage::new();
-        background_page.set_title("Background");
+        background_page.set_title(&gettext("Background"));
         background_page.set_icon_name(Some("preferences-system-time-symbolic"));
         let background_group = libadwaita::PreferencesGroup::new();
-        background_group.set_title("Background and updates");
+        background_group.set_title(&gettext("Background and updates"));
         background_page.add(&background_group);
         dialog.add(&background_page);
         add_switch(
             &background_group,
-            "Keep running in background",
-            "Keep ZapTide available after closing its window",
+            &gettext("Keep running in background"),
+            &gettext("Keep ZapTide available after closing its window"),
             preferences.background.keep_running,
             change_sink.clone(),
             PreferenceChange::SetKeepRunningInBackground,
         );
 
         let protocol_page = libadwaita::PreferencesPage::new();
-        protocol_page.set_title("Messaging");
+        protocol_page.set_title(&gettext("Messaging"));
         protocol_page.set_icon_name(Some("mail-send-symbolic"));
         let protocol_group = libadwaita::PreferencesGroup::new();
-        protocol_group.set_title("Messaging and media");
+        protocol_group.set_title(&gettext("Messaging and media"));
         protocol_page.add(&protocol_group);
         dialog.add(&protocol_page);
         let voice_row = libadwaita::ComboRow::new();
-        voice_row.set_title("Voice playback speed");
+        voice_row.set_title(&gettext("Voice playback speed"));
         voice_row.set_model(Some(&gtk4::StringList::new(&["1×", "1.5×", "2×"])));
         voice_row.set_selected(match preferences.protocol.voice_speed {
             1.5 => 1,
@@ -630,8 +748,12 @@ impl NativePreferencesDialog {
             custom_theme_row,
             custom_theme_choices,
             custom_theme_handler,
+            download_dir_row,
+            choose_download_dir,
+            restore_download_dir,
             changes,
             errors,
+            on_change,
         }
     }
 
@@ -651,7 +773,7 @@ impl NativePreferencesDialog {
         use libadwaita::prelude::*;
 
         *self.custom_theme_choices.borrow_mut() = filenames.to_vec();
-        let mut labels = vec!["System palette".to_owned()];
+        let mut labels = vec![gettext("System palette")];
         labels.extend(filenames.iter().cloned());
         let label_refs: Vec<_> = labels.iter().map(String::as_str).collect();
         let model = gtk4::StringList::new(&label_refs);
@@ -664,6 +786,33 @@ impl NativePreferencesDialog {
         self.custom_theme_row.set_selected(selected_index);
         self.custom_theme_row
             .unblock_signal(&self.custom_theme_handler);
+    }
+
+    /// Button that opens a folder picker for newly downloaded attachments.
+    pub fn choose_download_directory_button(&self) -> &gtk4::Button {
+        &self.choose_download_dir
+    }
+
+    /// Button that returns downloads to the application's own cache directory.
+    pub fn restore_download_directory_button(&self) -> &gtk4::Button {
+        &self.restore_download_dir
+    }
+
+    /// Records a folder chosen through the external picker (or `None` from
+    /// the restore-default button) and updates what the row shows. The pick
+    /// itself happens outside this module since it needs the portal and the
+    /// window, not just preference state.
+    pub fn apply_download_directory_choice(&mut self, path: Option<String>) {
+        use libadwaita::prelude::*;
+        push_change(
+            &self.changes,
+            &self.errors,
+            &self.on_change,
+            PreferenceChange::SetDownloadDirectory(path.clone()),
+        );
+        self.download_dir_row
+            .set_subtitle(&download_directory_subtitle(path.as_deref()));
+        self.restore_download_dir.set_visible(path.is_some());
     }
 
     pub fn present(&self, parent: &impl gtk4::prelude::IsA<gtk4::Widget>) {
@@ -715,6 +864,9 @@ fn push_change(
         PreferenceChange::SetMediaRetentionDays(value) if !retention_days_in_range(*value) => {
             Some(ValidationError::MediaRetentionOutOfRange)
         }
+        PreferenceChange::SetDownloadDirectory(Some(path)) if !is_absolute_path(path) => {
+            Some(ValidationError::InvalidDownloadDirectory)
+        }
         PreferenceChange::SetNotificationSoundInterval(value)
             if !crate::notification_sound::is_supported_interval(*value) =>
         {
@@ -728,6 +880,119 @@ fn push_change(
         changes.borrow_mut().push(change);
     }
     on_change();
+}
+
+/// One switch per attachment category, each sensitive only while
+/// `master` (the overall "automatically download" switch) is on. Turning a
+/// category off never blocks downloading it manually from its message.
+fn add_attachment_type_switches(
+    page: &libadwaita::PreferencesPage,
+    preferences: &StoragePreferences,
+    master: &libadwaita::SwitchRow,
+    change_sink: &PreferenceChangeSink,
+) {
+    use libadwaita::prelude::*;
+    let group = libadwaita::PreferencesGroup::new();
+    group.set_title(&gettext("Download automatically"));
+    group.set_description(Some(&gettext(
+        "Turn off a category to keep its attachments from downloading until you open them",
+    )));
+    page.add(&group);
+
+    type PreferenceRow = (String, bool, fn(bool) -> PreferenceChange);
+    let rows: [PreferenceRow; 5] = [
+        (
+            gettext("Images"),
+            preferences.auto_download_images,
+            PreferenceChange::SetAutoDownloadImages,
+        ),
+        (
+            gettext("Videos"),
+            preferences.auto_download_videos,
+            PreferenceChange::SetAutoDownloadVideos,
+        ),
+        (
+            gettext("Audio and voice messages"),
+            preferences.auto_download_audio,
+            PreferenceChange::SetAutoDownloadAudio,
+        ),
+        (
+            gettext("Documents"),
+            preferences.auto_download_documents,
+            PreferenceChange::SetAutoDownloadDocuments,
+        ),
+        (
+            gettext("Other files"),
+            preferences.auto_download_other,
+            PreferenceChange::SetAutoDownloadOther,
+        ),
+    ];
+    for (title, active, make_change) in rows {
+        let row = libadwaita::SwitchRow::new();
+        row.set_title(&title);
+        row.set_active(active);
+        row.set_sensitive(preferences.auto_download);
+        master
+            .bind_property("active", &row, "sensitive")
+            .sync_create()
+            .build();
+        let sink = change_sink.clone();
+        row.connect_active_notify(move |row| sink.push(make_change(row.is_active())));
+        group.add(&row);
+    }
+}
+
+/// Text for the current folder: the chosen path, or a note that attachments
+/// go to the application's own cache directory.
+fn download_directory_subtitle(current: Option<&str>) -> String {
+    current.map_or_else(
+        || gettext("Default location (application cache folder)"),
+        str::to_owned,
+    )
+}
+
+/// Folder row with buttons to choose a custom download location or restore
+/// the default one. The actual folder picker runs outside this module
+/// (it needs the portal and the parent window); callers wire the returned
+/// buttons and report the result back through
+/// [`NativePreferencesDialog::apply_download_directory_choice`].
+fn add_download_location(
+    page: &libadwaita::PreferencesPage,
+    current: Option<&str>,
+) -> (libadwaita::ActionRow, gtk4::Button, gtk4::Button) {
+    use libadwaita::prelude::*;
+    let group = libadwaita::PreferencesGroup::new();
+    group.set_title(&gettext("Download location"));
+    group.set_description(Some(&gettext(
+        "Where ZapTide saves newly downloaded photos, videos, audio and files",
+    )));
+    page.add(&group);
+
+    let row = libadwaita::ActionRow::new();
+    row.set_title(&gettext("Folder"));
+    row.set_subtitle(&download_directory_subtitle(current));
+
+    let choose = gtk4::Button::builder()
+        .icon_name("folder-open-symbolic")
+        .valign(gtk4::Align::Center)
+        .tooltip_text(gettext("Choose a Folder"))
+        .css_classes(["flat"])
+        .build();
+    set_accessible_label(&choose, "Choose a download folder");
+    row.add_suffix(&choose);
+
+    let restore = gtk4::Button::builder()
+        .icon_name("edit-undo-symbolic")
+        .valign(gtk4::Align::Center)
+        .tooltip_text(gettext("Restore Default Location"))
+        .css_classes(["flat"])
+        .visible(current.is_some())
+        .build();
+    set_accessible_label(&restore, "Restore the default download location");
+    row.add_suffix(&restore);
+
+    group.add(&row);
+    (row, choose, restore)
 }
 
 const RETENTION_CHOICES: [u32; 5] = [30, 60, 90, 180, 365];
@@ -807,22 +1072,22 @@ fn add_online_status(
 ) {
     use libadwaita::prelude::*;
     let group = libadwaita::PreferencesGroup::new();
-    group.set_title("Online status");
-    group.set_description(Some(
+    group.set_title(&gettext("Online status"));
+    group.set_description(Some(&gettext(
         "While ZapTide shows you as online, your phone does not receive notifications.",
-    ));
+    )));
     page.add(&group);
     add_offline_row(
         &group,
         (
-            "Go offline when I leave ZapTide",
-            "Switch to another app or lock the screen",
+            &gettext("Go offline when I leave ZapTide"),
+            &gettext("Switch to another app or lock the screen"),
         ),
         &[
-            ("After 10 seconds", 10),
-            ("After 1 minute", 60),
-            ("After 5 minutes", 300),
-            ("Never", 0),
+            (&gettext("After 10 seconds"), 10),
+            (&gettext("After 1 minute"), 60),
+            (&gettext("After 5 minutes"), 300),
+            (&gettext("Never"), 0),
         ],
         preferences.offline_after_leaving_seconds,
         change_sink,
@@ -831,14 +1096,14 @@ fn add_online_status(
     add_offline_row(
         &group,
         (
-            "Go offline when inactive",
-            "No typing, clicks or pointer movement in ZapTide",
+            &gettext("Go offline when inactive"),
+            &gettext("No typing, clicks or pointer movement in ZapTide"),
         ),
         &[
-            ("After 1 minute", 60),
-            ("After 5 minutes", 300),
-            ("After 15 minutes", 900),
-            ("Never", 0),
+            (&gettext("After 1 minute"), 60),
+            (&gettext("After 5 minutes"), 300),
+            (&gettext("After 15 minutes"), 900),
+            (&gettext("Never"), 0),
         ],
         preferences.offline_after_inactive_seconds,
         change_sink,
@@ -880,7 +1145,10 @@ fn offline_choices(choices: &[(&str, u32)], current: u32) -> (Vec<String>, Vec<u
     let mut values: Vec<u32> = choices.iter().map(|(_, value)| *value).collect();
     let selected = values.iter().position(|value| *value == current);
     if selected.is_none() {
-        labels.insert(0, format!("Custom ({current} s)"));
+        labels.insert(
+            0,
+            gettext("Custom ({seconds} s)").replace("{seconds}", &current.to_string()),
+        );
         values.insert(0, current);
     }
     (labels, values, selected.unwrap_or(0))
@@ -893,7 +1161,7 @@ fn add_switch(
     active: bool,
     change_sink: PreferenceChangeSink,
     make_change: fn(bool) -> PreferenceChange,
-) {
+) -> libadwaita::SwitchRow {
     use libadwaita::prelude::*;
     let row = libadwaita::SwitchRow::new();
     row.set_title(title);
@@ -901,6 +1169,7 @@ fn add_switch(
     row.set_active(active);
     row.connect_active_notify(move |row| change_sink.push(make_change(row.is_active())));
     group.add(&row);
+    row
 }
 
 pub(crate) fn set_accessible_label(
@@ -939,6 +1208,7 @@ pub enum ValidationError {
     OfflineDelayOutOfRange,
     MediaRetentionOutOfRange,
     UnsupportedSoundInterval,
+    InvalidDownloadDirectory,
 }
 
 impl std::fmt::Display for ValidationError {
@@ -952,6 +1222,7 @@ impl std::fmt::Display for ValidationError {
             Self::UnsupportedSoundInterval => {
                 "notification sound interval must be 0, 10, 30, 60, or 120 seconds"
             }
+            Self::InvalidDownloadDirectory => "download folder must be an absolute local path",
         };
         formatter.write_str(message)
     }
@@ -965,6 +1236,10 @@ fn retention_days_in_range(days: u32) -> bool {
     (crate::media_retention::MIN_DAYS..=crate::media_retention::MAX_DAYS).contains(&days)
 }
 
+fn is_absolute_path(path: &str) -> bool {
+    !path.trim().is_empty() && std::path::Path::new(path).is_absolute()
+}
+
 fn checked_offline_delay(seconds: u32) -> Result<u32, ValidationError> {
     if seconds > MAX_OFFLINE_SECONDS {
         return Err(ValidationError::OfflineDelayOutOfRange);
@@ -976,6 +1251,7 @@ impl PreferenceChange {
     /// Validate and apply one change. Invalid values leave `settings` untouched.
     pub fn apply(self, settings: &mut Settings) -> Result<(), ValidationError> {
         match self {
+            Self::SetLanguage(value) => settings.language = value,
             Self::SetTheme(value) => settings.theme = value,
             Self::SetCustomTheme(value) => {
                 if value.as_deref().is_some_and(|filename| {
@@ -1035,6 +1311,29 @@ impl PreferenceChange {
                     return Err(ValidationError::MediaRetentionOutOfRange);
                 }
                 settings.media_retention_days = value;
+            }
+            Self::SetDownloadDirectory(value) => {
+                if let Some(path) = &value
+                    && !is_absolute_path(path)
+                {
+                    return Err(ValidationError::InvalidDownloadDirectory);
+                }
+                settings.download_directory = value.map(std::path::PathBuf::from);
+            }
+            Self::SetAutoDownloadImages(value) => {
+                settings.attachment_auto_download.images = value;
+            }
+            Self::SetAutoDownloadVideos(value) => {
+                settings.attachment_auto_download.videos = value;
+            }
+            Self::SetAutoDownloadAudio(value) => {
+                settings.attachment_auto_download.audio = value;
+            }
+            Self::SetAutoDownloadDocuments(value) => {
+                settings.attachment_auto_download.documents = value;
+            }
+            Self::SetAutoDownloadOther(value) => {
+                settings.attachment_auto_download.other = value;
             }
         }
         Ok(())
@@ -1098,6 +1397,12 @@ mod tests {
             NativePreferences::from(&settings).storage,
             StoragePreferences {
                 auto_download: true,
+                auto_download_images: true,
+                auto_download_videos: true,
+                auto_download_audio: true,
+                auto_download_documents: true,
+                auto_download_other: true,
+                download_directory: None,
                 media_retention: true,
                 media_retention_days: 60,
             }
@@ -1251,6 +1556,55 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a display"]
+    fn language_row_restores_selection_and_emits_changes() {
+        use libadwaita::prelude::*;
+
+        fn find_language_row(widget: &gtk4::Widget) -> Option<libadwaita::ComboRow> {
+            if let Some(row) = widget.downcast_ref::<libadwaita::ComboRow>()
+                && row.title() == gettext("Language")
+            {
+                return Some(row.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                if let Some(row) = find_language_row(&widget) {
+                    return Some(row);
+                }
+                child = widget.next_sibling();
+            }
+            None
+        }
+
+        libadwaita::init().unwrap();
+        let settings = Settings {
+            language: Language::Spanish,
+            ..Settings::default()
+        };
+        let dialog = NativePreferencesDialog::new(&NativePreferences::from(&settings), &[], || {});
+        let window = libadwaita::Window::new();
+        window.present();
+        dialog.present(&window);
+        let page = dialog.dialog().visible_page().expect("appearance page");
+        let row = find_language_row(page.upcast_ref()).expect("language selector");
+        assert_eq!(row.selected(), 2);
+        assert!(dialog.take_changes().is_empty());
+        assert!(row.is_focusable());
+        for (index, language) in [
+            (3, Language::PortugueseBrazil),
+            (1, Language::English),
+            (0, Language::System),
+        ] {
+            row.set_selected(index);
+            assert_eq!(
+                dialog.take_changes(),
+                [PreferenceChange::SetLanguage(language)]
+            );
+        }
+        window.destroy();
+    }
+
+    #[test]
     #[ignore = "requires a display; run with GSETTINGS_BACKEND=memory cargo test --lib native_preferences::tests::retention_rows_follow_the_switch_and_report_edits -- --ignored"]
     fn retention_rows_follow_the_switch_and_report_edits() {
         use gtk4::prelude::*;
@@ -1268,6 +1622,12 @@ mod tests {
         let page = libadwaita::PreferencesPage::new();
         let storage = StoragePreferences {
             auto_download: true,
+            auto_download_images: true,
+            auto_download_videos: true,
+            auto_download_audio: true,
+            auto_download_documents: true,
+            auto_download_other: true,
+            download_directory: None,
             media_retention: false,
             media_retention_days: 90,
         };

@@ -34,7 +34,7 @@ use whatsapp_rust::wacore::download::Downloadable;
 use whatsapp_rust::wacore::history_sync::{HistorySyncStream, MAX_DECOMPRESSED};
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore_binary::jid::JidExt;
-use whatsapp_rust::waproto::buffa::Message as _;
+use whatsapp_rust::waproto::protobuf::Message as _;
 use whatsapp_rust::{MediaRetryResult, MediaReuploadRequest};
 
 mod answers;
@@ -42,18 +42,23 @@ mod avatars;
 mod calls;
 mod commands;
 mod contacts;
+mod custom_lists;
 mod device_store;
 mod downloads;
 mod events;
+mod expiry;
 mod failures;
 mod groups;
 mod history;
 mod identity;
 mod ingest;
+mod link_phone;
+mod list_allocation;
 mod maintenance;
 mod newsletters;
 mod older;
 mod outbound;
+mod pins;
 mod poll_history;
 mod polls;
 mod presence;
@@ -62,11 +67,13 @@ mod profile;
 mod protocol;
 mod reactions;
 mod reads;
+mod remote_delete;
 mod retention;
 mod revoke;
 mod session;
 mod stars;
 mod stickers;
+mod system;
 mod transport;
 use stars::STARRED_LIMIT;
 
@@ -84,13 +91,14 @@ use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_
 use protocol::{base_message, classify};
 
 use super::{
-    Command, Completion, Done, DownloadFailure, Event, LinkStatus, PageKey, Wake,
-    read_sync::ReadSync,
+    Command, Completion, Done, DownloadFailure, Event, LinkPhoneStatus, LinkStatus,
+    ListRefreshOutcome, PageKey, Wake, read_sync::ReadSync,
 };
 use crate::archive::Archive;
 use crate::link_preview;
 
 const PAGE: usize = 60;
+const LOCAL_LINK_PREVIEWS: &str = "link_previews_locally_set";
 use crate::model::{
     Chat, ChatId, ChatKind, Contact, Content, Delivery, LinkPreview, Media, MentionRef, Message,
     Quoted, Reaction,
@@ -126,7 +134,7 @@ const MAX_EARLY_HISTORY_IDS: usize = 16;
 /// Sticker download batch size for the picker.
 const STICKER_FETCH_LIMIT: usize = 40;
 /// Bump to re-derive stored rows after `classify` or `thumbnail_of` change.
-const DERIVED_VERSION: &str = "7";
+const DERIVED_VERSION: &str = "11";
 /// Rows visited per maintenance step; bounds how long a queued event waits.
 const MAINTENANCE_BATCH: usize = 256;
 /// Turns handled while maintenance waits before one step runs regardless,
@@ -584,9 +592,8 @@ impl PictureSource for ClientPictures {
 }
 
 /// Looks the picture up for each candidate id, the requested size first,
-/// and downloads it. At most `AVATAR_FETCHES` run at once per account, so a
-/// chat list full of stale pictures cannot start hundreds of requests and
-/// blocking threads together.
+/// and downloads it. Separate permits for background avatars and interactive
+/// previews prevent the chat list from delaying a requested preview.
 async fn fetch_picture(
     source: &impl PictureSource,
     permits: &tokio::sync::Semaphore,
@@ -798,12 +805,129 @@ pub async fn run(
     let mut tick = tokio::time::interval(Duration::from_secs(5));
 
     while worker.turn(&mut inbox, &mut tick).await {}
-    worker.drain_shutdown_events().await;
-    if !worker.deferred_incoming.is_empty() {
-        log::warn!("incoming messages awaiting archive recovery need history replay after restart");
+    worker.finish_shutdown().await;
+}
+
+/// Delivers SDK events to a fixture worker as `whatsapp-rust` would after it
+/// commits an app-state batch.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct SdkEvents(mpsc::UnboundedSender<RuntimeEvent>);
+
+#[cfg(test)]
+impl SdkEvents {
+    pub(crate) fn dispatch(&self, event: wa_events::Event) {
+        let _ = self.0.send(RuntimeEvent::WhatsApp(Arc::new(event)));
     }
-    worker.end_call_for_shutdown().await;
-    let _ = worker.stop_bot().await;
+}
+
+#[cfg(test)]
+pub(super) struct ListFixture {
+    store: whatsapp_rust::store::SqliteStore,
+    chats: Vec<Chat>,
+    sdk_events: mpsc::UnboundedReceiver<RuntimeEvent>,
+    sdk_sender: mpsc::UnboundedSender<RuntimeEvent>,
+}
+
+#[cfg(test)]
+impl ListFixture {
+    pub(super) fn new(
+        store: whatsapp_rust::store::SqliteStore,
+        chats: Vec<Chat>,
+    ) -> (Self, SdkEvents) {
+        let (sdk_sender, sdk_events) = mpsc::unbounded_channel();
+        let events = SdkEvents(sdk_sender.clone());
+        (
+            Self {
+                store,
+                chats,
+                sdk_events,
+                sdk_sender,
+            },
+            events,
+        )
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn run_shared_link_fixture(
+    dirs: AppDirs,
+    path: std::path::PathBuf,
+    events: std::sync::mpsc::Sender<Event>,
+    commands: mpsc::UnboundedSender<Command>,
+    mut inbox: mpsc::UnboundedReceiver<Command>,
+    waker: Arc<dyn Wake>,
+    chats: Vec<Chat>,
+) {
+    let archive = Archive::open_encrypted_for_test(&path, &[42; 32]).unwrap();
+    let (wa_sender, wa_events) = mpsc::unbounded_channel();
+    let mut worker = Worker::new(WorkerParts {
+        dirs,
+        events,
+        commands,
+        waker,
+        archive,
+        wa_sender,
+        wa_events,
+    });
+    worker.privacy.privacy_ready = true;
+    worker.privacy.privacy_confirmed = true;
+    worker.set_status(LinkStatus::Connected);
+    worker.emit(Event::Chats(chats));
+    while let Some(command) = inbox.recv().await {
+        if matches!(command, Command::Shutdown) {
+            break;
+        }
+        worker.handle_command(command).await;
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn run_list_fixture(
+    dirs: AppDirs,
+    events: std::sync::mpsc::Sender<Event>,
+    commands: mpsc::UnboundedSender<Command>,
+    mut inbox: mpsc::UnboundedReceiver<Command>,
+    waker: Arc<dyn Wake>,
+    fixture: ListFixture,
+) {
+    let ListFixture {
+        store,
+        chats,
+        sdk_events,
+        sdk_sender,
+    } = fixture;
+    let archive = Archive::in_memory().unwrap();
+    let (wa_sender, wa_events) = (sdk_sender, sdk_events);
+    let client = Bot::builder()
+        .with_backend(store)
+        .with_transport_factory(transport::WebSocketTransportFactory::new())
+        .build()
+        .await
+        .unwrap()
+        .client();
+    let mut worker = Worker::new(WorkerParts {
+        dirs,
+        events,
+        commands,
+        waker,
+        archive,
+        wa_sender,
+        wa_events,
+    });
+    worker.privacy.privacy_ready = true;
+    worker.privacy.privacy_confirmed = true;
+    worker.offline_fixture = true;
+    worker.set_status(LinkStatus::Connected);
+    worker.emit(Event::Chats(chats));
+    worker.identity.me_pn = client.pn().map(|jid| jid.to_non_ad_string());
+    worker.custom_lists.client = Some(client);
+    worker.refresh_custom_lists().await;
+    let mut tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(60),
+        Duration::from_secs(60),
+    );
+    while worker.turn(&mut inbox, &mut tick).await {}
 }
 
 /// Startup archive upkeep, run a step at a time between events: whatsapp-rust
@@ -958,6 +1082,9 @@ struct WorkerParts {
 struct Worker {
     privacy: PrivacyGate,
     read_sync: ReadSync,
+    /// Confirmed deletions on their way to the other devices; the archive
+    /// holds the durable queue.
+    remote_delete: remote_delete::RemoteDeleteSync,
     poll_decrypting: usize,
     poll_history: poll_history::Requests,
     /// Answer message id to (chat, buttons message id), until the send ends.
@@ -969,6 +1096,9 @@ struct Worker {
     presence_wish: tokio::sync::watch::Sender<presence::PresenceWish>,
     calls: calls::Calls,
     retention: retention::Retention,
+    expiry: expiry::Expiry,
+    /// Custom folder for new downloads; `None` means `dirs.media_cache_dir()`.
+    media_dir_override: Option<PathBuf>,
     dirs: AppDirs,
     events: std::sync::mpsc::Sender<Event>,
     commands: mpsc::UnboundedSender<Command>,
@@ -976,6 +1106,10 @@ struct Worker {
     archive: Archive,
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
+    custom_lists: custom_lists::CustomLists,
+    list_recovery_task: Option<tokio::task::JoinHandle<()>>,
+    #[cfg(test)]
+    offline_fixture: bool,
     wa_sender: mpsc::UnboundedSender<RuntimeEvent>,
     wa_events: mpsc::UnboundedReceiver<RuntimeEvent>,
     identity: Identity,
@@ -1008,6 +1142,7 @@ struct Worker {
     /// Deferred profile-picture requests and retry counts.
     pending_avatars: HashMap<(String, bool), u32>,
     avatar_permits: Arc<tokio::sync::Semaphore>,
+    avatar_preview_permits: Arc<tokio::sync::Semaphore>,
     /// Active recent-sticker downloads by hash.
     sticker_fetches: HashSet<String>,
     /// Active chat-sticker downloads by chat, message id, and raw fingerprint.
@@ -1112,6 +1247,18 @@ impl Batch<'_> {
 }
 
 impl Worker {
+    async fn finish_shutdown(&mut self) {
+        self.drain_shutdown_events().await;
+        if !self.deferred_incoming.is_empty() {
+            log::warn!(
+                "incoming messages awaiting archive recovery need history replay after restart"
+            );
+        }
+        self.end_call_for_shutdown().await;
+        let _ = self.stop_bot().await;
+        self.wait_for_list_recovery().await;
+    }
+
     fn new(parts: WorkerParts) -> Self {
         let WorkerParts {
             dirs,
@@ -1181,6 +1328,10 @@ impl Worker {
             archive,
             client: None,
             handle: None,
+            custom_lists: Default::default(),
+            list_recovery_task: None,
+            #[cfg(test)]
+            offline_fixture: false,
             wa_sender,
             wa_events,
             status: LinkStatus::Starting,
@@ -1199,6 +1350,7 @@ impl Worker {
             presence_subscribed: HashSet::new(),
             pending_avatars: HashMap::new(),
             avatar_permits: Arc::new(tokio::sync::Semaphore::new(AVATAR_FETCHES)),
+            avatar_preview_permits: Arc::new(tokio::sync::Semaphore::new(1)),
             sticker_fetches: HashSet::new(),
             sticker_downloads: HashSet::new(),
             stickers_dirty: false,
@@ -1210,6 +1362,7 @@ impl Worker {
             deferred_incoming: std::collections::VecDeque::new(),
             read_elsewhere: Default::default(),
             read_sync: ReadSync::default(),
+            remote_delete: Default::default(),
             poll_decrypting: 0,
             poll_history: Default::default(),
             answer_sends: HashMap::new(),
@@ -1219,7 +1372,25 @@ impl Worker {
             presence_wish: tokio::sync::watch::Sender::new(Default::default()),
             calls: Default::default(),
             retention: Default::default(),
+            expiry: Default::default(),
+            media_dir_override: None,
         }
+    }
+
+    /// Where new attachments go: the configured folder, as long as it can
+    /// currently be written to; the application's own cache directory
+    /// otherwise, including while none was chosen. Checked fresh each call
+    /// so a drive unplugged after the folder was chosen is noticed rather
+    /// than failing every download.
+    fn effective_media_dir(&self) -> PathBuf {
+        match &self.media_dir_override {
+            Some(custom) if crate::settings::directory_usable(custom) => custom.clone(),
+            _ => self.dirs.media_cache_dir(),
+        }
+    }
+
+    pub(super) fn set_media_download_dir(&mut self, dir: Option<PathBuf>) {
+        self.media_dir_override = dir;
     }
 
     /// Handles one command, event or timer, or else one maintenance step.
@@ -1259,15 +1430,18 @@ impl Worker {
                 self.retry_deferred_incoming();
                 self.retry_deferred_downloads(Instant::now()).await;
                 self.reveal_unconfirmed_after_grace();
+                self.maintain_custom_lists().await;
                 self.refresh_legacy_preferences();
                 self.expire_older_requests();
                 self.retry_avatars();
                 self.pump_group_info();
                 self.pump_newsletter_info();
                 self.pump_read_sync();
+                self.pump_remote_deletions();
                 self.pump_poll_votes();
                 self.pump_poll_history();
                 self.pump_media_retention();
+                self.pump_expiry();
                 self.flush_stickers();
             }
             // yield_now is pending on its first poll, so anything already
@@ -1336,6 +1510,7 @@ impl Worker {
             | Event::MessageDeleted { chat, .. }
             | Event::OlderFetched { chat, .. }
             | Event::PollCreated { chat, .. }
+            | Event::KeptChanged { chat, .. }
             | Event::PollVoted { chat, .. } => *chat = self.canonical_str(chat),
             _ => {}
         }
@@ -1357,9 +1532,25 @@ impl Worker {
                     | Event::Contacts(_)
                     | Event::Typing { .. }
                     | Event::Calls { .. }
+                    | Event::Pinned { .. }
+                    | Event::KeptChanged { .. }
             )
         {
             return;
+        }
+        if let Event::Messages {
+            chat,
+            messages,
+            keep_states,
+            ..
+        } = &mut event
+            && !messages.is_empty()
+        {
+            let archived_chat = self.canonical_str(chat);
+            match self.archive.keep_states(&archived_chat, messages) {
+                Ok(states) => *keep_states = states,
+                Err(_) => log::warn!("could not read Keep in Chat state"),
+            }
         }
         if let Some(uncommitted) = self.uncommitted().as_mut() {
             uncommitted.push(event);
@@ -1487,7 +1678,9 @@ impl Worker {
     fn set_status(&mut self, status: LinkStatus) {
         if self.status != status {
             log::info!("link: {}", status.log_label());
+            self.invalidate_list_changes();
             self.status = status.clone();
+            self.recovery_status_changed();
             self.emit(Event::Link(status));
         }
     }
@@ -1895,6 +2088,7 @@ fn media(
         height,
         path: None,
         state: Default::default(),
+        view_once: false,
     }
 }
 
@@ -1949,7 +2143,7 @@ fn with_link_preview(
 
 /// Wire message answering a quick-reply button.
 fn buttons_response(button_id: &str, label: &str, context: Option<wa::ContextInfo>) -> wa::Message {
-    use wa::__buffa::oneof::message::buttons_response_message::Response;
+    use wa::message::buttons_response_message::Response;
     use whatsapp_rust::prelude::MessageField;
     from_default!(wa::Message {
         buttons_response_message: MessageField::some(from_default!(

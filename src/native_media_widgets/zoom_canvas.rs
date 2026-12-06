@@ -158,6 +158,10 @@ impl ZoomCanvas {
         self.imp().scale_in(self.width(), self.height())
     }
 
+    pub(super) fn has_picture(&self) -> bool {
+        self.imp().texture.borrow().is_some()
+    }
+
     pub(super) fn connect_layout_changed(&self, handler: impl Fn(&Self) + 'static) {
         self.connect_local("layout-changed", false, move |values| {
             if let Ok(canvas) = values[0].get::<Self>() {

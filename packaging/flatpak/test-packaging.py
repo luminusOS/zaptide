@@ -21,6 +21,18 @@ import export_manifest
 
 
 class FlatpakPackaging(unittest.TestCase):
+    def test_whatsapp_scheme_is_exported_by_both_manifests(self):
+        desktop = (ROOT / "data" / f"{APP_ID}.desktop").read_text()
+        self.assertIn("Exec=zaptide %u\n", desktop)
+        self.assertIn("MimeType=x-scheme-handler/whatsapp;\n", desktop)
+        for suffix in ("", ".bundle"):
+            manifest = yaml.safe_load((HERE / f"{APP_ID}{suffix}.yml").read_text())
+            commands = manifest["modules"][0]["build-commands"]
+            self.assertTrue(any(
+                f"data/{APP_ID}.desktop /app/share/applications/{APP_ID}.desktop" in command
+                for command in commands
+            ))
+
     def test_source_and_bundle_have_the_same_sandbox(self):
         source = yaml.safe_load((HERE / f"{APP_ID}.yml").read_text())
         bundle = yaml.safe_load((HERE / f"{APP_ID}.bundle.yml").read_text())

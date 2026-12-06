@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use super::{Content, LinkPreview, first_link, media, non_empty};
+use super::{Content, LinkPreview, Media, first_link, media, non_empty};
 use crate::model::unsupported as label;
-use whatsapp_rust::prelude::{MessageExt, wa};
+use whatsapp_rust::prelude::wa;
 
 /// Most buttons, list rows and characters per string kept from a sender, so
 /// one crafted message cannot build thousands of widgets.
@@ -12,36 +12,92 @@ pub(super) const MAX_INTERACTIVE_ITEMS: usize = 100;
 pub(super) const MAX_INTERACTIVE_BUTTONS: usize = 10;
 pub(super) const MAX_INTERACTIVE_CHARS: usize = 1_000;
 
-/// Wrappers nested deeper than this are left in place and read as unsupported,
-/// so a crafted chain cannot make the peeling loop long.
+/// Maximum passes through the wrapper order, including repeated wrapper kinds.
 pub(super) const MAX_WRAPPER_DEPTH: usize = 4;
 
-/// The message a person sees. `get_base_message` removes the transport
-/// wrappers; the ones peeled here carry a normal message that it leaves alone.
+/// The message a person sees after removing transport and display wrappers.
 pub(super) fn base_message(message: &wa::Message) -> &wa::Message {
-    let mut current = message.get_base_message();
+    peel_wrappers(message).0
+}
+
+pub(super) fn hd_image_parent(message: &wa::Message) -> Option<&wa::MessageKey> {
+    if message.associated_child_message.is_unset() || base_message(message).image_message.is_unset()
+    {
+        return None;
+    }
+    let association = message
+        .message_context_info
+        .as_option()?
+        .message_association
+        .as_option()?;
+    if association.association_type
+        != Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD)
+    {
+        return None;
+    }
+    let key = association.parent_message_key.as_option()?;
+    key.id.as_deref().filter(|id| !id.is_empty())?;
+    Some(key)
+}
+
+fn peel_wrappers(message: &wa::Message) -> (&wa::Message, bool) {
+    let mut current = message;
+    let mut view_once = false;
+    macro_rules! peel {
+        ($field:ident, $view_once:expr) => {
+            if let Some(inner) = current
+                .$field
+                .as_option()
+                .and_then(|wrapper| wrapper.message.as_option())
+            {
+                current = inner;
+                view_once |= $view_once;
+            }
+        };
+    }
     for _ in 0..MAX_WRAPPER_DEPTH {
+        let before = current;
+        // Preserve the SDK's peeling order so the marker follows the same
+        // wrapper path as the body and download keys.
+        peel!(device_sent_message, false);
+        peel!(ephemeral_message, false);
+        peel!(view_once_message, true);
+        peel!(view_once_message_v2, true);
+        peel!(view_once_message_v2_extension, true);
+        peel!(document_with_caption_message, false);
+        peel!(edited_message, false);
         let inner = [
             &current.group_mentioned_message,
             &current.associated_child_message,
             &current.spoiler_message,
             &current.lottie_sticker_message,
+            &current.audio_sticker_message,
         ]
         .into_iter()
         .find_map(|wrapper| wrapper.as_option()?.message.as_option());
-        let Some(inner) = inner else {
+        if let Some(inner) = inner {
+            current = inner;
+        }
+        if std::ptr::eq(current, before) {
             break;
-        };
-        current = inner.get_base_message();
+        }
     }
-    current
+    (current, view_once)
 }
 
 /// Converts a protocol message to visible content, or `None` for internal traffic.
+///
+/// Pass the message as received so wrappers can mark the selected media.
 pub(super) fn classify(message: &wa::Message) -> Option<Content> {
-    let base = base_message(message);
-    if let Some(text) = base.text_content() {
-        let preview = base.extended_text_message.as_option().and_then(|extended| {
+    let (base, view_once) = peel_wrappers(message);
+    let extended = base.extended_text_message.as_option();
+    let text = base
+        .conversation
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .or_else(|| extended.and_then(|message| message.text.as_deref()));
+    if let Some(text) = text {
+        let preview = extended.and_then(|extended| {
             let title = non_empty(&extended.title);
             let description = non_empty(&extended.description);
             let has_picture = extended
@@ -69,12 +125,15 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
     if let Some(image) = base.image_message.as_option() {
         return Some(Content::Image {
             caption: non_empty(&image.caption),
-            media: media(
-                image.mimetype.as_ref(),
-                image.file_length,
-                image.width,
-                image.height,
-            ),
+            media: Media {
+                view_once: view_once || image.view_once == Some(true),
+                ..media(
+                    image.mimetype.as_ref(),
+                    image.file_length,
+                    image.width,
+                    image.height,
+                )
+            },
         });
     }
     if let Some(video) = base
@@ -84,19 +143,25 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
     {
         return Some(Content::Video {
             caption: non_empty(&video.caption),
-            media: media(
-                video.mimetype.as_ref(),
-                video.file_length,
-                video.width,
-                video.height,
-            ),
+            media: Media {
+                view_once: view_once || video.view_once == Some(true),
+                ..media(
+                    video.mimetype.as_ref(),
+                    video.file_length,
+                    video.width,
+                    video.height,
+                )
+            },
             seconds: video.seconds,
             gif: video.gif_playback.unwrap_or(false),
         });
     }
     if let Some(audio) = base.audio_message.as_option() {
         return Some(Content::Audio {
-            media: media(audio.mimetype.as_ref(), audio.file_length, None, None),
+            media: Media {
+                view_once: view_once || audio.view_once == Some(true),
+                ..media(audio.mimetype.as_ref(), audio.file_length, None, None)
+            },
             seconds: audio.seconds,
             voice_note: audio.ptt.unwrap_or(false),
             waveform: audio.waveform.clone().unwrap_or_default(),
@@ -114,6 +179,19 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(sticker) = base.sticker_message.as_option() {
+        // Sound stickers carry a nested audio message (oneof `audio`,
+        // field 26). The picture stays usable when the sound is missing.
+        let audio = sticker
+            .audio
+            .as_ref()
+            .and_then(|audio| match audio {
+                wa::message::sticker_message::Audio::AudioMessage(audio) => Some(audio),
+                _ => None,
+            })
+            .map(|audio| crate::model::StickerSound {
+                media: media(audio.mimetype.as_ref(), audio.file_length, None, None),
+                seconds: audio.seconds,
+            });
         return Some(Content::Sticker {
             media: media(
                 sticker.mimetype.as_ref(),
@@ -123,6 +201,7 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
             ),
             animated: sticker.is_animated.unwrap_or(false)
                 || sticker.mimetype.as_deref() == Some("application/was"),
+            audio,
         });
     }
     if let Some(location) = base.location_message.as_option() {
@@ -192,7 +271,7 @@ pub(super) fn classify(message: &wa::Message) -> Option<Content> {
         return list_content(list).or_else(|| unsupported(label::LIST));
     }
     if let Some(response) = base.buttons_response_message.as_option() {
-        use wa::__buffa::oneof::message::buttons_response_message::Response;
+        use wa::message::buttons_response_message::Response;
         return Some(Content::text(match &response.response {
             Some(Response::SelectedDisplayText(text)) if !text.is_empty() => text.clone(),
             _ => "Button reply".to_owned(),
@@ -289,8 +368,7 @@ fn buttons_content(message: &wa::message::ButtonsMessage) -> Option<Content> {
     use wa::message::buttons_message::button::Type;
     let mut text = interactive_text(&message.content_text);
     if text.is_none()
-        && let Some(wa::__buffa::oneof::message::buttons_message::Header::Text(header)) =
-            &message.header
+        && let Some(wa::message::buttons_message::Header::Text(header)) = &message.header
     {
         text = interactive_text(&Some(header.clone()));
     }
@@ -324,7 +402,7 @@ fn buttons_content(message: &wa::message::ButtonsMessage) -> Option<Content> {
 /// Body text and web-address buttons of a business template or native-flow
 /// message. Other button kinds cannot be answered from here and are dropped.
 fn template_content(base: &wa::Message) -> Option<Content> {
-    use wa::__buffa::oneof::message::template_message::Format;
+    use wa::message::template_message::Format;
     let Some(template) = base.template_message.as_option() else {
         return base.interactive_message.as_option().and_then(flow_content);
     };
@@ -366,7 +444,7 @@ fn template(
 fn hydrated_content(
     message: &wa::message::template_message::HydratedFourRowTemplate,
 ) -> Option<Content> {
-    use wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+    use wa::hydrated_template_button::HydratedButton;
     let links = message
         .hydrated_buttons
         .iter()
@@ -387,7 +465,7 @@ fn hydrated_content(
 }
 
 fn flow_content(message: &wa::message::InteractiveMessage) -> Option<Content> {
-    use wa::__buffa::oneof::message::interactive_message::InteractiveMessage as Kind;
+    use wa::message::interactive_message::InteractiveMessage as Kind;
     let links = match &message.interactive_message {
         Some(Kind::NativeFlowMessage(flow)) => flow
             .buttons

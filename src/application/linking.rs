@@ -1,47 +1,51 @@
 use super::NativeApplication;
 use crate::backend::LinkStatus;
+use crate::i18n::gettext;
 use relm4::gtk;
 
 pub(super) fn link_page(link: &LinkStatus) -> (String, String) {
     match link {
         LinkStatus::Starting => (
-            "Starting ZapTide".into(),
-            "Preparing WhatsApp connection.".into(),
+            gettext("Starting ZapTide"),
+            gettext("Preparing WhatsApp connection."),
         ),
         // The code itself is shown large below the text, with a copy button.
         LinkStatus::Unlinked {
             pair_code: Some(_), ..
         } => (
-            "Enter code on your phone".into(),
-            "In WhatsApp on your phone, open Linked devices, tap Link a device, then \
-             Link with phone number instead, and enter this code."
-                .into(),
+            gettext("Enter code on your phone"),
+            gettext(
+                "In WhatsApp on your phone, open Linked devices, tap Link a device, then Link with phone number instead, and enter this code.",
+            ),
         ),
         LinkStatus::Unlinked { pairing_phone, .. } if pairing_phone.is_some() => (
-            "Requesting pairing code".into(),
-            "Waiting for WhatsApp to provide a pairing code.".into(),
+            gettext("Requesting pairing code"),
+            gettext("Waiting for WhatsApp to provide a pairing code."),
         ),
         LinkStatus::Unlinked { qr: Some(_), .. } => (
-            "Link this computer".into(),
-            "Open WhatsApp, choose Linked devices, then scan the QR code.".into(),
+            gettext("Link this computer"),
+            gettext("Open WhatsApp, choose Linked devices, then scan the QR code."),
         ),
         LinkStatus::Unlinked { .. } => (
-            "Link this computer".into(),
-            "Waiting for WhatsApp to provide a QR code.".into(),
+            gettext("Link this computer"),
+            gettext("Waiting for WhatsApp to provide a QR code."),
         ),
-        LinkStatus::Connecting => ("Connecting".into(), "Completing WhatsApp linking.".into()),
-        LinkStatus::Connected => ("Connected".into(), "Loading your chats.".into()),
+        LinkStatus::Connecting => (
+            gettext("Connecting"),
+            gettext("Completing WhatsApp linking."),
+        ),
+        LinkStatus::Connected => (gettext("Connected"), gettext("Loading your chats.")),
         LinkStatus::Disconnected { .. } => (
-            "Reconnecting".into(),
-            "Connection lost. ZapTide is reconnecting automatically.".into(),
+            gettext("Reconnecting"),
+            gettext("Connection lost. ZapTide is reconnecting automatically."),
         ),
         LinkStatus::LoggedOut => (
-            "Phone unlinked this computer".into(),
-            "Requesting a new WhatsApp link code.".into(),
+            gettext("Phone unlinked this computer"),
+            gettext("Requesting a new WhatsApp link code."),
         ),
         LinkStatus::Failed(_) => (
-            "ZapTide needs attention".into(),
-            "WhatsApp connection could not start. Check the desktop log for details.".into(),
+            gettext("ZapTide needs attention"),
+            gettext("WhatsApp connection could not start. Check the desktop log for details."),
         ),
     }
 }

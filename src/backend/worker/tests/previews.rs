@@ -143,6 +143,362 @@ fn lottie_stickers_are_downloadable_animated_stickers() {
     assert_eq!(content.media().unwrap().mime, "application/was");
 }
 
+fn sound_sticker() -> wa::Message {
+    let mut sticker = wa::message::StickerMessage::default();
+    sticker.mimetype = Some("image/webp".into());
+    sticker.file_length = Some(10);
+    sticker.width = Some(512);
+    sticker.height = Some(512);
+    let mut audio = wa::message::AudioMessage::default();
+    audio.mimetype = Some("audio/ogg".into());
+    audio.file_length = Some(100);
+    audio.seconds = Some(2);
+    sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+        audio,
+    )));
+    from_default!(wa::Message {
+        sticker_message: MessageField::some(sticker),
+    })
+}
+
+fn audio_wrapped_sticker() -> wa::Message {
+    from_default!(wa::Message {
+        audio_sticker_message: MessageField::some(future_proof(sound_sticker())),
+    })
+}
+
+#[test]
+fn sound_stickers_keep_their_nested_audio() {
+    let content = classify(&sound_sticker()).expect("labelled content");
+    let Content::Sticker {
+        audio: Some(sound), ..
+    } = &content
+    else {
+        panic!("sound sticker keeps audio");
+    };
+    assert_eq!(sound.media.mime, "audio/ogg");
+    assert_eq!(sound.seconds, Some(2));
+    assert!(content.sticker_audio().is_some());
+}
+
+#[test]
+fn audio_wrapped_stickers_peel_to_sound_stickers() {
+    let content = classify(&audio_wrapped_sticker()).expect("labelled content");
+    assert!(matches!(content, Content::Sticker { audio: Some(_), .. }));
+}
+
+#[test]
+fn live_audio_wrapped_sticker_is_archived_and_emitted() {
+    let (mut worker, events, _, _) = worker();
+    let info = group_message_id_info("111@s.whatsapp.net");
+    let wire = audio_wrapped_sticker().encode_to_vec();
+    let received = wa::Message::decode_from_slice(&wire).expect("decodes wire message");
+    worker.ingest(&Arc::new(received), &info);
+    let row = stored(&worker, "123-456@g.us", "collision");
+    assert!(matches!(
+        row.content,
+        Content::Sticker { audio: Some(_), .. }
+    ));
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::Messages { messages, .. }
+            if messages.iter().any(|row| matches!(row.content, Content::Sticker { audio: Some(_), .. }))
+    )));
+}
+
+#[test]
+fn history_audio_wrapped_sticker_is_archived() {
+    let (mut worker, _, _, _) = worker();
+    let chat = "123-456@g.us";
+    let entry = from_default!(wa::HistorySyncMsg {
+        message: MessageField::some(from_default!(wa::WebMessageInfo {
+            key: MessageField::some(from_default!(wa::MessageKey {
+                id: Some("sound".into()),
+                remote_jid: Some(chat.into()),
+                participant: Some("111@s.whatsapp.net".into()),
+            })),
+            message: MessageField::some(audio_wrapped_sticker()),
+        })),
+    });
+    let parsed = parse_conversation(from_default!(wa::Conversation {
+        id: chat.into(),
+        messages: vec![entry],
+    }));
+    let (_, committed) = worker.apply_history(
+        ParsedHistory {
+            chats: vec![parsed],
+            push_names: Vec::new(),
+            lids: Vec::new(),
+            stickers: Vec::new(),
+        },
+        false,
+    );
+    assert!(committed);
+    assert!(matches!(
+        stored(&worker, chat, "sound").content,
+        Content::Sticker { audio: Some(_), .. }
+    ));
+}
+
+#[test]
+fn old_unsupported_sound_sticker_is_recovered_from_raw() {
+    let (mut worker, _, _, _) = worker();
+    let chat = "fixture@s.whatsapp.net";
+    worker.archive.ensure_chat(chat, "Fixture").unwrap();
+    let mut row = crate::archive::tests::message(chat, "SOUND", 10, false);
+    row.content = Content::Unsupported {
+        what: unsupported::GENERIC.into(),
+    };
+    worker
+        .archive
+        .insert_message(&row, Some(&audio_wrapped_sticker().encode_to_vec()))
+        .unwrap();
+    worker.archive.set_meta("derived", "9").unwrap();
+    worker.backfill();
+    assert!(matches!(
+        stored(&worker, chat, "SOUND").content,
+        Content::Sticker { audio: Some(_), .. }
+    ));
+}
+
+#[test]
+fn linked_hd_image_is_shown_once_without_discarding_archived_messages() {
+    let (mut worker, events, _, _) = worker();
+    let mut parent = group_message_id_info("111@s.whatsapp.net");
+    parent.id = "parent".into();
+    let mut child = parent.clone();
+    child.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("parent".into());
+    worker.ingest(&Arc::new(image()), &parent);
+    worker.ingest(&Arc::new(hd), &child);
+    let rows = worker.archive.messages("123-456@g.us", None, 10).unwrap();
+    assert_eq!(rows.len(), 2);
+    while events.try_recv().is_ok() {}
+    worker.send_page(&"123-456@g.us".into(), None, 1);
+    let shown = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .expect("page emitted");
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].id, "child");
+}
+
+#[test]
+fn unrelated_photos_remain_visible() {
+    let (mut worker, events, _, _) = worker();
+    let mut first = group_message_id_info("111@s.whatsapp.net");
+    first.id = "first".into();
+    let mut second = first.clone();
+    second.id = "second".into();
+    worker.ingest(&Arc::new(image()), &first);
+    worker.ingest(&Arc::new(image()), &second);
+    while events.try_recv().is_ok() {}
+    worker.send_page(&"123-456@g.us".into(), None, 1);
+    let shown = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .expect("page emitted");
+    assert_eq!(shown.len(), 2);
+}
+
+#[test]
+fn hd_image_without_parent_remains_visible() {
+    let (mut worker, events, _, _) = worker();
+    let mut info = group_message_id_info("111@s.whatsapp.net");
+    info.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("missing".into());
+    worker.ingest(&Arc::new(hd), &info);
+    while events.try_recv().is_ok() {}
+    worker.send_page(&"123-456@g.us".into(), None, 1);
+    let shown = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .expect("page emitted");
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].id, "child");
+}
+
+#[test]
+fn linked_images_across_history_pages_are_shown_once() {
+    let (mut worker, events, _, _) = worker();
+    let chat = "123-456@g.us".to_owned();
+    let mut info = group_message_id_info("111@s.whatsapp.net");
+    info.id = "parent".into();
+    worker.ingest(&Arc::new(image()), &info);
+    for index in 0..PAGE {
+        info.id = format!("filler-{index}").into();
+        worker.ingest(
+            &Arc::new(from_default!(wa::Message {
+                conversation: Some("fixture".into()),
+            })),
+            &info,
+        );
+    }
+    info.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("parent".into());
+    worker.ingest(&Arc::new(hd), &info);
+    while events.try_recv().is_ok() {}
+    worker.send_page(&chat, None, 1);
+    let first = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .unwrap();
+    let oldest = first.first().unwrap();
+    worker.send_page(&chat, Some((oldest.timestamp, oldest.id.clone())), 2);
+    let second = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .unwrap();
+    let images: Vec<_> = first
+        .iter()
+        .chain(second.iter())
+        .filter(|message| matches!(message.content, Content::Image { .. }))
+        .collect();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].id, "child");
+}
+
+#[test]
+fn a_late_standard_image_does_not_emit_a_second_live_photo() {
+    let (mut worker, events, _, _) = worker();
+    let mut info = group_message_id_info("111@s.whatsapp.net");
+    info.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("parent".into());
+    worker.ingest(&Arc::new(hd), &info);
+    while events.try_recv().is_ok() {}
+    info.id = "parent".into();
+    worker.ingest(&Arc::new(image()), &info);
+    assert!(!events.try_iter().any(|event| matches!(
+        event,
+        Event::Messages { messages, .. }
+            if messages.iter().any(|row| row.id == "parent")
+    )));
+}
+
+#[test]
+fn a_late_hd_image_replaces_the_standard_photo_without_another_notification() {
+    let (mut worker, events, _, _) = worker();
+    let chat = "123-456@g.us";
+    let mut info = group_message_id_info("111@s.whatsapp.net");
+    info.id = "parent".into();
+    worker.ingest(&Arc::new(image()), &info);
+    let unread = worker.archive.chat(chat).unwrap().unwrap().unread;
+    while events.try_recv().is_ok() {}
+    info.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("parent".into());
+    worker.ingest(&Arc::new(hd), &info);
+    let events: Vec<_> = events.try_iter().collect();
+    assert!(events.iter().any(|event| matches!(
+        event, Event::MessageDeleted { id, .. } if id == "parent"
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event, Event::Messages { messages, .. } if messages.iter().any(|row| row.id == "child")
+    )));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Incoming { .. }))
+    );
+    assert_eq!(worker.archive.chat(chat).unwrap().unwrap().unread, unread);
+}
+
+#[test]
+fn old_archived_hd_pair_is_indexed_by_backfill() {
+    let (mut worker, events, _, _) = worker();
+    let chat = "123-456@g.us".to_owned();
+    let mut info = group_message_id_info("111@s.whatsapp.net");
+    info.id = "parent".into();
+    worker.ingest(&Arc::new(image()), &info);
+    info.id = "child".into();
+    let mut hd = associated_child(image());
+    let association = hd
+        .message_context_info
+        .get_or_insert_default()
+        .message_association
+        .get_or_insert_default();
+    association.association_type =
+        Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD);
+    association.parent_message_key.get_or_insert_default().id = Some("parent".into());
+    worker.ingest(&Arc::new(hd), &info);
+    worker
+        .archive
+        .execute_batch_for_test("UPDATE messages SET hd_image_parent = NULL")
+        .unwrap();
+    worker.archive.set_meta("derived", "10").unwrap();
+    while events.try_recv().is_ok() {}
+    worker.backfill();
+    assert!(
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::RefreshTranscript))
+    );
+    worker.send_page(&chat, None, 1);
+    let shown = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Messages { messages, .. } => Some(messages),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].id, "child");
+}
+
 #[test]
 fn archived_lottie_stickers_are_recovered_from_raw_messages() {
     let (mut worker, _, _, _) = worker();

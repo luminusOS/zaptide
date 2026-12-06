@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import shlex
 import tomllib
 import unittest
 
@@ -12,7 +13,37 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def installs_xdotool(command):
+    if "\n" in command.strip():
+        return False
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+    return (
+        tokens[:2] == ["dnf", "install"]
+        and "xdotool" in tokens[2:]
+        and not any(token[0] in ";&|<>()" for token in tokens)
+    )
+
+
 class RepositoryConfiguration(unittest.TestCase):
+    def test_xdotool_install_detection_rejects_other_commands_and_comments(self):
+        self.assertTrue(installs_xdotool("dnf install -y xdotool"))
+        for command in (
+            "dnf install -y libXtst # xdotool",
+            "echo xdotool",
+            "dnf install -y libXtst; echo xdotool",
+            "# dnf install -y xdotool",
+        ):
+            with self.subTest(command=command):
+                self.assertFalse(installs_xdotool(command))
+
+    def test_sidebar_ci_installs_xdotool(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        steps = workflow["jobs"]["check"]["steps"]
+        dependencies = next(step["run"] for step in steps if step.get("name") == "System dependencies")
+        self.assertTrue(installs_xdotool(dependencies))
+
     def test_actions_are_immutable_and_checkouts_do_not_keep_credentials(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             workflow = yaml.safe_load(path.read_text())
@@ -27,6 +58,21 @@ class RepositoryConfiguration(unittest.TestCase):
                     if action.startswith("actions/checkout@"):
                         self.assertIs(step.get("with", {}).get("persist-credentials"), False)
 
+    def test_pull_request_workflows_cannot_write_repository_contents(self):
+        for path in (ROOT / ".github/workflows").iterdir():
+            if path.suffix not in {".yml", ".yaml"}:
+                continue
+            workflow = yaml.safe_load(path.read_text())
+            events = workflow.get("on", workflow.get(True))
+            if "pull_request" not in events:
+                continue
+            self.assertIn("permissions", workflow, path)
+            for job in workflow["jobs"].values():
+                permissions = job.get("permissions", workflow["permissions"])
+                self.assertNotEqual(permissions, "write-all", path)
+                if isinstance(permissions, dict):
+                    self.assertNotEqual(permissions.get("contents"), "write", path)
+
     def test_dependency_check_runs_weekly_and_allows_only_known_git_sources(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/deny.yml").read_text())
         events = workflow.get("on", workflow.get(True))
@@ -39,13 +85,14 @@ class RepositoryConfiguration(unittest.TestCase):
                     if s.get("uses", "").startswith("EmbarkStudios/cargo-deny-action@"))
         checks = step["with"]["command-arguments"].split()
         self.assertTrue({"advisories", "bans", "sources"} <= set(checks))
+        self.assertIn("--warn unmaintained", step["with"]["command-arguments"])
         self.assertNotIn("licenses", checks)
         deny = tomllib.loads((ROOT / "deny.toml").read_text())
+        self.assertEqual(deny["advisories"].get("unmaintained"), "all")
         lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
         git = {re.split(r"[?#]", package["source"][len("git+"):])[0]
                for package in lock["package"]
                if package.get("source", "").startswith("git+")}
-        self.assertTrue(git)
         self.assertEqual(set(deny["sources"]["allow-git"]), git)
         self.assertEqual(deny["sources"]["unknown-git"], "deny")
     def test_workflow_containers_are_pinned_by_digest(self):

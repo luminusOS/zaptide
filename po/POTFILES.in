@@ -1,4 +1,5 @@
 src/application/accounts.rs
+src/application/account_switcher.rs
 src/application/attachment_helpers.rs
 src/application/audio.rs
 src/application/bubbles.rs
@@ -16,7 +17,15 @@ src/application/dispatch/backend_events.rs
 src/application/dispatch.rs
 src/application/document_safety.rs
 src/application/helpers.rs
+src/application/linking.rs
 src/application/link_page.rs
+src/application/list_batch_flow.rs
+src/application/list_color_picker.rs
+src/application/list_manager.rs
+src/application/list_members_picker.rs
+src/application/list_name_dialog.rs
+src/application/lists.rs
+src/application/pins.rs
 src/application/poll_runtime_tests.rs
 src/application/profile_dialog.rs
 src/application/reaction_drawer.rs
@@ -24,12 +33,16 @@ src/application/rows.rs
 src/application.rs
 src/application/selection.rs
 src/application/sidebar.rs
+src/application/sidebar_runtime_tests.rs
 src/application/stars.rs
+src/application/storage_preferences.rs
 src/application/themes.rs
 src/application/transcript_view.rs
+src/application/whatsapp_link.rs
 src/backend/worker/calls.rs
 src/backend/worker/calls/runtime.rs
 src/calls/mod.rs
+src/i18n.rs
 src/model/call.rs
 src/model/mod.rs
 src/native_emoji.rs
@@ -47,4 +60,5 @@ src/native_media_widgets/widget.rs
 src/native_notifications/adapters.rs
 src/native_notifications.rs
 src/native_preferences.rs
+src/native_tray.rs
 src/services/media.rs

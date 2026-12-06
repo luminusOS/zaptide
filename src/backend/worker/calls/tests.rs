@@ -15,7 +15,7 @@ fn incoming(action: CallAction) -> IncomingCall {
     IncomingCall::builder()
         .from(jid(PEER))
         .stanza_id("stanza".into())
-        .timestamp(whatsapp_rust::wacore::chrono::Utc::now())
+        .timestamp(whatsapp_rust::wacore::time::now_utc())
         .offline(false)
         .action(action)
         .build()
@@ -148,7 +148,7 @@ async fn a_second_offer_while_busy_is_left_alone_and_filed_when_the_library_repo
     let missed = MissedCall::new(
         jid(other_peer),
         "SECOND".into(),
-        whatsapp_rust::wacore::chrono::Utc::now(),
+        whatsapp_rust::wacore::time::now_utc(),
         whatsapp_rust::types::call::MissedReason::Remote,
     );
     worker.on_missed_call(&missed);
@@ -289,7 +289,7 @@ async fn a_waiting_caller_giving_up_clears_the_wait_and_files_a_missed_call() {
     let missed = MissedCall::new(
         jid(OTHER),
         "SECOND".into(),
-        whatsapp_rust::wacore::chrono::Utc::now(),
+        whatsapp_rust::wacore::time::now_utc(),
         whatsapp_rust::types::call::MissedReason::Remote,
     );
     worker.on_missed_call(&missed);
@@ -551,7 +551,7 @@ async fn a_missed_event_for_a_group_call_is_not_filed_as_a_one_to_one_call() {
     let missed = MissedCall::new(
         jid(PEER),
         "GROUPMISS".into(),
-        whatsapp_rust::wacore::chrono::Utc::now(),
+        whatsapp_rust::wacore::time::now_utc(),
         whatsapp_rust::types::call::MissedReason::Remote,
     );
     worker.on_missed_call(&missed);
@@ -589,8 +589,9 @@ async fn an_offline_missed_call_is_filed_once_even_if_replayed() {
     let missed = MissedCall::new(
         jid(PEER),
         "OLD".into(),
-        whatsapp_rust::wacore::chrono::Utc::now()
-            - whatsapp_rust::wacore::chrono::Duration::days(2),
+        whatsapp_rust::wacore::time::now_utc()
+            .checked_sub(std::time::Duration::from_secs(2 * 24 * 60 * 60))
+            .unwrap(),
         whatsapp_rust::types::call::MissedReason::Offline,
     );
     worker.on_missed_call(&missed);
@@ -607,6 +608,7 @@ async fn an_offline_missed_call_is_filed_once_even_if_replayed() {
 async fn phone_call_history_is_filed_quietly_and_replaces_the_live_record() {
     use wa::call_log_record::CallResult;
     let (mut worker, events, _, _) = worker();
+    worker.archive.ensure_chat(PEER, "Existing chat").unwrap();
     let record = |result, incoming| {
         from_default!(wa::CallLogRecord {
             call_result: Some(result),
@@ -625,7 +627,7 @@ async fn phone_call_history_is_filed_quietly_and_replaces_the_live_record() {
             }))
             .call_id(id.to_owned())
             .from_me(from_me)
-            .timestamp(whatsapp_rust::wacore::chrono::Utc::now())
+            .timestamp(whatsapp_rust::wacore::time::now_utc())
             .record(Box::new(record(result, !from_me)))
             .from_full_sync(true)
             .build()

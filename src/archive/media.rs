@@ -7,6 +7,37 @@ CREATE INDEX IF NOT EXISTS messages_sticker_path ON messages(kind, from_me, medi
 ";
 
 impl Archive {
+    pub(crate) fn set_hd_image_parent(
+        &self,
+        chat: &str,
+        id: &str,
+        raw: &[u8],
+        parent: Option<&str>,
+    ) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE messages SET hd_image_parent = ?4
+             WHERE chat = ?1 AND id = ?2 AND raw = ?3
+               AND hd_image_parent IS NOT ?4",
+            params![chat, id, raw, parent],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub(crate) fn hd_image_child(&self, parent: &Message) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT child.id FROM messages child
+                 WHERE child.chat = ?1 AND child.hd_image_parent = ?2
+                   AND child.sender = ?3 AND child.from_me = ?4
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+                 LIMIT 1",
+                params![parent.chat, parent.id, parent.sender, parent.from_me],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
     pub fn set_media_path(&self, chat: &str, id: &str, path: &Path) -> Result<Option<Message>> {
         self.put_media_path(chat, id, Some(path))
     }
@@ -23,6 +54,53 @@ impl Archive {
             return Ok(None);
         };
         media.path = path.map(Path::to_path_buf);
+        self.set_content(chat, id, &message.content, message.edited)?;
+        Ok(Some(message))
+    }
+
+    /// Stores the downloaded sound of a sticker without touching its image.
+    /// A sticker without sound keeps its content unchanged.
+    pub fn set_sticker_audio_path(
+        &self,
+        chat: &str,
+        id: &str,
+        path: &Path,
+    ) -> Result<Option<Message>> {
+        let Some(mut message) = self.message(chat, id)? else {
+            return Ok(None);
+        };
+        let Content::Sticker {
+            audio: Some(sound), ..
+        } = &mut message.content
+        else {
+            return Ok(None);
+        };
+        sound.media.path = Some(path.to_path_buf());
+        self.set_content(chat, id, &message.content, message.edited)?;
+        Ok(Some(message))
+    }
+
+    /// Forgets the downloaded sound of a sticker, keeping the image so the
+    /// sticker itself still renders and the sound can download again.
+    pub fn clear_sticker_audio_path(
+        &self,
+        chat: &str,
+        id: &str,
+        path: &Path,
+    ) -> Result<Option<Message>> {
+        let Some(mut message) = self.message(chat, id)? else {
+            return Ok(None);
+        };
+        let Content::Sticker {
+            audio: Some(sound), ..
+        } = &mut message.content
+        else {
+            return Ok(None);
+        };
+        if sound.media.path.as_deref() != Some(path) {
+            return Ok(Some(message));
+        }
+        sound.media.path = None;
         self.set_content(chat, id, &message.content, message.edited)?;
         Ok(Some(message))
     }
@@ -46,7 +124,8 @@ impl Archive {
     /// any, so a relocation pass can resume where it stopped.
     pub fn media_paths_after(&self, after: i64, limit: usize) -> Result<Vec<MediaPathRow>> {
         let mut statement = self.connection.prepare(
-            "SELECT rowid, chat, id, json_extract(content, '$.media.path') FROM messages
+            "SELECT rowid, chat, id, json_extract(content, '$.media.path'),
+                    json_extract(content, '$.audio.media.path') FROM messages
              WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
         )?;
         let rows = statement.query_map(params![after, limit as i64], |row| {
@@ -55,6 +134,8 @@ impl Archive {
                 row.get(1)?,
                 row.get(2)?,
                 row.get::<_, Option<String>>(3)?
+                    .map(std::path::PathBuf::from),
+                row.get::<_, Option<String>>(4)?
                     .map(std::path::PathBuf::from),
             ))
         })?;
@@ -97,6 +178,7 @@ impl Archive {
                AND from_me = 1
                -- A pending or failed send has no raw message to resend.
                AND raw IS NOT NULL
+               AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
              ORDER BY 2 DESC
              LIMIT ?1",
@@ -120,6 +202,26 @@ impl Archive {
                AND from_me = 1
                AND media_path IS NULL
                AND raw IS NOT NULL
+             ORDER BY timestamp DESC
+             LIMIT ?1",
+        )?;
+        let rows = statement.query_map(params![limit as i64], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect()
+    }
+
+    /// Stickers whose picture is on disk but whose nested sound is not yet.
+    /// The sound lives only in the JSON content (`$.audio.media.path`), so
+    /// this lists candidates with sound metadata and no sound path.
+    pub fn stickers_without_audio(&self, limit: usize) -> Result<Vec<(String, String)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT chat, id FROM messages
+             WHERE kind = 'sticker'
+               AND media_path IS NOT NULL
+               AND raw IS NOT NULL
+               AND json_extract(content, '$.audio') IS NOT NULL
+               AND json_extract(content, '$.audio.media.path') IS NULL
              ORDER BY timestamp DESC
              LIMIT ?1",
         )?;
@@ -195,6 +297,46 @@ impl Archive {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
         rows.collect()
+    }
+
+    pub fn sticker_audio_for_image(
+        &self,
+        image: &Path,
+    ) -> Result<Option<crate::model::StickerSound>> {
+        let image = image.to_string_lossy().into_owned();
+        let mut statement = self.connection.prepare(
+            "SELECT content, COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
+             FROM messages
+             WHERE kind = 'sticker'
+               AND media_path = ?1",
+        )?;
+        let rows = statement.query_map(params![image], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        })?;
+        let mut selected: Option<crate::model::StickerSound> = None;
+        for row in rows {
+            let (content, locked) = row?;
+            if locked {
+                return Ok(None);
+            }
+            let Ok(crate::model::Content::Sticker {
+                audio: Some(sound), ..
+            }) = serde_json::from_str::<crate::model::Content>(&content)
+            else {
+                return Ok(None);
+            };
+            if sound.media.path.as_ref().is_none_or(|path| !path.is_file()) {
+                return Ok(None);
+            }
+            if selected
+                .as_ref()
+                .is_some_and(|previous| previous.media.path != sound.media.path)
+            {
+                return Ok(None);
+            }
+            selected = Some(sound);
+        }
+        Ok(selected)
     }
 
     /// Upserts a recent phone sticker, preserving the latest use time.
@@ -388,6 +530,93 @@ mod tests {
             println!("{query}: {plan:?}");
             assert!(plan.iter().any(|line| line.contains(index)), "{plan:?}");
         }
+    }
+
+    #[test]
+    fn sticker_audio_resolves_through_its_image_path() {
+        let archive = Archive::in_memory().unwrap();
+        archive.ensure_chat("chat", "Fixture").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("saved.webp");
+        let sound = dir.path().join("saved.ogg");
+        std::fs::write(&image, b"synthetic image").unwrap();
+        std::fs::write(&sound, b"synthetic sound").unwrap();
+        let mut message = crate::archive::tests::message("chat", "s1", 10, false);
+        message.content = crate::model::Content::Sticker {
+            media: crate::model::Media {
+                mime: "image/webp".into(),
+                size: 10,
+                width: Some(2),
+                height: Some(2),
+                path: Some(image.clone()),
+                state: crate::model::MediaState::Idle,
+                view_once: false,
+            },
+            animated: false,
+            audio: Some(crate::model::StickerSound {
+                media: crate::model::Media {
+                    mime: "audio/ogg".into(),
+                    size: 100,
+                    width: None,
+                    height: None,
+                    path: Some(sound.clone()),
+                    state: crate::model::MediaState::Idle,
+                    view_once: false,
+                },
+                seconds: Some(2),
+            }),
+        };
+        archive.insert_message(&message, Some(b"raw")).unwrap();
+        let found = archive
+            .sticker_audio_for_image(&image)
+            .expect("queries")
+            .expect("finds sound");
+        assert_eq!(found.media.path.as_ref(), Some(&sound));
+        assert_eq!(found.seconds, Some(2));
+        archive.set_locked("chat", true).unwrap();
+        assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());
+        archive.set_locked("chat", false).unwrap();
+        let other_sound = dir.path().join("other.ogg");
+        std::fs::write(&other_sound, b"other sound").unwrap();
+        let mut other = message.clone();
+        other.id = "s-other".into();
+        if let crate::model::Content::Sticker {
+            audio: Some(audio), ..
+        } = &mut other.content
+        {
+            audio.media.path = Some(other_sound);
+        }
+        archive.insert_message(&other, Some(b"raw")).unwrap();
+        assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());
+        archive
+            .connection
+            .execute(
+                "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+                ["chat", "s-other"],
+            )
+            .unwrap();
+        // Missing sound files do not resolve, so sends fall back to mute.
+        std::fs::remove_file(&sound).unwrap();
+        assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());
+        // Stickers without sound metadata do not resolve either.
+        let mut mute = crate::archive::tests::message("chat", "s2", 20, false);
+        let image2 = dir.path().join("mute.webp");
+        std::fs::write(&image2, b"synthetic image").unwrap();
+        mute.content = crate::model::Content::Sticker {
+            media: crate::model::Media {
+                mime: "image/webp".into(),
+                size: 10,
+                width: None,
+                height: None,
+                path: Some(image2.clone()),
+                state: crate::model::MediaState::Idle,
+                view_once: false,
+            },
+            animated: false,
+            audio: None,
+        };
+        archive.insert_message(&mute, Some(b"raw")).unwrap();
+        assert!(archive.sticker_audio_for_image(&image2).unwrap().is_none());
     }
 
     const SCHEMA_FOR_LEGACY: &str = r#"
