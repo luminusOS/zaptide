@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>dev.luminusos.ZapTide</id>
+  <id>org.luminusos.ZapTide</id>
   <name>ZapTide</name>
   <summary>A native WhatsApp client</summary>
-  <developer id="dev.luminusos">
+  <developer id="org.luminusos">
     <name>LuminusOS</name>
   </developer>
   <metadata_license>CC0-1.0</metadata_license>
@@ -16,7 +16,13 @@
     running in the system tray. ZapTide is an independent project, not affiliated
     with WhatsApp or Meta.</p>
   </description>
-  <launchable type="desktop-id">dev.luminusos.ZapTide.desktop</launchable>
+  <launchable type="desktop-id">org.luminusos.ZapTide.desktop</launchable>
+  <provides>
+    <id>dev.luminusos.ZapTide</id>
+  </provides>
+  <replaces>
+    <id>dev.luminusos.ZapTide</id>
+  </replaces>
   <url type="homepage">https://github.com/luminusOS/zaptide</url>
   <url type="bugtracker">https://github.com/luminusOS/zaptide/issues</url>
   <url type="vcs-browser">https://github.com/luminusOS/zaptide</url>
@@ -36,6 +42,15 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.0.0" date="2026-12-06">
+      <description>
+        <p>Manage custom chat lists, pin messages and use disappearing
+        messages. Reply to messages with a quick action or a touch swipe.
+        Choose the interface language and configure automatic downloads.
+        The Flatpak moves to org.luminusos.ZapTide; open version 0.9.0 once
+        before updating to carry your archive keys across.</p>
+      </description>
+    </release>
     <release version="0.9.0" date="2026-11-17">
       <description>
         <p>Polls can be quizzes that reveal the answer after voting. The

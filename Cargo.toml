@@ -1,6 +1,6 @@
 [package]
 name = "zaptide"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-or-later"
@@ -12,7 +12,7 @@ categories = ["gui"]
 
 [package.metadata.appimage]
 icon = "data/icons/zaptide.svg"
-desktop_entry = "data/dev.luminusos.ZapTide.desktop"
+desktop_entry = "data/org.luminusos.ZapTide.desktop"
 auto_link = true
 auto_link_exclude_list = [
   "ld-linux*.so*",

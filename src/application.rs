@@ -2830,7 +2830,7 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
 
 pub fn run(dirs: AppDirs) {
     let application_id =
-        std::env::var("FLATPAK_ID").unwrap_or_else(|_| "dev.luminusos.ZapTide".into());
+        std::env::var("FLATPAK_ID").unwrap_or_else(|_| "org.luminusos.ZapTide".into());
     let app = RelmApp::new(&application_id);
     let gtk_app = relm4::main_application();
     install_link_open_handler(&gtk_app);
