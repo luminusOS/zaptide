@@ -179,7 +179,8 @@ pub(super) struct MessageRowWidgets {
     trailing_space: gtk::Box,
     reply_before: gtk::Button,
     reply_after: gtk::Button,
-    reply_target: std::rc::Rc<std::cell::RefCell<Option<(ChatTarget, String, RowAction)>>>,
+    reply_target: ReplyTarget,
+    reply_generation: std::rc::Rc<std::cell::Cell<u64>>,
     check: gtk::CheckButton,
     bubble: gtk::Box,
     header: gtk::Box,
@@ -359,6 +360,122 @@ impl MessageRowWidgets {
 /// The bound message and its sender, read by the row's context-menu gesture.
 type RowAction = std::rc::Rc<dyn Fn(Input)>;
 type MenuTarget = std::rc::Rc<std::cell::RefCell<Option<(String, RowAction)>>>;
+type ReplyTarget = std::rc::Rc<std::cell::RefCell<Option<(ChatTarget, String, RowAction)>>>;
+
+fn install_touch_reply(
+    bubble: &gtk::Box,
+    before: &gtk::Button,
+    after: &gtk::Button,
+    target: &ReplyTarget,
+    generation: &std::rc::Rc<std::cell::Cell<u64>>,
+) -> gtk::GestureDrag {
+    use super::swipe_reply::{SwipeDecision, SwipeReply};
+    use std::{cell::RefCell, rc::Rc};
+
+    let drag = gtk::GestureDrag::new();
+    drag.set_touch_only(true);
+    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let state = Rc::new(RefCell::new(
+        None::<(SwipeReply, u64, ChatTarget, String, bool)>,
+    ));
+    drag.connect_drag_begin({
+        let state = state.clone();
+        let target = target.clone();
+        let generation = generation.clone();
+        move |gesture, _, _| {
+            *state.borrow_mut() = target.borrow().as_ref().map(|(chat, id, _)| {
+                (
+                    SwipeReply::default(),
+                    generation.get(),
+                    chat.clone(),
+                    id.clone(),
+                    false,
+                )
+            });
+            if state.borrow().is_none() {
+                gesture.set_state(gtk::EventSequenceState::Denied);
+            }
+        }
+    });
+    drag.connect_drag_update({
+        let state = state.clone();
+        let generation = generation.clone();
+        let before = before.downgrade();
+        let after = after.downgrade();
+        move |gesture, x, y| {
+            let (decision, already_claimed) = {
+                let mut state = state.borrow_mut();
+                match state.as_mut() {
+                    Some((swipe, current, _, _, claimed)) if *current == generation.get() => {
+                        (swipe.update(x, y), *claimed)
+                    }
+                    _ => (SwipeDecision::Deny, false),
+                }
+            };
+            match decision {
+                SwipeDecision::Pending => {}
+                SwipeDecision::Claim => {
+                    if !already_claimed && gesture.set_state(gtk::EventSequenceState::Claimed) {
+                        if let Some((_, _, _, _, claimed)) = state.borrow_mut().as_mut() {
+                            *claimed = true;
+                        }
+                        for button in [before.upgrade(), after.upgrade()].into_iter().flatten() {
+                            button.add_css_class("swiping");
+                        }
+                    }
+                }
+                SwipeDecision::Deny => {
+                    gesture.set_state(gtk::EventSequenceState::Denied);
+                }
+            }
+        }
+    });
+    drag.connect_drag_end({
+        let state = state.clone();
+        let target = target.clone();
+        let generation = generation.clone();
+        let before = before.downgrade();
+        let after = after.downgrade();
+        move |_, x, y| {
+            for button in [before.upgrade(), after.upgrade()].into_iter().flatten() {
+                button.remove_css_class("swiping");
+            }
+            if let Some((swipe, current, chat, id, true)) = state.borrow_mut().take()
+                && current == generation.get()
+                && swipe.should_reply(x, y)
+                && let Some((bound_chat, bound_id, send)) = target.borrow().as_ref()
+                && *bound_chat == chat
+                && *bound_id == id
+            {
+                send(Input::ReplyTo(chat, id));
+            }
+        }
+    });
+    drag.connect_cancel({
+        let state = state.clone();
+        let before = before.downgrade();
+        let after = after.downgrade();
+        move |_, _| {
+            state.borrow_mut().take();
+            for button in [before.upgrade(), after.upgrade()].into_iter().flatten() {
+                button.remove_css_class("swiping");
+            }
+        }
+    });
+    let long_press = gtk::GestureLongPress::new();
+    long_press.set_touch_only(true);
+    long_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let reply_drag = drag.downgrade();
+    long_press.connect_pressed(move |gesture, _, _| {
+        if let Some(drag) = reply_drag.upgrade() {
+            drag.set_state(gtk::EventSequenceState::Denied);
+        }
+        gesture.set_state(gtk::EventSequenceState::Denied);
+    });
+    bubble.add_controller(long_press);
+    bubble.add_controller(drag.clone());
+    drag
+}
 
 impl RelmListItem for MessageRow {
     type Root = gtk::Box;
@@ -487,8 +604,15 @@ impl RelmListItem for MessageRow {
         row.append(&trailing_space);
         root.append(&row);
         let menu_target: MenuTarget = std::rc::Rc::default();
-        let reply_target: std::rc::Rc<std::cell::RefCell<Option<(ChatTarget, String, RowAction)>>> =
-            Default::default();
+        let reply_target: ReplyTarget = Default::default();
+        let reply_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
+        let reply_drag = install_touch_reply(
+            &bubble,
+            &reply_before,
+            &reply_after,
+            &reply_target,
+            &reply_generation,
+        );
         for button in [&reply_before, &reply_after] {
             let target = reply_target.clone();
             button.connect_clicked(move |_| {
@@ -581,10 +705,14 @@ impl RelmListItem for MessageRow {
         let gesture_target = menu_target.clone();
         let focus_row = root.downgrade();
         let context_body = body.downgrade();
+        let reply_drag = reply_drag.downgrade();
         context_click.connect_pressed(move |gesture, _, x, y| {
             // Claim the click so a selectable label cannot also open its own
             // context menu over ours; two grabbing popovers freeze the app.
             gesture.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(drag) = reply_drag.upgrade() {
+                drag.reset();
+            }
             if let (Some((id, sender)), Some(row)) =
                 (gesture_target.borrow().clone(), gesture.widget())
             {
@@ -667,6 +795,7 @@ impl RelmListItem for MessageRow {
                 reply_before,
                 reply_after,
                 reply_target,
+                reply_generation,
                 check,
                 bubble,
                 header,
@@ -694,6 +823,11 @@ impl RelmListItem for MessageRow {
     }
 
     fn bind(&mut self, widgets: &mut Self::Widgets, root: &mut Self::Root) {
+        widgets
+            .reply_generation
+            .set(widgets.reply_generation.get().wrapping_add(1));
+        widgets.reply_before.remove_css_class("swiping");
+        widgets.reply_after.remove_css_class("swiping");
         root.set_widget_name(&self.id);
         fade_in_if_arriving(root, &self.id);
         root.remove_css_class("zaptide-message-flash");
@@ -902,6 +1036,11 @@ impl RelmListItem for MessageRow {
     }
 
     fn unbind(&mut self, widgets: &mut Self::Widgets, _root: &mut Self::Root) {
+        widgets
+            .reply_generation
+            .set(widgets.reply_generation.get().wrapping_add(1));
+        widgets.reply_before.remove_css_class("swiping");
+        widgets.reply_after.remove_css_class("swiping");
         *widgets.reply_target.borrow_mut() = None;
         widgets.unbind_body();
         widgets.clear_poll_choices();
@@ -1371,6 +1510,19 @@ mod tests {
         let widgets = current.borrow();
         let widgets = widgets.as_ref().unwrap();
         let controllers = widgets.bubble.observe_controllers();
+        let long_press = (0..controllers.n_items())
+            .find_map(|i| {
+                controllers
+                    .item(i)?
+                    .downcast::<gtk::GestureLongPress>()
+                    .ok()
+            })
+            .expect("touch selection must have a long-press controller");
+        assert!(long_press.is_touch_only());
+        assert_eq!(
+            long_press.propagation_phase(),
+            gtk::PropagationPhase::Capture
+        );
         let context_click = (0..controllers.n_items())
             .filter_map(|i| controllers.item(i)?.downcast::<gtk::GestureClick>().ok())
             .find(|click| click.button() == gtk::gdk::BUTTON_SECONDARY)

@@ -232,6 +232,7 @@ image.zaptide-call-missed-icon { color: var(--error-color); -gtk-icon-palette: e
 }
 
 .zaptide-message-row:hover .zaptide-quick-reply,
-.zaptide-message-row .zaptide-quick-reply:focus-visible {
+.zaptide-message-row .zaptide-quick-reply:focus-visible,
+.zaptide-message-row .zaptide-quick-reply.swiping {
   opacity: 1;
 }
