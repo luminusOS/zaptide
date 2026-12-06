@@ -42,6 +42,7 @@ mod sidebar;
 mod sidebar_coordinates;
 mod stars;
 mod storage_preferences;
+mod swipe_reply;
 mod themes;
 mod transcript_view;
 mod whatsapp_link;
