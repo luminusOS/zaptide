@@ -244,6 +244,7 @@ const CHAT_COLUMNS: &str =
                     c.pinned_at, c.ephemeral_expiration, c.locked, c.admin";
 
 const MIGRATIONS: &[(&str, &str, &str)] = &[
+    ("messages", "hd_image_parent", "TEXT"),
     ("messages", "thumbnail", "BLOB"),
     ("messages", "mentions", "TEXT NOT NULL DEFAULT '[]'"),
     ("chats", "participants", "TEXT NOT NULL DEFAULT '[]'"),
@@ -393,6 +394,11 @@ impl Archive {
         transaction.execute_batch(expiry::INDEX)?;
         transaction.execute_batch(&calls::schema())?;
         transaction.execute_batch(media::SCHEMA)?;
+        transaction.execute_batch(
+            "CREATE INDEX IF NOT EXISTS messages_hd_image_parent
+             ON messages (chat, hd_image_parent)
+             WHERE hd_image_parent IS NOT NULL;",
+        )?;
         transaction.commit()?;
         connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
         let archive = Self { connection };
@@ -427,7 +433,7 @@ impl Archive {
     }
 
     /// Runs `work` as one unit: all of its writes or none.
-    fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         self.begin_batch()?;
         match work() {
             Ok(value) => {
@@ -960,6 +966,38 @@ impl Archive {
         Ok(messages)
     }
 
+    pub(crate) fn visible_messages(
+        &self,
+        chat: &str,
+        before: Option<(i64, &str)>,
+        limit: usize,
+    ) -> Result<Vec<Message>> {
+        let mut statement = self.connection.prepare_cached(&format!(
+            "SELECT {MESSAGE_COLUMNS}
+             FROM messages
+             WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
+             AND (timestamp < ?2 OR (timestamp = ?2 AND rowid <
+                 (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?3)))
+             AND (kind IS NOT 'image' OR NOT EXISTS (
+                 SELECT 1 FROM messages child
+                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
+                   AND child.sender = messages.sender AND child.from_me = messages.from_me
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             ))
+             ORDER BY timestamp DESC, rowid DESC
+             LIMIT ?4"
+        ))?;
+        let (before_time, before_id) = before.unwrap_or((i64::MAX, ""));
+        let rows = statement
+            .query_map(params![chat, before_time, before_id, limit as i64], |row| {
+                row::message_from_row(chat, row)
+            })?;
+        let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
+        messages.reverse();
+        Ok(messages)
+    }
+
     /// Returns messages from `from` through `before`, ascending and limited.
     pub fn messages_range(
         &self,
@@ -974,6 +1012,13 @@ impl Archive {
              WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
              AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND rowid <
                  (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?4)))
+             AND (kind IS NOT 'image' OR NOT EXISTS (
+                 SELECT 1 FROM messages child
+                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
+                   AND child.sender = messages.sender AND child.from_me = messages.from_me
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             ))
              ORDER BY timestamp ASC, rowid ASC
              LIMIT ?5"
         ))?;

@@ -7,6 +7,37 @@ CREATE INDEX IF NOT EXISTS messages_sticker_path ON messages(kind, from_me, medi
 ";
 
 impl Archive {
+    pub(crate) fn set_hd_image_parent(
+        &self,
+        chat: &str,
+        id: &str,
+        raw: &[u8],
+        parent: Option<&str>,
+    ) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE messages SET hd_image_parent = ?4
+             WHERE chat = ?1 AND id = ?2 AND raw = ?3
+               AND hd_image_parent IS NOT ?4",
+            params![chat, id, raw, parent],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub(crate) fn hd_image_child(&self, parent: &Message) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT child.id FROM messages child
+                 WHERE child.chat = ?1 AND child.hd_image_parent = ?2
+                   AND child.sender = ?3 AND child.from_me = ?4
+                   AND child.kind = 'image'
+                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+                 LIMIT 1",
+                params![parent.chat, parent.id, parent.sender, parent.from_me],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
     pub fn set_media_path(&self, chat: &str, id: &str, path: &Path) -> Result<Option<Message>> {
         self.put_media_path(chat, id, Some(path))
     }

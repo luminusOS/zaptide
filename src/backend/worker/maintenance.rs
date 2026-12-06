@@ -163,6 +163,14 @@ impl Worker {
         let mut updated = 0;
         let mut failed = 0;
         for source in rows {
+            match batch.index_hd_image(&source.chat, &source.id, &source.raw) {
+                Ok(true) => updated += 1,
+                Ok(false) => {}
+                Err(_) => {
+                    failed += 1;
+                    continue;
+                }
+            }
             // Malformed or unsupported raw messages have no derived projection to retry.
             let Ok(message) = wa::Message::decode_from_slice(&source.raw) else {
                 continue;

@@ -815,6 +815,7 @@ impl Worker {
                         continue;
                     }
                 }
+                self.index_hd_image(&id, &row.id, &raw)?;
                 refresh_pin |= pin_targets.contains(&row.id);
                 if row.from_me
                     && matches!(
