@@ -26,6 +26,27 @@ fn find_button(widget: &gtk::Widget, tooltip: &str) -> Option<gtk::Button> {
     None
 }
 
+fn background_gesture(widget: &gtk::Widget) -> Option<(gtk::Widget, gtk::GestureDrag)> {
+    let controllers = widget.observe_controllers();
+    for index in 0..controllers.n_items() {
+        if let Some(gesture) = controllers
+            .item(index)
+            .and_then(|controller| controller.downcast::<gtk::GestureDrag>().ok())
+            && gesture.name().as_deref() == Some("dismiss-background")
+        {
+            return Some((widget.clone(), gesture));
+        }
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(gesture) = background_gesture(&current) {
+            return Some(gesture);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
 fn stream(widget: &gtk::Widget) -> Option<gtk::MediaStream> {
     if let Ok(picture) = widget.clone().downcast::<gtk::Picture>()
         && let Some(stream) = picture
@@ -95,6 +116,7 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
         .unwrap()
         .set_gtk_enable_animations(false);
     let window = app.widget().clone();
+    window.set_default_size(1100, 760);
     window.present();
     settle();
     let mut message = super::tests::grouping_message("photo", "sender", false, 1);
@@ -152,7 +174,12 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
         assert!(crate::media_retention::is_held(&path));
     };
     open();
-    assert!(!app.widgets().main_split_view.is_collapsed());
+    assert!(
+        !app.widgets().main_split_view.is_collapsed(),
+        "window allocation: {}x{}",
+        window.width(),
+        window.height()
+    );
     assert!(app.model().sidebar.widget().is_mapped());
     screenshot(&window, "integrated-photo-wide");
     window.set_default_size(420, 640);
@@ -169,7 +196,6 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
             .is_mapped()
     );
     screenshot(&window, "integrated-photo-narrow");
-    let back = find_button(app.model().media_viewer_host.upcast_ref(), "Back").unwrap();
     back.emit_clicked();
     settle();
     assert!(app.model().media_viewer.is_none());
@@ -178,6 +204,31 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(
         app.model().composer_view.model().text_view().has_focus(),
         "Back restores composer focus"
+    );
+    open();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !find_button(app.model().media_viewer_host.upcast_ref(), "Copy Image")
+        .is_some_and(|button| button.is_sensitive())
+    {
+        assert!(std::time::Instant::now() < deadline, "photo did not load");
+        settle();
+    }
+    let (canvas, gesture) = background_gesture(app.model().media_viewer_host.upcast_ref()).unwrap();
+    let x = f64::from(canvas.width()) / 2.0;
+    gesture.emit_by_name::<()>("drag-begin", &[&x, &1.0f64]);
+    gesture.emit_by_name::<()>("drag-end", &[&0.0f64, &0.0f64]);
+    settle();
+    assert!(app.model().media_viewer.is_none());
+    assert!(!crate::media_retention::is_held(&path));
+    assert!(app.model().media_viewer_host.first_child().is_none());
+    assert!(
+        app.model().composer_view.model().text_view().has_focus(),
+        "closing the background restores composer focus"
+    );
+    assert!(window.is_visible());
+    assert_eq!(
+        app.model().open_chat.active_chat.as_deref(),
+        Some("fixture-chat")
     );
     window.set_default_size(1100, 760);
     settle();

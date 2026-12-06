@@ -429,6 +429,24 @@ pub(crate) fn build_photo(
         on_close,
     );
     let page = viewer.page;
+    dismiss_on_background(
+        &canvas,
+        {
+            let canvas = canvas.downgrade();
+            move |x, y| {
+                canvas.upgrade().is_some_and(|canvas| {
+                    canvas.has_picture()
+                        && outside_media(
+                            (f64::from(canvas.width()), f64::from(canvas.height())),
+                            canvas.picture(),
+                            canvas.scale(),
+                            (x, y),
+                        )
+                })
+            }
+        },
+        page.on_close.clone(),
+    );
     let lifetime = keep_while_open(&page, items.iter().map(|item| item.path.clone()));
     let photo = Rc::new(PhotoState {
         items,

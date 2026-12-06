@@ -314,6 +314,73 @@ fn label_with(classes: &[&str]) -> gtk::Label {
     label
 }
 
+fn outside_media(view: (f64, f64), media: (f64, f64), scale: f64, point: (f64, f64)) -> bool {
+    if view.0 <= 0.0 || view.1 <= 0.0 || media.0 <= 0.0 || media.1 <= 0.0 || scale <= 0.0 {
+        return false;
+    }
+    let width = (media.0 * scale).round().max(1.0);
+    let height = (media.1 * scale).round().max(1.0);
+    let x = ((view.0 - width) / 2.0).floor();
+    let y = ((view.1 - height) / 2.0).floor();
+    point.0 < x || point.0 >= x + width || point.1 < y || point.1 >= y + height
+}
+
+fn dismiss_on_background(
+    widget: &impl IsA<gtk::Widget>,
+    is_background: impl Fn(f64, f64) -> bool + 'static,
+    on_close: Rc<dyn Fn()>,
+) {
+    let gesture = gtk::GestureDrag::new();
+    gesture.set_button(gdk::BUTTON_PRIMARY);
+    gesture.set_name(Some("dismiss-background"));
+    let is_background = Rc::new(is_background);
+    let start = Rc::new(Cell::new(None::<(f64, f64)>));
+    let dragged = Rc::new(Cell::new(false));
+    gesture.connect_drag_begin({
+        let (start, dragged, is_background) =
+            (start.clone(), dragged.clone(), is_background.clone());
+        move |_, x, y| {
+            dragged.set(false);
+            start.set(is_background(x, y).then_some((x, y)));
+        }
+    });
+    gesture.connect_drag_update({
+        let (start, dragged, widget) =
+            (start.clone(), dragged.clone(), widget.as_ref().downgrade());
+        move |_, dx, dy| {
+            if let (Some((x, y)), Some(widget)) = (start.get(), widget.upgrade())
+                && widget.drag_check_threshold(x as i32, y as i32, (x + dx) as i32, (y + dy) as i32)
+            {
+                dragged.set(true);
+            }
+        }
+    });
+    gesture.connect_cancel({
+        let start = start.clone();
+        move |_, _| start.set(None)
+    });
+    gesture.connect_drag_end({
+        let widget = widget.as_ref().downgrade();
+        move |_, dx, dy| {
+            let (Some((x, y)), Some(widget)) = (start.take(), widget.upgrade()) else {
+                return;
+            };
+            if !dragged.get()
+                && !widget.drag_check_threshold(
+                    x as i32,
+                    y as i32,
+                    (x + dx) as i32,
+                    (y + dy) as i32,
+                )
+                && is_background(x + dx, y + dy)
+            {
+                on_close();
+            }
+        }
+    });
+    widget.add_controller(gesture);
+}
+
 fn media_viewer(
     details: &ViewerDetails,
     content: &impl IsA<gtk::Widget>,
