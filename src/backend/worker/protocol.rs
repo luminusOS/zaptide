@@ -20,6 +20,26 @@ pub(super) fn base_message(message: &wa::Message) -> &wa::Message {
     peel_wrappers(message).0
 }
 
+pub(super) fn hd_image_parent(message: &wa::Message) -> Option<&wa::MessageKey> {
+    if message.associated_child_message.is_unset() || base_message(message).image_message.is_unset()
+    {
+        return None;
+    }
+    let association = message
+        .message_context_info
+        .as_option()?
+        .message_association
+        .as_option()?;
+    if association.association_type
+        != Some(wa::message_association::AssociationType::HD_IMAGE_DUAL_UPLOAD)
+    {
+        return None;
+    }
+    let key = association.parent_message_key.as_option()?;
+    key.id.as_deref().filter(|id| !id.is_empty())?;
+    Some(key)
+}
+
 fn peel_wrappers(message: &wa::Message) -> (&wa::Message, bool) {
     let mut current = message;
     let mut view_once = false;

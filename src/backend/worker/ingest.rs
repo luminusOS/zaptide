@@ -327,16 +327,50 @@ impl Worker {
             .ok()
             .flatten()
             .is_none();
-        match self
-            .archive
-            .insert_message_with_expiry(&message, raw.as_deref(), expiration)
-        {
+        let saved = self.archive.atomic(|| {
+            let visible =
+                self.archive
+                    .insert_message_with_expiry(&message, raw.as_deref(), expiration)?;
+            if let Some(raw) = raw.as_deref() {
+                self.index_hd_image(&chat, &message.id, raw)?;
+            }
+            Ok(visible)
+        });
+        match saved {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
                 log::warn!("could not store a message: {error}");
                 return;
             }
+        }
+        if matches!(message.content, Content::Image { .. })
+            && self
+                .archive
+                .hd_image_child(&message)
+                .is_ok_and(|child| child.is_some())
+        {
+            return;
+        }
+        let replaced_parent = raw.as_deref().and_then(|raw| {
+            let decoded = wa::Message::decode_from_slice(raw).ok()?;
+            let parent = protocol::hd_image_parent(&decoded)?.id.as_deref()?;
+            let parent = self.archive.message(&chat, parent).ok().flatten()?;
+            (matches!(parent.content, Content::Image { .. })
+                && self
+                    .archive
+                    .hd_image_child(&parent)
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    == Some(message.id.as_str()))
+            .then_some(parent.id)
+        });
+        if let Some(id) = replaced_parent.as_ref() {
+            self.emit(Event::MessageDeleted {
+                chat: chat.clone(),
+                id: id.clone(),
+            });
         }
         if message.from_me
             && matches!(
@@ -371,6 +405,7 @@ impl Worker {
         let read_elsewhere = is_new && !message.from_me && self.read_elsewhere.take(&message.id);
         let unread = is_new
             && !message.from_me
+            && replaced_parent.is_none()
             && !read_elsewhere
             && self
                 .archive
