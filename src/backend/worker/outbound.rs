@@ -1495,11 +1495,6 @@ impl Worker {
         let session_cache_lock = self.session_cache_lock.clone();
         let dir = self.effective_media_dir();
         let me = self.me();
-        // Resolve a saved sound for this image before showing the row, so the
-        // mute button appears at once. Archive by exact path first (it carries
-        // mime and duration), then by identical bytes under another cache path
-        // (phone versus chat cache), then a sibling sidecar for user-copied
-        // `.webp` files.
         let saved_audio: Option<(PathBuf, String, Option<u32>)> = self
             .archive
             .sticker_audio_for_image(&path)
@@ -1514,23 +1509,10 @@ impl Worker {
                     .map(|path| (path, sound.media.mime.clone(), sound.seconds))
             })
             .or_else(|| {
-                super::stickers::sticker_content_key(&path).and_then(|key| {
-                    self.archive
-                        .sticker_audio_for_content(&path, &key)
-                        .ok()
-                        .flatten()
-                        .and_then(|sound| {
-                            sound
-                                .media
-                                .path
-                                .clone()
-                                .filter(|path| path.is_file())
-                                .map(|path| (path, sound.media.mime.clone(), sound.seconds))
-                        })
-                })
-            })
-            .or_else(|| {
-                super::stickers::sticker_audio_sidecar(&path).map(|(path, mime)| (path, mime, None))
+                (path.parent() == Some(self.dirs.saved_sticker_dir().as_path()))
+                    .then(|| super::stickers::sticker_audio_sidecar(&path))
+                    .flatten()
+                    .map(|(path, mime)| (path, mime, None))
             });
         // Show the sticker at once, as text sends do; the upload fills in
         // the same row, or marks it failed.

@@ -39,9 +39,15 @@ impl StickerSoundState {
 /// Projects sticker sound state from a message and its playback status.
 pub fn project(message: &Message, playback: Status) -> Option<StickerSoundState> {
     let sound = message.content.sticker_audio()?;
-    let path = sound.media.path.clone();
-    let control = match (
-        path.as_ref().is_some_and(|path| path.is_file()),
+    let mut projected = StickerSoundState {
+        control: StickerSoundControl::Download,
+        chat: message.chat.clone(),
+        message: message.id.clone(),
+        path: sound.media.path.clone(),
+        seconds: sound.seconds,
+    };
+    projected.control = match (
+        projected.playable(),
         sound.media.state.clone(),
         playback.state,
     ) {
@@ -52,13 +58,7 @@ pub fn project(message: &Message, playback: Status) -> Option<StickerSoundState>
         (true, _, State::Playing) => StickerSoundControl::Pause,
         (true, _, _) => StickerSoundControl::Play,
     };
-    Some(StickerSoundState {
-        control,
-        chat: message.chat.clone(),
-        message: message.id.clone(),
-        path,
-        seconds: sound.seconds,
-    })
+    Some(projected)
 }
 
 #[cfg(test)]

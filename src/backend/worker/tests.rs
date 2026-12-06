@@ -6585,6 +6585,50 @@ mod maintenance {
     }
 
     #[test]
+    fn media_relocation_repairs_and_forgets_sticker_sounds() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut worker, _, _, _) = worker();
+        worker.dirs = AppDirs::under(root.path());
+        worker.archive.ensure_chat(PEER, "Fixture").unwrap();
+        let cache = worker.dirs.media_cache_dir();
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("moved.ogg"), b"sound").unwrap();
+        let image = root.path().join("image.webp");
+        std::fs::write(&image, b"image").unwrap();
+        for (id, name) in [("MOVED", "moved.ogg"), ("MISSING", "missing.ogg")] {
+            let mut row = crate::archive::tests::message(PEER, id, 10, false);
+            let image_media = media(Some(&"image/webp".to_owned()), None, None, None);
+            let audio_media = media(Some(&"audio/ogg".to_owned()), None, None, None);
+            row.content = Content::Sticker {
+                media: crate::model::Media {
+                    path: Some(image.clone()),
+                    ..image_media
+                },
+                animated: false,
+                audio: Some(crate::model::StickerSound {
+                    media: crate::model::Media {
+                        path: Some(root.path().join("old").join(name)),
+                        ..audio_media
+                    },
+                    seconds: Some(2),
+                }),
+            };
+            worker.archive.insert_message(&row, None).unwrap();
+        }
+        let mut relocation = Relocation::default();
+        while !worker.relocate_step(&mut relocation, 1) {}
+        let sound_path = |id| {
+            stored(&worker, PEER, id)
+                .content
+                .sticker_audio()
+                .and_then(|sound| sound.media.path.clone())
+        };
+        assert_eq!(sound_path("MOVED"), Some(cache.join("moved.ogg")));
+        assert_eq!(sound_path("MISSING"), None);
+        assert_eq!((relocation.moved, relocation.forgotten), (1, 1));
+    }
+
+    #[test]
     fn a_finished_re_derive_refreshes_the_open_transcript() {
         let (mut worker, events, _, _) = worker();
         stale_archive(&mut worker, 3);

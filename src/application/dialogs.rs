@@ -1002,12 +1002,14 @@ fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32)
     });
 }
 
+type StickerAnimationCallback = std::rc::Rc<dyn Fn()>;
+
 /// Plays an animated sticker while the pointer is over its picker button,
 /// and puts the still preview back when it leaves.
 fn animate_sticker_on_hover(
     button: &gtk::Button,
     path: &std::path::Path,
-) -> (std::rc::Rc<dyn Fn()>, std::rc::Rc<dyn Fn()>) {
+) -> (StickerAnimationCallback, StickerAnimationCallback) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let hovering = std::sync::Arc::new(AtomicBool::new(false));
     // Known after the first decode; still stickers are not decoded again.

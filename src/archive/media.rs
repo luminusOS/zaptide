@@ -93,7 +93,8 @@ impl Archive {
     /// any, so a relocation pass can resume where it stopped.
     pub fn media_paths_after(&self, after: i64, limit: usize) -> Result<Vec<MediaPathRow>> {
         let mut statement = self.connection.prepare(
-            "SELECT rowid, chat, id, json_extract(content, '$.media.path') FROM messages
+            "SELECT rowid, chat, id, json_extract(content, '$.media.path'),
+                    json_extract(content, '$.audio.media.path') FROM messages
              WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
         )?;
         let rows = statement.query_map(params![after, limit as i64], |row| {
@@ -102,6 +103,8 @@ impl Archive {
                 row.get(1)?,
                 row.get(2)?,
                 row.get::<_, Option<String>>(3)?
+                    .map(std::path::PathBuf::from),
+                row.get::<_, Option<String>>(4)?
                     .map(std::path::PathBuf::from),
             ))
         })?;
@@ -144,6 +147,7 @@ impl Archive {
                AND from_me = 1
                -- A pending or failed send has no raw message to resend.
                AND raw IS NOT NULL
+               AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
              ORDER BY 2 DESC
              LIMIT ?1",
@@ -264,80 +268,44 @@ impl Archive {
         rows.collect()
     }
 
-    /// Sound of the newest message using this sticker image, if any, with its
-    /// local file still on disk. The picker sends image paths, so sending a
-    /// saved sticker resolves its sound through the image it reuses.
     pub fn sticker_audio_for_image(
         &self,
         image: &Path,
     ) -> Result<Option<crate::model::StickerSound>> {
         let image = image.to_string_lossy().into_owned();
         let mut statement = self.connection.prepare(
-            "SELECT content FROM messages
+            "SELECT content, COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
+             FROM messages
              WHERE kind = 'sticker'
-               AND media_path = ?1
-               AND json_extract(content, '$.audio') IS NOT NULL
-             ORDER BY timestamp DESC
-             LIMIT 5",
+               AND media_path = ?1",
         )?;
-        let rows = statement.query_map(params![image], |row| row.get::<_, String>(0))?;
-        for content in rows.flatten() {
-            if let Ok(crate::model::Content::Sticker {
-                audio: Some(sound), ..
-            }) = serde_json::from_str::<crate::model::Content>(&content)
-                && sound.media.path.as_ref().is_some_and(|path| path.is_file())
-            {
-                return Ok(Some(sound));
-            }
-        }
-        Ok(None)
-    }
-
-    /// Sound of the newest message with the same picture bytes, when the file
-    /// lives under another path (phone cache versus chat cache). Compares by
-    /// content hash so re-sends keep sound across picker sources.
-    pub fn sticker_audio_for_content(
-        &self,
-        image: &Path,
-        content_key: &str,
-    ) -> Result<Option<crate::model::StickerSound>> {
-        use sha2::{Digest, Sha256};
-        let mut statement = self.connection.prepare(
-            "SELECT content, media_path FROM messages
-             WHERE kind = 'sticker'
-               AND json_extract(content, '$.audio') IS NOT NULL
-             ORDER BY timestamp DESC
-             LIMIT 200",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        let rows = statement.query_map(params![image], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
         })?;
-        for row in rows.flatten() {
-            let (content, media_path) = row;
+        let mut selected: Option<crate::model::StickerSound> = None;
+        for row in rows {
+            let (content, locked) = row?;
+            if locked {
+                return Ok(None);
+            }
             let Ok(crate::model::Content::Sticker {
                 audio: Some(sound), ..
             }) = serde_json::from_str::<crate::model::Content>(&content)
             else {
-                continue;
+                return Ok(None);
             };
             if sound.media.path.as_ref().is_none_or(|path| !path.is_file()) {
-                continue;
+                return Ok(None);
             }
-            let candidate = std::path::PathBuf::from(&media_path);
-            if candidate == image {
-                return Ok(Some(sound));
+            if selected
+                .as_ref()
+                .is_some_and(|previous| previous.media.path != sound.media.path)
+            {
+                return Ok(None);
             }
-            // Same bytes under another cache path: hash and compare.
-            let matches = std::fs::read(&candidate)
-                .ok()
-                .map(|bytes| hex::encode(Sha256::digest(&bytes)))
-                .as_deref()
-                == Some(content_key);
-            if matches {
-                return Ok(Some(sound));
-            }
+            selected = Some(sound);
         }
-        Ok(None)
+        Ok(selected)
     }
 
     /// Upserts a recent phone sticker, preserving the latest use time.
@@ -574,6 +542,28 @@ mod tests {
             .expect("finds sound");
         assert_eq!(found.media.path.as_ref(), Some(&sound));
         assert_eq!(found.seconds, Some(2));
+        archive.set_locked("chat", true).unwrap();
+        assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());
+        archive.set_locked("chat", false).unwrap();
+        let other_sound = dir.path().join("other.ogg");
+        std::fs::write(&other_sound, b"other sound").unwrap();
+        let mut other = message.clone();
+        other.id = "s-other".into();
+        if let crate::model::Content::Sticker {
+            audio: Some(audio), ..
+        } = &mut other.content
+        {
+            audio.media.path = Some(other_sound);
+        }
+        archive.insert_message(&other, Some(b"raw")).unwrap();
+        assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());
+        archive
+            .connection
+            .execute(
+                "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+                ["chat", "s-other"],
+            )
+            .unwrap();
         // Missing sound files do not resolve, so sends fall back to mute.
         std::fs::remove_file(&sound).unwrap();
         assert!(archive.sticker_audio_for_image(&image).unwrap().is_none());

@@ -78,7 +78,13 @@ pub struct Archive {
 pub type Result<T> = std::result::Result<T, rusqlite::Error>;
 type PendingQuotedMessage = (String, String, String, Vec<u8>);
 type FailedQuotedMessage = (String, Vec<u8>);
-type MediaPathRow = (i64, String, String, Option<std::path::PathBuf>);
+type MediaPathRow = (
+    i64,
+    String,
+    String,
+    Option<std::path::PathBuf>,
+    Option<std::path::PathBuf>,
+);
 
 struct StoredMessageProjection {
     status: i64,

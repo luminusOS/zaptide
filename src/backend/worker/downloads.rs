@@ -2,6 +2,26 @@ use super::*;
 use whatsapp_rust::download::DownloadLimits;
 use whatsapp_rust::{MessageId, MessageRef};
 
+fn audio_needs_download(stored: Option<&Path>) -> bool {
+    stored.is_none_or(|path| !path.is_file())
+}
+
+#[cfg(test)]
+mod sound_cache_tests {
+    use super::*;
+
+    #[test]
+    fn missing_cached_sound_is_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sound.ogg");
+        assert!(audio_needs_download(Some(&path)));
+        std::fs::write(&path, b"sound").unwrap();
+        assert!(!audio_needs_download(Some(&path)));
+        std::fs::remove_file(&path).unwrap();
+        assert!(audio_needs_download(Some(&path)));
+    }
+}
+
 async fn download_with_reupload<T, F, Fut, R, Retry, U>(
     downloadable: T,
     retry_allowed: bool,
@@ -222,11 +242,12 @@ impl Worker {
             )
         });
         // Skip the sound when the archive already has it on disk.
-        let audio_destination = audio_destination.filter(|destination| {
-            row.as_ref()
+        let audio_destination = audio_destination.filter(|_| {
+            let stored = row
+                .as_ref()
                 .and_then(|row| row.content.sticker_audio())
-                .and_then(|sound| sound.media.path.as_ref())
-                != Some(destination)
+                .and_then(|sound| sound.media.path.as_deref());
+            audio_needs_download(stored)
         });
         // When the picture is already on disk but the sound is not, fetch
         // only the sound. This covers stickers downloaded before sound
