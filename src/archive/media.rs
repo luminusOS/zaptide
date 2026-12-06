@@ -38,7 +38,10 @@ impl Archive {
         let Some(mut message) = self.message(chat, id)? else {
             return Ok(None);
         };
-        let Content::Sticker { audio: Some(sound), .. } = &mut message.content else {
+        let Content::Sticker {
+            audio: Some(sound), ..
+        } = &mut message.content
+        else {
             return Ok(None);
         };
         sound.media.path = Some(path.to_path_buf());
@@ -57,7 +60,10 @@ impl Archive {
         let Some(mut message) = self.message(chat, id)? else {
             return Ok(None);
         };
-        let Content::Sticker { audio: Some(sound), .. } = &mut message.content else {
+        let Content::Sticker {
+            audio: Some(sound), ..
+        } = &mut message.content
+        else {
             return Ok(None);
         };
         if sound.media.path.as_deref() != Some(path) {
@@ -218,7 +224,8 @@ impl Archive {
     }
 
     /// Starred sticker messages in unlocked chats, for unstarring by content.
-    pub fn starred_sticker_keys(&self) -> Result<Vec<(String, String, std::path::PathBuf)>> {        let mut statement = self.connection.prepare(
+    pub fn starred_sticker_keys(&self) -> Result<Vec<(String, String, std::path::PathBuf)>> {
+        let mut statement = self.connection.prepare(
             "SELECT chat, id, media_path FROM messages
              WHERE kind = 'sticker' AND media_path IS NOT NULL
                AND EXISTS (SELECT 1 FROM stars
@@ -275,8 +282,9 @@ impl Archive {
         )?;
         let rows = statement.query_map(params![image], |row| row.get::<_, String>(0))?;
         for content in rows.flatten() {
-            if let Ok(crate::model::Content::Sticker { audio: Some(sound), .. }) =
-                serde_json::from_str::<crate::model::Content>(&content)
+            if let Ok(crate::model::Content::Sticker {
+                audio: Some(sound), ..
+            }) = serde_json::from_str::<crate::model::Content>(&content)
                 && sound.media.path.as_ref().is_some_and(|path| path.is_file())
             {
                 return Ok(Some(sound));
@@ -306,8 +314,9 @@ impl Archive {
         })?;
         for row in rows.flatten() {
             let (content, media_path) = row;
-            let Ok(crate::model::Content::Sticker { audio: Some(sound), .. }) =
-                serde_json::from_str::<crate::model::Content>(&content)
+            let Ok(crate::model::Content::Sticker {
+                audio: Some(sound), ..
+            }) = serde_json::from_str::<crate::model::Content>(&content)
             else {
                 continue;
             };

@@ -153,9 +153,9 @@ fn sound_sticker() -> wa::Message {
     audio.mimetype = Some("audio/ogg".into());
     audio.file_length = Some(100);
     audio.seconds = Some(2);
-    sticker.audio = Some(
-        wa::message::sticker_message::Audio::AudioMessage(Box::new(audio)),
-    );
+    sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+        audio,
+    )));
     from_default!(wa::Message {
         sticker_message: MessageField::some(sticker),
     })
@@ -170,7 +170,10 @@ fn audio_wrapped_sticker() -> wa::Message {
 #[test]
 fn sound_stickers_keep_their_nested_audio() {
     let content = classify(&sound_sticker()).expect("labelled content");
-    let Content::Sticker { audio: Some(sound), .. } = &content else {
+    let Content::Sticker {
+        audio: Some(sound), ..
+    } = &content
+    else {
         panic!("sound sticker keeps audio");
     };
     assert_eq!(sound.media.mime, "audio/ogg");
@@ -181,10 +184,7 @@ fn sound_stickers_keep_their_nested_audio() {
 #[test]
 fn audio_wrapped_stickers_peel_to_sound_stickers() {
     let content = classify(&audio_wrapped_sticker()).expect("labelled content");
-    assert!(matches!(
-        content,
-        Content::Sticker { audio: Some(_), .. }
-    ));
+    assert!(matches!(content, Content::Sticker { audio: Some(_), .. }));
 }
 
 #[test]

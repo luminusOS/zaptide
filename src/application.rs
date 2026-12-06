@@ -529,8 +529,7 @@ fn same_media(a: &crate::model::Message, b: &crate::model::Message) -> bool {
             };
             same_audio
                 && (old == new
-                    || (new.path.is_some()
-                        && old.path.as_ref().is_some_and(|path| path.is_file())))
+                    || (new.path.is_some() && old.path.as_ref().is_some_and(|path| path.is_file())))
         }
         (old, new) => old == new,
     };

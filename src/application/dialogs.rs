@@ -1007,10 +1007,7 @@ fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32)
 fn animate_sticker_on_hover(
     button: &gtk::Button,
     path: &std::path::Path,
-) -> (
-    std::rc::Rc<dyn Fn()>,
-    std::rc::Rc<dyn Fn()>,
-) {
+) -> (std::rc::Rc<dyn Fn()>, std::rc::Rc<dyn Fn()>) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let hovering = std::sync::Arc::new(AtomicBool::new(false));
     // Known after the first decode; still stickers are not decoded again.
@@ -1077,8 +1074,7 @@ fn animate_sticker_on_hover(
                 let Some(preview) = image.paintable() else {
                     return;
                 };
-                let animation =
-                    crate::native_media_widgets::StickerAnimation::new(&image, frames);
+                let animation = crate::native_media_widgets::StickerAnimation::new(&image, frames);
                 // Restart in sync with the sound instead of resuming mid-loop.
                 if let Some((old, _)) = playing.borrow().as_ref() {
                     old.stop();
@@ -1260,8 +1256,7 @@ pub(super) fn sticker_picker_content(
             paths
         });
     // One audible preview at a time across both tabs.
-    let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> =
-        std::rc::Rc::default();
+    let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> = std::rc::Rc::default();
     let build_page = |stickers: &[std::path::PathBuf], title: String, text: String| {
         if stickers.is_empty() {
             let empty = adw::StatusPage::builder()
@@ -1288,10 +1283,8 @@ pub(super) fn sticker_picker_content(
             .valign(gtk::Align::Start)
             .build();
         for (index, path) in stickers.iter().enumerate() {
-            let accessible_name = gettext("Sticker {number}").replace(
-                "{number}",
-                &(index + 1).to_string(),
-            );
+            let accessible_name =
+                gettext("Sticker {number}").replace("{number}", &(index + 1).to_string());
             let button = gtk::Button::builder()
                 .css_classes(["flat", "zaptide-sticker"])
                 .tooltip_text(&accessible_name)
@@ -1320,7 +1313,9 @@ pub(super) fn sticker_picker_content(
             let on_action = on_action.clone();
             let send_path = path.clone();
             let send_action = on_action.clone();
-            button.connect_clicked(move |_| send_action(DialogAction::SendSticker(send_path.clone())));
+            button.connect_clicked(move |_| {
+                send_action(DialogAction::SendSticker(send_path.clone()))
+            });
             let tile: gtk::Widget = if picker_sound_sidecar(&path).is_some() {
                 let overlay = gtk::Overlay::new();
                 overlay.set_child(Some(&button));

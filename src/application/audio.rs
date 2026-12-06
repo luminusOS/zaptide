@@ -18,19 +18,23 @@ impl NativeApplication {
         &self,
         message: &crate::model::Message,
     ) -> Option<crate::native_sticker_sound::StickerSoundState> {
-        crate::native_sticker_sound::project(
-            message,
-            self.audio.media.playback_status(&message.id),
-        )
+        crate::native_sticker_sound::project(message, self.audio.media.playback_status(&message.id))
     }
 
-    pub(super) fn toggle_sticker_sound(&mut self, chat: &str, id: &str, sender: &ComponentSender<Self>) {
+    pub(super) fn toggle_sticker_sound(
+        &mut self,
+        chat: &str,
+        id: &str,
+        sender: &ComponentSender<Self>,
+    ) {
         let Some(snapshot) = self
             .open_chat
             .message_snapshots
             .get(id)
             .cloned()
-            .filter(|message| self.open_chat.active_chat.as_deref() == Some(&message.chat) && message.chat == chat)
+            .filter(|message| {
+                self.open_chat.active_chat.as_deref() == Some(&message.chat) && message.chat == chat
+            })
         else {
             return;
         };
@@ -73,7 +77,10 @@ impl NativeApplication {
         self.audio.picker_preview_path = None;
         if let Err(error) = self.audio.media.toggle_playback(id, &path) {
             self.audio.audio_errors.insert(
-                (self.open_chat.active_chat.clone().unwrap_or_default(), id.to_owned()),
+                (
+                    self.open_chat.active_chat.clone().unwrap_or_default(),
+                    id.to_owned(),
+                ),
                 error,
             );
         }

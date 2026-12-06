@@ -1369,17 +1369,17 @@ impl Worker {
                     return;
                 }
                 if let Ok(staged) = &result {
-                    let recorded = self
-                        .archive
-                        .message(&chat, &id)
-                        .ok()
-                        .flatten()
-                        .and_then(|message| {
-                            message
-                                .content
-                                .sticker_audio()
-                                .and_then(|sound| sound.media.path.clone())
-                        });
+                    let recorded =
+                        self.archive
+                            .message(&chat, &id)
+                            .ok()
+                            .flatten()
+                            .and_then(|message| {
+                                message
+                                    .content
+                                    .sticker_audio()
+                                    .and_then(|sound| sound.media.path.clone())
+                            });
                     match super::outbound::promote_download(
                         staged,
                         &destination,

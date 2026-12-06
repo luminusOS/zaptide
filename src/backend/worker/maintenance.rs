@@ -184,10 +184,9 @@ impl Worker {
                 }
                 // Keep an already downloaded sticker sound: re-deriving from
                 // raw rebuilds the metadata with no path.
-                if let (Some(new_sound), Some(old_sound)) = (
-                    content.sticker_audio_mut(),
-                    source.content.sticker_audio(),
-                ) && old_sound.media.path.is_some()
+                if let (Some(new_sound), Some(old_sound)) =
+                    (content.sticker_audio_mut(), source.content.sticker_audio())
+                    && old_sound.media.path.is_some()
                 {
                     new_sound.media.path = old_sound.media.path.clone();
                 }

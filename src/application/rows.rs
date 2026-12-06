@@ -835,7 +835,9 @@ impl RelmListItem for MessageRow {
             && previous.id != self.id
         {
             self.audio_registry.borrow_mut().remove(&previous.id);
-            self.sticker_sound_registry.borrow_mut().remove(&previous.id);
+            self.sticker_sound_registry
+                .borrow_mut()
+                .remove(&previous.id);
         }
         let sender = self.pointer_sender.clone();
         let account = self.account;

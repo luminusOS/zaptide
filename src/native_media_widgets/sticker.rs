@@ -42,10 +42,14 @@ impl StickerSoundButton {
         let replay_control = control.clone();
         let replay_seconds = seconds.clone();
         button.connect_clicked(move |_| {
-            action(NativeMediaAction::ToggleStickerSound { chat: chat.clone(), message: message.clone() });
+            action(NativeMediaAction::ToggleStickerSound {
+                chat: chat.clone(),
+                message: message.clone(),
+            });
             match replay_control.get() {
                 crate::native_sticker_sound::StickerSoundControl::Play => {
-                    if let Some(animation) = animation.borrow().as_ref().filter(|a| a.is_animated()) {
+                    if let Some(animation) = animation.borrow().as_ref().filter(|a| a.is_animated())
+                    {
                         let limit = replay_seconds
                             .get()
                             .map(|secs| std::time::Duration::from_secs(secs as u64))
@@ -83,18 +87,15 @@ impl StickerSoundButton {
                 "folder-download-symbolic",
                 gettext("Download sticker sound"),
             ),
-            StickerSoundControl::Loading => (
-                "content-loading-symbolic",
-                gettext("Loading sticker sound"),
-            ),
-            StickerSoundControl::Play => (
-                "audio-volume-muted-symbolic",
-                gettext("Play sticker sound"),
-            ),
-            StickerSoundControl::Pause => (
-                "audio-volume-high-symbolic",
-                gettext("Pause sticker sound"),
-            ),
+            StickerSoundControl::Loading => {
+                ("content-loading-symbolic", gettext("Loading sticker sound"))
+            }
+            StickerSoundControl::Play => {
+                ("audio-volume-muted-symbolic", gettext("Play sticker sound"))
+            }
+            StickerSoundControl::Pause => {
+                ("audio-volume-high-symbolic", gettext("Pause sticker sound"))
+            }
         };
         let sensitive = !matches!(sound.control, StickerSoundControl::Loading);
         // Keep the muted icon for Play so the row stays silent until the
@@ -164,13 +165,9 @@ pub(super) fn append_sticker(
     let sound_button = if has_sound {
         // Project the initial control from the message itself; live playback
         // updates arrive through the registry without rebuilding the row.
-        let initial = crate::native_sticker_sound::project(
-            message,
-            crate::audio::Status::IDLE,
-        );
+        let initial = crate::native_sticker_sound::project(message, crate::audio::Status::IDLE);
         initial.map(|state| {
-            let button =
-                StickerSoundButton::new(&state, on_action.clone(), animation.clone());
+            let button = StickerSoundButton::new(&state, on_action.clone(), animation.clone());
             (button, state)
         })
     } else {

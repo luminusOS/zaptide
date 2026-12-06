@@ -636,7 +636,11 @@ async fn prepare_sticker_with_audio(
         .await
         .map_err(|error| error.to_string())?;
     let audio_upload = client
-        .upload(audio_bytes.clone(), MediaType::Audio, UploadOptions::default())
+        .upload(
+            audio_bytes.clone(),
+            MediaType::Audio,
+            UploadOptions::default(),
+        )
         .await
         .map_err(|error| error.to_string())?;
     let audio_msg = audio_message(
@@ -668,9 +672,9 @@ async fn prepare_sticker_with_audio(
         })),
     });
     if let Some(sticker) = message.sticker_message.as_option_mut() {
-        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(
-            Box::new(nested),
-        ));
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            nested,
+        )));
     }
     Ok(Prepared {
         message,

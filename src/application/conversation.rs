@@ -723,8 +723,7 @@ impl NativeApplication {
             .filter_map(|id| self.open_chat.message_snapshots.get(id).cloned())
             .collect::<Vec<_>>();
         let voice = |message: &crate::model::Message| self.project_voice(message);
-        let sticker_sound =
-            |message: &crate::model::Message| self.project_sticker_sound(message);
+        let sticker_sound = |message: &crate::model::Message| self.project_sticker_sound(message);
         let (mut rows, unread_row) = message_rows(
             messages,
             unread,
@@ -1042,8 +1041,10 @@ pub(super) struct RowInputs<'a, S> {
     pub(super) sticker_sound_registry: &'a StickerSoundRegistry,
     pub(super) voice:
         &'a dyn Fn(&crate::model::Message) -> Option<crate::native_voice::VoiceMessage>,
-    pub(super) sticker_sound:
-        &'a dyn Fn(&crate::model::Message) -> Option<crate::native_sticker_sound::StickerSoundState>,
+    pub(super) sticker_sound: &'a dyn Fn(
+        &crate::model::Message,
+    )
+        -> Option<crate::native_sticker_sound::StickerSoundState>,
 }
 
 /// Rows for the open window, and the position of the unread divider.
