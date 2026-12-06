@@ -979,7 +979,7 @@ msgstr "Não foi possível enviar seu voto."
 #: src/application/dispatch/backend_events.rs:70
 #: src/application/dispatch.rs:1059
 msgid "The link is saved until you connect"
-msgstr ""
+msgstr "O link ficará salvo até você se conectar"
 
 #: src/application/dispatch/backend_events.rs:340
 msgid "No older messages available"
@@ -2076,7 +2076,7 @@ msgstr "_Nova conversa"
 
 #: src/application.rs:1567 src/application/whatsapp_link.rs:320
 msgid "Saved Shared Texts"
-msgstr ""
+msgstr "Textos compartilhados salvos"
 
 #: src/application.rs:1574
 msgid "_Keyboard Shortcuts"
@@ -2188,7 +2188,7 @@ msgstr "Mensagem apagada"
 #: src/application.rs:2713
 #, fuzzy
 msgid "Saving shared text"
-msgstr "Salvando edição"
+msgstr "Textos compartilhados salvos"
 
 #: src/application.rs:2733
 msgid "Shutdown requested"
@@ -2345,97 +2345,90 @@ msgstr "Novas mensagens"
 
 #: src/application/whatsapp_link.rs:72
 msgid "The link is saved for later"
-msgstr ""
+msgstr "O link foi salvo para depois"
 
 #: src/application/whatsapp_link.rs:143
-#, fuzzy
 msgid "Number Not on WhatsApp"
-msgstr "Verificando o contato no WhatsApp"
+msgstr "Número não está no WhatsApp"
 
 #: src/application/whatsapp_link.rs:145
 msgid "Could Not Check Number"
-msgstr ""
+msgstr "Não foi possível verificar o número"
 
 #: src/application/whatsapp_link.rs:148
 msgid "This number is not registered on WhatsApp."
-msgstr ""
+msgstr "Este número não está cadastrado no WhatsApp."
 
 #: src/application/whatsapp_link.rs:150
 msgid "The number could not be checked. Try again when connected."
 msgstr ""
+"Não foi possível verificar o número. Tente novamente quando estiver "
+"conectado."
 
 #: src/application/whatsapp_link.rs:155 src/application/whatsapp_link.rs:369
 #: src/application/whatsapp_link.rs:371 src/application/whatsapp_link.rs:567
-#, fuzzy
 msgid "Copy Shared Text"
-msgstr "Copiar texto"
+msgstr "Copiar texto compartilhado"
 
 #: src/application/whatsapp_link.rs:285
-#, fuzzy
 msgid "Could Not Save Shared Text"
-msgstr "Não foi possível salvar o anexo"
+msgstr "Não foi possível salvar o texto compartilhado"
 
 #: src/application/whatsapp_link.rs:287
 msgid "This text is not saved. Try again, or copy it before quitting."
-msgstr ""
+msgstr "Este texto não foi salvo. Tente novamente ou copie-o antes de sair."
 
 #: src/application/whatsapp_link.rs:290 src/application/whatsapp_link.rs:566
 msgid "Not Now"
-msgstr ""
+msgstr "Agora não"
 
 #: src/application/whatsapp_link.rs:292
 msgid "Copy and Remove"
-msgstr ""
+msgstr "Copiar e remover"
 
 #: src/application/whatsapp_link.rs:315
-#, fuzzy
 msgid "Could not load saved shared texts"
-msgstr "Não foi possível salvar o anexo"
+msgstr "Não foi possível carregar os textos compartilhados salvos"
 
 #: src/application/whatsapp_link.rs:333
 msgid "No saved shared texts"
-msgstr ""
+msgstr "Nenhum texto compartilhado salvo"
 
 #: src/application/whatsapp_link.rs:341
-#, fuzzy
 msgid "Choose a chat"
-msgstr "Escolher onde salvar"
+msgstr "Escolha uma conversa"
 
 #: src/application/whatsapp_link.rs:348 src/application/whatsapp_link.rs:350
-#, fuzzy
 msgid "Remove saved text"
-msgstr "Remover voto"
+msgstr "Remover texto salvo"
 
 #: src/application/whatsapp_link.rs:421
-#, fuzzy
 msgid "Share Text"
-msgstr "Compartilhar contato"
+msgstr "Compartilhar texto"
 
 #: src/application/whatsapp_link.rs:440
-#, fuzzy
 msgid "No chats available"
 msgstr "Nenhuma conversa disponível"
 
 #: src/application/whatsapp_link.rs:563
 msgid "Existing Draft"
-msgstr ""
+msgstr "Rascunho existente"
 
 #: src/application/whatsapp_link.rs:564
 msgid "Add the shared text to the existing draft?"
-msgstr ""
+msgstr "Adicionar o texto compartilhado ao rascunho existente?"
 
 #: src/application/whatsapp_link.rs:568
-#, fuzzy
 msgid "Add to Draft"
-msgstr "Adicionar à _lista"
+msgstr "Adicionar ao rascunho"
 
 #: src/application/whatsapp_link.rs:625
 msgid "Shared text is waiting"
-msgstr ""
+msgstr "Há texto compartilhado aguardando"
 
 #: src/application/whatsapp_link.rs:626
 msgid "Review"
-msgstr ""
+msgstr "Revisar"
 
 #: src/backend/worker/calls.rs:377
 msgid "Connect to WhatsApp to place a call"
@@ -3372,6 +3365,9 @@ msgid "Playing faster needs the GStreamer scaletempo plugin (gst-plugins-good)"
 msgstr ""
 "Reproduzir mais rápido requer o plugin scaletempo do GStreamer (gst-plugins-"
 "good)"
+
+#~ msgid "Copy the text before closing this dialog."
+#~ msgstr "Copie o texto antes de fechar esta janela."
 
 #, rust-format
 #~ msgid "Showing list: {list}"

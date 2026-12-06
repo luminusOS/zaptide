@@ -988,7 +988,7 @@ msgstr "No se pudo enviar tu voto."
 #: src/application/dispatch/backend_events.rs:70
 #: src/application/dispatch.rs:1059
 msgid "The link is saved until you connect"
-msgstr ""
+msgstr "El enlace está guardado hasta que te conectes"
 
 #: src/application/dispatch/backend_events.rs:340
 msgid "No older messages available"
@@ -2089,7 +2089,7 @@ msgstr "_Nuevo chat"
 
 #: src/application.rs:1567 src/application/whatsapp_link.rs:320
 msgid "Saved Shared Texts"
-msgstr ""
+msgstr "Textos compartidos guardados"
 
 #: src/application.rs:1574
 msgid "_Keyboard Shortcuts"
@@ -2362,7 +2362,7 @@ msgstr "Mensajes nuevos"
 
 #: src/application/whatsapp_link.rs:72
 msgid "The link is saved for later"
-msgstr ""
+msgstr "El enlace está guardado para más tarde"
 
 #: src/application/whatsapp_link.rs:143
 #, fuzzy
@@ -2371,15 +2371,16 @@ msgstr "Comprobando si el contacto usa WhatsApp"
 
 #: src/application/whatsapp_link.rs:145
 msgid "Could Not Check Number"
-msgstr ""
+msgstr "No se pudo comprobar el número"
 
 #: src/application/whatsapp_link.rs:148
 msgid "This number is not registered on WhatsApp."
-msgstr ""
+msgstr "Este número no está registrado en WhatsApp."
 
 #: src/application/whatsapp_link.rs:150
 msgid "The number could not be checked. Try again when connected."
 msgstr ""
+"No se pudo comprobar el número. Vuelve a intentarlo cuando estés conectado."
 
 #: src/application/whatsapp_link.rs:155 src/application/whatsapp_link.rs:369
 #: src/application/whatsapp_link.rs:371 src/application/whatsapp_link.rs:567
@@ -2395,14 +2396,15 @@ msgstr "No se pudo guardar el archivo adjunto"
 #: src/application/whatsapp_link.rs:287
 msgid "This text is not saved. Try again, or copy it before quitting."
 msgstr ""
+"Este texto no está guardado. Inténtalo de nuevo o cópialo antes de salir."
 
 #: src/application/whatsapp_link.rs:290 src/application/whatsapp_link.rs:566
 msgid "Not Now"
-msgstr ""
+msgstr "Ahora no"
 
 #: src/application/whatsapp_link.rs:292
 msgid "Copy and Remove"
-msgstr ""
+msgstr "Copiar y eliminar"
 
 #: src/application/whatsapp_link.rs:315
 #, fuzzy
@@ -2411,7 +2413,7 @@ msgstr "No se pudo guardar el archivo adjunto"
 
 #: src/application/whatsapp_link.rs:333
 msgid "No saved shared texts"
-msgstr ""
+msgstr "No hay textos compartidos guardados"
 
 #: src/application/whatsapp_link.rs:341
 #, fuzzy
@@ -2435,11 +2437,11 @@ msgstr "No hay chats disponibles"
 
 #: src/application/whatsapp_link.rs:563
 msgid "Existing Draft"
-msgstr ""
+msgstr "Borrador existente"
 
 #: src/application/whatsapp_link.rs:564
 msgid "Add the shared text to the existing draft?"
-msgstr ""
+msgstr "¿Añadir el texto compartido al borrador existente?"
 
 #: src/application/whatsapp_link.rs:568
 #, fuzzy
@@ -2448,11 +2450,11 @@ msgstr "Añadir a la _lista"
 
 #: src/application/whatsapp_link.rs:625
 msgid "Shared text is waiting"
-msgstr ""
+msgstr "Hay un texto compartido pendiente"
 
 #: src/application/whatsapp_link.rs:626
 msgid "Review"
-msgstr ""
+msgstr "Revisar"
 
 #: src/backend/worker/calls.rs:377
 msgid "Connect to WhatsApp to place a call"

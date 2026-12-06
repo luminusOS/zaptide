@@ -978,7 +978,7 @@ msgstr "Oyunuz gönderilemedi."
 #: src/application/dispatch/backend_events.rs:70
 #: src/application/dispatch.rs:1059
 msgid "The link is saved until you connect"
-msgstr ""
+msgstr "Bağlantı, bağlanana kadar kaydedildi"
 
 #: src/application/dispatch/backend_events.rs:340
 msgid "No older messages available"
@@ -2079,7 +2079,7 @@ msgstr "_Yeni Sohbet"
 
 #: src/application.rs:1567 src/application/whatsapp_link.rs:320
 msgid "Saved Shared Texts"
-msgstr ""
+msgstr "Kaydedilen paylaşılan metinler"
 
 #: src/application.rs:1574
 msgid "_Keyboard Shortcuts"
@@ -2348,7 +2348,7 @@ msgstr "Yeni mesajlar"
 
 #: src/application/whatsapp_link.rs:72
 msgid "The link is saved for later"
-msgstr ""
+msgstr "Bağlantı daha sonra için kaydedildi"
 
 #: src/application/whatsapp_link.rs:143
 #, fuzzy
@@ -2357,15 +2357,15 @@ msgstr "Kişi WhatsApp'ta kontrol ediliyor"
 
 #: src/application/whatsapp_link.rs:145
 msgid "Could Not Check Number"
-msgstr ""
+msgstr "Numara kontrol edilemedi"
 
 #: src/application/whatsapp_link.rs:148
 msgid "This number is not registered on WhatsApp."
-msgstr ""
+msgstr "Bu numara WhatsApp'ta kayıtlı değil."
 
 #: src/application/whatsapp_link.rs:150
 msgid "The number could not be checked. Try again when connected."
-msgstr ""
+msgstr "Numara kontrol edilemedi. Bağlandığınızda tekrar deneyin."
 
 #: src/application/whatsapp_link.rs:155 src/application/whatsapp_link.rs:369
 #: src/application/whatsapp_link.rs:371 src/application/whatsapp_link.rs:567
@@ -2380,15 +2380,15 @@ msgstr "Ek kaydedilemedi"
 
 #: src/application/whatsapp_link.rs:287
 msgid "This text is not saved. Try again, or copy it before quitting."
-msgstr ""
+msgstr "Bu metin kaydedilmedi. Tekrar deneyin veya çıkmadan önce kopyalayın."
 
 #: src/application/whatsapp_link.rs:290 src/application/whatsapp_link.rs:566
 msgid "Not Now"
-msgstr ""
+msgstr "Şimdi değil"
 
 #: src/application/whatsapp_link.rs:292
 msgid "Copy and Remove"
-msgstr ""
+msgstr "Kopyala ve kaldır"
 
 #: src/application/whatsapp_link.rs:315
 #, fuzzy
@@ -2397,7 +2397,7 @@ msgstr "Ek kaydedilemedi"
 
 #: src/application/whatsapp_link.rs:333
 msgid "No saved shared texts"
-msgstr ""
+msgstr "Kaydedilmiş paylaşılan metin yok"
 
 #: src/application/whatsapp_link.rs:341
 #, fuzzy
@@ -2421,11 +2421,11 @@ msgstr "Kullanılabilir sohbet yok"
 
 #: src/application/whatsapp_link.rs:563
 msgid "Existing Draft"
-msgstr ""
+msgstr "Mevcut taslak"
 
 #: src/application/whatsapp_link.rs:564
 msgid "Add the shared text to the existing draft?"
-msgstr ""
+msgstr "Paylaşılan metin mevcut taslağa eklensin mi?"
 
 #: src/application/whatsapp_link.rs:568
 #, fuzzy
@@ -2434,11 +2434,11 @@ msgstr "_Listeye ekle"
 
 #: src/application/whatsapp_link.rs:625
 msgid "Shared text is waiting"
-msgstr ""
+msgstr "Paylaşılan metin bekliyor"
 
 #: src/application/whatsapp_link.rs:626
 msgid "Review"
-msgstr ""
+msgstr "İncele"
 
 #: src/backend/worker/calls.rs:377
 msgid "Connect to WhatsApp to place a call"
