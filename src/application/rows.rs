@@ -368,7 +368,7 @@ fn install_touch_reply(
     after: &gtk::Button,
     target: &ReplyTarget,
     generation: &std::rc::Rc<std::cell::Cell<u64>>,
-) {
+) -> gtk::GestureDrag {
     use super::swipe_reply::{SwipeDecision, SwipeReply};
     use std::{cell::RefCell, rc::Rc};
 
@@ -462,7 +462,19 @@ fn install_touch_reply(
             }
         }
     });
-    bubble.add_controller(drag);
+    let long_press = gtk::GestureLongPress::new();
+    long_press.set_touch_only(true);
+    long_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let reply_drag = drag.downgrade();
+    long_press.connect_pressed(move |gesture, _, _| {
+        if let Some(drag) = reply_drag.upgrade() {
+            drag.set_state(gtk::EventSequenceState::Denied);
+        }
+        gesture.set_state(gtk::EventSequenceState::Denied);
+    });
+    bubble.add_controller(long_press);
+    bubble.add_controller(drag.clone());
+    drag
 }
 
 impl RelmListItem for MessageRow {
@@ -594,7 +606,7 @@ impl RelmListItem for MessageRow {
         let menu_target: MenuTarget = std::rc::Rc::default();
         let reply_target: ReplyTarget = Default::default();
         let reply_generation = std::rc::Rc::new(std::cell::Cell::new(0_u64));
-        install_touch_reply(
+        let reply_drag = install_touch_reply(
             &bubble,
             &reply_before,
             &reply_after,
@@ -693,10 +705,14 @@ impl RelmListItem for MessageRow {
         let gesture_target = menu_target.clone();
         let focus_row = root.downgrade();
         let context_body = body.downgrade();
+        let reply_drag = reply_drag.downgrade();
         context_click.connect_pressed(move |gesture, _, x, y| {
             // Claim the click so a selectable label cannot also open its own
             // context menu over ours; two grabbing popovers freeze the app.
             gesture.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(drag) = reply_drag.upgrade() {
+                drag.reset();
+            }
             if let (Some((id, sender)), Some(row)) =
                 (gesture_target.borrow().clone(), gesture.widget())
             {
@@ -1494,6 +1510,19 @@ mod tests {
         let widgets = current.borrow();
         let widgets = widgets.as_ref().unwrap();
         let controllers = widgets.bubble.observe_controllers();
+        let long_press = (0..controllers.n_items())
+            .find_map(|i| {
+                controllers
+                    .item(i)?
+                    .downcast::<gtk::GestureLongPress>()
+                    .ok()
+            })
+            .expect("touch selection must have a long-press controller");
+        assert!(long_press.is_touch_only());
+        assert_eq!(
+            long_press.propagation_phase(),
+            gtk::PropagationPhase::Capture
+        );
         let context_click = (0..controllers.n_items())
             .filter_map(|i| controllers.item(i)?.downcast::<gtk::GestureClick>().ok())
             .find(|click| click.button() == gtk::gdk::BUTTON_SECONDARY)
