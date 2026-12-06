@@ -42,6 +42,15 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.0.0" date="2026-12-06">
+      <description>
+        <p>Manage custom chat lists, pin messages and use disappearing
+        messages. Reply to messages with a quick action or a touch swipe.
+        Choose the interface language and configure automatic downloads.
+        The Flatpak moves to org.luminusos.ZapTide; open version 0.9.0 once
+        before updating to carry your archive keys across.</p>
+      </description>
+    </release>
     <release version="0.9.0" date="2026-11-17">
       <description>
         <p>Polls can be quizzes that reveal the answer after voting. The
