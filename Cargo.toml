@@ -47,7 +47,7 @@ path = "src/main.rs"
 [dependencies]
 # Read an explicit interface catalogue independently of the desktop locale.
 gettext = "0.4.0"
-gettext-rs = { version = "0.8", features = ["gettext-system"] }
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
 anyhow = "1"
 hex = "0.4"
 sha2 = "0.11"
@@ -84,7 +84,7 @@ getrandom = "0.4"
 # crypto stack comes with it.
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "openssl_crypto"] }
 zeroize = "1"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # Downloads profile pictures. The protocol library already includes this crate
 # and TLS stack.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
