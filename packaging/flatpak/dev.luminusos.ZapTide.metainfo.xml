@@ -36,7 +36,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
-    <release version="0.9.1" date="2026-12-01">
+    <release version="0.9.1" date="2026-12-08">
       <description>
         <p>ZapTide is now org.luminusos.ZapTide. This last release of
         dev.luminusos.ZapTide lets Flatpak and software centres replace it
