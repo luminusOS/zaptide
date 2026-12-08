@@ -172,6 +172,7 @@ impl Worker {
         }
         self.identity.lid_to_pn.clear();
         self.identity.contacts.clear();
+        self.identity.address_book.clear();
         self.group_info.group_info_requested.clear();
         self.group_info.group_info_queue.clear();
         self.group_info.group_info_tries.clear();
@@ -194,6 +195,7 @@ impl Worker {
         self.avatar_generations.clear();
         self.sticker_fetches.clear();
         self.sticker_downloads.clear();
+        self.clear_statuses();
         self.identity.me_pn = None;
         self.identity.me_lid = None;
         self.identity.me_name = None;

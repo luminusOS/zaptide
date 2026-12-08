@@ -41,6 +41,12 @@ mod selection;
 mod sidebar;
 mod sidebar_coordinates;
 mod stars;
+mod status;
+mod status_composer;
+mod status_editor;
+mod status_privacy;
+mod status_tab;
+mod status_viewer;
 mod storage_preferences;
 mod swipe_reply;
 mod themes;
@@ -618,6 +624,8 @@ pub struct NativeApplication {
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
     chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
     contacts: std::collections::HashMap<String, crate::model::Contact>,
+    /// Ids the account saved as contacts.
+    address_book: std::collections::HashSet<String>,
     contact_share_generation: u64,
     /// Header menu for the open chat, relabelled by `sync_chat_menu`.
     chat_menu: gtk::gio::Menu,
@@ -722,6 +730,19 @@ pub struct NativeApplication {
     profile_dialog: Option<profile_dialog::ProfileDialog>,
     sidebar: relm4::Controller<Sidebar>,
     calls: calls::CallsUi,
+    status_ui: status::StatusUi,
+    status_threads: Vec<crate::model::status::StatusThread>,
+    status_privacy: crate::model::status::StatusPrivacy,
+    /// Status senders whose picture was already requested, so a contact
+    /// without one is not asked again on every snapshot.
+    status_avatar_asked: std::collections::HashSet<String>,
+    /// Sender order captured when a viewer opens, for continuing down the row.
+    status_playback: Vec<String>,
+    /// Status media already requested, keyed by sender and update id.
+    status_downloads: std::collections::HashSet<(String, String)>,
+    /// The open status viewer, replacing the conversation while it plays.
+    status_viewer: Option<std::rc::Rc<status_viewer::StatusViewer>>,
+    status_viewer_host: gtk::Box,
     media_viewer: Option<crate::native_media_widgets::viewer::MediaViewer>,
     media_viewer_messages: Vec<String>,
     media_viewer_host: gtk::Box,
@@ -775,6 +796,22 @@ impl ChatTarget {
     }
 }
 
+/// What the status composer hands back when the user shares.
+#[derive(Debug)]
+pub enum StatusPost {
+    Text {
+        text: String,
+        background: u32,
+        audience: crate::model::status::StatusAudience,
+    },
+    Media {
+        path: std::path::PathBuf,
+        caption: Option<String>,
+        video: bool,
+        audience: crate::model::status::StatusAudience,
+    },
+}
+
 #[derive(Debug)]
 pub enum Input {
     WindowMapped,
@@ -815,6 +852,58 @@ pub enum Input {
     Filter(ChatFilterInput),
     FilterCustomList(crate::account::AccountId, Option<String>),
     ShowCalls(bool),
+    /// Shows the status tab instead of chats or calls.
+    ShowStatus(bool),
+    /// Opens the thread viewer for one status sender.
+    OpenStatus(String),
+    /// Closes the status viewer and returns to the conversation.
+    CloseStatusViewer,
+    /// Plays the next sender when a thread finishes.
+    NextStatusThread,
+    /// Plays the sender above the open one, from the up arrow.
+    PreviousStatusThread,
+    /// Opens the dialog for posting a status update.
+    NewStatus,
+    /// Posts a status update from the composer dialog.
+    PostStatus(StatusPost),
+    /// Picks who new status updates are shared with.
+    SetStatusPrivacy(crate::model::status::StatusPrivacy),
+    /// Reacts to the open status update with one emoji.
+    ReactStatus {
+        sender: String,
+        id: String,
+        emoji: String,
+    },
+    /// Replies to a status update with text in the sender's chat.
+    ReplyStatus {
+        sender: String,
+        id: String,
+        text: String,
+    },
+    /// Confirms deleting one of our posted status updates.
+    DeleteStatus {
+        sender: String,
+        id: String,
+    },
+    /// Revokes one of our posted status updates for everyone.
+    RevokeStatus {
+        id: String,
+    },
+    /// Mutes or unmutes a sender's status updates across devices.
+    MuteStatus {
+        sender: String,
+        muted: bool,
+    },
+    /// Marks one update viewed and tells its sender.
+    MarkStatusViewed {
+        sender: String,
+        id: String,
+    },
+    /// Fetches a status photo or video into the media cache.
+    FetchStatusMedia {
+        sender: String,
+        id: String,
+    },
     SelectCall(usize),
     OpenCallChat,
     CallBack,
@@ -1129,6 +1218,7 @@ impl SimpleComponent for NativeApplication {
                             #[wrap(Some)]
                             set_child = &gtk::Stack {
                             add_named[Some("media-viewer")] = &model.media_viewer_host.clone(),
+                            add_named[Some("status-viewer")] = &model.status_viewer_host.clone(),
                             add_named[Some("live-call")] = model.live_call_view(),
                             add_named[Some("calls")] = model.calls_details(),
                             add_named[Some("chat")] = &adw::ToolbarView {
@@ -1327,7 +1417,7 @@ impl SimpleComponent for NativeApplication {
                                 },
                             },
                             #[watch]
-                            set_visible_child_name: if model.media_viewer.is_some() { "media-viewer" } else if model.calls.showing_live && model.calls.has_live() { "live-call" } else if model.calls.tab { "calls" } else { "chat" },
+                            set_visible_child_name: if model.status_viewer.is_some() { "status-viewer" } else if model.media_viewer.is_some() { "media-viewer" } else if model.calls.showing_live && model.calls.has_live() { "live-call" } else if model.calls.tab { "calls" } else { "chat" },
                             },
                         },
                     },
@@ -1591,12 +1681,20 @@ impl SimpleComponent for NativeApplication {
                 move || call_back.input(Input::CallBack),
             )
         };
+        let status_ui = {
+            let (open, new) = (sender.clone(), sender.clone());
+            status::StatusUi::new(
+                move |sender| open.input(Input::OpenStatus(sender)),
+                move || new.input(Input::NewStatus),
+            )
+        };
         let sidebar = Sidebar::builder()
             .launch(SidebarInit {
                 account_button: account_switcher.button.clone(),
                 state: SidebarState::default(),
                 chat_view: chats.view.clone(),
                 calls_view: calls.list.clone(),
+                status_view: status_ui.list.clone(),
                 chat_targets: chat_targets.clone(),
                 menu: primary_menu.clone(),
             })
@@ -1624,6 +1722,8 @@ impl SimpleComponent for NativeApplication {
                     Input::NewListFromFilters(account, button.downgrade().into())
                 }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
+                SidebarOutput::ShowStatus(active) => Input::ShowStatus(active),
+                SidebarOutput::NewStatus => Input::NewStatus,
                 SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
                 SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
                 SidebarOutput::NewChat => Input::ShowNewChat,
@@ -1712,6 +1812,7 @@ impl SimpleComponent for NativeApplication {
             chat_targets,
             chat_snapshots: Vec::new(),
             contacts: std::collections::HashMap::new(),
+            address_book: Default::default(),
             contact_share_generation: 0,
             chat_menu: gtk::gio::Menu::new(),
             chat_row_menu: gtk::glib::WeakRef::new(),
@@ -1814,6 +1915,14 @@ impl SimpleComponent for NativeApplication {
             profile_dialog: None,
             sidebar,
             calls,
+            status_ui,
+            status_threads: Vec::new(),
+            status_privacy: Default::default(),
+            status_avatar_asked: Default::default(),
+            status_playback: Vec::new(),
+            status_downloads: Default::default(),
+            status_viewer: None,
+            status_viewer_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             sidebar_visible: true,
             media_viewer: None,
             media_viewer_messages: Vec::new(),
@@ -1848,6 +1957,12 @@ impl SimpleComponent for NativeApplication {
         let visibility_sender = sender.clone();
         root.connect_visible_notify(move |_| {
             visibility_sender.input(Input::WindowVisibilityChanged)
+        });
+        // Wayland does not report minimising as such: the compositor marks
+        // the window suspended once nothing of it is on screen.
+        let suspended_sender = sender.clone();
+        root.connect_suspended_notify(move |_| {
+            suspended_sender.input(Input::WindowVisibilityChanged)
         });
         let widgets = view_output!();
         widgets

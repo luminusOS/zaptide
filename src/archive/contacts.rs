@@ -67,6 +67,24 @@ impl Archive {
         Ok(())
     }
 
+    /// Records whether the account's address book holds `id`. A contact name
+    /// alone does not say so: history also names chats with strangers.
+    pub fn set_in_address_book(&self, id: &str, saved: bool) -> Result<()> {
+        let statement = if saved {
+            "INSERT OR IGNORE INTO address_book (id) VALUES (?1)"
+        } else {
+            "DELETE FROM address_book WHERE id = ?1"
+        };
+        self.connection.prepare_cached(statement)?.execute([id])?;
+        Ok(())
+    }
+
+    pub fn address_book(&self) -> Result<Vec<String>> {
+        let mut statement = self.connection.prepare("SELECT id FROM address_book")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect()
+    }
+
     pub fn contact(&self, id: &str) -> Result<Option<Contact>> {
         self.connection
             .query_row(

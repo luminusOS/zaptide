@@ -159,6 +159,34 @@ impl Worker {
     pub(super) fn file_receipt(&mut self, receipt: &wa_events::Receipt) {
         self.learn_source(&receipt.source);
         let chat = self.canonical(&receipt.source.chat);
+        if receipt.source.chat.is_status_broadcast()
+            && matches!(receipt.r#type, ReceiptType::Read | ReceiptType::Played)
+            && !receipt.source.is_from_me
+        {
+            // Someone saw our update: record them as a viewer.
+            let viewer = self.canonical(&receipt.source.sender);
+            if !self.is_me(&viewer) {
+                let me = self.me();
+                let mut seen = Vec::new();
+                for id in &receipt.message_ids {
+                    if let Some(record) = self.statuses.get_mut(&me, id)
+                        && !record.viewers.contains(&viewer)
+                    {
+                        record.viewers.push(viewer.clone());
+                        seen.push(id.clone());
+                    }
+                }
+                if !seen.is_empty() {
+                    for id in &seen {
+                        if let Some(record) = self.statuses.get(&me, id) {
+                            self.persist_status(&me, record);
+                        }
+                    }
+                    self.emit_statuses();
+                }
+            }
+            return;
+        }
         log::debug!(
             "receipt {:?} from {} (chat {chat}, from me: {}, offline: {}) for {:?}",
             receipt.r#type,

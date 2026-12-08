@@ -24,6 +24,7 @@ pub(super) struct AccountSession {
     pub(super) custom_lists: Option<Vec<crate::model::CustomChatList>>,
     pub(super) lists_updating: bool,
     pub(super) contacts: std::collections::HashMap<String, crate::model::Contact>,
+    pub(super) address_book: std::collections::HashSet<String>,
     pub(super) avatars: std::collections::HashMap<String, std::path::PathBuf>,
     pub(super) avatar_requests: std::collections::HashSet<String>,
     pub(super) drafts: std::collections::HashMap<String, String>,
@@ -31,6 +32,10 @@ pub(super) struct AccountSession {
     pub(super) sticker_packs: Vec<crate::model::StickerPack>,
     pub(super) recent_stickers: Vec<std::path::PathBuf>,
     pub(super) favorite_stickers: Vec<std::path::PathBuf>,
+    /// The latest status snapshot, so a hidden account's updates are on
+    /// screen the moment it becomes active.
+    pub(super) status_threads: Vec<crate::model::status::StatusThread>,
+    pub(super) status_privacy: crate::model::status::StatusPrivacy,
 }
 
 impl AccountSession {
@@ -60,6 +65,7 @@ impl AccountSession {
             custom_lists: None,
             lists_updating: false,
             contacts: Default::default(),
+            address_book: Default::default(),
             avatars: Default::default(),
             avatar_requests: Default::default(),
             drafts: Default::default(),
@@ -67,6 +73,8 @@ impl AccountSession {
             sticker_packs: Vec::new(),
             recent_stickers: Vec::new(),
             favorite_stickers: Vec::new(),
+            status_threads: Vec::new(),
+            status_privacy: Default::default(),
         }
     }
 
@@ -602,6 +610,7 @@ impl NativeApplication {
             log::warn!("could not save account {}'s settings", self.active_account);
         }
         self.close_media_viewer();
+        self.close_status_viewer();
         self.leave_screen();
         if let Some(bridge) = self
             .chats
@@ -634,6 +643,7 @@ impl NativeApplication {
         std::mem::swap(&mut self.custom_lists, &mut session.custom_lists);
         std::mem::swap(&mut self.lists_updating, &mut session.lists_updating);
         std::mem::swap(&mut self.contacts, &mut session.contacts);
+        std::mem::swap(&mut self.address_book, &mut session.address_book);
         std::mem::swap(&mut self.avatars, &mut session.avatars);
         std::mem::swap(&mut self.avatar_requests, &mut session.avatar_requests);
         std::mem::swap(&mut self.drafts, &mut session.drafts);
@@ -644,6 +654,8 @@ impl NativeApplication {
         std::mem::swap(&mut self.sticker_packs, &mut session.sticker_packs);
         std::mem::swap(&mut self.recent_stickers, &mut session.recent_stickers);
         std::mem::swap(&mut self.favorite_stickers, &mut session.favorite_stickers);
+        std::mem::swap(&mut self.status_threads, &mut session.status_threads);
+        std::mem::swap(&mut self.status_privacy, &mut session.status_privacy);
         AVATAR_TEXTURES.with_borrow_mut(|cache| {
             AVATAR_TEXTURE_REFERENCES.with_borrow_mut(|references| {
                 move_avatar_references(cache, references, &session.avatars, &self.avatars)
@@ -674,6 +686,8 @@ impl NativeApplication {
         self.reset_shared_chats(chats);
         self.flush_chats();
         self.reload_calls();
+        let threads = std::mem::take(&mut self.status_threads);
+        self.reset_statuses(threads);
         self.refresh_sticker_picker(sender);
         if restore_chat && let Some(chat) = self.settings.last_chat.clone() {
             self.handle_input(Input::OpenChatId(chat), sender.clone());
@@ -703,6 +717,7 @@ impl NativeApplication {
         self.list_creating = None;
         self.close_chat_row_menu();
         self.close_media_viewer();
+        self.close_status_viewer();
         // Pickers answer by chat id only; an answer must not land in another account.
         self.cancel_portal_requests();
         // Stacked dialogs close one at a time.
@@ -937,6 +952,7 @@ pub(super) fn apply_hidden_event(
                 session.custom_lists = None;
                 session.lists_updating = false;
                 session.contacts.clear();
+                session.address_book.clear();
                 session.avatars.clear();
                 session.avatar_requests.clear();
                 session.drafts.clear();
@@ -944,6 +960,8 @@ pub(super) fn apply_hidden_event(
                 session.sticker_packs.clear();
                 session.recent_stickers.clear();
                 session.favorite_stickers.clear();
+                session.status_threads.clear();
+                session.status_privacy = Default::default();
             }
             session.link = link;
         }
@@ -1001,6 +1019,11 @@ pub(super) fn apply_hidden_event(
         },
         Event::ReceiptsPrivacy { disabled } => session.account_receipts_off = disabled,
         Event::LinkPreviewsChanged(enabled) => session.settings.link_previews = enabled,
+        Event::Statuses(threads) => session.status_threads = threads,
+        Event::AddressBook(changes) => {
+            super::status_tab::apply_address_book(&mut session.address_book, changes)
+        }
+        Event::StatusPrivacy(privacy) => session.status_privacy = privacy,
         Event::Stickers {
             saved,
             packs,

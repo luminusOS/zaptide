@@ -56,6 +56,66 @@ where
     })
 }
 
+/// Shared fetch-then-complete task for attachment downloads. The chat image
+/// and sticker-sound paths used to inline this; statuses reuse it so all
+/// downloads share one retry, session-cache, and completion discipline.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_media_fetch<R, Retry, U, D>(
+    client: Arc<Client>,
+    commands: mpsc::UnboundedSender<Command>,
+    session_generation: u64,
+    session_generation_shared: Arc<AtomicU64>,
+    session_cache_lock: Arc<tokio::sync::Mutex<()>>,
+    dir: PathBuf,
+    downloadable: Box<dyn Downloadable>,
+    retry_allowed: bool,
+    destination: PathBuf,
+    raw_fingerprint: [u8; 32],
+    reupload: R,
+    mut refreshed: U,
+    done: D,
+) where
+    R: FnOnce() -> Retry + Send + 'static,
+    Retry: Future<Output = Option<String>> + Send,
+    U: FnMut(String) -> Option<Box<dyn Downloadable>> + Send + 'static,
+    D: FnOnce(PathBuf, Result<PathBuf, DownloadFailure>, [u8; 32]) -> Done + Send + 'static,
+{
+    tokio::spawn(async move {
+        let fetch = |downloadable: Box<dyn Downloadable>| {
+            let client = client.clone();
+            let dir = dir.clone();
+            let session_generation_shared = session_generation_shared.clone();
+            let session_cache_lock = session_cache_lock.clone();
+            async move {
+                let path = download_staging_path(&dir)
+                    .map_err(|error| StagedDownload::Local(error.to_string()))?;
+                stream_session_cache_file(
+                    &dir,
+                    &path,
+                    session_generation,
+                    &session_generation_shared,
+                    &session_cache_lock,
+                    |file| async move {
+                        client
+                            .download_to_writer(&*downloadable, file, DownloadLimits::default())
+                            .await
+                            .map_err(anyhow::Error::new)
+                    },
+                )
+                .await
+            }
+        };
+        let result =
+            download_with_reupload(downloadable, retry_allowed, fetch, reupload, &mut refreshed)
+                .await;
+        let _ = Completion {
+            generation: session_generation,
+            done: done(destination, result, raw_fingerprint),
+        }
+        .send(&commands);
+    });
+}
+
 impl Worker {
     pub(super) async fn retry_deferred_downloads(&mut self, now: Instant) {
         // Take one batch so a still-failing read cannot retry in a tight loop.
@@ -186,7 +246,7 @@ impl Worker {
             _ => None,
         };
         let mut fresh_base = base.clone();
-        let mut refreshed = move |direct: String| -> Option<Box<dyn Downloadable>> {
+        let refreshed = move |direct: String| -> Option<Box<dyn Downloadable>> {
             if let Some(media) = fresh_base.image_message.as_option_mut() {
                 media.direct_path = Some(direct);
                 media.url = None;
@@ -268,76 +328,51 @@ impl Worker {
         let audio_chat = chat.clone();
         let audio_id = id.clone();
         if !audio_only {
-            tokio::spawn(async move {
-                let fetch = |downloadable: Box<dyn Downloadable>| {
-                    let client = client.clone();
-                    let dir = dir.clone();
-                    let session_generation_shared = session_generation_shared.clone();
-                    let session_cache_lock = session_cache_lock.clone();
-                    async move {
-                        let path = download_staging_path(&dir)
-                            .map_err(|error| StagedDownload::Local(error.to_string()))?;
-                        stream_session_cache_file(
-                            &dir,
-                            &path,
-                            session_generation,
-                            &session_generation_shared,
-                            &session_cache_lock,
-                            |file| async move {
-                                client
-                                    .download_to_writer(
-                                        &*downloadable,
-                                        file,
-                                        DownloadLimits::default(),
-                                    )
-                                    .await
-                                    .map_err(anyhow::Error::new)
-                            },
-                        )
-                        .await
-                    }
-                };
-                let result = download_with_reupload(
-                    downloadable,
-                    jid.is_some() && !media_key.is_empty(),
-                    fetch,
-                    || async {
-                        let jid = jid.as_ref()?;
-                        let media_key: &[u8; 32] = media_key.as_slice().try_into().ok()?;
-                        let target = match MessageId::new(&id).and_then(|message_id| {
-                            MessageRef::new(jid, message_id, participant.as_ref(), is_from_me)
-                        }) {
-                            Ok(target) => target,
-                            Err(error) => {
-                                log::info!("media re-upload has no valid target: {error}");
-                                return None;
-                            }
-                        };
-                        let request = MediaReuploadRequest { target, media_key };
-                        match client.media_reupload().request(&request).await {
-                            Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
-                            Ok(_) => None,
-                            Err(_error) => {
-                                log::info!("media re-upload was not granted");
-                                None
-                            }
+            let retry_allowed = jid.is_some() && !media_key.is_empty();
+            let reupload_client = client.clone();
+            let reupload_id = id.clone();
+            spawn_media_fetch(
+                client,
+                commands,
+                session_generation,
+                session_generation_shared,
+                session_cache_lock,
+                dir,
+                downloadable,
+                retry_allowed,
+                destination,
+                raw_fingerprint,
+                move || async move {
+                    let jid = jid.as_ref()?;
+                    let media_key: &[u8; 32] = media_key.as_slice().try_into().ok()?;
+                    let target = match MessageId::new(&reupload_id).and_then(|message_id| {
+                        MessageRef::new(jid, message_id, participant.as_ref(), is_from_me)
+                    }) {
+                        Ok(target) => target,
+                        Err(error) => {
+                            log::info!("media re-upload has no valid target: {error}");
+                            return None;
                         }
-                    },
-                    &mut refreshed,
-                )
-                .await;
-                let _ = Completion {
-                    generation: session_generation,
-                    done: Done::Downloaded {
-                        chat,
-                        id,
-                        raw_fingerprint,
-                        destination,
-                        result,
-                    },
-                }
-                .send(&commands);
-            });
+                    };
+                    let request = MediaReuploadRequest { target, media_key };
+                    match reupload_client.media_reupload().request(&request).await {
+                        Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
+                        Ok(_) => None,
+                        Err(_error) => {
+                            log::info!("media re-upload was not granted");
+                            None
+                        }
+                    }
+                },
+                refreshed,
+                |destination, result, raw_fingerprint| Done::Downloaded {
+                    chat,
+                    id,
+                    raw_fingerprint,
+                    destination,
+                    result,
+                },
+            );
         }
         // Fetch the nested sound in parallel. It has its own keys and
         // destination, so a failed sound never fails the picture.
@@ -357,43 +392,25 @@ impl Worker {
                 _ => None,
             };
             let mut audio_base = audio;
-            tokio::spawn(async move {
-                let fetch = |downloadable: Box<dyn Downloadable>| {
-                    let client = audio_client.clone();
-                    let dir = audio_dir.clone();
-                    let session_generation_shared = audio_generation_shared.clone();
-                    let session_cache_lock = audio_cache_lock.clone();
-                    async move {
-                        let path = download_staging_path(&dir)
-                            .map_err(|error| StagedDownload::Local(error.to_string()))?;
-                        stream_session_cache_file(
-                            &dir,
-                            &path,
-                            audio_generation,
-                            &session_generation_shared,
-                            &session_cache_lock,
-                            |file| async move {
-                                client
-                                    .download_to_writer(
-                                        &*downloadable,
-                                        file,
-                                        DownloadLimits::default(),
-                                    )
-                                    .await
-                                    .map_err(anyhow::Error::new)
-                            },
-                        )
-                        .await
-                    }
-                };
-                let result = download_with_reupload(
-                    Box::new(audio_base.clone()) as Box<dyn Downloadable>,
-                    audio_jid.is_some() && !audio_media_key.is_empty(),
-                    fetch,
-                    || async {
-                        let jid = audio_jid.as_ref()?;
-                        let media_key: &[u8; 32] = audio_media_key.as_slice().try_into().ok()?;
-                        let target = match MessageId::new(&audio_id).and_then(|message_id| {
+            let audio_retry_allowed = audio_jid.is_some() && !audio_media_key.is_empty();
+            let audio_reupload_client = audio_client.clone();
+            let audio_id_for_reupload = audio_id.clone();
+            spawn_media_fetch(
+                audio_client,
+                audio_commands,
+                audio_generation,
+                audio_generation_shared,
+                audio_cache_lock,
+                audio_dir,
+                Box::new(audio_base.clone()) as Box<dyn Downloadable>,
+                audio_retry_allowed,
+                audio_destination,
+                raw_fingerprint,
+                move || async move {
+                    let jid = audio_jid.as_ref()?;
+                    let media_key: &[u8; 32] = audio_media_key.as_slice().try_into().ok()?;
+                    let target =
+                        match MessageId::new(&audio_id_for_reupload).and_then(|message_id| {
                             MessageRef::new(
                                 jid,
                                 message_id,
@@ -407,35 +424,33 @@ impl Worker {
                                 return None;
                             }
                         };
-                        let request = MediaReuploadRequest { target, media_key };
-                        match audio_client.media_reupload().request(&request).await {
-                            Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
-                            Ok(_) => None,
-                            Err(_error) => {
-                                log::info!("media re-upload was not granted");
-                                None
-                            }
+                    let request = MediaReuploadRequest { target, media_key };
+                    match audio_reupload_client
+                        .media_reupload()
+                        .request(&request)
+                        .await
+                    {
+                        Ok(MediaRetryResult::Success { direct_path, .. }) => Some(direct_path),
+                        Ok(_) => None,
+                        Err(_error) => {
+                            log::info!("media re-upload was not granted");
+                            None
                         }
-                    },
-                    &mut |direct: String| {
-                        audio_base.direct_path = Some(direct);
-                        audio_base.url = None;
-                        Some(Box::new(audio_base.clone()) as Box<dyn Downloadable>)
-                    },
-                )
-                .await;
-                let _ = Completion {
-                    generation: audio_generation,
-                    done: Done::StickerAudioDownloaded {
-                        chat: audio_chat,
-                        id: audio_id,
-                        raw_fingerprint,
-                        destination: audio_destination,
-                        result,
-                    },
-                }
-                .send(&audio_commands);
-            });
+                    }
+                },
+                move |direct: String| {
+                    audio_base.direct_path = Some(direct);
+                    audio_base.url = None;
+                    Some(Box::new(audio_base.clone()) as Box<dyn Downloadable>)
+                },
+                |destination, result, raw_fingerprint| Done::StickerAudioDownloaded {
+                    chat: audio_chat,
+                    id: audio_id,
+                    raw_fingerprint,
+                    destination,
+                    result,
+                },
+            );
         }
     }
 }

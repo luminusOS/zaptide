@@ -404,6 +404,7 @@ impl Worker {
                 if let Err(error) = self.archive.upsert_contact(&contact) {
                     log::warn!("could not store the contact: {error}");
                 }
+                self.set_in_address_book(&id, true);
                 // Preserve the stored push name during contact updates.
                 let stored = self.archive.contact(&id).ok().flatten().unwrap_or(contact);
                 self.emit(Event::Contacts(vec![stored]));
@@ -675,6 +676,98 @@ impl Worker {
                 message,
                 emoji,
             } => self.react(chat, message, emoji),
+            Command::SendStatusText {
+                text,
+                background,
+                audience,
+            } => {
+                self.send_status_text(text, background, audience);
+            }
+            Command::SendStatusImage {
+                path,
+                caption,
+                audience,
+            } => {
+                self.post_status_media(path, caption, false, audience);
+            }
+            Command::SendStatusVideo {
+                path,
+                caption,
+                audience,
+            } => {
+                self.post_status_media(path, caption, true, audience);
+            }
+            Command::ReactStatus { sender, id, emoji } => {
+                self.react_status(sender, id, emoji);
+            }
+            Command::ReplyStatus { sender, id, text } => {
+                self.reply_status(sender, id, text);
+            }
+            Command::RevokeStatus { id } => self.revoke_status(id),
+            Command::MuteStatus { sender, muted } => self.mute_status(sender, muted),
+            Command::MarkStatusViewed {
+                sender,
+                id,
+                receipts,
+            } => {
+                self.mark_status_viewed(sender, id, receipts);
+            }
+            Command::SetStatusPrivacy(privacy) => self.set_status_privacy(privacy),
+            Command::DownloadStatus { sender, id } => {
+                self.download_status(sender, id);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::StatusDownloaded {
+                        sender,
+                        id,
+                        raw_fingerprint,
+                        destination,
+                        mut result,
+                    },
+            }) => {
+                self.finish_status_download(sender, id, raw_fingerprint, destination, &mut result)
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::StatusPosted {
+                        sender,
+                        id,
+                        raw,
+                        content,
+                        thumbnail,
+                        background,
+                        recipients,
+                    },
+            }) => {
+                self.finish_status_post(super::status::PostedStatus {
+                    sender,
+                    id,
+                    raw,
+                    content,
+                    thumbnail,
+                    background,
+                    recipients,
+                });
+                self.emit(Event::StatusFinished {
+                    op: StatusOp::Posted,
+                    sender: String::new(),
+                    id: String::new(),
+                    success: true,
+                });
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::StatusFinished {
+                        op,
+                        sender,
+                        id,
+                        error,
+                    },
+            }) => self.finish_status_op(op, sender, id, error),
             Command::SetArchived(chat, archived) => {
                 let _ = self.archive.set_archived(&chat, archived);
                 self.emit_chat(&chat);

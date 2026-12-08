@@ -93,6 +93,12 @@ impl AppDirs {
         self.state.join("accounts.json")
     }
 
+    /// Photos and videos prepared for a status update; call it on an
+    /// account's dirs.
+    pub fn status_drafts_dir(&self) -> PathBuf {
+        self.cache.join("status-drafts")
+    }
+
     /// Icons ZapTide draws itself, where GTK's icon theme looks for them.
     pub fn icon_dir(&self) -> PathBuf {
         self.cache.join("icons")

@@ -243,7 +243,7 @@ impl VideoStream {
     /// so the caller returns at once; the stream reports `prepared` or
     /// `error` as usual, and `unavailable` runs instead if no pipeline could
     /// be made at all.
-    pub(super) fn open_in_background(
+    pub(crate) fn open_in_background(
         path: &Path,
         max_width: u32,
         max_height: u32,
@@ -354,7 +354,7 @@ impl VideoStream {
 
     /// Release playback resources, even before preparation completes.
     /// Repeated calls are harmless; a closed stream cannot be reopened.
-    pub(super) fn close(&self) {
+    pub(crate) fn close(&self) {
         let imp = self.imp();
         if imp.closed.replace(true) {
             return;

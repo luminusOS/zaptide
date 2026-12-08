@@ -107,6 +107,19 @@ mod widget;
 mod zoom;
 mod zoom_canvas;
 
+/// Decodes a photo for a full-panel viewer away from the UI thread, scaled to
+/// fit `width` by `height`. `done` runs on the main thread only when the
+/// decode succeeded and `token` has not issued a newer one since.
+pub(crate) fn decode_viewer_photo(
+    path: std::path::PathBuf,
+    width: u32,
+    height: u32,
+    token: &DecodeToken,
+    done: impl FnOnce(gdk::Texture) + 'static,
+) {
+    photo::decode_photo(path, width, height, token, done);
+}
+
 pub(crate) fn copy_image(path: std::path::PathBuf, clipboard: &gdk::Clipboard) {
     let hold = crate::media_retention::hold([path.clone()]);
     let request = clipboard_image::ImageCopy::new(clipboard);
@@ -131,6 +144,7 @@ pub(crate) use poll::PollChoices;
 pub(crate) use sticker::{
     StickerAnimation, StickerSoundButton, decode_lottie_preview, decode_sticker_file,
 };
+pub(crate) use video_stream::VideoStream;
 #[cfg(test)]
 pub use widget::build_media_widget_with_action;
 pub(crate) use widget::build_media_widget_with_poll_choices;

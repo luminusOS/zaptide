@@ -64,4 +64,6 @@ pub mod settings;
 mod shared_resource;
 pub(crate) mod theme;
 pub(crate) mod util;
+pub(crate) mod video_probe;
+pub(crate) mod video_transcode;
 pub mod voice;

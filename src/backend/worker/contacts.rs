@@ -94,9 +94,16 @@ impl Worker {
                 full_name: None,
                 push_name: None,
             });
-        if contact.full_name == name {
+        let changed = contact.full_name != name;
+        // History may already have given this name to the contact, so the
+        // address book is recorded even when the name does not change.
+        self.set_in_address_book(&id, name.is_some());
+        if !changed {
             return;
         }
+        let Some(contact) = self.identity.contacts.get_mut(&id) else {
+            return;
+        };
         contact.full_name = name;
         let contact = contact.clone();
         if let Err(error) = self.archive.upsert_contact(&contact) {
@@ -104,6 +111,68 @@ impl Worker {
         }
         self.emit(Event::Contacts(vec![contact]));
         self.refresh_chat_name(&id);
+        self.refresh_status_names();
+    }
+}
+
+/// Set once the address book has been read from the account.
+const ADDRESS_BOOK_META: &str = "address_book_synced_v1";
+
+impl Worker {
+    pub(super) fn set_in_address_book(&mut self, id: &str, saved: bool) {
+        let changed = if saved {
+            self.identity.address_book.insert(id.to_owned())
+        } else {
+            self.identity.address_book.remove(id)
+        };
+        if !changed {
+            return;
+        }
+        if let Err(error) = self.archive.set_in_address_book(id, saved) {
+            log::warn!("could not store an address book entry: {error}");
+        }
+        self.emit(Event::AddressBook(vec![(id.to_owned(), saved)]));
+    }
+
+    /// Asks once for the whole contact collection. A device linked before the
+    /// address book was kept apart would otherwise only learn of later edits.
+    pub(super) fn recover_address_book(&mut self) {
+        use whatsapp_rust::{AppStateResyncMode, WAPatchName};
+
+        if self
+            .archive
+            .meta(ADDRESS_BOOK_META)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let sender = self.wa_sender.clone();
+        let generation = self.session_generation;
+        tokio::spawn(async move {
+            let name = WAPatchName::CriticalUnblockLow;
+            let synced = client
+                .resync_app_state([name], AppStateResyncMode::Snapshot)
+                .await
+                .is_ok_and(|report| report.all_synced() && report.synced.contains(&name));
+            // The same queue as the replayed contacts, so they land first.
+            let _ = sender.send(RuntimeEvent::AddressBookRecovered { generation, synced });
+        });
+    }
+
+    pub(super) fn address_book_recovered(&mut self, generation: u64, synced: bool) {
+        // An empty answer is not trusted: the next connection asks again.
+        if generation != self.session_generation || !synced || self.identity.address_book.is_empty()
+        {
+            return;
+        }
+        if let Err(error) = self.archive.set_meta(ADDRESS_BOOK_META, "complete") {
+            log::warn!("could not remember the address book sync: {error}");
+        }
     }
 }
 

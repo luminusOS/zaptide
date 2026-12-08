@@ -172,6 +172,37 @@ ringing respects the app's notification setting and desktop Do Not Disturb.
 The sandbox may not be able to read Do Not Disturb and will ring in that case.
 The outgoing tone is unaffected. Answering or declining stops the incoming ring.
 
+## Status updates
+
+Open the Status tab in the sidebar to see updates from your contacts, newest
+first. A colored ring marks threads with updates you have not seen yet; muted
+threads sit at the end of the list. Select a thread to play it full-screen:
+progress segments show each update, with its posting time underneath. Photos
+and videos download on demand into ZapTide's own cache, even if you chose
+another download folder. Watching an update tells its sender you saw it,
+unless read receipts are off in ZapTide or on your account. Use the reply field to answer in the sender's direct chat, the heart
+button or the emoji picker to react, and the menu to mute the sender, open
+the chat, or delete your own updates. Playback stops while the window is
+minimised and goes on when you return.
+
+Choose New status to post your own text, photo, or video update. The privacy
+button picks who receives it:
+
+- **Public**: everyone whose number ZapTide knows, including people you have
+  not saved, such as someone who wrote in one of your groups.
+- **My contacts**: the contacts saved in your WhatsApp account. Chats with
+  people you have not saved are not included.
+- **My contacts except…**: the saved contacts you do not exclude.
+- **Only share with…**: the people you choose.
+
+Blocked numbers never receive an update. Until you choose here, ZapTide follows
+your phone's status privacy; a phone setting it cannot read, such as close
+friends, asks you to choose people. A choice made in ZapTide is kept for this
+computer and does not change the phone. Statuses expire after 24 hours, like on the
+phone. ZapTide saves them in the encrypted archive so they are still listed
+after a restart, and removes expired ones the next time it updates the list.
+Unlinking the account removes them too.
+
 ## Data and backups
 
 Messages in `archive.db` and linked-device credentials in `session.db` are
@@ -234,7 +265,7 @@ message can disappear immediately.
 
 ## Other limitations
 
-Status posts, communities and group administration are not supported.
+Communities and group administration are not supported.
 Custom lists made on the phone label chats and filter the chat list. In a
 chat's context menu, **Add to List** adds the chat to a list or, on a list
 that already has it (marked with a check), removes it. ZapTide reports the

@@ -13,6 +13,7 @@ pub use call::CallOutcome;
 pub mod list_color;
 pub mod list_members;
 pub mod list_name;
+pub mod status;
 
 use crate::i18n::gettext;
 

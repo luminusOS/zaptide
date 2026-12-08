@@ -92,6 +92,8 @@ pub(super) fn handle_backend_ready(
                     app.custom_lists = None;
                     app.lists_updating = false;
                     app.contacts.clear();
+                    app.address_book.clear();
+                    app.status_privacy = Default::default();
                     app.avatars.clear();
                     app.drafts.clear();
                     app.account_receipts_off = false;
@@ -387,6 +389,15 @@ pub(super) fn handle_backend_ready(
                 message,
                 result,
             } => app.media_completed(&chat, &message, result),
+            Event::Statuses(threads) => app.statuses_loaded(threads),
+            Event::AddressBook(changes) => {
+                super::super::status_tab::apply_address_book(&mut app.address_book, changes)
+            }
+            Event::StatusPrivacy(privacy) => app.status_privacy = privacy,
+            Event::StatusMedia { sender, id, result } => {
+                app.status_media_ready(sender, id, result);
+            }
+            Event::StatusFinished { op, success, .. } => app.status_finished(op, success),
             Event::StarChanged {
                 chat,
                 id,
@@ -548,6 +559,7 @@ pub(super) fn handle_backend_ready(
                 }
                 update_avatar_texture_reference(previous, path);
                 app.chats_dirty = true;
+                app.refresh_status_avatars(&id);
                 if sender_in_window(
                     &app.open_chat.message_ids,
                     &app.open_chat.message_snapshots,

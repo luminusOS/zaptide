@@ -72,6 +72,8 @@ mod retention;
 mod revoke;
 mod session;
 mod stars;
+mod status;
+mod status_audience;
 mod stickers;
 mod system;
 mod transport;
@@ -89,10 +91,11 @@ use outbound::{
 #[cfg(test)]
 use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_jpeg};
 use protocol::{base_message, classify};
+use status::StatusStore;
 
 use super::{
     Command, Completion, Done, DownloadFailure, Event, LinkPhoneStatus, LinkStatus,
-    ListRefreshOutcome, PageKey, Wake, read_sync::ReadSync,
+    ListRefreshOutcome, PageKey, StatusOp, Wake, read_sync::ReadSync,
 };
 use crate::archive::Archive;
 use crate::link_preview;
@@ -961,6 +964,10 @@ enum RuntimeEvent {
         locks: bool,
         complete: bool,
     },
+    AddressBookRecovered {
+        generation: u64,
+        synced: bool,
+    },
 }
 
 struct PendingOlder {
@@ -1048,6 +1055,8 @@ struct Identity {
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
+    /// Ids the account saved as contacts.
+    address_book: HashSet<String>,
 }
 
 struct GroupInfoQueue {
@@ -1148,6 +1157,8 @@ struct Worker {
     /// Active chat-sticker downloads by chat, message id, and raw fingerprint.
     sticker_downloads: HashSet<(ChatId, String, [u8; 32])>,
     stickers_dirty: bool,
+    /// Live status updates by sender, mirrored in the encrypted archive.
+    statuses: StatusStore,
     /// Completed downloads waiting for an archive read, not another network fetch.
     deferred_downloads: Vec<DeferredDownload>,
     /// Correlates selected-file completion events without exposing error details.
@@ -1279,7 +1290,7 @@ impl Worker {
         // state rebuilt from a snapshot; a new link receives it with the first sync.
         let privacy_snapshot =
             !privacy_confirmed && archive.chats().is_ok_and(|chats| !chats.is_empty());
-        Self {
+        let mut worker = Self {
             older: OlderRequests {
                 pending_older: HashMap::new(),
                 next_older_request_id: 0,
@@ -1306,6 +1317,7 @@ impl Worker {
                 me_about: None,
                 lid_to_pn: HashMap::new(),
                 contacts: HashMap::new(),
+                address_book: HashSet::new(),
             },
             privacy: PrivacyGate {
                 privacy_ready: privacy_confirmed,
@@ -1354,6 +1366,7 @@ impl Worker {
             sticker_fetches: HashSet::new(),
             sticker_downloads: HashSet::new(),
             stickers_dirty: false,
+            statuses: StatusStore::default(),
             deferred_downloads: Vec::new(),
             next_attachment_batch: 0,
             maintenance: None,
@@ -1374,7 +1387,11 @@ impl Worker {
             retention: Default::default(),
             expiry: Default::default(),
             media_dir_override: None,
-        }
+        };
+        // Statuses live in the encrypted archive between sessions because the
+        // server does not deliver an acknowledged update twice.
+        worker.restore_statuses();
+        worker
     }
 
     /// Where new attachments go: the configured folder, as long as it can
@@ -1461,6 +1478,9 @@ impl Worker {
             } => {
                 self.preferences_recovered(generation, locks, complete);
             }
+            RuntimeEvent::AddressBookRecovered { generation, synced } => {
+                self.address_book_recovered(generation, synced);
+            }
         }
     }
 
@@ -1530,6 +1550,7 @@ impl Worker {
                     | Event::MessagesUpdated(_)
                     | Event::Incoming { .. }
                     | Event::Contacts(_)
+                    | Event::AddressBook(_)
                     | Event::Typing { .. }
                     | Event::Calls { .. }
                     | Event::Pinned { .. }
@@ -1747,6 +1768,17 @@ impl Worker {
         self.emit(Event::Contacts(
             self.identity.contacts.values().cloned().collect(),
         ));
+        if let Ok(saved) = self.archive.address_book() {
+            self.identity.address_book = saved.into_iter().collect();
+        }
+        self.emit(Event::AddressBook(
+            self.identity
+                .address_book
+                .iter()
+                .map(|id| (self.canonical_str(id), true))
+                .collect(),
+        ));
+        self.emit_status_privacy();
         self.emit_chats();
         self.emit_profile();
     }
