@@ -195,6 +195,7 @@ impl NativeApplication {
         // scroll the list, and cancelling would leave the rows wherever the
         // reorder's interim `scroll_to` put them.
         self.close_media_viewer();
+        self.close_status_viewer();
         let Some(chat) = self.chat_ids.get(position as usize).cloned() else {
             return;
         };

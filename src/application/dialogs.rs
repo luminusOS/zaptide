@@ -128,6 +128,25 @@ pub(super) fn show_remove_account_confirmation(
     dialog.present(Some(parent));
 }
 
+pub(super) fn show_status_deletion_confirmation(
+    parent: &adw::ApplicationWindow,
+    on_confirm: impl Fn() + 'static,
+) {
+    let dialog = adw::AlertDialog::builder()
+        .heading(gettext("Delete status?"))
+        .body(gettext(
+            "This status update will be deleted for everyone. This cannot be undone.",
+        ))
+        .body_use_markup(false)
+        .build();
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("confirm", &gettext("Delete"));
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+    dialog.connect_response(Some("confirm"), move |_, _| on_confirm());
+    dialog.present(Some(parent));
+}
+
 /// New Poll: a question, 2–12 answers added or removed in place, and a
 /// multiple-answer switch. Create stays disabled until the draft is valid.
 pub(super) fn show_poll_dialog(parent: &adw::ApplicationWindow, on_action: &DialogActionCallback) {
@@ -937,7 +956,7 @@ thread_local! {
 }
 
 /// Loads a sticker preview into `button` off the main thread, once mapped.
-fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32) {
+pub(super) fn load_sticker_preview(button: &gtk::Button, path: &std::path::Path, size: i32) {
     let show = move |button: &gtk::Button, texture: Option<&gtk::gdk::Texture>| {
         let image = match texture {
             Some(texture) => gtk::Image::from_paintable(Some(texture)),
@@ -1409,7 +1428,7 @@ pub(super) fn sticker_picker_content(
 /// Audio sidecar next to a picker `.webp`, if any. Mirrors the worker's saved
 /// sticker convention so the menu can offer a listen button without backend
 /// round-trips: same stem with an audio extension in the same folder.
-fn picker_sound_sidecar(image: &std::path::Path) -> Option<std::path::PathBuf> {
+pub(super) fn picker_sound_sidecar(image: &std::path::Path) -> Option<std::path::PathBuf> {
     let stem = image.file_stem()?.to_str()?;
     let dir = image.parent()?;
     ["ogg", "opus", "m4a", "mp3", "wav"]

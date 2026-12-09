@@ -125,6 +125,18 @@ fn contained_file(root: &Path, path: &Path) -> Option<PathBuf> {
     (parent == root).then(|| root.join(name))
 }
 
+/// Removes `path` only when it is a regular file directly inside `root`.
+pub(crate) fn remove_contained(root: &Path, path: &Path) {
+    let Ok(root) = root.canonicalize() else {
+        return;
+    };
+    if let Some(file) = contained_file(&root, path)
+        && std::fs::symlink_metadata(&file).is_ok_and(|metadata| metadata.is_file())
+    {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 fn held() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {

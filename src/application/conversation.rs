@@ -54,6 +54,7 @@ impl NativeApplication {
     /// nothing is marked read, since reading only follows the open chat.
     pub(super) fn close_chat(&mut self) {
         self.close_media_viewer();
+        self.close_status_viewer();
         let Some(chat) = self.open_chat.active_chat.clone() else {
             return;
         };

@@ -32,6 +32,7 @@ mod remote_deletions;
 mod row;
 mod shared_links;
 mod stars;
+mod statuses;
 #[allow(unused_imports)]
 pub use expiry::ExpiredMessage;
 pub use lists::{ListRecovery, RecoveryOutcome};
@@ -39,6 +40,7 @@ pub use pins::PinnedMessage;
 pub use polls::PollVote;
 pub use remote_deletions::{RemoteDeletion, RemoteDeletionKind};
 pub use stars::StarredMessage;
+pub use statuses::StoredStatus;
 
 #[derive(Clone, Debug)]
 pub struct PhoneSticker {
@@ -210,6 +212,9 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS address_book (
+    id TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS lids (
     lid TEXT PRIMARY KEY,
     pn TEXT NOT NULL
@@ -373,6 +378,7 @@ impl Archive {
         transaction.execute_batch(stars::SCHEMA)?;
         transaction.execute_batch(pins::SCHEMA)?;
         transaction.execute_batch(remote_deletions::SCHEMA)?;
+        transaction.execute_batch(statuses::SCHEMA)?;
         for (table, column, definition) in MIGRATIONS {
             let columns = transaction
                 .prepare(&format!("PRAGMA table_xinfo({table})"))?
@@ -1438,7 +1444,7 @@ impl Archive {
         let clear = (|| {
             let transaction = self.connection.unchecked_transaction()?;
             transaction.execute_batch(
-                "DELETE FROM remote_deletions; DELETE FROM expiry_media_cleanup; DELETE FROM message_keeps; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM messages; DELETE FROM chats; DELETE FROM contacts; DELETE FROM meta WHERE key <> 'logout_cleanup_required'; DELETE FROM lids; DELETE FROM stickers;",
+                "DELETE FROM remote_deletions; DELETE FROM expiry_media_cleanup; DELETE FROM message_keeps; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM messages; DELETE FROM chats; DELETE FROM contacts; DELETE FROM address_book; DELETE FROM meta WHERE key <> 'logout_cleanup_required'; DELETE FROM lids; DELETE FROM stickers;",
             )?;
             transaction.commit()
         })();

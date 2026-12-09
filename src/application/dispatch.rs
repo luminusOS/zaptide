@@ -708,6 +708,7 @@ impl NativeApplication {
                     .and_then(|target| messages.iter().position(|id| *id == target))
                     .unwrap_or(0);
                 self.close_media_viewer();
+                self.close_status_viewer();
                 let output = sender.clone();
                 let back = sender.clone();
                 let page = build_photo(
@@ -735,6 +736,7 @@ impl NativeApplication {
                 };
                 let details = self.viewer_details(snapshot);
                 self.close_media_viewer();
+                self.close_status_viewer();
                 let output = sender.clone();
                 let back = sender.clone();
                 let page = build_video(
@@ -841,6 +843,7 @@ impl NativeApplication {
             }
             crate::native_media::NativeMediaAction::Open(path) => {
                 self.close_media_viewer();
+                self.close_status_viewer();
                 if let Some(id) = self
                     .open_chat
                     .message_snapshots
@@ -985,6 +988,9 @@ impl NativeApplication {
             Input::OpenChatId(chat) => {
                 self.window.present();
                 self.calls.tab = false;
+                if self.status_ui.tab {
+                    self.show_status_tab(false);
+                }
                 let archived = self
                     .chat_snapshots
                     .iter()
@@ -1185,6 +1191,21 @@ impl NativeApplication {
                 }
             }
             Input::ShowCalls(on) => self.show_calls_tab(on),
+            Input::ShowStatus(on) => self.show_status_tab(on),
+            Input::OpenStatus(thread) => self.open_status(thread),
+            Input::CloseStatusViewer => self.close_status_viewer(),
+            Input::NextStatusThread => self.next_status_thread(),
+            Input::PreviousStatusThread => self.previous_status_thread(),
+            Input::NewStatus => self.new_status(),
+            Input::PostStatus(post) => self.post_status(post),
+            Input::SetStatusPrivacy(privacy) => self.set_status_privacy(privacy),
+            Input::ReactStatus { sender, id, emoji } => self.react_status(sender, id, emoji),
+            Input::ReplyStatus { sender, id, text } => self.reply_status(sender, id, text),
+            Input::DeleteStatus { id, .. } => self.delete_status(id),
+            Input::RevokeStatus { id } => self.revoke_status(id),
+            Input::MuteStatus { sender, muted } => self.mute_status(sender, muted),
+            Input::MarkStatusViewed { sender, id } => self.mark_status_viewed(sender, id),
+            Input::FetchStatusMedia { sender, id } => self.fetch_status_media(sender, id),
             Input::SelectCall(index) => self.select_call(index),
             Input::OpenCallChat => {
                 if let Some(chat) = self.selected_call_chat() {
@@ -1277,7 +1298,11 @@ impl NativeApplication {
                 sender.input(Input::OpenChatId(id));
             }
             Input::Tray(action) => self.handle_tray_action(action, sender),
-            Input::WindowVisibilityChanged => {}
+            Input::WindowVisibilityChanged => {
+                if let Some(viewer) = &self.status_viewer {
+                    viewer.set_hidden(!self.window.is_visible() || self.window.is_suspended());
+                }
+            }
             Input::PresenceChanged => {}
             Input::PresenceDue(due) => self.presence_watch.woke(due),
             Input::TogglePhoneLinking => {
@@ -1543,7 +1568,9 @@ impl NativeApplication {
                 }
             }
             Input::EscapePressed => {
-                if self.media_viewer.is_some() {
+                if self.status_viewer.is_some() {
+                    self.close_status_viewer();
+                } else if self.media_viewer.is_some() {
                     self.close_media_viewer();
                 } else {
                     self.press_escape();
@@ -1674,11 +1701,14 @@ impl NativeApplication {
             Input::SendText { text, link_preview } => self.send_text(text, link_preview),
             Input::Close => {
                 self.close_media_viewer();
+                // A hidden window must not keep playing or mark updates seen.
+                self.close_status_viewer();
                 self.cancel_portal_requests();
                 self.finish_close(sender);
             }
             Input::Quit => {
                 self.close_media_viewer();
+                self.close_status_viewer();
                 self.cancel_portal_requests();
                 self.request_shutdown(sender);
             }

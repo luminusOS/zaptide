@@ -21,6 +21,7 @@ impl Worker {
     pub(super) fn ingest(&mut self, message: &Arc<wa::Message>, info: &MessageInfo) {
         // Contact and group statuses are not chat messages; see #27 and #233.
         if info.has_status_receipt_class() {
+            log::debug!("message with a status receipt class kept out of the chat transcript");
             return;
         }
         let chat = self.canonical(&info.source.chat);

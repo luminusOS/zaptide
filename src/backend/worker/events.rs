@@ -76,8 +76,10 @@ impl Worker {
                     }
                 }
                 self.set_status(LinkStatus::Connected);
+                self.emit_status_privacy();
                 self.fetch_subscribed_newsletters();
                 self.refresh_legacy_preferences();
+                self.recover_address_book();
                 self.retry_avatars();
                 self.pump_read_sync();
                 self.emit_calls();
@@ -174,6 +176,15 @@ impl Worker {
             E::Messages(batch) => {
                 for inbound in batch.messages.iter() {
                     self.learn_cached_identity(&inbound.info.source.chat).await;
+                    if self.apply_status_revoke(&inbound.message, &inbound.info) {
+                        continue;
+                    }
+                    if inbound.info.source.chat.is_status_broadcast() {
+                        self.learn_source(&inbound.info.source);
+                        // Sender-level statuses never enter the chat transcript.
+                        self.ingest_status(&inbound.message, &inbound.info);
+                        continue;
+                    }
                     self.ingest(&inbound.message, &inbound.info);
                 }
             }
@@ -318,6 +329,13 @@ impl Worker {
                     .archive
                     .set_muted_at(&chat, until, update.timestamp.as_millis());
                 self.emit_chat(&chat);
+            }
+            E::UserStatusMuteUpdate(update) => {
+                let sender = self.canonical(&update.jid);
+                self.set_status_muted(sender, update.muted);
+            }
+            E::StatusPrivacyUpdate(update) => {
+                self.emit_status_privacy_from(Some(&update.action));
             }
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);

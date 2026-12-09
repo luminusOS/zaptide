@@ -339,6 +339,34 @@ pub enum Done {
         destination: PathBuf,
         result: Result<PathBuf, DownloadFailure>,
     },
+    /// Downloaded photo or video of a status update. The path is promoted
+    /// into the media cache and recorded in the status store.
+    StatusDownloaded {
+        sender: String,
+        id: String,
+        raw_fingerprint: [u8; 32],
+        destination: PathBuf,
+        result: Result<PathBuf, DownloadFailure>,
+    },
+    /// A status round trip ended. Failures surface through `Event::Error`;
+    /// the store already reflects successful posts, revokes and reactions.
+    StatusFinished {
+        op: StatusOp,
+        sender: String,
+        id: String,
+        error: Option<String>,
+    },
+    /// A posted status update ready to join our thread. The worker records
+    /// it with its recipients so revokes reach the same audience.
+    StatusPosted {
+        sender: String,
+        id: String,
+        raw: Vec<u8>,
+        content: Content,
+        thumbnail: Option<Vec<u8>>,
+        background: Option<u32>,
+        recipients: Vec<String>,
+    },
     ReceiptsPrivacy {
         disabled: bool,
     },
@@ -515,6 +543,18 @@ pub enum Done {
     },
 }
 
+/// A status round trip: posting, revoking, reacting, replying, muting,
+/// or marking an update viewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusOp {
+    Posted,
+    Revoked,
+    Reacted,
+    Replied,
+    Muted,
+    Viewed,
+}
+
 impl Done {
     fn discard(self) {
         match self {
@@ -522,6 +562,9 @@ impl Done {
                 result: Ok(path), ..
             }
             | Self::StickerAudioDownloaded {
+                result: Ok(path), ..
+            }
+            | Self::StatusDownloaded {
                 result: Ok(path), ..
             } => {
                 let _ = std::fs::remove_file(path);
@@ -770,6 +813,59 @@ pub enum Command {
         chat: ChatId,
         message: String,
         emoji: String,
+    },
+    /// Posts a text status update to `audience`.
+    SendStatusText {
+        text: String,
+        background: u32,
+        audience: crate::model::status::StatusAudience,
+    },
+    /// Posts a photo status update from a local file to `audience`.
+    SendStatusImage {
+        path: PathBuf,
+        caption: Option<String>,
+        audience: crate::model::status::StatusAudience,
+    },
+    /// Posts a video status update from a local file to `audience`.
+    SendStatusVideo {
+        path: PathBuf,
+        caption: Option<String>,
+        audience: crate::model::status::StatusAudience,
+    },
+    /// Reacts to someone's status update with one emoji.
+    ReactStatus {
+        sender: String,
+        id: String,
+        emoji: String,
+    },
+    /// Replies to someone's status update with text in their direct chat.
+    ReplyStatus {
+        sender: String,
+        id: String,
+        text: String,
+    },
+    /// Deletes one of our posted status updates for everyone.
+    RevokeStatus {
+        id: String,
+    },
+    /// Mutes or unmutes a sender's status updates across devices.
+    MuteStatus {
+        sender: String,
+        muted: bool,
+    },
+    /// Marks someone's status update viewed, telling them it was seen.
+    MarkStatusViewed {
+        sender: String,
+        id: String,
+        /// False when read receipts are off: seen here, not reported.
+        receipts: bool,
+    },
+    /// Remembers who new status updates are shared with.
+    SetStatusPrivacy(crate::model::status::StatusPrivacy),
+    /// Downloads a status photo or video into the media cache.
+    DownloadStatus {
+        sender: String,
+        id: String,
     },
     SetArchived(ChatId, bool),
     SetPinned(ChatId, bool),
@@ -1145,6 +1241,28 @@ pub enum Event {
         chat: ChatId,
         message: String,
         result: Result<PathBuf, DownloadFailure>,
+    },
+    /// Status threads snapshot, own thread first when present. Emitted
+    /// whenever the live store changes. Live updates are mirrored in the
+    /// encrypted archive so they survive a restart, and expire after 24 hours.
+    Statuses(Vec<crate::model::status::StatusThread>),
+    /// Ids saved to (true) or removed from the account's address book.
+    AddressBook(Vec<(String, bool)>),
+    /// Who new status updates are shared with: the choice saved here, else
+    /// the phone's.
+    StatusPrivacy(crate::model::status::StatusPrivacy),
+    /// A status photo or video landed in the media cache.
+    StatusMedia {
+        sender: String,
+        id: String,
+        result: Result<PathBuf, DownloadFailure>,
+    },
+    /// A status round trip ended; failures also surface through `Error`.
+    StatusFinished {
+        op: StatusOp,
+        sender: String,
+        id: String,
+        success: bool,
     },
     /// Link-time history sync state.
     Syncing(bool),

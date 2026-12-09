@@ -22,6 +22,9 @@ pub(super) struct SidebarState {
     pub(super) selected_list_empty: bool,
     pub(super) archived: bool,
     pub(super) archived_unread: usize,
+    pub(super) status: bool,
+    pub(super) status_unseen: usize,
+    pub(super) status_empty: bool,
     pub(super) calls: bool,
     pub(super) calls_unseen: usize,
     pub(super) calls_empty: bool,
@@ -45,6 +48,9 @@ impl Default for SidebarState {
             selected_list_empty: false,
             archived: false,
             archived_unread: 0,
+            status: false,
+            status_unseen: 0,
+            status_empty: true,
             calls: false,
             calls_unseen: 0,
             calls_empty: true,
@@ -62,6 +68,7 @@ pub(super) struct SidebarInit {
     pub(super) state: SidebarState,
     pub(super) chat_view: gtk::ListView,
     pub(super) calls_view: gtk::ListBox,
+    pub(super) status_view: gtk::ListBox,
     pub(super) chat_targets: std::rc::Rc<std::cell::RefCell<super::chats::ChatTargets>>,
     pub(super) menu: gtk::gio::Menu,
 }
@@ -91,6 +98,8 @@ pub(super) enum SidebarOutput {
     SetCustomList(crate::account::AccountId, Option<String>),
     NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
+    ShowStatus(bool),
+    NewStatus,
     SelectChat(crate::account::AccountId, String),
     /// A popup for the pointed or focused row, in chat list coordinates.
     ChatMenu {
@@ -184,7 +193,7 @@ impl SimpleComponent for Sidebar {
                 append = &gtk::Box {
                     add_css_class: "linked",
                     #[watch]
-                    set_visible: !model.state.calls,
+                    set_visible: !model.state.calls && !model.state.status,
                     set_margin_start: 12,
                     set_margin_end: 12,
                     set_margin_bottom: 6,
@@ -400,6 +409,28 @@ impl SimpleComponent for Sidebar {
                             },
                         },
                         add = adw::Toggle {
+                            set_name: Some("status"),
+                            set_label: Some(&gettext("Status")),
+                            set_tooltip: "Status",
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_spacing: 6,
+                                set_halign: gtk::Align::Center,
+                                append = &gtk::Image {
+                                    set_icon_name: Some("camera-photo-symbolic"),
+                                },
+                                append = &gtk::Label {
+                                    add_css_class: "zaptide-unread-pill",
+                                    add_css_class: "compact",
+                                    set_valign: gtk::Align::Center,
+                                    #[watch]
+                                    set_visible: model.state.status_unseen > 0,
+                                    #[watch]
+                                    set_label: &model.state.status_unseen.to_string(),
+                                },
+                            },
+                        },
+                        add = adw::Toggle {
                             set_name: Some("calls"),
                             set_label: Some(&gettext("Calls")),
                             set_tooltip: "Calls",
@@ -421,15 +452,17 @@ impl SimpleComponent for Sidebar {
                                 },
                             },
                         },
-                        // A click yields two outputs, so the state synced back in
-                        // between is stale; if that sync counted as a click, the
-                        // two stale values would overwrite each other forever.
+                        // A click yields three outputs, so the state synced
+                        // back in between is stale; if that sync counted as a
+                        // click, the stale values would overwrite each other
+                        // forever.
                         #[watch]
                         #[block_signal(section_handler)]
-                        set_active_name: Some(if model.state.calls { "calls" } else if model.state.archived { "archived" } else { "chats" }),
+                        set_active_name: Some(if model.state.calls { "calls" } else if model.state.status { "status" } else if model.state.archived { "archived" } else { "chats" }),
                         connect_active_name_notify[sender] => move |group| {
                             let name = group.active_name();
                             sender.output(SidebarOutput::ShowCalls(name.as_deref() == Some("calls"))).unwrap();
+                            sender.output(SidebarOutput::ShowStatus(name.as_deref() == Some("status"))).unwrap();
                             sender.output(SidebarOutput::SetArchivedFilter(name.as_deref() == Some("archived"))).unwrap();
                         } @section_handler,
                     },
@@ -438,7 +471,7 @@ impl SimpleComponent for Sidebar {
                     set_vexpand: true,
                     set_hscrollbar_policy: gtk::PolicyType::Never,
                     #[watch]
-                    set_visible: !model.state.empty && !model.state.calls,
+                    set_visible: !model.state.empty && !model.state.calls && !model.state.status,
                     #[local_ref]
                     chat_coordinates -> super::sidebar_coordinates::SidebarCoordinates {},
                 },
@@ -447,7 +480,7 @@ impl SimpleComponent for Sidebar {
                     set_vexpand: true,
                     set_icon_name: Some("system-search-symbolic"),
                     #[watch]
-                    set_visible: model.state.empty && !model.state.calls,
+                    set_visible: model.state.empty && !model.state.calls && !model.state.status,
                     #[watch]
                     set_title: &if model.state.selected_list_empty {
                         gettext("No Chats in This List")
@@ -459,6 +492,33 @@ impl SimpleComponent for Sidebar {
                         None
                     } else {
                         Some(model.state.empty_description.as_str())
+                    },
+                },
+                append = &gtk::ScrolledWindow {
+                    set_vexpand: true,
+                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                    #[watch]
+                    set_visible: model.state.status && !model.state.status_empty,
+                    #[local_ref]
+                    status_view -> gtk::ListBox {},
+                },
+                append = &adw::StatusPage {
+                    add_css_class: "compact",
+                    set_vexpand: true,
+                    set_icon_name: Some("user-available-symbolic"),
+                    set_title: &gettext("No Status Yet"),
+                    set_description: Some(&gettext("Status updates from your contacts appear here")),
+                    #[watch]
+                    set_visible: model.state.status && model.state.status_empty,
+                    #[wrap(Some)]
+                    set_child = &gtk::Button {
+                        set_halign: gtk::Align::Center,
+                        set_label: &gettext("New status"),
+                        add_css_class: "suggested-action",
+                        add_css_class: "pill",
+                        connect_clicked[sender] => move |_| {
+                            sender.output(SidebarOutput::NewStatus).unwrap();
+                        },
                     },
                 },
                 append = &gtk::ScrolledWindow {
@@ -574,6 +634,7 @@ impl SimpleComponent for Sidebar {
         chat_view.add_controller(menu_keys);
         let chat_coordinates = super::sidebar_coordinates::SidebarCoordinates::new(chat_view);
         let calls_view = &init.calls_view;
+        let status_view = &init.status_view;
         let widgets = view_output!();
         model.filters_popover = widgets.filters_button.popover();
         model.filters_button = Some(widgets.filters_button.downgrade());

@@ -50,6 +50,9 @@ impl Worker {
                     canonical: format!("{pn}@s.whatsapp.net"),
                 });
                 self.refresh_custom_list_alias(lid);
+                if self.identity.address_book.contains(&format!("{lid}@lid")) {
+                    self.set_in_address_book(&format!("{pn}@s.whatsapp.net"), true);
+                }
                 if let Ok(Some(contact)) = self.archive.contact(&format!("{pn}@s.whatsapp.net")) {
                     self.emit(Event::Contacts(vec![contact]));
                 }
@@ -197,6 +200,7 @@ impl Worker {
         if let Some(contact) = self.learn_push_name(id, push_name) {
             self.emit(Event::Contacts(vec![contact]));
             self.refresh_chat_name(id);
+            self.refresh_status_names();
         }
     }
 
