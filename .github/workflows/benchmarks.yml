@@ -1,0 +1,66 @@
+name: Benchmarks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  codspeed:
+    runs-on: ubuntu-24.04
+    # Same image as the check job in ci.yml: libadwaita 1.10 is not packaged on Ubuntu.
+    container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The project has no benchmarks yet. Every later step waits for a file
+      # in benches/, so this job does nothing until the first one is added.
+      - name: Look for benchmarks
+        id: benches
+        shell: bash
+        run: |
+          if compgen -G 'benches/*.rs' > /dev/null; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No benchmarks in benches/; nothing to measure.'
+          fi
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.benches.outputs.present == 'true'
+      - name: System dependencies
+        if: steps.benches.outputs.present == 'true'
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ steps.benches.outputs.present == 'true' && !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          key: benchmarks
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        if: steps.benches.outputs.present == 'true'
+        with:
+          tool: cargo-codspeed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Build benchmarks
+        if: steps.benches.outputs.present == 'true'
+        run: cargo codspeed build --locked
+      - uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        if: steps.benches.outputs.present == 'true'
+        with:
+          mode: simulation
+          run: cargo codspeed run
+          token: ${{ secrets.CODSPEED_TOKEN }}
