@@ -345,29 +345,35 @@ impl Worker {
                 return;
             }
         }
-        if matches!(message.content, Content::Image { .. })
-            && self
-                .archive
-                .hd_image_child(&message)
-                .is_ok_and(|child| child.is_some())
-        {
-            return;
-        }
-        let replaced_parent = raw.as_deref().and_then(|raw| {
-            let decoded = wa::Message::decode_from_slice(raw).ok()?;
-            let parent = protocol::hd_image_parent(&decoded)?.id.as_deref()?;
-            let parent = self.archive.message(&chat, parent).ok().flatten()?;
-            (matches!(parent.content, Content::Image { .. })
+        // The standard photo keeps its place; its HD copy only adds to it.
+        if let Ok(Some(parent)) = self.archive.hd_image_parent_of(&message) {
+            self.emit_message(&chat, &parent);
+            if is_new
+                && !message.from_me
+                && !self.syncing
                 && self
                     .archive
-                    .hd_image_child(&parent)
+                    .message(&chat, &parent)
                     .ok()
                     .flatten()
-                    .as_deref()
-                    == Some(message.id.as_str()))
-            .then_some(parent.id)
-        });
-        if let Some(id) = replaced_parent.as_ref() {
+                    .is_some_and(|parent| matches!(parent.content, Content::Image { .. }))
+            {
+                self.emit(Event::HdArrived {
+                    chat: chat.clone(),
+                    id: message.id.clone(),
+                });
+            }
+            self.emit_chat(&chat);
+            return;
+        }
+        // A copy that came first is a photo with no sibling yet, and must not
+        // download on its own or notify.
+        let awaiting_photo = matches!(message.content, Content::Image { .. })
+            && matches!(self.archive.hd_image_claim(&chat, &message.id), Ok(Some(_)));
+        let replaced_copy = matches!(message.content, Content::Image { .. })
+            .then(|| self.archive.hd_image_child(&message).ok().flatten())
+            .flatten();
+        if let Some(id) = replaced_copy.as_ref() {
             self.emit(Event::MessageDeleted {
                 chat: chat.clone(),
                 id: id.clone(),
@@ -406,7 +412,7 @@ impl Worker {
         let read_elsewhere = is_new && !message.from_me && self.read_elsewhere.take(&message.id);
         let unread = is_new
             && !message.from_me
-            && replaced_parent.is_none()
+            && replaced_copy.is_none()
             && !read_elsewhere
             && self
                 .archive
@@ -442,7 +448,7 @@ impl Worker {
             .active_pin_targets(&chat, jiff::Timestamp::now().as_millisecond())
             .is_ok_and(|targets| targets.contains(&stored.id));
         // Notify only for live incoming messages, not history replay.
-        let incoming = (unread && !self.syncing).then(|| stored.clone());
+        let incoming = (unread && !self.syncing && !awaiting_photo).then(|| stored.clone());
         if !is_new
             && self
                 .archive

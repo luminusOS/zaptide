@@ -18,6 +18,7 @@ mod demo;
 mod dialogs;
 mod dispatch;
 mod document_safety;
+mod hd;
 mod helpers;
 mod icons;
 mod link_page;
@@ -51,6 +52,7 @@ mod storage_preferences;
 mod swipe_reply;
 mod themes;
 mod transcript_view;
+mod uploads;
 mod whatsapp_link;
 
 use crate::i18n::gettext;
@@ -233,6 +235,10 @@ struct OpenChatState {
     /// Messages of the open transcript that someone kept from disappearing.
     kept: std::collections::HashSet<String>,
     keepable: std::collections::HashMap<String, i64>,
+    /// HD copies of the transcript's photos, by the standard message id.
+    hd_copies: std::collections::HashMap<String, crate::model::HdCopy>,
+    /// Message ids of HD copies being downloaded.
+    hd_downloading: std::collections::HashSet<String>,
     transcript: Vec<crate::native_transcript::TranscriptRow>,
     pending_transcript: conversation::PendingTranscript,
 }
@@ -248,6 +254,8 @@ impl OpenChatState {
         self.editable_messages.clear();
         self.kept.clear();
         self.keepable.clear();
+        self.hd_copies.clear();
+        self.hd_downloading.clear();
     }
 }
 
@@ -339,6 +347,9 @@ struct PendingSend {
     attachments: Vec<std::path::PathBuf>,
     failed_attachments: Vec<std::path::PathBuf>,
     clipboard_image: bool,
+    /// Whether the attachments were staged for HD, to stage them so again if
+    /// the send fails.
+    hd: bool,
     remaining: usize,
     failed: bool,
 }
@@ -415,6 +426,10 @@ struct MessageRow<S = ComponentSender<NativeApplication>> {
     sticker_sound_registry: StickerSoundRegistry,
     /// `None` outside selection mode; otherwise whether the row is picked.
     selected: Option<bool>,
+    /// HD copies this row can still download.
+    hd: Option<hd::HdOffer>,
+    /// Percentage sent, while the row's file is still uploading.
+    upload: Option<u8>,
 }
 
 impl<S> MessageRow<S> {
@@ -436,6 +451,8 @@ impl<S> MessageRow<S> {
             && self.show_sender == other.show_sender
             && self.show_timestamp == other.show_timestamp
             && self.selected == other.selected
+            && self.hd == other.hd
+            && self.upload == other.upload
     }
 }
 
@@ -709,6 +726,10 @@ pub struct NativeApplication {
     document_attachments: std::collections::HashSet<(String, std::path::PathBuf)>,
     pending_clipboard_images: std::collections::HashMap<String, ClipboardPixels>,
     pending_send: Option<PendingSend>,
+    /// Chats whose staged photos and videos go out in HD.
+    send_hd: std::collections::HashSet<String>,
+    /// Files still being prepared and uploaded, shown below their chat.
+    uploads: Vec<uploads::Upload>,
     account_receipts_off: bool,
     link: LinkStatus,
     account_known: bool,
@@ -935,6 +956,8 @@ pub enum Input {
     },
     OpenQuoted,
     OpenQuotedOf(String),
+    /// Download the HD copies of these photos.
+    DownloadHd(Vec<String>),
     ReplySelected,
     ReplyTo(ChatTarget, String),
     EditSelected,
@@ -953,6 +976,7 @@ pub enum Input {
     },
     ClearAttachments,
     RemoveAttachment(std::path::PathBuf),
+    SetSendHd(bool),
     SendText {
         text: String,
         link_preview: Option<crate::model::LinkPreview>,
@@ -1765,6 +1789,7 @@ impl SimpleComponent for NativeApplication {
                 }
                 ComposerViewOutput::ClearAttachments => Input::ClearAttachments,
                 ComposerViewOutput::RemoveAttachment(path) => Input::RemoveAttachment(path),
+                ComposerViewOutput::SetHd(hd) => Input::SetSendHd(hd),
                 ComposerViewOutput::CancelReply => Input::CancelReply,
                 ComposerViewOutput::CancelEdit => Input::CancelEdit,
                 ComposerViewOutput::Recording(intent) => Input::Recording(intent),
@@ -1898,6 +1923,8 @@ impl SimpleComponent for NativeApplication {
             document_attachments: std::collections::HashSet::new(),
             pending_clipboard_images: std::collections::HashMap::new(),
             pending_send: None,
+            send_hd: std::collections::HashSet::new(),
+            uploads: Vec::new(),
             account_receipts_off: false,
             link: LinkStatus::Starting,
             account_known: false,
@@ -2690,6 +2717,10 @@ impl NativeApplication {
         if self.open_chat.active_chat.as_deref() != Some(chat) {
             return;
         }
+        if self.hd_completed(id, &result) {
+            return;
+        }
+        let downloaded = result.is_ok();
         let Some(media) = self
             .open_chat
             .message_snapshots
@@ -2716,6 +2747,9 @@ impl NativeApplication {
         self.refresh_message_row(id);
         self.refresh_selected_voice();
         self.queue_waveforms();
+        if downloaded && self.auto_downloads_hd() {
+            self.download_hd(&[id.to_owned()]);
+        }
     }
 
     fn message_deleted(&mut self, chat: &str, id: &str) {

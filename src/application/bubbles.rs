@@ -281,6 +281,8 @@ pub(super) fn message_row<S>(
         sticker_sound: None,
         sticker_sound_registry: Default::default(),
         selected: None,
+        hd: None,
+        upload: None,
     }
 }
 

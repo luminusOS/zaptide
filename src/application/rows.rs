@@ -193,6 +193,10 @@ pub(super) struct MessageRowWidgets {
     status: gtk::DrawingArea,
     status_icon: gtk::Image,
     media: gtk::Box,
+    upload_ring: gtk::DrawingArea,
+    upload_fraction: std::rc::Rc<std::cell::Cell<f64>>,
+    hd: gtk::Button,
+    hd_targets: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     audio: gtk::Box,
     audio_controls: Option<crate::native_media_widgets::AudioControls>,
     rendered_message: Option<crate::model::Message>,
@@ -203,6 +207,40 @@ pub(super) struct MessageRowWidgets {
     menu_target: MenuTarget,
     hover: reaction_drawer::HoverSlot,
     text_click_focus: TextClickFocus,
+}
+
+/// A circle that fills clockwise as `fraction` grows.
+fn upload_ring(fraction: std::rc::Rc<std::cell::Cell<f64>>) -> gtk::DrawingArea {
+    let ring = gtk::DrawingArea::builder()
+        .accessible_role(gtk::AccessibleRole::ProgressBar)
+        .content_width(48)
+        .content_height(48)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    ring.set_draw_func(move |_, context, width, height| {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        let radius = x.min(y);
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.6);
+        context.arc(x, y, radius, 0.0, TAU);
+        let _ = context.fill();
+        context.set_line_width(4.0);
+        context.set_source_rgba(1.0, 1.0, 1.0, 0.3);
+        context.arc(x, y, radius - 6.0, 0.0, TAU);
+        let _ = context.stroke();
+        context.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+        context.arc(
+            x,
+            y,
+            radius - 6.0,
+            -FRAC_PI_2,
+            -FRAC_PI_2 + TAU * fraction.get(),
+        );
+        let _ = context.stroke();
+    });
+    ring
 }
 
 type TextClickFocus = std::rc::Rc<std::cell::RefCell<Option<FocusOnClickGuard>>>;
@@ -564,7 +602,19 @@ impl RelmListItem for MessageRow {
         let body = crate::native_media_widgets::text_bubble::TextBubble::new();
         bubble.append(&body);
         let media = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        bubble.append(&media);
+        let media_overlay = gtk::Overlay::new();
+        media_overlay.set_child(Some(&media));
+        let upload_fraction: std::rc::Rc<std::cell::Cell<f64>> = Default::default();
+        let upload_ring = upload_ring(upload_fraction.clone());
+        media_overlay.add_overlay(&upload_ring);
+        bubble.append(&media_overlay);
+        let hd = gtk::Button::builder()
+            .halign(gtk::Align::Start)
+            .css_classes(["flat", "caption"])
+            .visible(false)
+            .build();
+        bubble.append(&hd);
+        let hd_targets: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let audio = gtk::Box::new(gtk::Orientation::Vertical, 0);
         bubble.append(&audio);
         let footer = FooterLabels::new();
@@ -783,6 +833,13 @@ impl RelmListItem for MessageRow {
             gtk::glib::Propagation::Proceed
         });
         root.add_controller(menu_keys);
+        let targets = hd_targets.clone();
+        let hd_menu_target = menu_target.clone();
+        hd.connect_clicked(move |_| {
+            if let Some((_, sender)) = hd_menu_target.borrow().clone() {
+                sender(Input::DownloadHd(targets.borrow().clone()));
+            }
+        });
         let action_generation = std::rc::Rc::new(std::cell::Cell::new(0));
         (
             root,
@@ -808,6 +865,10 @@ impl RelmListItem for MessageRow {
                 status,
                 status_icon,
                 media,
+                upload_ring,
+                upload_fraction,
+                hd,
+                hd_targets,
                 audio,
                 audio_controls: None,
                 rendered_message: None,
@@ -993,6 +1054,36 @@ impl RelmListItem for MessageRow {
             self.sticker_sound.as_ref(),
             &self.sticker_sound_registry,
         );
+        widgets
+            .media
+            .set_opacity(if self.upload.is_some() { 0.45 } else { 1.0 });
+        widgets.upload_ring.set_visible(self.upload.is_some());
+        if let Some(percent) = self.upload {
+            widgets.upload_fraction.set(f64::from(percent) / 100.0);
+            let label = gettext("Sending: {percent}%").replace("{percent}", &percent.to_string());
+            widgets.upload_ring.set_tooltip_text(Some(&label));
+            widgets.upload_ring.update_property(&[
+                gtk::accessible::Property::Label(&label),
+                gtk::accessible::Property::ValueMin(0.0),
+                gtk::accessible::Property::ValueMax(100.0),
+                gtk::accessible::Property::ValueNow(f64::from(percent)),
+            ]);
+            widgets.upload_ring.queue_draw();
+        }
+        widgets.hd.set_visible(self.hd.is_some());
+        if let Some(offer) = &self.hd {
+            let label = if offer.downloading {
+                gettext("Downloading HD…")
+            } else {
+                gettext("HD · {size}").replace("{size}", &crate::util::bytes(offer.size))
+            };
+            widgets.hd.set_label(&label);
+            widgets
+                .hd
+                .set_tooltip_text(Some(&gettext("Download in HD")));
+            widgets.hd.set_sensitive(!offer.downloading);
+            widgets.hd_targets.replace(offer.messages.clone());
+        }
         if let Some(sound) = &self.sticker_sound
             && let Some(button) = self.sticker_sound_registry.borrow().get(&self.id)
         {

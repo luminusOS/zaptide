@@ -4784,11 +4784,14 @@ pub(super) mod receipt_tests {
 
         worker.send_files(
             PEER.into(),
-            paths.clone(),
-            Default::default(),
-            Some("caption".into()),
-            None,
-            Vec::new(),
+            FileSendRequest {
+                paths: paths.clone(),
+                documents: Default::default(),
+                caption: Some("caption".into()),
+                quoting: None,
+                mentions: Vec::new(),
+                hd: false,
+            },
         );
 
         let completions: Vec<_> = events

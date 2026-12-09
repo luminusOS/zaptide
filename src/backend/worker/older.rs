@@ -28,6 +28,54 @@ impl Worker {
             .set_hd_image_parent(chat, id, raw, parent.as_deref())
     }
 
+    /// Shows a downloaded HD file in place of the standard one and tells the
+    /// transcript the copy exists. The standard file stays in the archive.
+    pub(super) fn polish_hd(&self, message: &mut Message) {
+        if !matches!(message.content, Content::Image { .. }) {
+            return;
+        }
+        let Some(child) = self
+            .archive
+            .hd_image_child(message)
+            .ok()
+            .flatten()
+            .and_then(|id| self.archive.message(&message.chat, &id).ok().flatten())
+        else {
+            return;
+        };
+        let Content::Image { media: hd, .. } = child.content else {
+            return;
+        };
+        let path = hd.path.filter(|path| path.is_file());
+        self.emit(Event::HdCopy {
+            chat: message.chat.clone(),
+            message: message.id.clone(),
+            copy: crate::model::HdCopy {
+                id: child.id,
+                size: hd.size,
+                downloaded: path.is_some(),
+            },
+        });
+        if let Content::Image { media, .. } = &mut message.content
+            && path.is_some()
+        {
+            media.path = path;
+        }
+    }
+
+    /// Refreshes the standard photo when `id` is its HD copy.
+    pub(super) fn emit_hd_parent(&self, chat: &str, id: &str) {
+        let parent = self
+            .archive
+            .message(chat, id)
+            .ok()
+            .flatten()
+            .and_then(|message| self.archive.hd_image_parent_of(&message).ok().flatten());
+        if let Some(parent) = parent {
+            self.emit_message(chat, &parent);
+        }
+    }
+
     /// Complete only requests identified by the phone's response session id.
     pub(super) fn answer_older(
         &mut self,

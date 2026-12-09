@@ -31,8 +31,49 @@ impl Archive {
                    AND child.sender = ?3 AND child.from_me = ?4
                    AND child.kind = 'image'
                    AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+                   AND ?5 IS NULL
+                   AND ABS(child.timestamp - ?6) <= 120
+                 ORDER BY child.rowid
                  LIMIT 1",
-                params![parent.chat, parent.id, parent.sender, parent.from_me],
+                params![
+                    parent.chat,
+                    parent.id,
+                    parent.sender,
+                    parent.from_me,
+                    self.hd_image_claim(&parent.chat, &parent.id)?,
+                    parent.timestamp
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// The photo a message says it is the HD copy of, whether or not that
+    /// photo is archived yet.
+    pub(crate) fn hd_image_claim(&self, chat: &str, id: &str) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT hd_image_parent FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+    }
+
+    /// The standard photo an HD copy belongs to, once both are archived.
+    pub(crate) fn hd_image_parent_of(&self, child: &Message) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT parent.id FROM messages child
+                 JOIN messages parent
+                   ON parent.chat = child.chat AND parent.id = child.hd_image_parent
+                  AND parent.sender = child.sender AND parent.from_me = child.from_me
+                  AND parent.kind IN ('image', 'revoked')
+                  AND parent.hd_image_parent IS NULL
+                  AND ABS(parent.timestamp - child.timestamp) <= 120
+                 WHERE child.chat = ?1 AND child.id = ?2",
+                params![child.chat, child.id],
                 |row| row.get(0),
             )
             .optional()

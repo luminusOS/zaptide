@@ -289,7 +289,9 @@ impl NativeApplication {
             let has_clipboard_image =
                 attachments.is_empty() && self.pending_clipboard_images.contains_key(&chat);
             let remaining = attachments.len().max(1);
+            let hd = self.send_hd.remove(&chat);
             self.pending_send = Some(PendingSend {
+                hd,
                 chat: chat.clone(),
                 text: self.draft.clone(),
                 reply: quote.clone(),
@@ -315,6 +317,7 @@ impl NativeApplication {
                     chat,
                     paths: pending.attachments.clone(),
                     documents,
+                    hd,
                     caption: caption(&wire),
                     quoting: quote,
                     mentions: mentions.clone(),
@@ -479,6 +482,12 @@ impl NativeApplication {
 
     /// Applies a message update or contact change from a backend batch.
     pub(super) fn apply_transcript_change(&mut self, change: TranscriptChange) {
+        // A photo deleted for everyone no longer offers its HD copy.
+        if let TranscriptChange::Message(message) = &change
+            && !matches!(message.content, crate::model::Content::Image { .. })
+        {
+            self.open_chat.hd_copies.remove(&message.id);
+        }
         let message_changed = absorb_transcript_change(
             &mut OpenTranscript {
                 active_chat: self.open_chat.active_chat.as_deref(),
@@ -632,6 +641,9 @@ impl NativeApplication {
                 }
             }
             if !pending.failed_attachments.is_empty() {
+                if pending.hd {
+                    self.send_hd.insert(chat.clone());
+                }
                 self.pending_attachments
                     .entry(chat.clone())
                     .or_default()
@@ -717,12 +729,13 @@ impl NativeApplication {
                     .position(|id| id == marker)
             })
             .map_or(0, |position| len - position);
-        let messages = self
+        let mut messages = self
             .open_chat
             .message_ids
             .iter()
             .filter_map(|id| self.open_chat.message_snapshots.get(id).cloned())
             .collect::<Vec<_>>();
+        messages.extend(self.upload_previews());
         let voice = |message: &crate::model::Message| self.project_voice(message);
         let sticker_sound = |message: &crate::model::Message| self.project_sticker_sound(message);
         let (mut rows, unread_row) = message_rows(
@@ -744,6 +757,29 @@ impl NativeApplication {
         );
         for row in &mut rows {
             row.account = self.active_account;
+            let photos = if row.album.is_empty() {
+                std::slice::from_ref(&row.message)
+            } else {
+                &row.album
+            };
+            row.upload = super::uploads::percent_of(
+                &self.uploads,
+                photos.iter().map(|message| message.id.as_str()),
+            );
+            row.hd = (!row.collapsed)
+                .then(|| {
+                    super::hd::hd_offer(
+                        photos
+                            .iter()
+                            .filter(|message| {
+                                matches!(message.content, crate::model::Content::Image { .. })
+                            })
+                            .map(|message| message.id.as_str()),
+                        &self.open_chat.hd_copies,
+                        &self.open_chat.hd_downloading,
+                    )
+                })
+                .flatten();
         }
         // A glide still under way counts as the end: a covered window gets no
         // frames, so the glide waits there and finishes once it is shown.

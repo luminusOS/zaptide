@@ -859,6 +859,15 @@ pub struct Media {
     pub view_once: bool,
 }
 
+/// The high definition copy WhatsApp sends alongside a standard photo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HdCopy {
+    /// Message id of the copy; downloading it fetches the HD file.
+    pub id: String,
+    pub size: u64,
+    pub downloaded: bool,
+}
+
 /// Sound attached to a sticker. The image stays in `Content::Sticker::media`;
 /// this holds the separate audio download so a missing or failed sound never
 /// breaks the picture itself.

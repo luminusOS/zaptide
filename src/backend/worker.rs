@@ -85,7 +85,7 @@ use history::ParsedHistory;
 use history::parse_conversation;
 use history::{HistoryReaction, HistoryReactionBody};
 use outbound::{
-    PastedImageRequest, StagedDownload, download_staging_path, media_path,
+    FileSendRequest, PastedImageRequest, StagedDownload, download_staging_path, media_path,
     stream_session_cache_file,
 };
 #[cfg(test)]
@@ -1528,6 +1528,8 @@ impl Worker {
             | Event::Media { chat, .. }
             | Event::AttachmentCompleted { chat, .. }
             | Event::MessageDeleted { chat, .. }
+            | Event::HdCopy { chat, .. }
+            | Event::HdArrived { chat, .. }
             | Event::OlderFetched { chat, .. }
             | Event::PollCreated { chat, .. }
             | Event::KeptChanged { chat, .. }
@@ -1555,6 +1557,8 @@ impl Worker {
                     | Event::Calls { .. }
                     | Event::Pinned { .. }
                     | Event::KeptChanged { .. }
+                    | Event::HdCopy { .. }
+                    | Event::HdArrived { .. }
             )
         {
             return;
@@ -1786,6 +1790,7 @@ impl Worker {
     /// Refreshes stored quote ids and names with current mappings.
     fn polish(&self, message: &mut Message) {
         self.polish_poll(message);
+        self.polish_hd(message);
         // Archived messages may predate the contact's current name.
         if !message.from_me
             && let Some(name) = self.contact_name(&message.sender)

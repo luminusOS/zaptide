@@ -133,6 +133,7 @@ pub(super) fn attachments_picked(
 
 pub(super) fn clear_attachments(application: &mut NativeApplication) {
     if let Some(chat) = &application.open_chat.active_chat {
+        application.send_hd.remove(chat);
         application.pending_attachments.remove(chat);
         application.pending_clipboard_images.remove(chat);
     }

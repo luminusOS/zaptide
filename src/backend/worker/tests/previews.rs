@@ -291,7 +291,7 @@ fn linked_hd_image_is_shown_once_without_discarding_archived_messages() {
         })
         .expect("page emitted");
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].id, "child");
+    assert_eq!(shown[0].id, "parent");
 }
 
 #[test]
@@ -394,11 +394,11 @@ fn linked_images_across_history_pages_are_shown_once() {
         .filter(|message| matches!(message.content, Content::Image { .. }))
         .collect();
     assert_eq!(images.len(), 1);
-    assert_eq!(images[0].id, "child");
+    assert_eq!(images[0].id, "parent");
 }
 
 #[test]
-fn a_late_standard_image_does_not_emit_a_second_live_photo() {
+fn a_late_standard_image_replaces_the_hd_copy_without_notifying() {
     let (mut worker, events, _, _) = worker();
     let mut info = group_message_id_info("111@s.whatsapp.net");
     info.id = "child".into();
@@ -415,15 +415,22 @@ fn a_late_standard_image_does_not_emit_a_second_live_photo() {
     while events.try_recv().is_ok() {}
     info.id = "parent".into();
     worker.ingest(&Arc::new(image()), &info);
-    assert!(!events.try_iter().any(|event| matches!(
-        event,
-        Event::Messages { messages, .. }
-            if messages.iter().any(|row| row.id == "parent")
+    let events: Vec<_> = events.try_iter().collect();
+    assert!(events.iter().any(|event| matches!(
+        event, Event::MessageDeleted { id, .. } if id == "child"
     )));
+    assert!(events.iter().any(|event| matches!(
+        event, Event::Messages { messages, .. } if messages.iter().any(|row| row.id == "parent")
+    )));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Incoming { .. }))
+    );
 }
 
 #[test]
-fn a_late_hd_image_replaces_the_standard_photo_without_another_notification() {
+fn a_late_hd_image_only_adds_to_the_standard_photo() {
     let (mut worker, events, _, _) = worker();
     let chat = "123-456@g.us";
     let mut info = group_message_id_info("111@s.whatsapp.net");
@@ -444,11 +451,18 @@ fn a_late_hd_image_replaces_the_standard_photo_without_another_notification() {
     worker.ingest(&Arc::new(hd), &info);
     let events: Vec<_> = events.try_iter().collect();
     assert!(events.iter().any(|event| matches!(
-        event, Event::MessageDeleted { id, .. } if id == "parent"
+        event,
+        Event::HdCopy { message, copy, .. }
+            if message == "parent" && copy.id == "child" && !copy.downloaded
     )));
     assert!(events.iter().any(|event| matches!(
-        event, Event::Messages { messages, .. } if messages.iter().any(|row| row.id == "child")
+        event, Event::HdArrived { id, .. } if id == "child"
     )));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::MessageDeleted { .. } | Event::Messages { .. }))
+    );
     assert!(
         !events
             .iter()
@@ -496,7 +510,9 @@ fn old_archived_hd_pair_is_indexed_by_backfill() {
         })
         .unwrap();
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].id, "child");
+    assert_eq!(shown[0].id, "parent");
+    assert!(worker.archive.delete_message(&chat, "parent").unwrap());
+    assert!(worker.archive.message(&chat, "child").unwrap().is_none());
 }
 
 #[test]

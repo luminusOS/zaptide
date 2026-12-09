@@ -121,6 +121,9 @@ pub struct Settings {
     /// Per-category refinement of `auto_download`. A category here is only
     /// ever consulted while `auto_download` itself is on.
     pub attachment_auto_download: AttachmentAutoDownload,
+    /// Fetch the high definition copy of photos too, while images download
+    /// automatically.
+    pub auto_download_hd: bool,
     /// Custom folder for newly downloaded attachments; `None` keeps using the
     /// application's own cache directory.
     pub download_directory: Option<PathBuf>,
@@ -185,6 +188,7 @@ impl Default for Settings {
             link_previews: true,
             auto_download: true,
             attachment_auto_download: AttachmentAutoDownload::default(),
+            auto_download_hd: false,
             download_directory: None,
             show_sender_pictures: false,
             last_chat: None,

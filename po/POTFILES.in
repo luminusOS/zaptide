@@ -16,6 +16,7 @@ src/application/dispatch/attachments.rs
 src/application/dispatch/backend_events.rs
 src/application/dispatch.rs
 src/application/document_safety.rs
+src/application/hd.rs
 src/application/helpers.rs
 src/application/linking.rs
 src/application/link_page.rs
@@ -50,6 +51,7 @@ src/backend/worker/calls/runtime.rs
 src/backend/worker/status.rs
 src/calls/mod.rs
 src/i18n.rs
+src/media_metadata.rs
 src/model/call.rs
 src/model/mod.rs
 src/native_emoji.rs

@@ -42,6 +42,7 @@ pub enum SettingsField {
     AutoDownloadAudio,
     AutoDownloadDocuments,
     AutoDownloadOther,
+    AutoDownloadHd,
 }
 
 impl SettingsField {}
@@ -99,6 +100,7 @@ pub struct StoragePreferences {
     pub auto_download_audio: bool,
     pub auto_download_documents: bool,
     pub auto_download_other: bool,
+    pub auto_download_hd: bool,
     /// Custom download folder as an absolute path, if one was chosen. The
     /// dialog shows this; `None` means the application's own cache directory.
     pub download_directory: Option<String>,
@@ -152,6 +154,7 @@ impl From<&Settings> for NativePreferences {
                 auto_download_audio: settings.attachment_auto_download.audio,
                 auto_download_documents: settings.attachment_auto_download.documents,
                 auto_download_other: settings.attachment_auto_download.other,
+                auto_download_hd: settings.auto_download_hd,
                 download_directory: settings
                     .download_directory
                     .as_ref()
@@ -207,6 +210,7 @@ pub enum PreferenceChange {
     SetAutoDownloadAudio(bool),
     SetAutoDownloadDocuments(bool),
     SetAutoDownloadOther(bool),
+    SetAutoDownloadHd(bool),
 }
 
 impl std::fmt::Debug for PreferenceChange {
@@ -328,6 +332,10 @@ impl std::fmt::Debug for PreferenceChange {
                 .debug_tuple("SetAutoDownloadOther")
                 .field(value)
                 .finish(),
+            Change::SetAutoDownloadHd(value) => formatter
+                .debug_tuple("SetAutoDownloadHd")
+                .field(value)
+                .finish(),
         }
     }
 }
@@ -367,6 +375,7 @@ impl PreferenceChange {
             Self::SetAutoDownloadAudio(_) => SettingsField::AutoDownloadAudio,
             Self::SetAutoDownloadDocuments(_) => SettingsField::AutoDownloadDocuments,
             Self::SetAutoDownloadOther(_) => SettingsField::AutoDownloadOther,
+            Self::SetAutoDownloadHd(_) => SettingsField::AutoDownloadHd,
         }
     }
 }
@@ -927,6 +936,7 @@ fn add_attachment_type_switches(
             PreferenceChange::SetAutoDownloadOther,
         ),
     ];
+    let mut images_row = None;
     for (title, active, make_change) in rows {
         let row = libadwaita::SwitchRow::new();
         row.set_title(&title);
@@ -939,7 +949,30 @@ fn add_attachment_type_switches(
         let sink = change_sink.clone();
         row.connect_active_notify(move |row| sink.push(make_change(row.is_active())));
         group.add(&row);
+        images_row.get_or_insert(row);
     }
+    let hd = libadwaita::SwitchRow::new();
+    hd.set_title(&gettext("Always download photos in HD"));
+    hd.set_subtitle(&gettext(
+        "When a photo has an HD copy, download it as well. Uses more data and storage",
+    ));
+    hd.set_active(preferences.auto_download_hd);
+    // HD copies download only with the master switch and Images both on.
+    if let Some(images) = images_row {
+        let update = {
+            let (master, images, hd) = (master.clone(), images.clone(), hd.clone());
+            move || hd.set_sensitive(master.is_active() && images.is_active())
+        };
+        update();
+        let on_master = update.clone();
+        master.connect_active_notify(move |_| on_master());
+        images.connect_active_notify(move |_| update());
+    }
+    let sink = change_sink.clone();
+    hd.connect_active_notify(move |row| {
+        sink.push(PreferenceChange::SetAutoDownloadHd(row.is_active()))
+    });
+    group.add(&hd);
 }
 
 /// Text for the current folder: the chosen path, or a note that attachments
@@ -1335,6 +1368,7 @@ impl PreferenceChange {
             Self::SetAutoDownloadOther(value) => {
                 settings.attachment_auto_download.other = value;
             }
+            Self::SetAutoDownloadHd(value) => settings.auto_download_hd = value,
         }
         Ok(())
     }
@@ -1402,6 +1436,7 @@ mod tests {
                 auto_download_audio: true,
                 auto_download_documents: true,
                 auto_download_other: true,
+                auto_download_hd: false,
                 download_directory: None,
                 media_retention: true,
                 media_retention_days: 60,
@@ -1627,6 +1662,7 @@ mod tests {
             auto_download_audio: true,
             auto_download_documents: true,
             auto_download_other: true,
+            auto_download_hd: false,
             download_directory: None,
             media_retention: false,
             media_retention_days: 90,
