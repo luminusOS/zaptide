@@ -49,7 +49,7 @@ static gboolean command(InputPlugin *plugin, char **args, int count,
         if (g_str_equal(action, "mapped") ? meta_window_get_pid(window) == x :
             *title && g_strcmp0(meta_window_get_title(window), title) == 0) {
             target = window;
-            meta_window_get_buffer_rect(target, &rect);
+            meta_window_get_frame_rect(target, &rect);
             break;
         }
     }
@@ -62,14 +62,10 @@ static gboolean command(InputPlugin *plugin, char **args, int count,
     if (g_str_equal(action, "position") || g_str_equal(action, "resize")) {
         if (!target)
             return FALSE;
-        MtkRectangle frame;
-        meta_window_get_frame_rect(target, &frame);
         if (g_str_equal(action, "position"))
-            meta_window_move_frame(target, TRUE, x + frame.x - rect.x, y + frame.y - rect.y);
+            meta_window_move_frame(target, TRUE, x, y);
         else
-            meta_window_move_resize_frame(target, TRUE, frame.x, frame.y,
-                                          x + frame.width - rect.width,
-                                          y + frame.height - rect.height);
+            meta_window_move_resize_frame(target, TRUE, rect.x, rect.y, x, y);
         return TRUE;
     }
     if (g_str_equal(action, "focus") && target) {
@@ -163,11 +159,8 @@ static void start(MetaPlugin *base)
 static void map(MetaPlugin *plugin, MetaWindowActor *actor)
 {
     MetaWindow *window = meta_window_actor_get_meta_window(actor);
-    MtkRectangle frame, buffer;
-    meta_window_get_frame_rect(window, &frame);
-    meta_window_get_buffer_rect(window, &buffer);
     if (meta_window_get_window_type(window) == META_WINDOW_NORMAL)
-        meta_window_move_frame(window, TRUE, frame.x - buffer.x, frame.y - buffer.y);
+        meta_window_move_frame(window, TRUE, 0, 0);
     clutter_actor_show(CLUTTER_ACTOR(actor));
     meta_plugin_map_completed(plugin, actor);
 }
