@@ -24,6 +24,13 @@ def main(action, title="", *coordinates):
             socket.parent != runtime or not socket.is_socket() or
             not (runtime / "sway.conf").is_file()):
         sys.exit("Run with .github/tests/run-input-tests")
+    if action == "reset":
+        tree = json.loads(subprocess.check_output(["swaymsg", "-t", "get_tree", "-r"]))
+        if any(windows(tree)):
+            sys.exit("Previous test left a window on the private display")
+        sway("seat seat0 cursor release button1")
+        sway("seat seat0 cursor set 0 0")
+        return
     if title:
         tree = json.loads(subprocess.check_output(["swaymsg", "-t", "get_tree", "-r"]))
         window = next(node for node in windows(tree) if node["name"] == title)

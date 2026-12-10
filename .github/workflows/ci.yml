@@ -59,6 +59,8 @@ jobs:
           components: clippy
       - name: System dependencies
         run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 sway wtype grim wayland-devel wlr-protocols-devel python3-pywayland dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
+      - name: Headless Wayland compositor for GIF playback
+        run: dnf install -y --setopt=install_weak_deps=False mutter mesa-dri-drivers
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -81,19 +83,22 @@ jobs:
             grep -F 'test result: ok. 1 passed;' <<< "$output"
           done
       - name: GIF playback lifecycle
+        shell: bash
         env:
           GSK_RENDERER: cairo
           G_DEBUG: fatal-criticals
         run: |
           cargo test --locked --lib --no-run
-          timeout 60s .github/tests/run-input-tests cargo test --locked --lib inline_gifs_release_playback_when_unmapped -- --ignored --nocapture
+          test=native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped
+          timeout 60s .github/tests/run-wayland cargo test --locked --lib -- "$test" --ignored --exact --nocapture | tee "$RUNNER_TEMP/gif-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/gif-test.log"
       - name: Sidebar scroll regressions
         env:
           GSETTINGS_BACKEND: memory
           GSK_RENDERER: cairo
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash
+        shell: bash .github/tests/run-input-tests bash {0}
         run: |
           set -euo pipefail
           cargo test --locked --lib -- --list --ignored > "$RUNNER_TEMP/ignored-tests.log"
@@ -159,7 +164,8 @@ jobs:
               languages=(en pt_BR es tr_TR)
             fi
             for lang in "${languages[@]}"; do
-              GTK_A11Y="$a11y" ZAPTIDE_TEST_LIST_LANGUAGE="$lang" timeout 60s .github/tests/run-input-tests cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
+              .github/tests/wayland-input.py reset
+              GTK_A11Y="$a11y" ZAPTIDE_TEST_LIST_LANGUAGE="$lang" timeout 60s cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
               grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/sidebar-test-output.log"
             done
           done < "$RUNNER_TEMP/sidebar-tests.log"
@@ -169,7 +175,7 @@ jobs:
           GSETTINGS_BACKEND: memory
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash
+        shell: bash .github/tests/run-input-tests bash {0}
         run: |
           set -euo pipefail
           for test in \
@@ -180,7 +186,8 @@ jobs:
             application::motion::tests::wheel_input_stops_an_active_glide \
             application::transcript_view::tests::older_button_follows_the_scroll_position \
             application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks; do
-            timeout 60s .github/tests/run-input-tests cargo test --locked --lib "$test" -- --exact --ignored --test-threads=1 | tee "$RUNNER_TEMP/transcript-scroll-test.log"
+            .github/tests/wayland-input.py reset
+            timeout 60s cargo test --locked --lib "$test" -- --exact --ignored --test-threads=1 | tee "$RUNNER_TEMP/transcript-scroll-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/transcript-scroll-test.log"
           done
       - name: Rustdoc
