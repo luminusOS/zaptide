@@ -6856,7 +6856,9 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
             gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
             None,
         );
+        assert!(control.view.grab_focus());
         wait_for_frames(&control_window, 2);
+        let initial_scroll = control_adjustment.value();
         native_wayland_input(&control_window, &control_scroller, key);
         wait_for_frames(&control_window, 3);
         let native_selected = control.selection_model.selected();
@@ -6870,6 +6872,8 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
             None,
         );
         assert!(list.grab_focus());
+        wait_for_frames(&window, 2);
+        real.set_value(initial_scroll);
         wait_for_frames(&window, 2);
         native_wayland_input(window.upcast_ref(), &scroller, key);
         wait_for_frames(&window, 3);
