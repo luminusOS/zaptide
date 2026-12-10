@@ -55,7 +55,11 @@ def run_scenario(display, binary, demo_dir, scenario):
     with tempfile.TemporaryDirectory(prefix='reaction-hover-', dir=demo_dir) as output:
         env = os.environ.copy()
         env['ZAPTIDE_DEMO_DIR'] = output
+        env['ZAPTIDE_DEMO_INTERACTIVE'] = '1'
         env['XDG_CONFIG_HOME'] = output
+        gtk_config = Path(output) / 'gtk-4.0'
+        gtk_config.mkdir()
+        (gtk_config / 'settings.ini').write_text('[Settings]\ngtk-enable-animations=false\n')
         display.move(1200, 800)
         process = subprocess.Popen([binary], env=env)
         try:
@@ -128,8 +132,10 @@ def run_scenario(display, binary, demo_dir, scenario):
                 wait_for(rendered, 'chooser content did not render')
                 end = time.monotonic() + .5
                 while time.monotonic() < end:
-                    if process.poll() is not None or chooser() != popup or not rendered():
-                        raise AssertionError('rendered chooser did not remain visible for 500ms')
+                    observed = chooser()
+                    if process.poll() is not None or observed != popup or not rendered():
+                        raise AssertionError(f'chooser stability: expected {popup}, observed {observed}, '
+                                             f'process status {process.poll()}')
                     time.sleep(.02)
                 display.move(x + 40, y + 79)
                 display.click()
