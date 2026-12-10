@@ -1190,7 +1190,7 @@ fn starred_indicator_sits_before_the_time_and_follows_the_star() {
 }
 
 /// Appends a row to a real list view and samples its opacity frame by frame.
-/// Run under a display: `.github/tests/run-input-tests cargo test arriving_row -- --ignored --nocapture`.
+/// Run under a display: `.github/tests/run-wayland cargo test arriving_row -- --ignored --nocapture`.
 #[test]
 #[ignore = "needs a display"]
 fn arriving_row_fades_in_on_first_bind() {

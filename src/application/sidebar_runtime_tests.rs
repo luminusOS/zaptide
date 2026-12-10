@@ -8290,12 +8290,8 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
         }
         sent
     };
-    let press = |row: &gtk::Widget, key: &str| {
-        if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
-            crate::wayland_input(&[key]);
-        } else {
-            native_wayland_input_on(window.upcast_ref(), row, key);
-        }
+    let press = |_: &gtk::Widget, key: &str| {
+        crate::wayland_input(&[key, "ZapTide Add To List Fixture"]);
         wait_for_frames(&window, 3);
         std::thread::sleep(Duration::from_millis(150));
         gtk::glib::MainContext::default().iteration(false);

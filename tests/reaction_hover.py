@@ -1,4 +1,4 @@
-"""Run with .github/tests/run-input-tests python3 tests/reaction_hover.py /path/to/demo."""
+"""Run with .github/tests/run-wayland --input python3 tests/reaction_hover.py /path/to/demo."""
 
 from io import BytesIO
 import json
@@ -25,19 +25,11 @@ def wait_for(predicate, message, timeout=1):
 
 class Display:
     def demo_is_mapped(self, pid):
-        tree = json.loads(subprocess.check_output(['swaymsg', '-r', '-t', 'get_tree']))
-        pending = [tree]
-        while pending:
-            node = pending.pop()
-            if node.get('pid') == pid:
-                rect = node['rect']
-                if (rect['x'], rect['y'], rect['width'], rect['height']) == (0, 0, 1100, 760):
-                    return True
-            pending.extend(node['nodes'] + node['floating_nodes'])
-        return False
+        return subprocess.run([INPUT, 'mapped', '', str(pid), '0'],
+                              stderr=subprocess.DEVNULL).returncode == 0
 
     def screenshot(self):
-        data = subprocess.check_output(['grim', '-t', 'ppm', '-'])
+        data = subprocess.check_output([INPUT, 'capture', '', '-'])
         return Image.open(BytesIO(data)).convert('RGB')
 
     def crop(self, x, y, width, height):
@@ -50,7 +42,8 @@ class Display:
         subprocess.run([INPUT, 'click'], check=True)
 
     def type_text(self):
-        subprocess.run(['wtype', 'mmmmmmmm'], check=True)
+        for _ in range(8):
+            subprocess.run([INPUT, 'm'], check=True)
 
 
 def difference(a, b):
@@ -157,7 +150,7 @@ def main():
     binary = Path(sys.argv[1])
     demo_dir = os.environ.get('ZAPTIDE_DEMO_DIR', '')
     required = ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
-                'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS')
+                'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS')
     missing = [key for key in required if not os.environ.get(key)]
     if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
         raise SystemExit('Supply an absolute path to an executable synthetic demo binary')

@@ -58,9 +58,7 @@ jobs:
         with:
           components: clippy
       - name: System dependencies
-        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 sway wtype grim wayland-devel wlr-protocols-devel python3-pywayland dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
-      - name: Headless Wayland compositor for GIF playback
-        run: dnf install -y --setopt=install_weak_deps=False mutter mesa-dri-drivers
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 mutter mutter-devel mesa-dri-drivers dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -98,7 +96,7 @@ jobs:
           GSK_RENDERER: cairo
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash .github/tests/run-input-tests bash {0}
+        shell: bash .github/tests/run-wayland --input bash {0}
         run: |
           set -euo pipefail
           cargo test --locked --lib -- --list --ignored > "$RUNNER_TEMP/ignored-tests.log"
@@ -175,7 +173,7 @@ jobs:
           GSETTINGS_BACKEND: memory
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash .github/tests/run-input-tests bash {0}
+        shell: bash .github/tests/run-wayland --input bash {0}
         run: |
           set -euo pipefail
           for test in \

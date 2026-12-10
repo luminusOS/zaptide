@@ -13,7 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def installs_wtype(command):
+def installs_mutter_devel(command):
     if "\n" in command.strip():
         return False
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
@@ -21,28 +21,28 @@ def installs_wtype(command):
     tokens = list(lexer)
     return (
         tokens[:2] == ["dnf", "install"]
-        and "wtype" in tokens[2:]
+        and "mutter-devel" in tokens[2:]
         and not any(token[0] in ";&|<>()" for token in tokens)
     )
 
 
 class RepositoryConfiguration(unittest.TestCase):
-    def test_wtype_install_detection_rejects_other_commands_and_comments(self):
-        self.assertTrue(installs_wtype("dnf install -y wtype"))
+    def test_mutter_install_detection_rejects_other_commands_and_comments(self):
+        self.assertTrue(installs_mutter_devel("dnf install -y mutter-devel"))
         for command in (
-            "dnf install -y python3 # wtype",
-            "echo wtype",
-            "dnf install -y python3; echo wtype",
-            "# dnf install -y wtype",
+            "dnf install -y python3 # mutter-devel",
+            "echo mutter-devel",
+            "dnf install -y python3; echo mutter-devel",
+            "# dnf install -y mutter-devel",
         ):
             with self.subTest(command=command):
-                self.assertFalse(installs_wtype(command))
+                self.assertFalse(installs_mutter_devel(command))
 
-    def test_sidebar_ci_installs_wtype(self):
+    def test_sidebar_ci_installs_mutter_devel(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
         steps = workflow["jobs"]["check"]["steps"]
         dependencies = next(step["run"] for step in steps if step.get("name") == "System dependencies")
-        self.assertTrue(installs_wtype(dependencies))
+        self.assertTrue(installs_mutter_devel(dependencies))
 
     def test_actions_are_immutable_and_checkouts_do_not_keep_credentials(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
