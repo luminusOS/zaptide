@@ -31,6 +31,8 @@ jobs:
           components: llvm-tools-preview
       - name: System dependencies
         run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
+      - name: Headless Wayland compositor
+        run: dnf install -y --setopt=install_weak_deps=False mutter mesa-dri-drivers
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
@@ -41,7 +43,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Measure coverage
-        run: cargo llvm-cov --locked --lcov --output-path lcov.info --ignore-filename-regex '(^|/)vendor/'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --locked --no-report
+          for test in \
+            application::rows::tests::album_context_menu_targets_the_clicked_photo \
+            native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
+            timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
+              --lib "$test" -- --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
+            grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
+          done
+          cargo llvm-cov report --lcov --output-path lcov.info --ignore-filename-regex '(^|/)vendor/'
         env:
           ZAPTIDE_REQUIRE_GST: '1'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

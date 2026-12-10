@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -eu
+
+runtime=$(mktemp -d)
+trap 'rm -rf -- "$runtime"' EXIT
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime/config"
+export XDG_DATA_HOME="$runtime/data" XDG_STATE_HOME="$runtime/state"
+export GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
+dbus-run-session -- mutter --headless --no-x11 --wayland-display=zaptide-test \
+    --virtual-monitor=1600x1000 -- "$@"
