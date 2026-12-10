@@ -24,6 +24,8 @@ def main(action, title="", *coordinates):
             sys.stdout.buffer.write(reply)
         else:
             Path(coordinates[0]).write_bytes(reply)
+    elif action == "popup" and reply:
+        print(reply.decode("ascii"))
     elif reply != b"ok":
         sys.exit(f"Mutter input command failed: {action} {title}")
 

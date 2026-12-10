@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-from PIL import Image, ImageChops
+from PIL import Image
 
 INPUT = Path(__file__).resolve().parents[1] / '.github/tests/wayland-input.py'
 
@@ -116,10 +116,12 @@ def run_scenario(display, binary, demo_dir, scenario):
                 screen_before = display.screenshot()
                 display.click()
                 def chooser():
-                    changes = ImageChops.difference(screen_before, display.screenshot()).convert('L')
-                    bounds = changes.point(lambda pixel: 255 if pixel > 20 else 0).getbbox()
-                    if bounds and bounds[2] - bounds[0] > 260 and bounds[3] - bounds[1] > 200:
-                        return bounds
+                    result = subprocess.run([INPUT, 'popup', '', str(process.pid), '0'],
+                                            capture_output=True, text=True)
+                    if result.returncode == 0:
+                        bounds = tuple(map(int, result.stdout.split()))
+                        if bounds[2] - bounds[0] > 260 and bounds[3] - bounds[1] > 200:
+                            return bounds
                 wait_for(chooser, 'More Reactions did not open the chooser')
                 popup = chooser()
                 x, y, right, bottom = popup

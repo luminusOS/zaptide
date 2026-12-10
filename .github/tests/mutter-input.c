@@ -40,6 +40,24 @@ static gboolean command(InputPlugin *plugin, char **args, int count,
     MetaDisplay *display = meta_plugin_get_display(META_PLUGIN(plugin));
     g_autoptr(GList) windows = meta_display_list_all_windows(display);
     MetaWindow *target = NULL;
+    if (g_str_equal(action, "popup")) {
+        MtkRectangle largest = {0};
+        for (GList *item = windows; item; item = item->next) {
+            MetaWindow *window = item->data;
+            if (meta_window_get_pid(window) != x ||
+                meta_window_get_window_type(window) != META_WINDOW_DROPDOWN_MENU)
+                continue;
+            MtkRectangle bounds;
+            meta_window_get_frame_rect(window, &bounds);
+            if (bounds.width * bounds.height > largest.width * largest.height)
+                largest = bounds;
+        }
+        if (!largest.width)
+            return FALSE;
+        g_autofree char *geometry = g_strdup_printf("%d %d %d %d", largest.x, largest.y,
+            largest.x + largest.width, largest.y + largest.height);
+        return g_output_stream_write_all(output, geometry, strlen(geometry), NULL, NULL, error);
+    }
     MtkRectangle rect = {0, 0, clutter_actor_get_width(CLUTTER_ACTOR(plugin->stage)),
                                clutter_actor_get_height(CLUTTER_ACTOR(plugin->stage))};
     for (GList *item = windows; item; item = item->next) {
@@ -127,7 +145,7 @@ static gboolean incoming(GSocketService *service, GSocketConnection *connection,
     int count;
     if (line && g_shell_parse_argv(line, &count, &args, &error) &&
         command(plugin, args, count, output, &error)) {
-        if (!g_str_equal(args[0], "capture"))
+        if (!g_str_equal(args[0], "capture") && !g_str_equal(args[0], "popup"))
             g_output_stream_write_all(output, "ok", 2, NULL, NULL, NULL);
     } else if (error) {
         g_warning("%s", error->message);
