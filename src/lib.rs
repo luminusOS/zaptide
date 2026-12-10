@@ -73,7 +73,7 @@ pub mod voice;
 fn wayland_input(args: &[&str]) {
     let status = std::process::Command::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/.github/tests/wayland-input"
+        "/.github/tests/wayland-input.py"
     ))
     .args(args)
     .status()

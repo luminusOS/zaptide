@@ -2423,7 +2423,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
             let path =
                 std::path::PathBuf::from(dir).join(format!("manage-lists-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .args(["capture", ""])
                     .arg(path)
                     .status()
@@ -3394,7 +3394,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             wait_for_frames(&window, 2);
             let path = std::path::PathBuf::from(dir).join(format!("rename-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .args(["capture", "ZapTide Rename List Fixture"])
                     .arg(path)
                     .status()
@@ -3940,7 +3940,7 @@ fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
             wait_for_frames(&window, 3);
             let path = std::path::PathBuf::from(dir).join(format!("{name}-{lang}.png"));
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .args(["capture", "ZapTide List Color Fixture"])
                     .arg(path)
                     .status()
@@ -4549,7 +4549,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
             wait_for_frames(&window, 2);
             let path = std::path::PathBuf::from(dir).join(format!("new-list-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .args(["capture", ""])
                     .arg(path)
                     .status()
@@ -7787,7 +7787,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
             let path = std::path::Path::new(&dir).join("stress-before-assert.png");
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .args(["capture", ""])
                     .arg(path)
                     .status()
@@ -8078,7 +8078,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
         let path = std::path::Path::new(&dir).join("board-03-synthetic.png");
         assert!(
-            std::process::Command::new(".github/tests/wayland-input")
+            std::process::Command::new(".github/tests/wayland-input.py")
                 .args(["capture", ""])
                 .arg(path)
                 .status()
@@ -8252,7 +8252,7 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     let capture = |name: &str| {
         if let Some(dir) = &capture_dir {
             let path = std::path::Path::new(dir).join(format!("{name}-{language}.png"));
-            let status = std::process::Command::new(".github/tests/wayland-input")
+            let status = std::process::Command::new(".github/tests/wayland-input.py")
                 .args(["capture", ""])
                 .arg(&path)
                 .status()

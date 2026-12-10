@@ -11,7 +11,7 @@ import time
 
 from PIL import Image, ImageChops
 
-INPUT = Path(__file__).resolve().parents[1] / '.github/tests/wayland-input'
+INPUT = Path(__file__).resolve().parents[1] / '.github/tests/wayland-input.py'
 
 
 def wait_for(predicate, message, timeout=1):

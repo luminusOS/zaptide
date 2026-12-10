@@ -426,7 +426,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
             assert!(
-                std::process::Command::new(".github/tests/wayland-input")
+                std::process::Command::new(".github/tests/wayland-input.py")
                     .arg("capture")
                     .arg("Synthetic list selection")
                     .arg(path)

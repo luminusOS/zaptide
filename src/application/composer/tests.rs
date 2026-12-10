@@ -222,7 +222,7 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     assert!(buffer.iter_at_offset(link_offset).has_tag(&link));
     let directory = std::env::var("ZMD_SCREENSHOT_DIR").unwrap();
     let capture = |name: &str| {
-        let status = std::process::Command::new(".github/tests/wayland-input")
+        let status = std::process::Command::new(".github/tests/wayland-input.py")
             .args(["capture", "", &format!("{directory}/{name}")])
             .status()
             .unwrap();
