@@ -124,12 +124,11 @@ Do not equate compilation with visual verification. Use synthetic screenshots.
 
 The `demo` feature produces them: it replaces the backend with invented
 chats and saves two PNGs of the window, so no archive is opened and no chat
-is real. It is never part of a release build. Run it under a display, for
-example with `xvfb-run`:
+is real. It is never part of a release build. Run it under a private headless Wayland compositor:
 
 ```sh
 ZAPTIDE_DEMO_DIR=/tmp/shots ZAPTIDE_DEMO_NAME=dark \
-  GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a \
+  .github/tests/run-wayland \
   cargo run --features demo
 ```
 

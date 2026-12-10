@@ -50,7 +50,7 @@ fn spin(duration: std::time::Duration) {
 
 /// Run under a display, as the only display test of the process because it
 /// registers the application:
-/// `GDK_BACKEND=x11 GSETTINGS_BACKEND=memory xvfb-run -a cargo test --lib
+/// `.github/tests/run-wayland --input cargo test --lib
 /// every_sidebar_section_switch -- --ignored`.
 #[test]
 #[ignore = "needs a display"]

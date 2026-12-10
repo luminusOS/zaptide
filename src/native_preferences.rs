@@ -1686,7 +1686,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a display; run with xvfb-run -a cargo test native_preferences::tests::dropped_preferences_dialog_releases_widget_tree -- --ignored"]
+    #[ignore = "requires a private Wayland test session"]
     fn dropped_preferences_dialog_releases_widget_tree() {
         use gtk4::prelude::*;
 

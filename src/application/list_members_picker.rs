@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a private Xvfb display and xdotool"]
+    #[ignore = "requires a private Wayland test session"]
     fn picker_search_keyboard_apply_and_cancel_preserve_hidden_members() {
         adw::init().unwrap();
         let styles = gtk::CssProvider::new();
@@ -426,8 +426,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
             assert!(
-                std::process::Command::new("import")
-                    .arg("-window")
+                std::process::Command::new(".github/tests/wayland-input.py")
+                    .arg("capture")
                     .arg("Synthetic list selection")
                     .arg(path)
                     .status()
@@ -467,28 +467,11 @@ mod tests {
         });
         search.set_text("");
         wait(|| ana.parent().unwrap().parent().unwrap().is_visible());
-        assert!(
-            std::process::Command::new("xdotool")
-                .args([
-                    "search",
-                    "--name",
-                    "Synthetic list selection",
-                    "windowfocus"
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["focus", "Synthetic list selection"]);
         wait(|| window.is_active());
         team.grab_focus();
         wait(|| team.has_focus());
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(["key", "space"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["space"]);
         wait(|| team.is_active());
         assert_eq!(count(), "3 chats selected");
         ana.grab_focus();
@@ -500,24 +483,12 @@ mod tests {
         }
         let ana_label = find(ana.upcast_ref(), &|widget| widget.is::<gtk::Label>()).unwrap();
         let bounds = ana_label.compute_bounds(&window).unwrap();
-        assert!(
-            std::process::Command::new("xdotool")
-                .args([
-                    "search",
-                    "--name",
-                    "Synthetic list selection",
-                    "mousemove",
-                    "--window",
-                    "%1",
-                    &(bounds.x() + bounds.width() / 2.0).to_string(),
-                    &(bounds.y() + bounds.height() / 2.0).to_string(),
-                    "click",
-                    "1",
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&[
+            "click",
+            "Synthetic list selection",
+            &(bounds.x() + bounds.width() / 2.0).to_string(),
+            &(bounds.y() + bounds.height() / 2.0).to_string(),
+        ]);
         wait(|| !ana.is_active());
         assert_eq!(count(), "2 chats selected");
         let button = |text: &str| {

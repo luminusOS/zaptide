@@ -585,7 +585,7 @@ fn background_click_closes_photo_but_media_controls_and_drags_do_not() {
 }
 
 #[test]
-#[ignore = "requires X11 or nested Weston, xdotool and glycin loaders"]
+#[ignore = "requires a private Wayland test session"]
 fn pointer_events_dismiss_only_the_photo_background() {
     use super::super::playback_tests::{drain, wait_until};
     let runtime = init_display();
@@ -598,10 +598,6 @@ fn pointer_events_dismiss_only_the_photo_background() {
         .default_height(600)
         .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
         .build();
-    let nested_wayland = std::env::var_os("ZAPTIDE_TEST_NESTED_WESTON").is_some();
-    if nested_wayland {
-        window.maximize();
-    }
     window.present();
     drain();
     let window_ref = window.upcast_ref::<gtk::Window>();
@@ -614,37 +610,18 @@ fn pointer_events_dismiss_only_the_photo_background() {
     let photo = open_photo_state();
     wait_until("photo did not load", || photo.ready.get());
     drain();
-    let search = if nested_wayland {
-        ["--class", "."]
-    } else {
-        ["--name", "^ZapTide background click test$"]
-    };
-    let output = std::process::Command::new("xdotool")
-        .arg("search")
-        .args(search)
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let id = String::from_utf8(output.stdout).unwrap();
-    let id = id.lines().next().unwrap();
+    let title = "ZapTide background click test";
     let click = |x: f32, y: f32| {
         let point = photo
             .canvas
             .compute_point(&window, &gtk::graphene::Point::new(x, y))
             .unwrap();
-        let status = std::process::Command::new("xdotool")
-            .args([
-                "mousemove",
-                "--window",
-                id,
-                &point.x().round().to_string(),
-                &point.y().round().to_string(),
-                "click",
-                "1",
-            ])
-            .status()
-            .unwrap();
-        assert!(status.success());
+        crate::wayland_input(&[
+            "click",
+            title,
+            &point.x().to_string(),
+            &point.y().to_string(),
+        ]);
         drain();
     };
     click(
@@ -661,33 +638,8 @@ fn pointer_events_dismiss_only_the_photo_background() {
         .unwrap();
     let x = point.x().round() as i32;
     let y = point.y().round() as i32;
-    for args in [
-        vec![
-            "mousemove",
-            "--window",
-            id,
-            &x.to_string(),
-            &y.to_string(),
-            "mousedown",
-            "1",
-        ],
-        vec![
-            "mousemove",
-            "--window",
-            id,
-            &(x + 50).to_string(),
-            &y.to_string(),
-        ],
-        vec!["mousemove", "--window", id, &x.to_string(), &y.to_string()],
-        vec!["mouseup", "1"],
-    ] {
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+    for (action, offset) in [("press", 0), ("move", 50), ("move", 0), ("release", 0)] {
+        crate::wayland_input(&[action, title, &(x + offset).to_string(), &y.to_string()]);
         drain();
     }
     assert!(has_button(window_ref, "Back"));

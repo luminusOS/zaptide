@@ -58,7 +58,7 @@ jobs:
         with:
           components: clippy
       - name: System dependencies
-        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 xorg-x11-server-Xvfb xdotool dbus-daemon python3 libXtst cmake libseccomp-devel fontconfig-devel perl make tar zstd
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 mutter mutter-devel mesa-dri-drivers dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -81,22 +81,32 @@ jobs:
             grep -F 'test result: ok. 1 passed;' <<< "$output"
           done
       - name: GIF playback lifecycle
+        shell: bash
         env:
-          GDK_BACKEND: x11
           GSK_RENDERER: cairo
           G_DEBUG: fatal-criticals
         run: |
           cargo test --locked --lib --no-run
-          timeout 60s xvfb-run -a cargo test --locked --lib inline_gifs_release_playback_when_unmapped -- --ignored --nocapture
+          test=native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped
+          timeout 60s .github/tests/run-wayland cargo test --locked --lib -- "$test" --ignored --exact --nocapture | tee "$RUNNER_TEMP/gif-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/gif-test.log"
+      - name: Reaction hover and chooser
+        id: reactions
+        shell: bash
+        run: |
+          dnf install -y --setopt=install_weak_deps=False python3-pillow google-noto-color-emoji-fonts
+          cargo build --locked --features demo --bin zaptide
+          ZAPTIDE_DEMO_DIR="$RUNNER_TEMP" timeout 90s .github/tests/run-wayland --input \
+            python3 tests/reaction_hover.py "$PWD/target/debug/zaptide"
       - name: Sidebar scroll regressions
+        id: sidebar
+        if: ${{ !cancelled() && steps.reactions.outcome != 'skipped' }}
         env:
-          ZAPTIDE_TEST_PRIVATE_XVFB: '1'
-          GDK_BACKEND: x11
           GSETTINGS_BACKEND: memory
           GSK_RENDERER: cairo
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash
+        shell: bash .github/tests/run-wayland --input bash {0}
         run: |
           set -euo pipefail
           cargo test --locked --lib -- --list --ignored > "$RUNNER_TEMP/ignored-tests.log"
@@ -162,19 +172,19 @@ jobs:
               languages=(en pt_BR es tr_TR)
             fi
             for lang in "${languages[@]}"; do
-              GTK_A11Y="$a11y" ZAPTIDE_TEST_LIST_LANGUAGE="$lang" timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
+              .github/tests/wayland-input.py reset
+              GTK_A11Y="$a11y" ZAPTIDE_TEST_LIST_LANGUAGE="$lang" timeout 60s cargo test --locked --lib "$test" -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/sidebar-test-output.log"
               grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/sidebar-test-output.log"
             done
           done < "$RUNNER_TEMP/sidebar-tests.log"
       - name: Transcript scroll regressions
+        if: ${{ !cancelled() && steps.sidebar.outcome != 'skipped' }}
         env:
-          ZAPTIDE_TEST_PRIVATE_XVFB: '1'
-          GDK_BACKEND: x11
           GSK_RENDERER: cairo
           GSETTINGS_BACKEND: memory
           GTK_A11Y: none
           G_DEBUG: fatal-criticals
-        shell: bash
+        shell: bash .github/tests/run-wayland --input bash {0}
         run: |
           set -euo pipefail
           for test in \
@@ -185,7 +195,8 @@ jobs:
             application::motion::tests::wheel_input_stops_an_active_glide \
             application::transcript_view::tests::older_button_follows_the_scroll_position \
             application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks; do
-            timeout 60s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' cargo test --locked --lib "$test" -- --exact --ignored --test-threads=1 | tee "$RUNNER_TEMP/transcript-scroll-test.log"
+            .github/tests/wayland-input.py reset
+            timeout 60s cargo test --locked --lib "$test" -- --exact --ignored --test-threads=1 | tee "$RUNNER_TEMP/transcript-scroll-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/transcript-scroll-test.log"
           done
       - name: Rustdoc

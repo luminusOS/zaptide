@@ -358,7 +358,7 @@ mod tests {
             return;
         };
         assert_eq!(
-            std::env::var("ZAPTIDE_TEST_PRIVATE_XVFB").as_deref(),
+            std::env::var("ZAPTIDE_TEST_PRIVATE_WAYLAND").as_deref(),
             Ok("1")
         );
         let paintable = gtk::WidgetPaintable::new(Some(window));
@@ -579,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires private Xvfb, Python, X11 and XTest"]
+    #[ignore = "requires a private Wayland test session"]
     fn older_button_follows_the_scroll_position() {
         use relm4::typed_view::list::{RelmListItem, TypedListView};
 
@@ -737,10 +737,10 @@ mod tests {
             button.grab_focus(),
             "older-history action is keyboard focusable"
         );
-        super::super::sidebar_runtime_tests::native_x11_input(&window, &scroller, "Tab");
+        super::super::sidebar_runtime_tests::native_wayland_input(&window, &scroller, "Tab");
         spin();
         assert!(!button.has_focus(), "Tab leaves the history action");
-        super::super::sidebar_runtime_tests::native_x11_input(&window, &scroller, "Shift+Tab");
+        super::super::sidebar_runtime_tests::native_wayland_input(&window, &scroller, "Shift+Tab");
         spin();
         assert!(button.has_focus(), "Shift+Tab reaches the history action");
         let message_root = button
@@ -758,7 +758,7 @@ mod tests {
             .and_downcast::<gtk::Button>()
             .expect("second message control");
         assert!(second_control.grab_focus());
-        super::super::sidebar_runtime_tests::native_x11_input(&window, &scroller, "Shift+Tab");
+        super::super::sidebar_runtime_tests::native_wayland_input(&window, &scroller, "Shift+Tab");
         spin();
         assert!(
             first_control.has_focus(),
@@ -769,7 +769,7 @@ mod tests {
             "message controls must not jump to history"
         );
         assert!(button.grab_focus());
-        super::super::sidebar_runtime_tests::native_x11_input(&window, &scroller, "space");
+        super::super::sidebar_runtime_tests::native_wayland_input(&window, &scroller, "space");
         spin();
         assert!(
             events

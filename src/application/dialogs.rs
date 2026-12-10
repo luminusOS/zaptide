@@ -2093,60 +2093,13 @@ mod contact_dialog_tests {
         }
     }
 
-    fn press_key(keysym: u32) {
-        let status = std::process::Command::new("python3")
-            .args(["-c", r#"
-import ctypes as c
-import sys
-x = c.CDLL('libX11.so.6')
-xt = c.CDLL('libXtst.so.6')
-D, W = c.c_void_p, c.c_ulong
-x.XOpenDisplay.argtypes = [c.c_char_p]
-x.XOpenDisplay.restype = D
-x.XDefaultRootWindow.argtypes = [D]
-x.XDefaultRootWindow.restype = W
-x.XQueryTree.argtypes = [D, W, c.POINTER(W), c.POINTER(W), c.POINTER(c.POINTER(W)), c.POINTER(c.c_uint)]
-x.XFetchName.argtypes = [D, W, c.POINTER(c.c_char_p)]
-x.XFree.argtypes = [c.c_void_p]
-x.XSetInputFocus.argtypes = [D, W, c.c_int, W]
-x.XKeysymToKeycode.argtypes = [D, W]
-x.XKeysymToKeycode.restype = c.c_uint
-xt.XTestFakeKeyEvent.argtypes = [D, c.c_uint, c.c_int, W]
-x.XSync.argtypes = [D, c.c_int]
-x.XCloseDisplay.argtypes = [D]
-d = x.XOpenDisplay(None)
-assert d
-root = x.XDefaultRootWindow(d)
-r, parent, children, count = W(), W(), c.POINTER(W)(), c.c_uint()
-assert x.XQueryTree(d, root, c.byref(r), c.byref(parent), c.byref(children), c.byref(count))
-found = None
-names = []
-for child in children[:count.value]:
-    name = c.c_char_p()
-    if x.XFetchName(d, child, c.byref(name)):
-        names.append(name.value)
-        if name.value in (b'ZapTide contact keyboard fixture', b'New contact'):
-            found = child
-        x.XFree(name)
-x.XFree(children)
-assert found is not None, names
-x.XSetInputFocus(d, found, 2, 0)
-key = x.XKeysymToKeycode(d, int(sys.argv[1]))
-assert key
-assert xt.XTestFakeKeyEvent(d, key, 1, 0)
-assert xt.XTestFakeKeyEvent(d, key, 0, 0)
-x.XSync(d, 0)
-x.XCloseDisplay(d)
-"#])
-            .arg(keysym.to_string())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    fn press_key(key: &str) {
+        crate::wayland_input(&[key]);
         settle();
     }
 
     #[test]
-    #[ignore = "needs private Xvfb, Python, X11 and XTest"]
+    #[ignore = "requires a private Wayland test session"]
     fn new_contact_escape_cancels_and_return_submits_only_valid_numbers() {
         adw::init().unwrap();
         let parent = adw::ApplicationWindow::builder()
@@ -2166,7 +2119,7 @@ x.XCloseDisplay(d)
         let dialog = new_contact_dialog(&parent, &action, Some(brazil));
         dialog.present(Some(&parent));
         settle();
-        press_key(0xff0d);
+        press_key("Return");
         assert!(submissions.borrow().is_empty());
         let content = dialog
             .child()
@@ -2185,7 +2138,7 @@ x.XCloseDisplay(d)
             .downcast::<adw::EntryRow>()
             .unwrap();
         phone.set_text("(11) 96123-4567");
-        press_key(0xff0d);
+        press_key("Return");
         assert_eq!(&*submissions.borrow(), &["5511961234567"]);
 
         let dialog = new_contact_dialog(&parent, &action, Some(brazil));
@@ -2194,7 +2147,7 @@ x.XCloseDisplay(d)
         dialog.connect_closed(move |_| observed_closed.set(true));
         dialog.present(Some(&parent));
         settle();
-        press_key(0xff1b);
+        press_key("Escape");
         assert!(closed.get());
         assert_eq!(submissions.borrow().len(), 1);
         parent.destroy();

@@ -500,7 +500,7 @@ mod tests {
 
     /// Renders an album of seven photos and a store template to PNGs under
     /// `$RENDER_DIR`. Run under a display:
-    /// `RENDER_DIR=/tmp/zaptide xvfb-run -a cargo test render_album -- --ignored --nocapture`.
+    /// `RENDER_DIR=/tmp/zaptide .github/tests/run-wayland cargo test render_album -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs a display"]
     fn render_album_and_template() {

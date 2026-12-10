@@ -68,3 +68,15 @@ pub(crate) mod util;
 pub(crate) mod video_probe;
 pub(crate) mod video_transcode;
 pub mod voice;
+
+#[cfg(test)]
+fn wayland_input(args: &[&str]) {
+    let status = std::process::Command::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/tests/wayland-input.py"
+    ))
+    .args(args)
+    .status()
+    .expect("send input to the private compositor");
+    assert!(status.success(), "Wayland input failed: {args:?}");
+}

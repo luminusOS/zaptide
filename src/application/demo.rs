@@ -675,6 +675,9 @@ pub(super) fn start(
         });
     };
     open(MAYA, maya_conversation(), 1500);
+    if std::env::var_os("ZAPTIDE_DEMO_INTERACTIVE").is_some() {
+        return;
+    }
     let shot = |label: &'static str, at: u64| {
         let (window, directory, name) = (window.clone(), directory.clone(), name.clone());
         glib::timeout_add_local_once(Duration::from_millis(at), move || {

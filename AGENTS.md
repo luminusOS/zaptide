@@ -61,7 +61,7 @@ git diff --check
 ```
 
 Add focused tests for changed behaviour. Run affected display-dependent tests
-explicitly with synthetic data, using Xvfb or a graphical session. Check
+explicitly with synthetic data, using the private Wayland test wrappers. Check
 keyboard interaction, layout and accessibility where relevant. Report what
 ran, what only compiled and what remains untested. Never weaken lints,
 suppress errors, skip or delete tests merely to get green checks.
