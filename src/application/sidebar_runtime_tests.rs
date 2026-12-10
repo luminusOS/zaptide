@@ -1897,8 +1897,10 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         controller.connect_key_released(move |_, key, _, _| observed.borrow_mut().push(key));
         pill.add_controller(controller);
         crate::wayland_input(&["space"]);
-        assert!(presses.borrow().contains(&gtk::gdk::Key::space));
-        assert!(releases.borrow().contains(&gtk::gdk::Key::space));
+        wait_until("filter receives Space press and release", || {
+            presses.borrow().contains(&gtk::gdk::Key::space)
+                && releases.borrow().contains(&gtk::gdk::Key::space)
+        });
         wait_until("Wayland space selects the list", || {
             app.model().selected_custom_list.as_deref() == Some("one")
         });
@@ -1961,8 +1963,10 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             app.model().selected_custom_list.is_none()
         });
         crate::wayland_input(&["Return"]);
-        assert!(presses.borrow().contains(&gtk::gdk::Key::Return));
-        assert!(releases.borrow().contains(&gtk::gdk::Key::Return));
+        wait_until("filter receives Return press and release", || {
+            presses.borrow().contains(&gtk::gdk::Key::Return)
+                && releases.borrow().contains(&gtk::gdk::Key::Return)
+        });
         wait_until("Wayland enter selects the list", || {
             app.model().selected_custom_list.as_deref() == Some("one")
         });
