@@ -137,7 +137,20 @@ def run_scenario(display, binary, demo_dir, scenario):
                         raise AssertionError(f'chooser stability: expected {popup}, observed {observed}, '
                                              f'process status {process.poll()}')
                     time.sleep(.02)
-                display.move(x + 40, y + 79)
+                screen = display.screenshot()
+                face = None
+                for py in range(y + 65, bottom - 45):
+                    for px in range(x + 15, right - 15):
+                        red, green, blue = screen.getpixel((px, py))
+                        if (red > 190 and green > 125 and red >= green > blue + 75
+                                and screen_before.getpixel((px, py)) != (red, green, blue)):
+                            face = (px, py)
+                            break
+                    if face:
+                        break
+                if not face:
+                    raise AssertionError(f'no rendered smiley found inside chooser {popup}')
+                display.move(*face)
                 display.click()
                 settings = Path(output) / 'zaptide' / 'settings.json'
                 wait_for(settings.is_file, 'chooser selection did not save a reaction')

@@ -91,6 +91,7 @@ jobs:
           timeout 60s .github/tests/run-wayland cargo test --locked --lib -- "$test" --ignored --exact --nocapture | tee "$RUNNER_TEMP/gif-test.log"
           grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/gif-test.log"
       - name: Reaction hover and chooser
+        id: reactions
         shell: bash
         run: |
           dnf install -y --setopt=install_weak_deps=False python3-pillow
@@ -98,6 +99,8 @@ jobs:
           ZAPTIDE_DEMO_DIR="$RUNNER_TEMP" timeout 90s .github/tests/run-wayland --input \
             python3 tests/reaction_hover.py "$PWD/target/debug/zaptide"
       - name: Sidebar scroll regressions
+        id: sidebar
+        if: ${{ !cancelled() && steps.reactions.outcome != 'skipped' }}
         env:
           GSETTINGS_BACKEND: memory
           GSK_RENDERER: cairo
@@ -175,6 +178,7 @@ jobs:
             done
           done < "$RUNNER_TEMP/sidebar-tests.log"
       - name: Transcript scroll regressions
+        if: ${{ !cancelled() && steps.sidebar.outcome != 'skipped' }}
         env:
           GSK_RENDERER: cairo
           GSETTINGS_BACKEND: memory
