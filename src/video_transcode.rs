@@ -12,10 +12,32 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-/// Longest side of the encoded picture, in pixels.
-const MAX_SIDE: i32 = 1280;
-/// In kbit/s: a 90 second status stays far below the upload limit.
-const VIDEO_KBITS: u32 = 2500;
+/// Size and bitrate of the encoded picture.
+#[derive(Clone, Copy)]
+pub(crate) struct Quality {
+    /// Longest side, in pixels.
+    max_side: i32,
+    /// In kbit/s.
+    kbits: u32,
+}
+
+impl Quality {
+    /// A 90 second status stays far below the upload limit.
+    pub(crate) const STATUS: Self = Self {
+        max_side: 1280,
+        kbits: 2500,
+    };
+    /// Chat videos sent in standard quality.
+    pub(crate) const STANDARD: Self = Self {
+        max_side: 848,
+        kbits: 1500,
+    };
+    /// Chat videos sent in HD.
+    pub(crate) const HD: Self = Self {
+        max_side: 1280,
+        kbits: 4000,
+    };
+}
 const AUDIO_BITS: u32 = 128_000;
 /// How long a file may take to list its streams.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -30,6 +52,7 @@ pub(crate) struct Cut {
     pub(crate) start: f64,
     pub(crate) end: f64,
     pub(crate) mute: bool,
+    pub(crate) quality: Quality,
 }
 
 /// Whether the file can be sent as it is. Blocks for up to a few seconds:
@@ -44,6 +67,33 @@ pub(crate) fn is_whatsapp_ready(path: &Path) -> bool {
                 .any(|known| extension.eq_ignore_ascii_case(known))
         });
     mp4 && streams(path).is_some_and(|streams| playable(&streams))
+}
+
+/// The picture size of an MP4 file.
+pub(crate) fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    streams(path)?.iter().find_map(|caps| {
+        let structure = caps.structure(0)?;
+        let width = structure.get::<i32>("width").ok()?;
+        let height = structure.get::<i32>("height").ok()?;
+        Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+    })
+}
+
+/// Whether a chat video can go out as it is: playable everywhere and no larger
+/// than the chosen quality. `name` is the file the user picked, which may
+/// differ from the staged copy being read.
+pub(crate) fn fits_chat(path: &Path, name: &Path, quality: Quality) -> bool {
+    let mp4 = name
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["mp4", "m4v", "3gp"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        });
+    mp4 && streams(path).is_some_and(|streams| playable(&streams))
+        && picture_size(path)
+            .is_some_and(|(width, height)| width.max(height) <= quality.max_side as u32)
 }
 
 /// The stream formats of an MP4 file, or `None` when it cannot be read.
@@ -117,9 +167,9 @@ fn playable(streams: &[gst::Caps]) -> bool {
     video == 1 && audio <= 1
 }
 
-/// The encoded size: at most [`MAX_SIDE`] on the long side, both sides even.
-fn encoded_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = (f64::from(MAX_SIDE) / f64::from(width.max(height).max(1))).min(1.0);
+/// The encoded size: at most `max_side` on the long side, both sides even.
+fn encoded_size(width: i32, height: i32, max_side: i32) -> (i32, i32) {
+    let scale = (f64::from(max_side) / f64::from(width.max(height).max(1))).min(1.0);
     let even = |side: i32| (((f64::from(side) * scale / 2.0).round() as i32) * 2).max(2);
     (even(width), even(height))
 }
@@ -206,7 +256,7 @@ fn convert(
             let (Some(pipeline), Some(mux)) = (pipeline.upgrade(), mux.upgrade()) else {
                 return;
             };
-            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut.mute, &progress)
+            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut, &progress)
                 && let Ok(mut failure) = failure.lock()
             {
                 failure.get_or_insert(error);
@@ -258,10 +308,10 @@ fn convert(
 
 /// The H.264 encoder and the profile asked of it: x264 where installed, else
 /// OpenH264, as calls do. Some builds ship only one of them.
-fn video_encoder() -> Result<(gst::Element, &'static str), String> {
+fn video_encoder(kbits: u32) -> Result<(gst::Element, &'static str), String> {
     if let Ok(encoder) = make("x264enc") {
         encoder.set_property_from_str("speed-preset", "veryfast");
-        encoder.set_property_from_str("bitrate", &VIDEO_KBITS.to_string());
+        encoder.set_property_from_str("bitrate", &kbits.to_string());
         encoder.set_property_from_str("bframes", "0");
         encoder.set_property_from_str("key-int-max", "60");
         return Ok((encoder, "video/x-h264,profile=main"));
@@ -269,7 +319,7 @@ fn video_encoder() -> Result<(gst::Element, &'static str), String> {
     // OpenH264 has no B-frames, and counts its bitrate in bits.
     let encoder = make("openh264enc")?;
     encoder.set_property_from_str("rate-control", "bitrate");
-    encoder.set_property_from_str("bitrate", &(VIDEO_KBITS * 1000).to_string());
+    encoder.set_property_from_str("bitrate", &(kbits * 1000).to_string());
     encoder.set_property_from_str("gop-size", "60");
     Ok((
         encoder,
@@ -294,7 +344,7 @@ fn add_branch(
     mux: &gst::Element,
     pad: &gst::Pad,
     range: (gst::ClockTime, gst::ClockTime),
-    mute: bool,
+    cut: Cut,
     progress: &Arc<Progress>,
 ) -> Result<(), String> {
     let caps = pad.current_caps().unwrap_or_else(|| pad.query_caps(None));
@@ -303,19 +353,22 @@ fn add_branch(
         .ok_or_else(|| "A stream has no format".to_owned())?;
     let name = structure.name().as_str();
     let is_video = name.starts_with("video/") && !progress.video_taken.swap(true, Ordering::AcqRel);
-    let is_audio =
-        !mute && name.starts_with("audio/") && !progress.audio_taken.swap(true, Ordering::AcqRel);
+    let is_audio = !cut.mute
+        && name.starts_with("audio/")
+        && !progress.audio_taken.swap(true, Ordering::AcqRel);
 
     let queue = make("queue")?;
     let (elements, template) = if is_video {
+        let side = cut.quality.max_side;
         let (width, height) = encoded_size(
-            structure.get::<i32>("width").unwrap_or(MAX_SIDE),
-            structure.get::<i32>("height").unwrap_or(MAX_SIDE),
+            structure.get::<i32>("width").unwrap_or(side),
+            structure.get::<i32>("height").unwrap_or(side),
+            side,
         );
         // Phones record sideways and tag the turn; apply it to the pixels.
         let flip = make("videoflip")?;
         flip.set_property_from_str("video-direction", "auto");
-        let (encoder, profile) = video_encoder()?;
+        let (encoder, profile) = video_encoder(cut.quality.kbits)?;
         let elements = vec![
             queue,
             make("videoconvertscale")?,
@@ -478,8 +531,9 @@ mod tests {
 
     #[test]
     fn large_pictures_shrink_to_even_sides() {
-        assert_eq!(encoded_size(1920, 1080), (1280, 720));
-        assert_eq!(encoded_size(1080, 1920), (720, 1280));
-        assert_eq!(encoded_size(641, 361), (642, 362));
+        assert_eq!(encoded_size(1920, 1080, 1280), (1280, 720));
+        assert_eq!(encoded_size(1080, 1920, 1280), (720, 1280));
+        assert_eq!(encoded_size(641, 361, 1280), (642, 362));
+        assert_eq!(encoded_size(1920, 1080, 848), (848, 478));
     }
 }

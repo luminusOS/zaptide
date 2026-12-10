@@ -29,6 +29,9 @@ pub(super) struct ComposerState {
     pub(super) can_send_voice: bool,
     pub(super) can_send: bool,
     pub(super) link_previews: bool,
+    /// Whether a staged photo or video can be sent larger.
+    pub(super) hd_offered: bool,
+    pub(super) hd: bool,
 }
 
 impl Default for ComposerState {
@@ -52,6 +55,8 @@ impl Default for ComposerState {
             can_send_voice: false,
             can_send: false,
             link_previews: true,
+            hd_offered: false,
+            hd: false,
         }
     }
 }
@@ -104,6 +109,7 @@ pub(super) enum ComposerViewOutput {
     },
     ClearAttachments,
     RemoveAttachment(std::path::PathBuf),
+    SetHd(bool),
     CancelReply,
     CancelEdit,
     Recording(crate::native_voice::RecordingIntent),
@@ -265,6 +271,20 @@ impl SimpleComponent for ComposerView {
                         add_css_class: "dim-label",
                         #[watch]
                         set_label: &super::attachment_summary(&[], model.state.attachment_count),
+                    },
+                    append = &gtk::ToggleButton {
+                        set_label: "HD",
+                        set_tooltip_text: Some(&gettext("Send photos and videos in HD")),
+                        set_valign: gtk::Align::Center,
+                        add_css_class: "flat",
+                        add_css_class: "zaptide-tray-action",
+                        #[watch]
+                        set_visible: model.state.hd_offered,
+                        #[watch]
+                        set_active: model.state.hd,
+                        connect_clicked[sender] => move |button| {
+                            sender.output(ComposerViewOutput::SetHd(button.is_active())).unwrap();
+                        },
                     },
                     append = &gtk::Button {
                         #[wrap(Some)]

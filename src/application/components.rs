@@ -41,7 +41,27 @@ impl NativeApplication {
             .as_deref()
             .and_then(|id| self.chat_snapshots.iter().find(|chat| chat.id == id))
             .map(std::rc::Rc::as_ref);
+        let hd_offered = self.open_chat.active_chat.as_ref().is_some_and(|chat| {
+            self.pending_attachments
+                .get(chat)
+                .into_iter()
+                .flatten()
+                .any(|path| {
+                    let mime = mime_guess::from_path(path).first_or_octet_stream();
+                    !self
+                        .document_attachments
+                        .contains(&(chat.clone(), path.clone()))
+                        && (mime.type_() == "video"
+                            || crate::media_metadata::is_photo(mime.essence_str()))
+                })
+        });
         ComposerState {
+            hd_offered,
+            hd: self
+                .open_chat
+                .active_chat
+                .as_ref()
+                .is_some_and(|chat| self.send_hd.contains(chat)),
             active: self.open_chat.active_chat.is_some() && self.message_selection.is_none(),
             recording: self.recording_active(),
             recording_blink: self.recording_blink(),

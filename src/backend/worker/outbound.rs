@@ -4,6 +4,15 @@ use super::*;
 
 pub(super) const THUMBNAIL_SIDE: u32 = 96;
 
+pub(super) struct FileSendRequest {
+    pub(super) paths: Vec<PathBuf>,
+    pub(super) documents: HashSet<PathBuf>,
+    pub(super) caption: Option<String>,
+    pub(super) quoting: Option<String>,
+    pub(super) mentions: Vec<String>,
+    pub(super) hd: bool,
+}
+
 pub(super) struct PastedImageRequest {
     pub(super) width: u32,
     pub(super) height: u32,
@@ -37,6 +46,32 @@ enum PreparedData {
 struct FileUploadSource {
     file: tempfile::NamedTempFile,
     len: u64,
+    progress: Option<Progress>,
+}
+
+/// Receives how much of a send is done, from 0 to 1.
+type Progress = std::sync::Arc<dyn Fn(f64) + Send + Sync>;
+
+/// Maps one step of a send onto its share of the whole.
+fn progress_step(progress: &Progress, from: f64, to: f64) -> Progress {
+    let progress = progress.clone();
+    std::sync::Arc::new(move |done| progress(from + (to - from) * done))
+}
+
+struct CountingReader {
+    inner: std::fs::File,
+    read: u64,
+    len: u64,
+    progress: Progress,
+}
+
+impl std::io::Read for CountingReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = std::io::Read::read(&mut self.inner, buffer)?;
+        self.read += count as u64;
+        (self.progress)(self.read as f64 / self.len.max(1) as f64);
+        Ok(count)
+    }
 }
 
 fn upload_staging_file(directory: &Path) -> std::io::Result<tempfile::NamedTempFile> {
@@ -56,7 +91,15 @@ impl whatsapp_rust::wacore::upload::UploadSource for FileUploadSource {
         use std::io::Seek;
         let mut file = std::fs::File::open(self.file.path())?;
         file.seek(std::io::SeekFrom::Start(offset))?;
-        Ok(Box::new(file))
+        Ok(match &self.progress {
+            Some(progress) => Box::new(CountingReader {
+                inner: file,
+                read: offset,
+                len: self.len,
+                progress: progress.clone(),
+            }),
+            None => Box::new(file),
+        })
     }
 }
 
@@ -89,7 +132,12 @@ async fn encrypt_snapshot(
             .metadata()
             .map_err(|error| error.to_string())?
             .len();
-        Ok((FileUploadSource { file: output, len }, info))
+        let source = FileUploadSource {
+            file: output,
+            len,
+            progress: None,
+        };
+        Ok((source, info))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -175,6 +223,33 @@ pub(super) fn encode_jpeg(image: &image::DynamicImage, quality: u8) -> Result<Ve
     Ok(bytes)
 }
 
+/// Longest side of a photo sent in standard quality.
+const PHOTO_MAX_SIDE: u32 = 1600;
+/// Longest side of a photo sent in HD.
+const PHOTO_HD_MAX_SIDE: u32 = 2560;
+
+/// Decodes a photo upright and no larger than `max_side`. Re-encoding the
+/// result drops the file's metadata, including any camera location.
+fn standard_photo<R: std::io::BufRead + std::io::Seek>(
+    reader: image::ImageReader<R>,
+    max_side: u32,
+) -> Result<image::DynamicImage, String> {
+    use image::ImageDecoder;
+    let mut decoder = reader
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .into_decoder()
+        .map_err(|error| error.to_string())?;
+    let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    let mut decoded =
+        image::DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    decoded.apply_orientation(orientation);
+    if decoded.width().max(decoded.height()) > max_side {
+        decoded = decoded.resize(max_side, max_side, image::imageops::FilterType::Lanczos3);
+    }
+    Ok(decoded)
+}
+
 /// Builds the pre-download attachment thumbnail.
 pub(super) fn thumbnail_jpeg(image: &image::DynamicImage) -> Option<Vec<u8>> {
     let small = image.thumbnail(THUMBNAIL_SIDE, THUMBNAIL_SIDE);
@@ -230,24 +305,20 @@ async fn prepare_media(
     gif: bool,
 ) -> Result<Prepared, String> {
     let kind = mime.split('/').next().unwrap_or_default();
-    let is_picture = matches!(
-        mime,
-        "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
-    );
+    let is_picture = crate::media_metadata::is_photo(mime);
     if is_picture {
-        let decoded = tokio::task::spawn_blocking({
-            let bytes = bytes.clone();
-            move || image::load_from_memory(&bytes).map_err(|error| error.to_string())
+        let (jpeg, width, height, thumbnail) = tokio::task::spawn_blocking(move || {
+            let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+            let decoded = standard_photo(reader, PHOTO_MAX_SIDE)?;
+            Ok::<_, String>((
+                encode_jpeg(&decoded, 88)?,
+                decoded.width(),
+                decoded.height(),
+                thumbnail_jpeg(&decoded),
+            ))
         })
         .await
         .map_err(|error| error.to_string())??;
-        let (width, height) = (decoded.width(), decoded.height());
-        let jpeg = if mime == "image/jpeg" {
-            bytes
-        } else {
-            encode_jpeg(&decoded, 88)?
-        };
-        let thumbnail = thumbnail_jpeg(&decoded);
         let upload = client
             .upload(jpeg.clone(), MediaType::Image, UploadOptions::default())
             .await
@@ -386,6 +457,7 @@ async fn prepare_streamed_file(
     mime: &str,
     file_name: Option<&str>,
     document: bool,
+    progress: Progress,
 ) -> Result<Prepared, String> {
     let kind = mime.split('/').next().unwrap_or_default();
     let media_type = if document {
@@ -397,7 +469,13 @@ async fn prepare_streamed_file(
             _ => MediaType::Document,
         }
     };
-    let (source, info) = encrypt_snapshot(&snapshot, media_type).await?;
+    let snapshot = if matches!(media_type, MediaType::Video | MediaType::Audio) {
+        scrub_snapshot(snapshot).await?
+    } else {
+        snapshot
+    };
+    let (mut source, info) = encrypt_snapshot(&snapshot, media_type).await?;
+    source.progress = Some(progress);
     let size = info.file_length;
     let upload = client
         .upload_stream(source, info, media_type)
@@ -469,6 +547,176 @@ async fn prepare_streamed_file(
     })
 }
 
+/// Removes personal metadata from our own copy of a video or audio file.
+async fn scrub_snapshot(
+    snapshot: tempfile::NamedTempFile,
+) -> Result<tempfile::NamedTempFile, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(snapshot.path())
+            .map_err(|error| error.to_string())?;
+        let length =
+            crate::media_metadata::scrub(&mut file).map_err(crate::media_metadata::failure)?;
+        file.set_len(length).map_err(|error| error.to_string())?;
+        Ok(snapshot)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+const CONVERT_FAILED: &str = "the video could not be converted";
+
+struct ChatVideo {
+    snapshot: tempfile::NamedTempFile,
+    mime: String,
+    /// Known only for converted files, whose picture is stored upright.
+    size: Option<(u32, u32)>,
+    seconds: Option<u32>,
+}
+
+/// Converts a chat video unless every client already plays it and it is no
+/// larger than the chosen quality.
+async fn prepare_chat_video(
+    snapshot: tempfile::NamedTempFile,
+    name: PathBuf,
+    mime: String,
+    hd: bool,
+    progress: Progress,
+) -> Result<ChatVideo, String> {
+    use crate::video_transcode::{Cut, Quality};
+    tokio::task::spawn_blocking(move || {
+        let quality = if hd { Quality::HD } else { Quality::STANDARD };
+        let duration = crate::video_probe::duration_seconds(snapshot.path());
+        let seconds = duration.map(|duration| duration.ceil() as u32);
+        if crate::video_transcode::fits_chat(snapshot.path(), &name, quality) {
+            progress(1.0);
+            return Ok(ChatVideo {
+                snapshot,
+                mime,
+                size: None,
+                seconds,
+            });
+        }
+        let directory = snapshot
+            .path()
+            .parent()
+            .ok_or("Missing staging directory")?;
+        let output = upload_staging_file(directory).map_err(|error| error.to_string())?;
+        let cut = Cut {
+            start: 0.0,
+            end: duration.map_or(86_400.0, |duration| duration + 1.0),
+            mute: false,
+            quality,
+        };
+        crate::video_transcode::transcode(
+            snapshot.path(),
+            output.path(),
+            cut,
+            &std::sync::atomic::AtomicBool::new(false),
+            |done| progress(done),
+        )
+        .map_err(|_| CONVERT_FAILED.to_owned())?;
+        let size = crate::video_transcode::picture_size(output.path());
+        Ok(ChatVideo {
+            snapshot: output,
+            mime: "video/mp4".to_owned(),
+            size,
+            seconds,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Longest side of the video preview kept for our own chat.
+const POSTER_SIDE: u32 = 480;
+
+/// A sent video's first picture, for the bubble here and on the other side.
+struct Poster {
+    /// Sent inside the message.
+    wire: Option<Vec<u8>>,
+    /// Kept in the archive; larger so the bubble stays sharp.
+    local: Option<Vec<u8>>,
+    size: (u32, u32),
+}
+
+async fn video_poster(path: PathBuf) -> Option<Poster> {
+    tokio::task::spawn_blocking(move || {
+        let picture = image::DynamicImage::ImageRgba8(crate::video_probe::poster(&path)?);
+        Some(Poster {
+            wire: thumbnail_jpeg(&picture),
+            local: encode_jpeg(&picture.thumbnail(POSTER_SIDE, POSTER_SIDE), 70).ok(),
+            size: (picture.width(), picture.height()),
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The row shown while a file is still being prepared and uploaded.
+fn upload_preview(
+    id: String,
+    chat: &str,
+    me: &str,
+    path: &Path,
+    document: bool,
+    caption: Option<String>,
+    quoted: Option<Quoted>,
+) -> Message {
+    let mime = attachment_mime(path);
+    let size = std::fs::metadata(path).map_or(0, |metadata| metadata.len());
+    let mut file = media(Some(&mime), Some(size), None, None);
+    file.path = Some(path.to_path_buf());
+    let kind = mime.split('/').next().unwrap_or_default();
+    let content = match kind {
+        "image" if !document && mime != "image/gif" => Content::Image {
+            caption,
+            media: file,
+        },
+        "video" if !document => Content::Video {
+            caption,
+            media: file,
+            seconds: None,
+            gif: false,
+        },
+        "audio" if !document => Content::Audio {
+            media: file,
+            seconds: None,
+            voice_note: false,
+            waveform: Vec::new(),
+        },
+        _ => Content::Document {
+            media: file,
+            file_name: path
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            caption,
+            pages: None,
+        },
+    };
+    Message {
+        id,
+        chat: chat.to_owned(),
+        sender: me.to_owned(),
+        sender_name: None,
+        from_me: true,
+        timestamp: crate::util::now(),
+        content,
+        status: Delivery::Pending,
+        delivered_at: None,
+        read_at: None,
+        quoted,
+        reactions: Vec::new(),
+        edited: false,
+        mentions: Vec::new(),
+        forwarded: false,
+        thumbnail: None,
+    }
+}
+
 struct PreparedPhoto {
     snapshot: tempfile::NamedTempFile,
     width: u32,
@@ -478,32 +726,24 @@ struct PreparedPhoto {
 
 async fn transform_photo_snapshot(
     snapshot: tempfile::NamedTempFile,
-    jpeg: bool,
+    max_side: u32,
 ) -> Result<PreparedPhoto, String> {
     tokio::task::spawn_blocking(move || {
         let input = std::fs::File::open(snapshot.path()).map_err(|error| error.to_string())?;
-        let decoded = image::ImageReader::new(std::io::BufReader::new(input))
-            .with_guessed_format()
-            .map_err(|error| error.to_string())?
-            .decode()
-            .map_err(|error| error.to_string())?;
+        let reader = image::ImageReader::new(std::io::BufReader::new(input));
+        let decoded = standard_photo(reader, max_side)?;
         let (width, height) = (decoded.width(), decoded.height());
         let thumbnail = thumbnail_jpeg(&decoded);
-        let snapshot = if jpeg {
-            snapshot
-        } else {
-            let directory = snapshot
-                .path()
-                .parent()
-                .ok_or("Missing staging directory")?;
-            let mut output = upload_staging_file(directory).map_err(|error| error.to_string())?;
-            image::codecs::jpeg::JpegEncoder::new_with_quality(output.as_file_mut(), 88)
-                .encode_image(&decoded.to_rgb8())
-                .map_err(|error| error.to_string())?;
-            output
-        };
+        let directory = snapshot
+            .path()
+            .parent()
+            .ok_or("Missing staging directory")?;
+        let mut output = upload_staging_file(directory).map_err(|error| error.to_string())?;
+        image::codecs::jpeg::JpegEncoder::new_with_quality(output.as_file_mut(), 88)
+            .encode_image(&decoded.to_rgb8())
+            .map_err(|error| error.to_string())?;
         Ok(PreparedPhoto {
-            snapshot,
+            snapshot: output,
             width,
             height,
             thumbnail,
@@ -516,10 +756,12 @@ async fn transform_photo_snapshot(
 async fn prepare_streamed_photo(
     client: &Client,
     snapshot: tempfile::NamedTempFile,
-    jpeg: bool,
+    max_side: u32,
+    progress: Progress,
 ) -> Result<Prepared, String> {
-    let photo = transform_photo_snapshot(snapshot, jpeg).await?;
-    let (source, info) = encrypt_snapshot(&photo.snapshot, MediaType::Image).await?;
+    let photo = transform_photo_snapshot(snapshot, max_side).await?;
+    let (mut source, info) = encrypt_snapshot(&photo.snapshot, MediaType::Image).await?;
+    source.progress = Some(progress);
     let size = info.file_length;
     let upload = client
         .upload_stream(source, info, MediaType::Image)
@@ -1180,15 +1422,15 @@ impl Worker {
         });
     }
 
-    pub(super) fn send_files(
-        &mut self,
-        chat: ChatId,
-        paths: Vec<PathBuf>,
-        documents: HashSet<PathBuf>,
-        caption: Option<String>,
-        quoting: Option<String>,
-        mentions: Vec<String>,
-    ) {
+    pub(super) fn send_files(&mut self, chat: ChatId, request: FileSendRequest) {
+        let FileSendRequest {
+            paths,
+            documents,
+            caption,
+            quoting,
+            mentions,
+            hd,
+        } = request;
         if paths.is_empty() {
             return;
         }
@@ -1222,16 +1464,67 @@ impl Worker {
             let mut quoted = quoted;
             let mut mentions = mentions;
             for (index, path) in paths.into_iter().enumerate() {
+                let id = client.generate_message_id().into_string();
+                let poster =
+                    if attachment_mime(&path).starts_with("video/") && !documents.contains(&path) {
+                        video_poster(path.clone()).await
+                    } else {
+                        None
+                    };
+                let mut preview = upload_preview(
+                    id.clone(),
+                    &chat,
+                    &me,
+                    &path,
+                    documents.contains(&path),
+                    caption.clone(),
+                    quoted.clone(),
+                );
+                if let Some(poster) = &poster {
+                    preview.thumbnail = poster.local.clone();
+                    if let Content::Video { media, .. } = &mut preview.content {
+                        media.width = Some(poster.size.0);
+                        media.height = Some(poster.size.1);
+                    }
+                }
+                let _ = Completion {
+                    generation: session_generation,
+                    done: Done::UploadStarted {
+                        row: Box::new(preview),
+                    },
+                }
+                .send(&commands);
+                let progress: Progress = {
+                    let commands = commands.clone();
+                    let (chat, id) = (chat.clone(), id.clone());
+                    let reported = std::sync::atomic::AtomicU8::new(0);
+                    std::sync::Arc::new(move |done: f64| {
+                        let percent = (done.clamp(0.0, 1.0) * 100.0) as u8;
+                        if reported.fetch_max(percent, Ordering::AcqRel) < percent {
+                            let _ = Completion {
+                                generation: session_generation,
+                                done: Done::UploadProgress {
+                                    chat: chat.clone(),
+                                    id: id.clone(),
+                                    percent,
+                                },
+                            }
+                            .send(&commands);
+                        }
+                    })
+                };
                 let outcome = async {
                     let mime = attachment_mime(&path);
                     let file_name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned());
                     let document = documents.contains(&path);
-                    let picture = matches!(
-                        mime.as_str(),
-                        "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
-                    );
+                    let picture = crate::media_metadata::is_photo(&mime);
+                    // A photo that cannot be re-encoded would keep its
+                    // metadata, so it only goes out as a document.
+                    if !document && !picture && mime.starts_with("image/") && mime != "image/gif" {
+                        return Err(crate::media_metadata::REFUSED.to_owned());
+                    }
                     let snapshot = snapshot_session_file(
                         &path,
                         &dir,
@@ -1241,7 +1534,52 @@ impl Worker {
                     )
                     .await?;
                     let prepared = if picture && !document {
-                        prepare_streamed_photo(&client, snapshot, mime == "image/jpeg").await?
+                        let side = if hd {
+                            PHOTO_HD_MAX_SIDE
+                        } else {
+                            PHOTO_MAX_SIDE
+                        };
+                        prepare_streamed_photo(&client, snapshot, side, progress.clone()).await?
+                    } else if mime.starts_with("video/") && !document {
+                        // Converting, when needed, is the first half.
+                        let video = prepare_chat_video(
+                            snapshot,
+                            path.clone(),
+                            mime,
+                            hd,
+                            progress_step(&progress, 0.0, 0.5),
+                        )
+                        .await?;
+                        let name = path
+                            .with_extension(super::extension_for(&video.mime, None))
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned());
+                        let mut prepared = prepare_streamed_file(
+                            &client,
+                            video.snapshot,
+                            &video.mime,
+                            name.as_deref(),
+                            false,
+                            progress_step(&progress, 0.5, 1.0),
+                        )
+                        .await?;
+                        // An unconverted file keeps the size of the original.
+                        let size = video.size.or(poster.as_ref().map(|poster| poster.size));
+                        if let Some(message) = prepared.message.video_message.as_option_mut() {
+                            message.seconds = video.seconds;
+                            message.width = size.map(|size| size.0);
+                            message.height = size.map(|size| size.1);
+                            message.jpeg_thumbnail =
+                                poster.as_ref().and_then(|poster| poster.wire.clone());
+                        }
+                        if let Content::Video { media, seconds, .. } = &mut prepared.content {
+                            media.width = size.map(|size| size.0);
+                            media.height = size.map(|size| size.1);
+                            *seconds = video.seconds;
+                        }
+                        prepared.thumbnail =
+                            poster.as_ref().and_then(|poster| poster.local.clone());
+                        prepared
                     } else {
                         prepare_streamed_file(
                             &client,
@@ -1249,6 +1587,7 @@ impl Worker {
                             &mime,
                             file_name.as_deref(),
                             document,
+                            progress.clone(),
                         )
                         .await?
                     };
@@ -1263,7 +1602,7 @@ impl Worker {
                             session_cache_lock: &session_cache_lock,
                         },
                         FileOutboundRequest {
-                            id: None,
+                            id: Some(id.clone()),
                             prepared,
                             caption: caption.clone(),
                             mentions: mentions.clone(),
@@ -1289,6 +1628,15 @@ impl Worker {
                         }
                         .send(&commands)
                         .is_ok();
+                        // Queued after the row, which replaces the preview.
+                        let _ = Completion {
+                            generation: session_generation,
+                            done: Done::UploadEnded {
+                                chat: chat.clone(),
+                                id,
+                            },
+                        }
+                        .send(&commands);
                         let success = queued && sent_rx.recv().await.unwrap_or(false);
                         consume_attachment_reply(
                             success,
@@ -1311,7 +1659,23 @@ impl Worker {
                         }
                         .send(&commands);
                     }
-                    Err(_) => {
+                    Err(error) => {
+                        let _ = Completion {
+                            generation: session_generation,
+                            done: Done::UploadEnded {
+                                chat: chat.clone(),
+                                id,
+                            },
+                        }
+                        .send(&commands);
+                        let converting = error == CONVERT_FAILED;
+                        if converting || error == crate::media_metadata::REFUSED {
+                            let _ = Completion {
+                                generation: session_generation,
+                                done: Done::AttachmentRefused { converting },
+                            }
+                            .send(&commands);
+                        }
                         let _ = Completion {
                             generation: session_generation,
                             done: Done::AttachmentCompleted {
@@ -2229,37 +2593,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn photo_snapshot_preserves_jpeg_and_transcodes_png() {
+    async fn sent_photos_are_reencoded_upright_without_metadata() {
         let dir = tempfile::tempdir().unwrap();
         let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
             7,
             5,
             image::Rgb([12, 34, 56]),
         ));
-        let jpeg = encode_jpeg(&image, 88).unwrap();
-        let jpeg_path = dir.path().join("image.jpg");
-        let png_path = dir.path().join("image.png");
-        std::fs::write(&jpeg_path, &jpeg).unwrap();
-        image.save(&png_path).unwrap();
+        // A synthetic EXIF block asking for a quarter turn.
+        let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let plain = encode_jpeg(&image, 88).unwrap();
+        let mut tagged = plain[..2].to_vec();
+        tagged.extend_from_slice(&[0xff, 0xe1, 0, exif.len() as u8 + 2]);
+        tagged.extend_from_slice(exif);
+        tagged.extend_from_slice(&plain[2..]);
+        let path = dir.path().join("image.jpg");
+        std::fs::write(&path, &tagged).unwrap();
         let generation = AtomicU64::new(1);
         let lock = tokio::sync::Mutex::new(());
-        for (path, is_jpeg) in [(&jpeg_path, true), (&png_path, false)] {
-            let snapshot = snapshot_session_file(path, dir.path(), 1, &generation, &lock)
-                .await
-                .unwrap();
-            let original_staging = snapshot.path().to_owned();
-            let photo = transform_photo_snapshot(snapshot, is_jpeg).await.unwrap();
-            assert_eq!((photo.width, photo.height), (7, 5));
-            assert!(photo.thumbnail.is_some());
-            let transformed = std::fs::read(photo.snapshot.path()).unwrap();
-            if is_jpeg {
-                assert_eq!(transformed, jpeg);
-            } else {
-                assert_eq!(transformed, encode_jpeg(&image, 88).unwrap());
-                assert!(!original_staging.exists());
-            }
-            assert_eq!(image::load_from_memory(&transformed).unwrap().width(), 7);
-        }
+        let snapshot = snapshot_session_file(&path, dir.path(), 1, &generation, &lock)
+            .await
+            .unwrap();
+        let photo = transform_photo_snapshot(snapshot, PHOTO_MAX_SIDE)
+            .await
+            .unwrap();
+        assert_eq!((photo.width, photo.height), (5, 7));
+        assert!(photo.thumbnail.is_some());
+        let sent = std::fs::read(photo.snapshot.path()).unwrap();
+        assert!(!sent.windows(4).any(|window| window == b"Exif"));
+    }
+
+    #[test]
+    fn large_photos_are_reduced_to_standard_quality() {
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::new(3200, 1200));
+        let bytes = encode_jpeg(&image, 88).unwrap();
+        let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+        let reduced = standard_photo(reader, PHOTO_MAX_SIDE).unwrap();
+        assert_eq!((reduced.width(), reduced.height()), (1600, 600));
     }
 
     #[tokio::test]
@@ -2430,5 +2800,176 @@ mod tests {
             ),
             0
         );
+    }
+
+    /// An H.264 MP4 without sound, or `None` where the encoder is not installed.
+    fn synthetic_mp4(directory: &Path, width: u32, height: u32) -> Option<PathBuf> {
+        use gstreamer::prelude::*;
+        let path = directory.join(format!("clip-{width}x{height}.mp4"));
+        let built = gstreamer::init().is_ok()
+            && gstreamer::parse::launch(&format!(
+                "videotestsrc num-buffers=10 \
+                 ! video/x-raw,width={width},height={height},framerate=10/1 \
+                 ! openh264enc ! h264parse ! mp4mux ! filesink location={}",
+                path.display()
+            ))
+            .is_ok_and(|pipeline| {
+                let finished = pipeline.set_state(gstreamer::State::Playing).is_ok()
+                    && pipeline
+                        .bus()
+                        .and_then(|bus| {
+                            bus.timed_pop_filtered(
+                                gstreamer::ClockTime::from_seconds(20),
+                                &[gstreamer::MessageType::Eos, gstreamer::MessageType::Error],
+                            )
+                        })
+                        .is_some_and(|message| {
+                            matches!(message.view(), gstreamer::MessageView::Eos(_))
+                        });
+                let _ = pipeline.set_state(gstreamer::State::Null);
+                finished
+            });
+        if !built {
+            assert!(std::env::var_os("ZAPTIDE_REQUIRE_GST").is_none());
+        }
+        built.then_some(path)
+    }
+
+    fn staged(directory: &Path, bytes: &[u8]) -> tempfile::NamedTempFile {
+        let staging = upload_staging_file(directory).unwrap();
+        std::fs::write(staging.path(), bytes).unwrap();
+        staging
+    }
+
+    fn recorded() -> (Progress, std::sync::Arc<std::sync::Mutex<Vec<f64>>>) {
+        let seen = std::sync::Arc::<std::sync::Mutex<Vec<f64>>>::default();
+        let sink = seen.clone();
+        let progress: Progress = std::sync::Arc::new(move |done| sink.lock().unwrap().push(done));
+        (progress, seen)
+    }
+
+    #[test]
+    fn upload_progress_covers_only_its_share_of_the_send() {
+        use whatsapp_rust::wacore::upload::UploadSource;
+        let dir = tempfile::tempdir().unwrap();
+        let (progress, seen) = recorded();
+        let source = FileUploadSource {
+            file: staged(dir.path(), b"0123456789"),
+            len: 10,
+            progress: Some(progress_step(&progress, 0.5, 1.0)),
+        };
+        let mut rest = Vec::new();
+        std::io::Read::read_to_end(&mut source.reader_from(4).unwrap(), &mut rest).unwrap();
+        assert_eq!(rest, b"456789");
+        assert_eq!(source.len(), 10);
+        assert_eq!(seen.lock().unwrap().last(), Some(&1.0));
+        assert!(seen.lock().unwrap().iter().all(|done| *done >= 0.5));
+    }
+
+    #[test]
+    fn photos_are_shrunk_to_the_requested_side() {
+        let picture = image::DynamicImage::new_rgb8(400, 200);
+        let bytes = encode_jpeg(&picture, 80).unwrap();
+        let read = |side| {
+            standard_photo(
+                image::ImageReader::new(std::io::Cursor::new(bytes.clone())),
+                side,
+            )
+            .unwrap()
+        };
+        assert_eq!((read(100).width(), read(100).height()), (100, 50));
+        assert_eq!(read(1000).width(), 400);
+        let broken = image::ImageReader::new(std::io::Cursor::new(b"not a picture".to_vec()));
+        assert!(standard_photo(broken, 100).is_err());
+    }
+
+    #[tokio::test]
+    async fn media_snapshots_are_scrubbed_or_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tagged = b"ID3\x04\0\0\0\0\0\x06secret".to_vec();
+        tagged.extend_from_slice(&[0xff, 0xfb, 1, 2, 3]);
+        let cleaned = scrub_snapshot(staged(dir.path(), &tagged)).await.unwrap();
+        let bytes = std::fs::read(cleaned.path()).unwrap();
+        assert!(!bytes.windows(6).any(|window| window == b"secret"));
+        let refused = scrub_snapshot(staged(dir.path(), b"unknown container")).await;
+        assert_eq!(refused.err().unwrap(), crate::media_metadata::REFUSED);
+    }
+
+    #[test]
+    fn rows_for_files_still_uploading_match_how_they_will_be_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let row = |name: &str, document: bool| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"synthetic").unwrap();
+            upload_preview("id".into(), "chat", "me", &path, document, None, None)
+        };
+        assert!(matches!(row("a.png", false).content, Content::Image { .. }));
+        assert!(matches!(row("a.mp4", false).content, Content::Video { .. }));
+        assert!(matches!(row("a.mp3", false).content, Content::Audio { .. }));
+        assert!(matches!(
+            row("a.gif", false).content,
+            Content::Document { .. }
+        ));
+        assert!(matches!(
+            row("a.png", true).content,
+            Content::Document { .. }
+        ));
+        let pending = row("a.pdf", false);
+        assert_eq!(pending.status, Delivery::Pending);
+        assert!(pending.from_me);
+        assert_eq!(pending.content.media().map(|media| media.size), Some(9));
+    }
+
+    #[tokio::test]
+    async fn chat_videos_are_converted_only_when_they_do_not_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (Some(small), Some(large)) = (
+            synthetic_mp4(dir.path(), 320, 240),
+            synthetic_mp4(dir.path(), 1280, 720),
+        ) else {
+            return;
+        };
+        let (progress, seen) = recorded();
+
+        let fits = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&small).unwrap()),
+            small.clone(),
+            "video/mp4".into(),
+            false,
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fits.size, None);
+        assert_eq!(fits.seconds, Some(1));
+        assert_eq!(seen.lock().unwrap().last(), Some(&1.0));
+
+        let converted = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&large).unwrap()),
+            large.with_extension("mov"),
+            "video/quicktime".into(),
+            false,
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(converted.mime, "video/mp4");
+        let (width, height) = converted.size.unwrap();
+        assert!(width.max(height) < 1280);
+
+        let broken = prepare_chat_video(
+            staged(dir.path(), b"not a video"),
+            dir.path().join("broken.mp4"),
+            "video/mp4".into(),
+            true,
+            progress,
+        )
+        .await;
+        assert_eq!(broken.err().unwrap(), CONVERT_FAILED);
+
+        let poster = video_poster(small).await.unwrap();
+        assert_eq!(poster.size, (320, 240));
+        assert!(poster.wire.is_some() && poster.local.is_some());
+        assert!(video_poster(dir.path().join("missing.mp4")).await.is_none());
     }
 }

@@ -281,6 +281,38 @@ impl Worker {
                     },
             }) => self.remote_deletion_finished(attempt_id, &key, bound, success),
             Command::Completed(Completion {
+                generation: session_generation,
+                done: Done::AttachmentRefused { converting },
+            }) => {
+                if session_generation == self.session_generation {
+                    self.emit(Event::Info(if converting {
+                        crate::media_metadata::conversion_notice()
+                    } else {
+                        crate::media_metadata::chat_notice()
+                    }));
+                }
+            }
+            Command::Completed(Completion {
+                generation: session_generation,
+                done: Done::UploadStarted { row },
+            }) => {
+                if session_generation == self.session_generation {
+                    self.emit(Event::UploadStarted { row });
+                }
+            }
+            Command::Completed(Completion {
+                generation: session_generation,
+                done: Done::UploadProgress { chat, id, percent },
+            }) => {
+                if session_generation == self.session_generation {
+                    self.emit(Event::UploadProgress { chat, id, percent });
+                }
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::UploadEnded { chat, id },
+            }) => self.emit(Event::UploadEnded { chat, id }),
+            Command::Completed(Completion {
                 generation: _,
                 done:
                     Done::AttachmentCompleted {
@@ -309,8 +341,19 @@ impl Worker {
                 caption,
                 quoting,
                 mentions,
+                hd,
             } => {
-                self.send_files(chat, paths, documents, caption, quoting, mentions);
+                self.send_files(
+                    chat,
+                    FileSendRequest {
+                        paths,
+                        documents,
+                        caption,
+                        quoting,
+                        mentions,
+                        hd,
+                    },
+                );
             }
             Command::SendImage {
                 chat,
@@ -1400,6 +1443,7 @@ impl Worker {
                     ) {
                         Ok(promoted) => {
                             let _ = self.archive.set_media_path(&chat, &id, &promoted);
+                            self.emit_hd_parent(&chat, &id);
                             result = Ok(promoted);
                         }
                         Err(_error) => {

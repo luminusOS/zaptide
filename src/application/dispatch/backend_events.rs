@@ -229,6 +229,9 @@ pub(super) fn handle_backend_ready(
                         .or_default()
                         .extend(paths);
                 }
+                if app.send_hd.remove(&alias) {
+                    app.send_hd.insert(canonical.clone());
+                }
                 if let Some(image) = app.pending_clipboard_images.remove(&alias) {
                     app.pending_clipboard_images
                         .insert(canonical.clone(), image);
@@ -420,6 +423,15 @@ pub(super) fn handle_backend_ready(
             Event::StarredIds { chat, ids } => app.starred_ids_loaded(&chat, ids),
             Event::StarredList(list) => app.starred_list_loaded(list, &sender),
             Event::MessageDeleted { chat, id } => app.message_deleted(&chat, &id),
+            Event::HdCopy {
+                chat,
+                message,
+                copy,
+            } => app.hd_copy_known(&chat, message, copy),
+            Event::HdArrived { chat, id } => app.hd_arrived(chat, id),
+            Event::UploadStarted { row } => app.upload_started(*row),
+            Event::UploadProgress { chat, id, percent } => app.upload_progress(&chat, &id, percent),
+            Event::UploadEnded { chat, id } => app.upload_ended(&chat, &id),
             Event::Calls { entries, seen_at } => app.calls_loaded(entries, seen_at),
             event @ (Event::Call(_)
             | Event::CallWaiting(_)

@@ -1252,7 +1252,11 @@ impl Worker {
     ) {
         match (op, error) {
             (StatusOp::Posted, Some(error)) | (StatusOp::Revoked, Some(error)) => {
-                self.emit(Event::Error(error));
+                if error == crate::media_metadata::REFUSED {
+                    self.emit(Event::Info(crate::media_metadata::status_notice()));
+                } else {
+                    self.emit(Event::Error(error));
+                }
                 self.emit(Event::StatusFinished {
                     op,
                     sender,
@@ -1384,6 +1388,16 @@ async fn post_status_file(
         if seconds > STATUS_VIDEO_MAX_SECONDS {
             return Err("The video is too long for a status".to_owned());
         }
+        let bytes = tokio::task::spawn_blocking(move || {
+            let mut file = std::io::Cursor::new(bytes);
+            let length =
+                crate::media_metadata::scrub(&mut file).map_err(crate::media_metadata::failure)?;
+            let mut bytes = file.into_inner();
+            bytes.truncate(length as usize);
+            Ok::<_, String>(bytes)
+        })
+        .await
+        .map_err(|_| "The video could not be prepared".to_owned())??;
         let upload = client
             .upload(bytes.clone(), MediaType::Video, UploadOptions::default())
             .await

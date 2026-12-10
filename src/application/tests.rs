@@ -884,6 +884,7 @@ fn attachment_send_waits_for_every_completion() {
         attachments: vec!["sent.png".into(), failed_path.clone()],
         failed_attachments: Vec::new(),
         clipboard_image: false,
+        hd: false,
         remaining: 2,
         failed: false,
     };
@@ -1099,6 +1100,8 @@ fn plain_row(message: crate::model::Message, starred: bool) -> MessageRow<()> {
         sticker_sound: None,
         sticker_sound_registry: Default::default(),
         selected: None,
+        hd: None,
+        upload: None,
     }
 }
 

@@ -276,6 +276,23 @@ pub enum ListRefreshOutcome {
 
 #[derive(Clone, Debug)]
 pub enum Done {
+    /// An attachment was held back: its video could not be converted, or its
+    /// metadata could not be removed.
+    AttachmentRefused {
+        converting: bool,
+    },
+    UploadStarted {
+        row: Box<Message>,
+    },
+    UploadProgress {
+        chat: ChatId,
+        id: String,
+        percent: u8,
+    },
+    UploadEnded {
+        chat: ChatId,
+        id: String,
+    },
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {
         chat: ChatId,
@@ -747,6 +764,8 @@ pub enum Command {
         chat: ChatId,
         paths: Vec<PathBuf>,
         documents: std::collections::HashSet<PathBuf>,
+        /// Send photos and videos at the larger size.
+        hd: bool,
         caption: Option<String>,
         quoting: Option<String>,
         mentions: Vec<String>,
@@ -1192,6 +1211,31 @@ pub enum Event {
         path: Option<PathBuf>,
     },
     MessageDeleted {
+        chat: ChatId,
+        id: String,
+    },
+    /// A photo in the transcript has a high definition copy.
+    HdCopy {
+        chat: ChatId,
+        message: String,
+        copy: crate::model::HdCopy,
+    },
+    /// The high definition copy of an incoming photo just arrived.
+    HdArrived {
+        chat: ChatId,
+        id: String,
+    },
+    /// A file being sent, shown before it has been uploaded.
+    UploadStarted {
+        row: Box<Message>,
+    },
+    UploadProgress {
+        chat: ChatId,
+        id: String,
+        percent: u8,
+    },
+    /// The preview goes away: the real message arrived or the send failed.
+    UploadEnded {
         chat: ChatId,
         id: String,
     },

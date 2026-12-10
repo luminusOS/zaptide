@@ -1014,6 +1014,7 @@ pub(super) fn show_status_composer(
                             start,
                             end: end.min(start + longest - 0.1),
                             mute: muted.get(),
+                            quality: crate::video_transcode::Quality::STATUS,
                         };
                         let whole = !cut.mute
                             && start < 0.05

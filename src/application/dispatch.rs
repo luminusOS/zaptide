@@ -1362,6 +1362,7 @@ impl NativeApplication {
                     self.open_quoted(message);
                 }
             }
+            Input::DownloadHd(messages) => self.download_hd(&messages),
             Input::OpenQuotedOf(id) => {
                 if let Some(message) = self.open_chat.message_snapshots.get(&id).cloned() {
                     self.open_quoted(message);
@@ -1499,6 +1500,15 @@ impl NativeApplication {
             } => attachments::attachments_picked(self, chat, paths, documents),
             Input::ClearAttachments => attachments::clear_attachments(self),
             Input::RemoveAttachment(path) => attachments::remove_attachment(self, &path),
+            Input::SetSendHd(hd) => {
+                if let Some(chat) = self.open_chat.active_chat.clone() {
+                    if hd {
+                        self.send_hd.insert(chat);
+                    } else {
+                        self.send_hd.remove(&chat);
+                    }
+                }
+            }
             Input::CopyTranscript => self.copy_transcript(),
             Input::CopySelectedText => {
                 let selected_text = self.message_target_selection.take();

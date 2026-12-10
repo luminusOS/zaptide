@@ -1285,3 +1285,70 @@ fn receipts_keep_their_own_transaction_inside_a_batch() {
         Delivery::Read
     );
 }
+
+fn photo(chat: &str, id: &str, timestamp: i64) -> Message {
+    let mut photo = message(chat, id, timestamp, false);
+    photo.content = Content::Image {
+        caption: None,
+        media: crate::model::Media {
+            mime: "image/jpeg".into(),
+            size: 0,
+            width: None,
+            height: None,
+            path: None,
+            state: Default::default(),
+            view_once: false,
+        },
+    };
+    photo
+}
+
+#[test]
+fn an_hd_copy_pairs_only_with_a_nearby_photo_and_leaves_with_it() {
+    let archive = Archive::in_memory().unwrap();
+    let chat = "15550001002@s.whatsapp.net";
+    archive.ensure_chat(chat, "15550001002").unwrap();
+    let old = photo(chat, "old", 100);
+    let standard = photo(chat, "standard", 10_000);
+    let copy = photo(chat, "copy", 10_001);
+    let stray = photo(chat, "stray", 10_002);
+    for (message, parent) in [
+        (&old, None),
+        (&standard, None),
+        (&copy, Some("standard")),
+        (&stray, Some("old")),
+    ] {
+        archive.insert_message(message, Some(b"raw")).unwrap();
+        archive
+            .set_hd_image_parent(chat, &message.id, b"raw", parent)
+            .unwrap();
+    }
+
+    assert_eq!(
+        archive.hd_image_child(&standard).unwrap().as_deref(),
+        Some("copy")
+    );
+    assert_eq!(
+        archive.hd_image_parent_of(&copy).unwrap().as_deref(),
+        Some("standard")
+    );
+    assert_eq!(archive.hd_image_child(&old).unwrap(), None);
+    assert_eq!(archive.hd_image_parent_of(&stray).unwrap(), None);
+    // A copy cannot be the photo of another copy.
+    assert_eq!(archive.hd_image_child(&copy).unwrap(), None);
+
+    let ids = |archive: &Archive| {
+        archive
+            .visible_messages(chat, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|message| message.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&archive), ["old", "standard", "stray"]);
+    // Clearing a photo takes its copy with it, so none turns up on its own.
+    archive.clear_chat_messages(chat, 150, false).unwrap();
+    assert_eq!(ids(&archive), ["standard"]);
+    archive.clear_chat_messages(chat, 10_000, false).unwrap();
+    assert!(ids(&archive).is_empty());
+}

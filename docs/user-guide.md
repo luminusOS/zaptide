@@ -109,6 +109,32 @@ volume and fullscreen controls. **View Caption** opens a long caption without
 shrinking the media. **Open With Another App** remains available. Right-click
 a downloaded photo and choose **Copy Image** to copy it to the clipboard.
 
+A photo sent as a photo is turned upright, reduced to at most 1600 pixels on
+its long side and saved again as JPEG, which removes its metadata, including
+any location. This covers JPEG, PNG, WebP, BMP and TIFF. Other image formats,
+such as HEIC, AVIF or SVG, are not sent as photos because their metadata could
+not be removed; send them as a document to share the original file.
+
+Videos sent in chats are converted to MP4 when needed and have their metadata
+blanked. Videos posted to your status, and audio files sent in chats, have
+their metadata blanked before upload without re-encoding. Audio covers M4A,
+MP3, AAC, WAV, FLAC and Ogg Opus or Vorbis; any other audio format is not
+sent, and neither is a status video in a format that cannot be blanked. Send
+a file as a document to share it unchanged. Documents, forwarded messages and
+stickers keep what they carry.
+
+Turn on **HD** above the staged files to send photos at up to 2560 pixels and
+videos at up to 720p instead of 1600 pixels and 480p. It applies to that send
+only, as a single copy. A video that other clients may not play, or that is
+larger than the chosen size, is converted to H.264 before upload. While a file
+is being sent, the chat shows it dimmed with a progress circle.
+
+When someone sends a photo in HD, the chat shows the standard copy and an
+**HD** button with the size of the larger one. Once downloaded, it replaces the
+standard copy on screen. To fetch HD copies of new photos automatically, turn
+on **Preferences → Storage → Always download photos in HD** while images
+download automatically. Videos in HD are not linked this way yet.
+
 GIFs play silently while visible. Hiding them releases playback resources;
 showing them again restarts playback. Lottie stickers play only when they use
 the supported animation subset, including positions animated on separate axes.

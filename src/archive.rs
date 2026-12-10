@@ -404,7 +404,13 @@ impl Archive {
         transaction.execute_batch(
             "CREATE INDEX IF NOT EXISTS messages_hd_image_parent
              ON messages (chat, hd_image_parent)
-             WHERE hd_image_parent IS NOT NULL;",
+             WHERE hd_image_parent IS NOT NULL;
+             CREATE TRIGGER IF NOT EXISTS delete_hd_copies AFTER DELETE ON messages
+             WHEN OLD.hd_image_parent IS NULL BEGIN
+                 DELETE FROM messages
+                 WHERE chat = OLD.chat AND hd_image_parent = OLD.id
+                   AND sender = OLD.sender AND from_me = OLD.from_me;
+             END;",
         )?;
         transaction.commit()?;
         connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
@@ -985,12 +991,13 @@ impl Archive {
              WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
              AND (timestamp < ?2 OR (timestamp = ?2 AND rowid <
                  (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?3)))
-             AND (kind IS NOT 'image' OR NOT EXISTS (
-                 SELECT 1 FROM messages child
-                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
-                   AND child.sender = messages.sender AND child.from_me = messages.from_me
-                   AND child.kind = 'image'
-                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             AND (hd_image_parent IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM messages parent
+                 WHERE parent.chat = messages.chat AND parent.id = messages.hd_image_parent
+                   AND parent.sender = messages.sender AND parent.from_me = messages.from_me
+                   AND parent.kind IN ('image', 'revoked')
+                   AND parent.hd_image_parent IS NULL
+                   AND ABS(parent.timestamp - messages.timestamp) <= 120
              ))
              ORDER BY timestamp DESC, rowid DESC
              LIMIT ?4"
@@ -1019,12 +1026,13 @@ impl Archive {
              WHERE chat = ?1 AND (kept != 0 OR expires_at IS NULL OR expires_at > unixepoch())
              AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND rowid <
                  (SELECT rowid FROM messages WHERE chat = ?1 AND id = ?4)))
-             AND (kind IS NOT 'image' OR NOT EXISTS (
-                 SELECT 1 FROM messages child
-                 WHERE child.chat = messages.chat AND child.hd_image_parent = messages.id
-                   AND child.sender = messages.sender AND child.from_me = messages.from_me
-                   AND child.kind = 'image'
-                   AND (child.kept != 0 OR child.expires_at IS NULL OR child.expires_at > unixepoch())
+             AND (hd_image_parent IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM messages parent
+                 WHERE parent.chat = messages.chat AND parent.id = messages.hd_image_parent
+                   AND parent.sender = messages.sender AND parent.from_me = messages.from_me
+                   AND parent.kind IN ('image', 'revoked')
+                   AND parent.hd_image_parent IS NULL
+                   AND ABS(parent.timestamp - messages.timestamp) <= 120
              ))
              ORDER BY timestamp ASC, rowid ASC
              LIMIT ?5"

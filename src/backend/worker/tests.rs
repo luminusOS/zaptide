@@ -4784,11 +4784,14 @@ pub(super) mod receipt_tests {
 
         worker.send_files(
             PEER.into(),
-            paths.clone(),
-            Default::default(),
-            Some("caption".into()),
-            None,
-            Vec::new(),
+            FileSendRequest {
+                paths: paths.clone(),
+                documents: Default::default(),
+                caption: Some("caption".into()),
+                quoting: None,
+                mentions: Vec::new(),
+                hd: false,
+            },
         );
 
         let completions: Vec<_> = events
@@ -7284,4 +7287,67 @@ async fn shared_link_save_reports_invalid_stored_data() {
         worker.archive.meta("shared_link_texts").unwrap().as_deref(),
         Some("invalid")
     );
+}
+
+#[tokio::test]
+async fn upload_steps_reach_the_interface_only_for_the_current_session() {
+    let (mut worker, events, _inbox, _wa) = worker();
+    let current = worker.session_generation;
+    for generation in [current, current + 1] {
+        for done in [
+            Done::UploadProgress {
+                chat: "1@s.whatsapp.net".into(),
+                id: "upload".into(),
+                percent: 40,
+            },
+            Done::AttachmentRefused { converting: true },
+            Done::AttachmentRefused { converting: false },
+        ] {
+            worker
+                .handle_command(Command::Completed(Completion { generation, done }))
+                .await;
+        }
+    }
+    let seen: Vec<_> = events.try_iter().collect();
+    assert_eq!(seen.len(), 3);
+    assert!(matches!(seen[0], Event::UploadProgress { percent: 40, .. }));
+    assert!(matches!(&seen[1], Event::Info(text)
+        if *text == crate::media_metadata::conversion_notice()));
+    assert!(matches!(&seen[2], Event::Info(text)
+        if *text == crate::media_metadata::chat_notice()));
+
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: current,
+            done: Done::UploadEnded {
+                chat: "1@s.whatsapp.net".into(),
+                id: "upload".into(),
+            },
+        }))
+        .await;
+    assert!(matches!(events.try_recv(), Ok(Event::UploadEnded { .. })));
+}
+
+#[tokio::test]
+async fn files_sent_without_a_connection_are_reported_as_failed() {
+    let (mut worker, events, _inbox, _wa) = worker();
+    worker
+        .handle_command(Command::SendFiles {
+            chat: "1@s.whatsapp.net".into(),
+            paths: vec!["one.jpg".into(), "two.mp4".into()],
+            documents: Default::default(),
+            caption: None,
+            quoting: None,
+            mentions: Vec::new(),
+            hd: true,
+        })
+        .await;
+    let seen: Vec<_> = events.try_iter().collect();
+    assert_eq!(
+        seen.iter()
+            .filter(|event| matches!(event, Event::AttachmentCompleted { success: false, .. }))
+            .count(),
+        2
+    );
+    assert!(matches!(seen.last(), Some(Event::Error(_))));
 }

@@ -769,6 +769,8 @@ impl NativeApplication {
         self.audio.played_voice.clear();
         self.pending_attachments.clear();
         self.document_attachments.clear();
+        self.send_hd.clear();
+        self.uploads.clear();
         self.pending_clipboard_images.clear();
         self.audio.selected_voice = None;
         self.audio.selected_voice_message = None;
