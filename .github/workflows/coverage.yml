@@ -52,7 +52,7 @@ jobs:
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
-              --lib "$test" -- --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
+              --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
           cargo llvm-cov report --lcov --output-path lcov.info --ignore-filename-regex '(^|/)vendor/'

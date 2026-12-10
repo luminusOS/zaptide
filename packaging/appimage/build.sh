@@ -20,7 +20,7 @@ if command -v pacman >/dev/null; then
 	pacman -Sy --noconfirm archlinux-keyring
 	pacman -Syu --noconfirm base-devel gettext git wget rustup gtk4 libadwaita \
 		gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav cmake libseccomp fontconfig \
-		glycin bubblewrap xorg-server-xvfb patchelf strace adwaita-icon-theme
+		glycin bubblewrap mutter mesa dbus patchelf strace adwaita-icon-theme
 	rustup default stable
 else
 	# Fedora 45 has libadwaita 1.10; used for aarch64, where Arch has no official image.
@@ -28,7 +28,7 @@ else
 		@development-tools gettext git wget file xz perl make rust cargo gtk4-devel libadwaita-devel \
 		gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 \
 		cmake libseccomp-devel fontconfig-devel glycin-loaders bubblewrap \
-		xorg-x11-server-Xvfb dbus-daemon patchelf strace adwaita-icon-theme \
+		mutter mesa-dri-drivers dbus-daemon patchelf strace adwaita-icon-theme \
 		libglvnd-gles libglvnd-egl libglvnd-glx mesa-dri-drivers mesa-vulkan-drivers vulkan-loader glibc-locale-source glibc-langpack-en
 	# quick-sharun no longer finds this container's libraries on its own: /usr/lib has no
 	# libc.so on Fedora, which keeps them in /usr/lib64.

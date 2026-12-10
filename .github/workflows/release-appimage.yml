@@ -33,10 +33,9 @@ jobs:
           mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           # 124 means it was still running when the timeout hit.
-          status=0
-          timeout 20 xvfb-run -a dbus-run-session -- \
-            ./dist/zaptide-${{ github.ref_name }}-x86_64.AppImage --appimage-extract-and-run || status=$?
-          test "$status" -eq 124
+          timeout 40 .github/tests/run-wayland bash -c \
+            'timeout 20 "$1" --appimage-extract-and-run; test "$?" -eq 124' \
+            _ "./dist/zaptide-${GITHUB_REF_NAME}-x86_64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: appimage-x86_64
@@ -68,10 +67,9 @@ jobs:
           export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/xdg
           mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
-          status=0
-          timeout 20 xvfb-run -a dbus-run-session -- \
-            ./dist/zaptide-${{ github.ref_name }}-aarch64.AppImage --appimage-extract-and-run || status=$?
-          test "$status" -eq 124
+          timeout 40 .github/tests/run-wayland bash -c \
+            'timeout 20 "$1" --appimage-extract-and-run; test "$?" -eq 124' \
+            _ "./dist/zaptide-${GITHUB_REF_NAME}-aarch64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: appimage-aarch64
