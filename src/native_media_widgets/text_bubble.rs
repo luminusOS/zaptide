@@ -1261,6 +1261,7 @@ mod tests {
         bubble.set_formatted("Plain https://example.com tail", &[]);
         let window = gtk::Window::builder()
             .title("ZapTide link pointer fixture")
+            .decorated(false)
             .default_width(500)
             .default_height(120)
             .child(&bubble)
@@ -1285,11 +1286,14 @@ mod tests {
                 rect.x() + 1,
                 rect.y() + rect.height() / 2,
             );
+            let point = view
+                .compute_point(&window, &gtk::graphene::Point::new(x as f32, y as f32))
+                .unwrap();
             crate::wayland_input(&[
                 "move",
                 "ZapTide link pointer fixture",
-                &x.to_string(),
-                &y.to_string(),
+                &point.x().to_string(),
+                &point.y().to_string(),
             ]);
             settle();
             assert_eq!(
