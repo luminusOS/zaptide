@@ -2278,6 +2278,7 @@ mod account_selection_tests {
             .collect();
         if no_geometry {
             rows[299].preview = "Updated synthetic preview".into();
+            bridge.queue_draw();
         }
         let selected = rows.iter_mut().find(|row| row.id == id).unwrap();
         selected.open = !no_geometry;
