@@ -1627,13 +1627,13 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         );
     }
     if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
-        crate::wayland_input(&["Shift_L"]);
-        if !window.is_active() {
-            native_wayland_click_coordinates(800.0, 500.0);
-        }
+        window.set_title(Some("ZapTide List Filter Fixture"));
+        wait_for_frames(&window, 2);
+        crate::wayland_input(&["focus", "ZapTide List Filter Fixture"]);
         wait_until("Wayland window is active", || window.is_active());
         let filters = find_filter_button(window.upcast_ref()).expect("filter button");
-        filters.popup();
+        assert!(filters.grab_focus());
+        crate::wayland_input(&["space", "ZapTide List Filter Fixture"]);
         let popover = filters.popover().unwrap();
         wait_until("filter popover mapped", || {
             popover.is_mapped() && combo.width() > 0

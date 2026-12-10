@@ -94,7 +94,7 @@ jobs:
         id: reactions
         shell: bash
         run: |
-          dnf install -y --setopt=install_weak_deps=False python3-pillow
+          dnf install -y --setopt=install_weak_deps=False python3-pillow google-noto-color-emoji-fonts
           cargo build --locked --features demo --bin zaptide
           ZAPTIDE_DEMO_DIR="$RUNNER_TEMP" timeout 90s .github/tests/run-wayland --input \
             python3 tests/reaction_hover.py "$PWD/target/debug/zaptide"
