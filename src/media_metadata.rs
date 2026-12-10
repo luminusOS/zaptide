@@ -637,4 +637,119 @@ mod tests {
         assert!(clean(b"\x1a\x45\xdf\xa3 matroska".to_vec()).is_err());
         assert!(clean(atom(b"ftyp", b"isom\0\0\0\0")).is_err());
     }
+
+    #[test]
+    fn wide_offsets_and_extended_box_sizes_are_followed() {
+        let ftyp = atom(b"ftyp", b"isom\0\0\0\0");
+        let payload = b"PICTUREDpositions";
+        let mut mdat = words(&[1]);
+        mdat.extend_from_slice(b"mdat");
+        mdat.extend_from_slice(&words(&[0, 16 + payload.len() as u32]));
+        mdat.extend_from_slice(payload);
+        let positions = ftyp.len() as u32 + 16 + 8;
+        let mut hdlr = words(&[0, 0]);
+        hdlr.extend_from_slice(b"meta");
+        let table = [
+            atom(b"stsz", &words(&[0, 0, 1, 9])),
+            atom(b"stsc", &words(&[0, 1, 1, 1, 1])),
+            atom(b"co64", &words(&[0, 1, 0, positions])),
+        ]
+        .concat();
+        let media = [atom(b"hdlr", &hdlr), atom(b"minf", &atom(b"stbl", &table))].concat();
+        let moov = atom(
+            b"moov",
+            &[
+                atom(b"mvhd", &words(&[0x0100_0000, 0, 1234, 0, 5678, 1000])),
+                atom(b"trak", &atom(b"mdia", &media)),
+            ]
+            .concat(),
+        );
+        let cleaned = clean([ftyp, mdat, moov].concat()).unwrap();
+        assert!(holds(&cleaned, b"PICTURED"));
+        assert!(!holds(&cleaned, b"positions"));
+        assert!(!holds(&cleaned, &words(&[1234])));
+        assert!(!holds(&cleaned, &words(&[5678])));
+    }
+
+    #[test]
+    fn mp4_layouts_that_cannot_be_cleaned_are_refused() {
+        let ftyp = atom(b"ftyp", b"isom\0\0\0\0");
+        let compressed = atom(b"moov", &atom(b"cmov", b"packed"));
+        let fragmented = [
+            atom(b"moov", &track(b"meta", 0, 1)),
+            atom(b"moof", &atom(b"traf", b"")),
+        ]
+        .concat();
+        let mut nested = atom(b"stbl", b"");
+        for _ in 0..=MAX_DEPTH {
+            nested = atom(b"stbl", &nested);
+        }
+        let oversized = [words(&[64]), b"moov".to_vec()].concat();
+        let sampleless = atom(b"moov", &atom(b"trak", b""));
+        for body in [
+            compressed,
+            fragmented,
+            atom(b"moov", &nested),
+            oversized,
+            sampleless,
+        ] {
+            assert!(clean([ftyp.clone(), body].concat()).is_err());
+        }
+    }
+
+    #[test]
+    fn id3_footers_and_trailing_tags_are_handled() {
+        let tag = |name: &[u8], flags: u8, body: &[u8]| {
+            let mut bytes = name.to_vec();
+            bytes.extend_from_slice(&[4, 0, flags, 0, 0, 0, body.len() as u8]);
+            bytes.extend_from_slice(body);
+            bytes
+        };
+        let audio = [0xff, 0xfb, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        let source = [
+            tag(b"ID3", 0x10, b"secret"),
+            tag(b"3DI", 0x10, b""),
+            audio.to_vec(),
+        ]
+        .concat();
+        let cleaned = clean(source).unwrap();
+        assert!(!holds(&cleaned, b"secret"));
+        assert!(holds(&cleaned, &audio));
+
+        let appended = [
+            audio.to_vec(),
+            tag(b"ID3", 0x10, b"secret"),
+            tag(b"3DI", 0x10, b""),
+        ];
+        let mut appended = appended.concat();
+        let footer = appended.len() - 1;
+        appended[footer] = 6;
+        assert_eq!(clean(appended).unwrap(), audio);
+
+        assert!(clean(tag(b"ID3", 0, b"no sync after the tag")).is_err());
+        assert!(clean(b"ID3\x04\0\0\0\0\x7f\x7f".to_vec()).is_err());
+    }
+
+    #[test]
+    fn truncated_audio_containers_are_refused() {
+        for broken in [
+            b"fLaC\x84\0\0\x40short".to_vec(),
+            b"RIFF\x02\0\0\0WAVEdata".to_vec(),
+            b"OggS".to_vec(),
+        ] {
+            assert!(clean(broken).is_err());
+        }
+    }
+
+    #[test]
+    fn failures_are_reported_as_refusals_or_as_the_original_error() {
+        assert_eq!(failure(refused()), REFUSED);
+        assert_eq!(failure(Error::from(ErrorKind::UnexpectedEof)), REFUSED);
+        assert_eq!(failure(Error::other("disk full")), "disk full");
+        for notice in [chat_notice(), conversion_notice(), status_notice()] {
+            assert!(!notice.is_empty());
+        }
+        assert!(is_photo("image/png"));
+        assert!(!is_photo("image/heic"));
+    }
 }

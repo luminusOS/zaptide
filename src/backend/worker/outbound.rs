@@ -2801,4 +2801,175 @@ mod tests {
             0
         );
     }
+
+    /// An H.264 MP4 without sound, or `None` where the encoder is not installed.
+    fn synthetic_mp4(directory: &Path, width: u32, height: u32) -> Option<PathBuf> {
+        use gstreamer::prelude::*;
+        let path = directory.join(format!("clip-{width}x{height}.mp4"));
+        let built = gstreamer::init().is_ok()
+            && gstreamer::parse::launch(&format!(
+                "videotestsrc num-buffers=10 \
+                 ! video/x-raw,width={width},height={height},framerate=10/1 \
+                 ! openh264enc ! h264parse ! mp4mux ! filesink location={}",
+                path.display()
+            ))
+            .is_ok_and(|pipeline| {
+                let finished = pipeline.set_state(gstreamer::State::Playing).is_ok()
+                    && pipeline
+                        .bus()
+                        .and_then(|bus| {
+                            bus.timed_pop_filtered(
+                                gstreamer::ClockTime::from_seconds(20),
+                                &[gstreamer::MessageType::Eos, gstreamer::MessageType::Error],
+                            )
+                        })
+                        .is_some_and(|message| {
+                            matches!(message.view(), gstreamer::MessageView::Eos(_))
+                        });
+                let _ = pipeline.set_state(gstreamer::State::Null);
+                finished
+            });
+        if !built {
+            assert!(std::env::var_os("ZAPTIDE_REQUIRE_GST").is_none());
+        }
+        built.then_some(path)
+    }
+
+    fn staged(directory: &Path, bytes: &[u8]) -> tempfile::NamedTempFile {
+        let staging = upload_staging_file(directory).unwrap();
+        std::fs::write(staging.path(), bytes).unwrap();
+        staging
+    }
+
+    fn recorded() -> (Progress, std::sync::Arc<std::sync::Mutex<Vec<f64>>>) {
+        let seen = std::sync::Arc::<std::sync::Mutex<Vec<f64>>>::default();
+        let sink = seen.clone();
+        let progress: Progress = std::sync::Arc::new(move |done| sink.lock().unwrap().push(done));
+        (progress, seen)
+    }
+
+    #[test]
+    fn upload_progress_covers_only_its_share_of_the_send() {
+        use whatsapp_rust::wacore::upload::UploadSource;
+        let dir = tempfile::tempdir().unwrap();
+        let (progress, seen) = recorded();
+        let source = FileUploadSource {
+            file: staged(dir.path(), b"0123456789"),
+            len: 10,
+            progress: Some(progress_step(&progress, 0.5, 1.0)),
+        };
+        let mut rest = Vec::new();
+        std::io::Read::read_to_end(&mut source.reader_from(4).unwrap(), &mut rest).unwrap();
+        assert_eq!(rest, b"456789");
+        assert_eq!(source.len(), 10);
+        assert_eq!(seen.lock().unwrap().last(), Some(&1.0));
+        assert!(seen.lock().unwrap().iter().all(|done| *done >= 0.5));
+    }
+
+    #[test]
+    fn photos_are_shrunk_to_the_requested_side() {
+        let picture = image::DynamicImage::new_rgb8(400, 200);
+        let bytes = encode_jpeg(&picture, 80).unwrap();
+        let read = |side| {
+            standard_photo(
+                image::ImageReader::new(std::io::Cursor::new(bytes.clone())),
+                side,
+            )
+            .unwrap()
+        };
+        assert_eq!((read(100).width(), read(100).height()), (100, 50));
+        assert_eq!(read(1000).width(), 400);
+        let broken = image::ImageReader::new(std::io::Cursor::new(b"not a picture".to_vec()));
+        assert!(standard_photo(broken, 100).is_err());
+    }
+
+    #[tokio::test]
+    async fn media_snapshots_are_scrubbed_or_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tagged = b"ID3\x04\0\0\0\0\0\x06secret".to_vec();
+        tagged.extend_from_slice(&[0xff, 0xfb, 1, 2, 3]);
+        let cleaned = scrub_snapshot(staged(dir.path(), &tagged)).await.unwrap();
+        let bytes = std::fs::read(cleaned.path()).unwrap();
+        assert!(!bytes.windows(6).any(|window| window == b"secret"));
+        let refused = scrub_snapshot(staged(dir.path(), b"unknown container")).await;
+        assert_eq!(refused.err().unwrap(), crate::media_metadata::REFUSED);
+    }
+
+    #[test]
+    fn rows_for_files_still_uploading_match_how_they_will_be_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let row = |name: &str, document: bool| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"synthetic").unwrap();
+            upload_preview("id".into(), "chat", "me", &path, document, None, None)
+        };
+        assert!(matches!(row("a.png", false).content, Content::Image { .. }));
+        assert!(matches!(row("a.mp4", false).content, Content::Video { .. }));
+        assert!(matches!(row("a.mp3", false).content, Content::Audio { .. }));
+        assert!(matches!(
+            row("a.gif", false).content,
+            Content::Document { .. }
+        ));
+        assert!(matches!(
+            row("a.png", true).content,
+            Content::Document { .. }
+        ));
+        let pending = row("a.pdf", false);
+        assert_eq!(pending.status, Delivery::Pending);
+        assert!(pending.from_me);
+        assert_eq!(pending.content.media().map(|media| media.size), Some(9));
+    }
+
+    #[tokio::test]
+    async fn chat_videos_are_converted_only_when_they_do_not_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (Some(small), Some(large)) = (
+            synthetic_mp4(dir.path(), 320, 240),
+            synthetic_mp4(dir.path(), 1280, 720),
+        ) else {
+            return;
+        };
+        let (progress, seen) = recorded();
+
+        let fits = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&small).unwrap()),
+            small.clone(),
+            "video/mp4".into(),
+            false,
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fits.size, None);
+        assert_eq!(fits.seconds, Some(1));
+        assert_eq!(seen.lock().unwrap().last(), Some(&1.0));
+
+        let converted = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&large).unwrap()),
+            large.with_extension("mov"),
+            "video/quicktime".into(),
+            false,
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(converted.mime, "video/mp4");
+        let (width, height) = converted.size.unwrap();
+        assert!(width.max(height) < 1280);
+
+        let broken = prepare_chat_video(
+            staged(dir.path(), b"not a video"),
+            dir.path().join("broken.mp4"),
+            "video/mp4".into(),
+            true,
+            progress,
+        )
+        .await;
+        assert_eq!(broken.err().unwrap(), CONVERT_FAILED);
+
+        let poster = video_poster(small).await.unwrap();
+        assert_eq!(poster.size, (320, 240));
+        assert!(poster.wire.is_some() && poster.local.is_some());
+        assert!(video_poster(dir.path().join("missing.mp4")).await.is_none());
+    }
 }
