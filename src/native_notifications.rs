@@ -230,7 +230,7 @@ impl NativeNotifications {
     ) -> Result<(), getrandom::Error> {
         use gtk::gio::prelude::*;
 
-        // Unit/Xvfb harnesses may construct a GTK application without a session
+        // Headless test harnesses may construct a GTK application without a session
         // bus. Real desktop notification activation requires registration.
         if !self.application.is_registered() {
             return Ok(());

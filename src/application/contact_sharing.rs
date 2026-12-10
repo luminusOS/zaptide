@@ -530,7 +530,7 @@ mod tests {
             }
         };
         let capture = |name: &str| {
-            // Xvfb occasionally has not drawn the first frame yet; retry briefly.
+            // The compositor occasionally has not drawn the first frame yet; retry briefly.
             let node = (0..10)
                 .find_map(|_| {
                     settle();

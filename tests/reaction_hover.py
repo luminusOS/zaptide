@@ -1,12 +1,6 @@
-"""Test the synthetic demo under private Xvfb, D-Bus, HOME/XDG and no network.
+"""Run with .github/tests/run-input-tests python3 tests/reaction_hover.py /path/to/demo."""
 
-Run: python3 tests/reaction_hover.py /absolute/path/to/zaptide-demo
-Set ZAPTIDE_DEMO_DIR to a writable private directory. Each scenario starts a
-fresh demo because its screens advance automatically. The 1280x900 Xvfb screen
-must have no window manager and the demo must use the X11 backend.
-"""
-
-import ctypes as c
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -15,26 +9,9 @@ import sys
 import tempfile
 import time
 
-D, W, I, U = c.c_void_p, c.c_ulong, c.c_int, c.c_uint
+from PIL import Image, ImageChops
 
-
-class Attributes(c.Structure):
-    _fields_ = [('x', I), ('y', I), ('width', I), ('height', I),
-                ('border_width', I), ('depth', I), ('visual', D), ('root', W),
-                ('class_', I), ('bit_gravity', I), ('win_gravity', I),
-                ('backing_store', I), ('backing_planes', W), ('backing_pixel', W),
-                ('save_under', I), ('colormap', W), ('map_installed', I),
-                ('map_state', I), ('all_event_masks', c.c_long),
-                ('your_event_mask', c.c_long), ('do_not_propagate_mask', c.c_long),
-                ('override_redirect', I), ('screen', D)]
-
-
-class Image(c.Structure):
-    _fields_ = [('width', I), ('height', I), ('xoffset', I), ('format', I),
-                ('data', D), ('byte_order', I), ('bitmap_unit', I),
-                ('bitmap_bit_order', I), ('bitmap_pad', I), ('depth', I),
-                ('bytes_per_line', I), ('bits_per_pixel', I),
-                ('red_mask', W), ('green_mask', W), ('blue_mask', W)]
+INPUT = Path(__file__).resolve().parents[1] / '.github/tests/wayland-input'
 
 
 def wait_for(predicate, message, timeout=1):
@@ -47,82 +24,33 @@ def wait_for(predicate, message, timeout=1):
 
 
 class Display:
-    def __init__(self):
-        self.x = c.CDLL('libX11.so.6')
-        self.xtest = c.CDLL('libXtst.so.6')
-        self.x.XOpenDisplay.argtypes = [c.c_char_p]
-        self.x.XOpenDisplay.restype = D
-        self.x.XDefaultRootWindow.argtypes = [D]
-        self.x.XDefaultRootWindow.restype = W
-        self.x.XQueryTree.argtypes = [D, W, c.POINTER(W), c.POINTER(W),
-                                     c.POINTER(c.POINTER(W)), c.POINTER(U)]
-        self.x.XGetWindowAttributes.argtypes = [D, W, c.POINTER(Attributes)]
-        self.x.XGetImage.argtypes = [D, W, I, I, U, U, W, I]
-        self.x.XGetImage.restype = c.POINTER(Image)
-        self.x.XDestroyImage.argtypes = [c.POINTER(Image)]
-        self.x.XKeysymToKeycode.argtypes = [D, W]
-        self.x.XKeysymToKeycode.restype = c.c_ubyte
-        self.x.XFree.argtypes = [D]
-        self.x.XSync.argtypes = [D, I]
-        self.x.XCloseDisplay.argtypes = [D]
-        self.xtest.XTestFakeMotionEvent.argtypes = [D, I, I, I, W]
-        self.xtest.XTestFakeButtonEvent.argtypes = [D, U, I, W]
-        self.xtest.XTestFakeKeyEvent.argtypes = [D, U, I, W]
-        self.display = self.x.XOpenDisplay(None)
-        if not self.display:
-            raise RuntimeError('Cannot open private Xvfb display')
-        self.root = self.x.XDefaultRootWindow(self.display)
+    def demo_is_mapped(self, pid):
+        tree = json.loads(subprocess.check_output(['swaymsg', '-r', '-t', 'get_tree']))
+        pending = [tree]
+        while pending:
+            node = pending.pop()
+            if node.get('pid') == pid:
+                rect = node['rect']
+                if (rect['x'], rect['y'], rect['width'], rect['height']) == (0, 0, 1100, 760):
+                    return True
+            pending.extend(node['nodes'] + node['floating_nodes'])
+        return False
 
-    def windows(self):
-        root, parent, children, count = W(), W(), c.POINTER(W)(), U()
-        if not self.x.XQueryTree(self.display, self.root, c.byref(root),
-                                 c.byref(parent), c.byref(children), c.byref(count)):
-            raise RuntimeError('XQueryTree failed')
-        result = []
-        try:
-            for index in range(count.value):
-                attrs = Attributes()
-                if self.x.XGetWindowAttributes(self.display, children[index], c.byref(attrs)):
-                    result.append((children[index], attrs.width, attrs.height, attrs.map_state))
-        finally:
-            if children:
-                self.x.XFree(children)
-        return result
+    def screenshot(self):
+        data = subprocess.check_output(['grim', '-t', 'ppm', '-'])
+        return Image.open(BytesIO(data)).convert('RGB')
 
     def crop(self, x, y, width, height):
-        image = self.x.XGetImage(self.display, self.root, x, y, width, height, 0xffffffff, 2)
-        if not image:
-            raise RuntimeError('XGetImage failed')
-        try:
-            info = image.contents
-            if info.bits_per_pixel != 32:
-                raise RuntimeError('Expected a 32-bit Xvfb image')
-            return c.string_at(info.data, info.bytes_per_line * info.height)
-        finally:
-            self.x.XDestroyImage(image)
+        return self.screenshot().crop((x, y, x + width, y + height)).convert('RGBA').tobytes()
 
     def move(self, x, y):
-        if not self.xtest.XTestFakeMotionEvent(self.display, -1, x, y, 0):
-            raise RuntimeError('XTest motion failed')
-        self.x.XSync(self.display, 0)
+        subprocess.run([INPUT, 'move', '', str(x), str(y)], check=True)
 
     def click(self):
-        for pressed in (1, 0):
-            if not self.xtest.XTestFakeButtonEvent(self.display, 1, pressed, 0):
-                raise RuntimeError('XTest click failed')
-            self.x.XSync(self.display, 0)
-            if pressed:
-                time.sleep(.06)
+        subprocess.run([INPUT, 'click'], check=True)
 
     def type_text(self):
-        key = self.x.XKeysymToKeycode(self.display, ord('m'))
-        if not key:
-            raise RuntimeError('No keycode for synthetic text')
-        for _ in range(8):
-            for pressed in (1, 0):
-                if not self.xtest.XTestFakeKeyEvent(self.display, key, pressed, 0):
-                    raise RuntimeError('XTest key failed')
-        self.x.XSync(self.display, 0)
+        subprocess.run(['wtype', 'mmmmmmmm'], check=True)
 
 
 def difference(a, b):
@@ -138,7 +66,7 @@ def run_scenario(display, binary, demo_dir, scenario):
         display.move(1200, 800)
         process = subprocess.Popen([binary], env=env)
         try:
-            wait_for(lambda: any(w[1:] == (1100, 760, 2) for w in display.windows()),
+            wait_for(lambda: display.demo_is_mapped(process.pid),
                      'demo window not mapped at expected size', 4)
             time.sleep(2.3)
             if process.poll() is not None:
@@ -188,25 +116,20 @@ def run_scenario(display, binary, demo_dir, scenario):
             else:
                 display.move(634, 272)
                 time.sleep(.08)
-                before = {w[0] for w in display.windows() if w[3] == 2}
-                screen_before = display.crop(0, 0, 1280, 900)
+                screen_before = display.screenshot()
                 display.click()
                 def chooser():
-                    return next((w for w in display.windows() if w[0] not in before and
-                                 w[3] == 2 and w[1] > 260 and w[2] > 200), None)
-                wait_for(chooser,
-                         'More Reactions did not open the chooser')
+                    changes = ImageChops.difference(screen_before, display.screenshot()).convert('L')
+                    bounds = changes.point(lambda pixel: 255 if pixel > 20 else 0).getbbox()
+                    if bounds and bounds[2] - bounds[0] > 260 and bounds[3] - bounds[1] > 200:
+                        return bounds
+                wait_for(chooser, 'More Reactions did not open the chooser')
                 popup = chooser()
-                attrs = Attributes()
-                if not display.x.XGetWindowAttributes(display.display, popup[0], c.byref(attrs)):
-                    raise AssertionError('cannot inspect chooser geometry')
-                x, y = attrs.x, attrs.y
-                if x < 0 or y < 0 or x + popup[1] > 1280 or y + popup[2] > 900:
-                    raise AssertionError('chooser is clipped by the Xvfb output')
-                left, top, width = x + 10, y + 70, popup[1] - 20
-                original = b''.join(screen_before[(row * 1280 + left) * 4:
-                                                   (row * 1280 + left + width) * 4]
-                                    for row in range(top, top + 100))
+                x, y, right, bottom = popup
+                if x == 0 or y == 0 or right == screen_before.width or bottom == screen_before.height:
+                    raise AssertionError('chooser reaches the output edge')
+                left, top, width = x + 10, y + 70, right - x - 20
+                original = screen_before.crop((left, top, left + width, top + 100)).convert('RGBA').tobytes()
                 def rendered():
                     return difference(original, display.crop(left, top, width, 100)) > 1000
                 wait_for(rendered, 'chooser content did not render')
@@ -234,7 +157,7 @@ def main():
     binary = Path(sys.argv[1])
     demo_dir = os.environ.get('ZAPTIDE_DEMO_DIR', '')
     required = ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
-                'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS')
+                'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS')
     missing = [key for key in required if not os.environ.get(key)]
     if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
         raise SystemExit('Supply an absolute path to an executable synthetic demo binary')
@@ -243,11 +166,9 @@ def main():
     if missing:
         raise SystemExit(f'Private display/session environment missing: {missing}')
     display = Display()
-    try:
-        for scenario in ('hover', 'quick', 'more'):
-            run_scenario(display, str(binary), demo_dir, scenario)
-    finally:
-        display.x.XCloseDisplay(display.display)
+    for scenario in ('hover', 'quick', 'more'):
+        run_scenario(display, str(binary), demo_dir, scenario)
+
 
 
 if __name__ == '__main__':

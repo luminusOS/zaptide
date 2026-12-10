@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[ignore = "needs private X11 display and native Compose fixture"]
+#[ignore = "requires a private Wayland test session"]
 fn native_composer_ime_preedit_and_commit() {
     use std::{
         cell::RefCell,
@@ -222,8 +222,8 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     assert!(buffer.iter_at_offset(link_offset).has_tag(&link));
     let directory = std::env::var("ZMD_SCREENSHOT_DIR").unwrap();
     let capture = |name: &str| {
-        let status = std::process::Command::new("import")
-            .args(["-window", "root", &format!("{directory}/{name}")])
+        let status = std::process::Command::new(".github/tests/wayland-input")
+            .args(["capture", "", &format!("{directory}/{name}")])
             .status()
             .unwrap();
         assert!(status.success());

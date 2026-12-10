@@ -1,13 +1,15 @@
 # Private Wayland test setup
 
-The display-dependent sidebar tests use synthetic data in a private headless
-Mutter session. Start a Mutter RemoteDesktop session and send a Shift
-(`0xffe1`) press and release before injecting pointer events. Keep that session
-alive while testing popovers and activate the application window before sending
-navigation keys.
+Run input tests from the repository root under Sway. The wrapper starts a
+1600×1000 headless output with software rendering and a private session bus.
+It creates a virtual pointer before starting GTK. `wtype` sends keystrokes,
+`swaymsg` moves the pointer and focuses fixture windows, and `grim` captures
+only the private output.
 
-In Mutter 51.1 headless, a grabbed popup can encounter a pointer serial that
-does not match the keyboard serial. The keyboard popup check then accesses
-`key_down_serials`, which is not initialized until a virtual keyboard has been
-created by a keyboard event. The Shift events initialize that device. This is
-a private compositor fixture issue, not evidence of a ZapTide crash.
+```sh
+.github/tests/run-input-tests cargo test --locked --lib \
+  application::motion::tests::wheel_input_stops_an_active_glide -- --ignored --exact
+```
+
+For display-only checks, `.github/tests/run-wayland COMMAND` runs the command
+under headless Mutter. Neither wrapper requires a graphical login.

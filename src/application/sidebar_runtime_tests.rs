@@ -663,13 +663,13 @@ fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn profile_opens_list_manager() {
     profile_list_manager_fixture(360);
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn profile_opens_list_manager_desktop() {
     profile_list_manager_fixture(960);
 }
@@ -706,20 +706,7 @@ fn profile_list_manager_fixture(width: i32) {
     window.present();
     wait_for_frames(&window, 3);
     if width == 960 {
-        assert!(
-            std::process::Command::new("xdotool")
-                .args([
-                    "search",
-                    "--name",
-                    window.title().as_deref().unwrap(),
-                    "windowsize",
-                    "960",
-                    "640",
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["resize", window.title().as_deref().unwrap(), "960", "640"]);
         wait_until("desktop fixture allocation", || window.width() >= 900);
     }
     assert!(
@@ -801,7 +788,7 @@ fn profile_list_manager_fixture(width: i32) {
     });
     let manager = window.visible_dialog().unwrap();
     wait_for_frames(&window, 3);
-    native_x11_input_on(window.upcast_ref(), manager.upcast_ref(), "Escape");
+    native_wayland_input_on(window.upcast_ref(), manager.upcast_ref(), "Escape");
     wait_until("profile is restored", || {
         window.visible_dialog().as_ref() == Some(&profile)
     });
@@ -833,7 +820,7 @@ fn profile_list_manager_fixture(width: i32) {
             mismatch.is_none()
         })
         .expect("visible, sensitive native Close with accessible name");
-        native_x11_input_on(window.upcast_ref(), &close, "click");
+        native_wayland_input_on(window.upcast_ref(), &close, "click");
         wait_until("native Close restores profile", || {
             window.visible_dialog().as_ref() == Some(&profile)
         });
@@ -908,91 +895,6 @@ fn run_filter_atspi_probe(selected: bool) {
     assert!(status.success(), "filter AT-SPI probe failed");
 }
 
-fn native_wayland_key(keysym: u32) {
-    assert_eq!(
-        std::env::var("ZAPTIDE_TEST_PRIVATE_WAYLAND").as_deref(),
-        Ok("1")
-    );
-    let script = r#"
-import sys, time
-from gi.repository import Gio, GLib
-bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-name = 'org.gnome.Mutter.RemoteDesktop'
-def call(path, interface, method, args=None):
-    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
-path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
-interface = name + '.Session'
-call(path, interface, 'Start')
-for pressed in (True, False):
-    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
-    time.sleep(.15)
-time.sleep(.3)
-for pressed in (True, False):
-    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (int(sys.argv[1]), pressed)))
-    time.sleep(.15)
-time.sleep(.3)
-call(path, interface, 'Stop')
-"#;
-    let mut process = std::process::Command::new("python3")
-        .args(["-c", script, &keysym.to_string()])
-        .spawn()
-        .expect("Mutter RemoteDesktop");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = process.try_wait().unwrap() {
-            break status;
-        }
-        assert!(Instant::now() < deadline, "Wayland keyboard timed out");
-        gtk::glib::MainContext::default().iteration(false);
-    };
-    assert!(status.success(), "Wayland keyboard injection failed");
-}
-
-struct WaylandKeyboardGuard(std::process::Child);
-
-impl WaylandKeyboardGuard {
-    fn new() -> Self {
-        use std::io::BufRead;
-        use std::process::Stdio;
-
-        let script = r#"
-import sys
-from gi.repository import Gio, GLib
-bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-name = 'org.gnome.Mutter.RemoteDesktop'
-def call(path, interface, method, args=None):
-    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
-path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
-interface = name + '.Session'
-call(path, interface, 'Start')
-for pressed in (True, False):
-    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
-print('ready', flush=True)
-sys.stdin.read()
-call(path, interface, 'Stop')
-"#;
-        let mut child = std::process::Command::new("python3")
-            .args(["-c", script])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("start virtual keyboard");
-        let mut ready = String::new();
-        std::io::BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut ready)
-            .expect("read virtual keyboard status");
-        assert_eq!(ready.trim(), "ready");
-        Self(child)
-    }
-}
-
-impl Drop for WaylandKeyboardGuard {
-    fn drop(&mut self) {
-        drop(self.0.stdin.take());
-        let _ = self.0.wait();
-    }
-}
-
 fn native_wayland_click(popover: &gtk::Popover, target: &impl IsA<gtk::Widget>) {
     let surface = popover.native().unwrap().surface().unwrap();
     let popup = surface.dynamic_cast::<gtk::gdk::Popup>().unwrap();
@@ -1008,45 +910,11 @@ fn native_wayland_click(popover: &gtk::Popover, target: &impl IsA<gtk::Widget>) 
 }
 
 fn native_wayland_click_coordinates(x: f64, y: f64) {
-    let script = r#"
-import sys, time
-from gi.repository import Gio, GLib
-bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-name = 'org.gnome.Mutter.RemoteDesktop'
-def call(path, interface, method, args=None):
-    return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000, None)
-path = call('/org/gnome/Mutter/RemoteDesktop', name, 'CreateSession').unpack()[0]
-interface = name + '.Session'
-call(path, interface, 'Start')
-for pressed in (True, False):
-    call(path, interface, 'NotifyKeyboardKeysym', GLib.Variant('(ub)', (0xffe1, pressed)))
-    time.sleep(.15)
-for x,y in [(-10000.,-10000.),(-10000.,-10000.),(float(sys.argv[1]),float(sys.argv[2]))]:
-    call(path, interface, 'NotifyPointerMotionRelative', GLib.Variant('(dd)', (x,y)))
-    time.sleep(.25)
-for state in (True,False):
-    call(path, interface, 'NotifyPointerButton', GLib.Variant('(ib)', (272,state)))
-    time.sleep(.2)
-time.sleep(.3)
-call(path, interface, 'Stop')
-"#;
-    let mut child = std::process::Command::new("python3")
-        .args(["-c", script, &x.to_string(), &y.to_string()])
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success());
-            break;
-        }
-        assert!(Instant::now() < deadline, "pointer injection timed out");
-        gtk::glib::MainContext::default().iteration(false);
-    }
+    crate::wayland_input(&["click", "", &x.to_string(), &y.to_string()]);
 }
 
 #[test]
-#[ignore = "requires private Xvfb, Python, X11 and XTest"]
+#[ignore = "requires a private Wayland test session"]
 fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     use std::sync::{Arc, OnceLock};
     use whatsapp_rust::TokioRuntime;
@@ -1291,7 +1159,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
 
     assert!(list_view.grab_focus());
     wait_for_frames(&window, 2);
-    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Down");
+    native_wayland_input_on(window.upcast_ref(), list_view.upcast_ref(), "Down");
     wait_until("keyboard highlights the member without opening it", || {
         app.model().chat_projection.selected_id() == Some(MEMBER)
             && app.model().open_chat.active_chat.is_none()
@@ -1331,11 +1199,11 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         }),
         "replacing the filtered rows must leave keyboard focus in the chat list"
     );
-    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Up");
+    native_wayland_input_on(window.upcast_ref(), list_view.upcast_ref(), "Up");
     wait_until("keyboard highlights the last restored row", || {
         app.model().chat_projection.selected_id() == Some(OTHER)
     });
-    native_x11_input_on(window.upcast_ref(), list_view.upcast_ref(), "Return");
+    native_wayland_input_on(window.upcast_ref(), list_view.upcast_ref(), "Return");
     wait_until("keyboard opens restored row", || {
         app.model().open_chat.active_chat.as_deref() == Some(OTHER)
     });
@@ -1759,7 +1627,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         );
     }
     if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
-        let _keyboard = WaylandKeyboardGuard::new();
+        crate::wayland_input(&["Shift_L"]);
         if !window.is_active() {
             native_wayland_click_coordinates(800.0, 500.0);
         }
@@ -1933,7 +1801,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             wait_until("pointer opens list manager", || {
                 app.model().list_manager.is_some()
             });
-            native_wayland_key(0xff1b);
+            crate::wayland_input(&["Escape"]);
             wait_until("pointer list manager closes", || {
                 app.model().list_manager.is_none()
                     && window.visible_dialog().as_ref() == Some(&profile)
@@ -2028,7 +1896,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         let observed = releases.clone();
         controller.connect_key_released(move |_, key, _, _| observed.borrow_mut().push(key));
         pill.add_controller(controller);
-        native_wayland_key(0x20);
+        crate::wayland_input(&["space"]);
         assert!(presses.borrow().contains(&gtk::gdk::Key::space));
         assert!(releases.borrow().contains(&gtk::gdk::Key::space));
         wait_until("Wayland space selects the list", || {
@@ -2042,7 +1910,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 popover.is_mapped(),
                 window.is_active()
             );
-            native_wayland_key(0xff09);
+            crate::wayland_input(&["Tab"]);
             let second = list_filter_buttons(&combo)[1].clone();
             wait_until("Tab focuses second pill", || {
                 popover.root().and_then(|root| root.focus()) == Some(second.clone().upcast())
@@ -2065,13 +1933,8 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 window.gets_focus_visible()
             );
             capture_state("selected-and-focus");
-            for (name, key) in [
-                ("Left", 0xff51),
-                ("Right", 0xff53),
-                ("Up", 0xff52),
-                ("Down", 0xff54),
-            ] {
-                native_wayland_key(key);
+            for name in ["Left", "Right", "Up", "Down"] {
+                crate::wayland_input(&[name]);
                 let focused = popover.root().and_then(|root| root.focus());
                 assert!(window.is_active());
                 eprintln!(
@@ -2093,11 +1956,11 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 .unwrap()
                 .remove(&button);
         }
-        native_wayland_key(0x20);
+        crate::wayland_input(&["space"]);
         wait_until("Wayland space clears the list", || {
             app.model().selected_custom_list.is_none()
         });
-        native_wayland_key(0xff0d);
+        crate::wayland_input(&["Return"]);
         assert!(presses.borrow().contains(&gtk::gdk::Key::Return));
         assert!(releases.borrow().contains(&gtk::gdk::Key::Return));
         wait_until("Wayland enter selects the list", || {
@@ -2155,7 +2018,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             assert!(pills[0].grab_focus());
             wait_for_frames(&window, 2);
             for (index, button) in pills.iter().enumerate().skip(1) {
-                native_wayland_key(0xff09);
+                crate::wayland_input(&["Tab"]);
                 wait_until(&format!("keyboard reaches list {index}"), || {
                     popover
                         .root()
@@ -2415,7 +2278,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     use crate::{
         backend::Command, i18n::gettext as translated, model::CustomChatList, settings::Language,
@@ -2560,8 +2423,8 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
             let path =
                 std::path::PathBuf::from(dir).join(format!("manage-lists-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new("import")
-                    .args(["-window", "root"])
+                std::process::Command::new(".github/tests/wayland-input")
+                    .args(["capture", ""])
                     .arg(path)
                     .status()
                     .unwrap()
@@ -2573,7 +2436,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         gtk::prelude::RootExt::focus(&window)
             .is_some_and(|widget| widget == *target || widget.is_ancestor(target))
     };
-    let key = |name| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+    let key = |name| native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), name);
     let tab_to = |target: &gtk::Widget| {
         for _ in 0..16 {
             if focus_is(target) {
@@ -3139,7 +3002,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
     fn find(
         widget: &gtk::Widget,
@@ -3225,7 +3088,7 @@ fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
     .unwrap();
     assert!(close.grab_focus());
     for _ in 0..16 {
-        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
+        native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
         wait_for_frames(&window, 2);
         if second.has_focus() {
             break;
@@ -3240,7 +3103,7 @@ fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     use crate::{
         backend::Command,
@@ -3368,7 +3231,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     app.emit(Input::FilterCustomList(account, Some("009:opaque".into())));
     wait_until("active list filters chats", || app.model().chats.len() == 1);
 
-    let key = |name: &str| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+    let key = |name: &str| native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), name);
     let tab_to = |target: &gtk::Widget| {
         for _ in 0..32 {
             if gtk::prelude::RootExt::focus(&window)
@@ -3531,8 +3394,8 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             wait_for_frames(&window, 2);
             let path = std::path::PathBuf::from(dir).join(format!("rename-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new("import")
-                    .args(["-window", "ZapTide Rename List Fixture"])
+                std::process::Command::new(".github/tests/wayland-input")
+                    .args(["capture", "ZapTide Rename List Fixture"])
                     .arg(path)
                     .status()
                     .unwrap()
@@ -3589,7 +3452,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
             .is_some_and(|button| button.label().as_deref() == Some(translated("Cancel").as_str()))
     })
     .unwrap();
-    native_x11_input_on(window.upcast_ref(), &cancel, "click");
+    native_wayland_input_on(window.upcast_ref(), &cancel, "click");
     wait_until("rename selector closes", || {
         window
             .visible_dialog()
@@ -3868,7 +3731,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
     use crate::{
         backend::Command,
@@ -4024,11 +3887,11 @@ fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
     });
 
     let key = |name: &str| {
-        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+        native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), name);
         wait_for_frames(&window, 2);
     };
     let click = |target: &gtk::Widget| {
-        native_x11_input_on(window.upcast_ref(), target, "click");
+        native_wayland_input_on(window.upcast_ref(), target, "click");
         wait_for_frames(&window, 2);
     };
     let focus_is = |target: &gtk::Widget| {
@@ -4077,8 +3940,8 @@ fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
             wait_for_frames(&window, 3);
             let path = std::path::PathBuf::from(dir).join(format!("{name}-{lang}.png"));
             assert!(
-                std::process::Command::new("import")
-                    .args(["-window", "ZapTide List Color Fixture"])
+                std::process::Command::new(".github/tests/wayland-input")
+                    .args(["capture", "ZapTide List Color Fixture"])
                     .arg(path)
                     .status()
                     .unwrap()
@@ -4580,7 +4443,7 @@ fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     use crate::{
         backend::Command,
@@ -4686,8 +4549,8 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
             wait_for_frames(&window, 2);
             let path = std::path::PathBuf::from(dir).join(format!("new-list-{name}-{lang}.png"));
             assert!(
-                std::process::Command::new("import")
-                    .args(["-window", "root"])
+                std::process::Command::new(".github/tests/wayland-input")
+                    .args(["capture", ""])
                     .arg(path)
                     .status()
                     .unwrap()
@@ -4699,7 +4562,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         gtk::prelude::RootExt::focus(&window)
             .is_some_and(|widget| widget == *target || widget.is_ancestor(target))
     };
-    let key = |name| native_x11_input_on(window.upcast_ref(), window.upcast_ref(), name);
+    let key = |name| native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), name);
     let tab_to = |target: &gtk::Widget| {
         for _ in 0..16 {
             if focus_is(target) {
@@ -4798,7 +4661,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
                 'A'..='Z' => format!("Shift+{}", letter.to_ascii_lowercase()),
                 _ => letter.to_string(),
             };
-            native_x11_input_on(window.upcast_ref(), window.upcast_ref(), &keysym);
+            native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), &keysym);
         }
         wait_for_frames(&window, 2);
     };
@@ -5567,7 +5430,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and GTK_A11Y=test"]
+#[ignore = "requires a private Wayland test session"]
 fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
     use crate::model::CustomChatList;
 
@@ -5741,9 +5604,9 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
         assert!((i16::from(actual) - i16::from(expected)).abs() <= 2);
     }
     if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
-        native_wayland_key(0xff1b);
+        crate::wayland_input(&["Escape"]);
     } else {
-        native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "Escape");
+        native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "Escape");
     }
     wait_until("list manager closes", || app.model().list_manager.is_none());
     send_event(&events, &notifier, catalogue(Some(0)));
@@ -5763,7 +5626,7 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and GTK_A11Y=test"]
+#[ignore = "requires a private Wayland test session"]
 fn recycled_chat_row_does_not_leak_list_tag_to_another_chat() {
     use crate::model::CustomChatList;
 
@@ -5867,7 +5730,7 @@ fn recycled_chat_row_does_not_leak_list_tag_to_another_chat() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display"]
+#[ignore = "requires a private Wayland test session"]
 fn list_tag_contrast_after_real_application_theme_transitions() {
     use crate::model::CustomChatList;
 
@@ -5944,12 +5807,12 @@ fn list_tag_contrast_after_real_application_theme_transitions() {
     for state in ["hover", "open"] {
         if state == "hover" {
             let row = row_wrapper(&list, chat).unwrap();
-            native_x11_input_on(window.upcast_ref(), &row, "move");
+            native_wayland_input_on(window.upcast_ref(), &row, "move");
             wait_until("hovered chat row", || {
                 row.state_flags().contains(gtk::StateFlags::PRELIGHT)
             });
         } else {
-            native_x11_input_on(window.upcast_ref(), window.upcast_ref(), "move");
+            native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "move");
             app.emit(Input::SelectChat(app.model().active_account, chat.into()));
             wait_until("open chat", || {
                 app.model().open_chat.active_chat.as_deref() == Some(chat)
@@ -6112,13 +5975,17 @@ fn copy_control_rows(
         .set_selected(model.chats.selection_model.selected());
 }
 
-pub(super) fn native_x11_input(window: &gtk::Window, scroller: &gtk::ScrolledWindow, action: &str) {
-    native_x11_input_on(window, scroller.upcast_ref(), action);
+pub(super) fn native_wayland_input(
+    window: &gtk::Window,
+    scroller: &gtk::ScrolledWindow,
+    action: &str,
+) {
+    native_wayland_input_on(window, scroller.upcast_ref(), action);
 }
 
-fn native_x11_input_on(window: &gtk::Window, target: &gtk::Widget, action: &str) {
+fn native_wayland_input_on(window: &gtk::Window, target: &gtk::Widget, action: &str) {
     assert_eq!(
-        std::env::var("ZAPTIDE_TEST_PRIVATE_XVFB").as_deref(),
+        std::env::var("ZAPTIDE_TEST_PRIVATE_WAYLAND").as_deref(),
         Ok("1")
     );
     let mut bounds = target.compute_bounds(window).expect("target bounds");
@@ -6132,81 +5999,12 @@ fn native_x11_input_on(window: &gtk::Window, target: &gtk::Widget, action: &str)
     }
     let x = (bounds.x() + bounds.width() / 2.0) as i32;
     let y = (bounds.y() + bounds.height() / 2.0) as i32;
-    let script = r#"
-import ctypes as c, sys
-x = c.CDLL('libX11.so.6'); t = c.CDLL('libXtst.so.6')
-x.XOpenDisplay.argtypes=[c.c_char_p]; x.XOpenDisplay.restype=c.c_void_p
-x.XDefaultRootWindow.argtypes=[c.c_void_p]; x.XDefaultRootWindow.restype=c.c_ulong
-x.XQueryTree.argtypes=[c.c_void_p,c.c_ulong,c.POINTER(c.c_ulong),c.POINTER(c.c_ulong),c.POINTER(c.POINTER(c.c_ulong)),c.POINTER(c.c_uint)]
-x.XFetchName.argtypes=[c.c_void_p,c.c_ulong,c.POINTER(c.c_void_p)]
-x.XTranslateCoordinates.argtypes=[c.c_void_p,c.c_ulong,c.c_ulong,c.c_int,c.c_int,c.POINTER(c.c_int),c.POINTER(c.c_int),c.POINTER(c.c_ulong)]
-x.XStringToKeysym.argtypes=[c.c_char_p]; x.XStringToKeysym.restype=c.c_ulong
-x.XKeysymToKeycode.argtypes=[c.c_void_p,c.c_ulong]; x.XKeysymToKeycode.restype=c.c_ubyte
-x.XFree.argtypes=[c.c_void_p]; x.XFlush.argtypes=[c.c_void_p]
-x.XSync.argtypes=[c.c_void_p,c.c_int]
-x.XSetInputFocus.argtypes=[c.c_void_p,c.c_ulong,c.c_int,c.c_ulong]
-t.XTestFakeMotionEvent.argtypes=[c.c_void_p,c.c_int,c.c_int,c.c_int,c.c_ulong]
-t.XTestFakeButtonEvent.argtypes=[c.c_void_p,c.c_uint,c.c_int,c.c_ulong]
-t.XTestFakeKeyEvent.argtypes=[c.c_void_p,c.c_uint,c.c_int,c.c_ulong]
-d=x.XOpenDisplay(None)
-if not d: raise RuntimeError('cannot open private display')
-root=x.XDefaultRootWindow(d)
-def find(w):
-    name=c.c_void_p()
-    if x.XFetchName(d,w,c.byref(name)) and name.value:
-        value=c.string_at(name.value); x.XFree(name)
-        if value == sys.argv[4].encode(): return w
-    r=c.c_ulong(); p=c.c_ulong(); children=c.POINTER(c.c_ulong)(); n=c.c_uint()
-    if not x.XQueryTree(d,w,c.byref(r),c.byref(p),c.byref(children),c.byref(n)): return None
-    result=None
-    for child in children[:n.value]:
-        result=find(child)
-        if result: break
-    if children: x.XFree(children)
-    return result
-w=find(root)
-if not w: raise RuntimeError('fixture window not found')
-rx=c.c_int(); ry=c.c_int(); child=c.c_ulong()
-if not x.XTranslateCoordinates(d,w,root,int(sys.argv[1]),int(sys.argv[2]),c.byref(rx),c.byref(ry),c.byref(child)): raise RuntimeError('cannot translate coordinates')
-if not t.XTestFakeMotionEvent(d,-1,rx.value,ry.value,0): raise RuntimeError('cannot move pointer')
-action=sys.argv[3]
-if action == 'move':
-    pass
-elif action in ('wheel-down', 'wheel-up', 'click'):
-    button={'wheel-down':5,'wheel-up':4,'click':1}[action]
-    for pressed in (1,0):
-        if not t.XTestFakeButtonEvent(d,button,pressed,0): raise RuntimeError('cannot send button')
-else:
-    x.XSetInputFocus(d,w,1,0)
-    shifted=action.startswith('Shift+')
-    key=x.XKeysymToKeycode(d,x.XStringToKeysym(action.removeprefix('Shift+').encode()))
-    shift=x.XKeysymToKeycode(d,x.XStringToKeysym(b'Shift_L')) if shifted else None
-    if not key or (shifted and not shift): raise RuntimeError('unknown key')
-    try:
-        if shift and not t.XTestFakeKeyEvent(d,shift,1,0): raise RuntimeError('cannot press shift')
-        for pressed in (1,0):
-            if not t.XTestFakeKeyEvent(d,key,pressed,0): raise RuntimeError('cannot send key')
-    finally:
-        if shift: t.XTestFakeKeyEvent(d,shift,0,0)
-x.XFlush(d)
-x.XSync(d,0)
-"#;
-    let output = std::process::Command::new("python3")
-        .args([
-            "-c",
-            script,
-            &x.to_string(),
-            &y.to_string(),
-            action,
-            window.title().as_deref().expect("fixture title"),
-        ])
-        .output()
-        .expect("run X11 test input");
-    assert!(
-        output.status.success(),
-        "X11 fixture input failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    crate::wayland_input(&[
+        action,
+        window.title().as_deref().expect("fixture title"),
+        &x.to_string(),
+        &y.to_string(),
+    ]);
 }
 
 fn next_snapshot_y(
@@ -6773,13 +6571,13 @@ fn identity_merge_redirect_fixture(edit: bool, mixed_attachments: bool) {
 }
 
 #[test]
-#[ignore = "requires private Xvfb, Python, X11 and XTest"]
+#[ignore = "requires a private Wayland test session"]
 fn native_wheel_and_keyboard_survive_backend_reorder() {
     wheel_and_keyboard_survive_backend_reorder(false);
 }
 
 #[test]
-#[ignore = "requires private Xvfb, Python, X11 and XTest"]
+#[ignore = "requires a private Wayland test session"]
 fn animated_native_wheel_survives_backend_reorder() {
     wheel_and_keyboard_survive_backend_reorder(true);
 }
@@ -6825,7 +6623,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     if animations {
         for action in ["wheel-down", "wheel-down", "wheel-up"] {
             let before = adjustment.value();
-            native_x11_input(window.upcast_ref(), &scroller, action);
+            native_wayland_input(window.upcast_ref(), &scroller, action);
             wait_for_frames(&window, 3);
             let delta = adjustment.value() - before;
             assert!(
@@ -6887,7 +6685,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     });
     control_scroller.add_controller(controller);
     let native_before = control_adjustment.value();
-    native_x11_input(&control_window, &control_scroller, "wheel-down");
+    native_wayland_input(&control_window, &control_scroller, "wheel-down");
     wait_until("native control wheel event", || {
         !control_events.borrow().is_empty()
     });
@@ -6904,7 +6702,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     let (first_id, first_y) = middle_visible_row(&list, &scroller, &ids);
     let real_before = real.value();
     let before = adjustment.value();
-    native_x11_input(window.upcast_ref(), &scroller, "wheel-down");
+    native_wayland_input(window.upcast_ref(), &scroller, "wheel-down");
     wait_until("native wheel event", || !scroll_events.borrow().is_empty());
     wait_for_frames(&window, 3);
     let first_delta = adjustment.value() - before;
@@ -6931,7 +6729,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     let (second_id, second_y) = middle_visible_row(&list, &scroller, &expected);
     let real_before = real.value();
     let before = adjustment.value();
-    native_x11_input(window.upcast_ref(), &scroller, "wheel-down");
+    native_wayland_input(window.upcast_ref(), &scroller, "wheel-down");
     wait_until("second native wheel event", || {
         scroll_events.borrow().len() > first_events
     });
@@ -6978,7 +6776,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     });
     let before = adjustment.value();
     let seen = scroll_events.borrow().len();
-    native_x11_input(window.upcast_ref(), &scroller, "wheel-down");
+    native_wayland_input(window.upcast_ref(), &scroller, "wheel-down");
     wait_until("native wheel after navigation", || {
         scroll_events.borrow().len() > seen
     });
@@ -6988,11 +6786,11 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
         "wheel must work after the restore"
     );
     assert!(list.grab_focus());
-    native_x11_input(window.upcast_ref(), &scroller, "Down");
+    native_wayland_input(window.upcast_ref(), &scroller, "Down");
     wait_until("native Down selection", || {
         app.model().chats.selection_model.selected() == 151
     });
-    native_x11_input(window.upcast_ref(), &scroller, "Shift+F10");
+    native_wayland_input(window.upcast_ref(), &scroller, "Shift+F10");
     wait_until("native keyboard context menu", || {
         app.model().chat_row_menu.upgrade().is_some()
     });
@@ -7009,26 +6807,26 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     );
     menu.popdown();
     wait_until("native context menu closes", || menu.parent().is_none());
-    native_x11_input(window.upcast_ref(), &scroller, "Up");
+    native_wayland_input(window.upcast_ref(), &scroller, "Up");
     wait_until("native Up selection", || {
         app.model().chats.selection_model.selected() == 150
     });
-    native_x11_input(window.upcast_ref(), &scroller, "Down");
+    native_wayland_input(window.upcast_ref(), &scroller, "Down");
     wait_until("native Down selection again", || {
         app.model().chats.selection_model.selected() == 151
     });
-    native_x11_input(window.upcast_ref(), &scroller, "Return");
+    native_wayland_input(window.upcast_ref(), &scroller, "Return");
     wait_until("native Enter opens chat", || {
         app.model().open_chat.active_chat.as_deref() == Some(expected[151].as_str())
     });
     wait_for_frames(&window, 2);
     assert!(list.grab_focus());
     let original_focus = gtk::prelude::GtkWindowExt::focus(&window).expect("initial focus");
-    native_x11_input(window.upcast_ref(), &scroller, "Tab");
+    native_wayland_input(window.upcast_ref(), &scroller, "Tab");
     wait_until("Tab moves focus", || {
         gtk::prelude::GtkWindowExt::focus(&window).is_some_and(|focus| focus != original_focus)
     });
-    native_x11_input(window.upcast_ref(), &scroller, "Shift+Tab");
+    native_wayland_input(window.upcast_ref(), &scroller, "Shift+Tab");
     wait_until("Shift-Tab restores focus", || {
         gtk::prelude::GtkWindowExt::focus(&window).as_ref() == Some(&original_focus)
     });
@@ -7055,7 +6853,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
             None,
         );
         wait_for_frames(&control_window, 2);
-        native_x11_input(&control_window, &control_scroller, key);
+        native_wayland_input(&control_window, &control_scroller, key);
         wait_for_frames(&control_window, 3);
         let native_selected = control.selection_model.selected();
         let (native_id, native_y) = first_visible_row(&control.view, &control_scroller, &expected)
@@ -7069,7 +6867,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
         );
         assert!(list.grab_focus());
         wait_for_frames(&window, 2);
-        native_x11_input(window.upcast_ref(), &scroller, key);
+        native_wayland_input(window.upcast_ref(), &scroller, key);
         wait_for_frames(&window, 3);
         let selected = app.model().chats.selection_model.selected();
         let actual_y = wrapper_y(&list, &scroller, &native_id);
@@ -7525,7 +7323,7 @@ fn logout_and_account_switch_cancel_pending_restore() {
 }
 
 #[test]
-#[ignore = "requires private Xvfb, Python, X11 and XTest"]
+#[ignore = "requires a private Wayland test session"]
 fn opening_a_chat_keeps_the_sidebar_position() {
     let data = tempfile::tempdir().expect("private fixture directory");
     let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarOpenTest");
@@ -7597,7 +7395,7 @@ fn opening_a_chat_keeps_the_sidebar_position() {
                 target.clone(),
             ));
         } else {
-            native_x11_input_on(
+            native_wayland_input_on(
                 window.upcast_ref(),
                 &row_wrapper(&list, &target).expect("target row"),
                 "click",
@@ -7679,7 +7477,7 @@ fn describe_focus(window: &impl IsA<gtk::Window>) -> String {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn list_context_menu_matches_synthetic_board_order_and_colors() {
     use crate::model::CustomChatList;
 
@@ -7734,20 +7532,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     if let Ok(position) = std::env::var("ZAPTIDE_TEST_WINDOW_POSITION") {
         wait_for_frames(&window, 3);
         let (x, y) = position.split_once(',').unwrap();
-        assert!(
-            std::process::Command::new("xdotool")
-                .args([
-                    "search",
-                    "--name",
-                    "ZapTide list board fixture",
-                    "windowmove",
-                    x,
-                    y,
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["position", "ZapTide list board fixture", x, y]);
     }
     let chat = "15550000002@s.whatsapp.net";
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
@@ -7885,7 +7670,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     }
     let row = row_wrapper(&app.model().chats.view, chat).expect("fixture row");
     assert!(row.grab_focus());
-    native_x11_input_on(window.upcast_ref(), &row, "Menu");
+    native_wayland_input_on(window.upcast_ref(), &row, "Menu");
     wait_until("context menu", || {
         app.model().chat_row_menu.upgrade().is_some()
     });
@@ -7898,11 +7683,11 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         if describe_focus(&window).contains("Add to List") {
             break;
         }
-        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        native_wayland_input_on(window.upcast_ref(), &row, "Down");
         wait_for_frames(&window, 2);
     }
     assert!(describe_focus(&window).contains("Add to List"));
-    native_x11_input_on(window.upcast_ref(), &row, "Return");
+    native_wayland_input_on(window.upcast_ref(), &row, "Return");
     wait_for_frames(&window, 3);
     fn collect(widget: &gtk::Widget, rows: &mut Vec<super::list_menu_check::ListMenuCheck>) {
         if let Ok(row) = widget
@@ -7981,7 +7766,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
             assert!(!row.is_sensitive(), "{status} must not be activatable");
         }
         assert!(rows[3].has_focus(), "keyboard skips disabled entries");
-        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        native_wayland_input_on(window.upcast_ref(), &row, "Down");
         wait_for_frames(&window, 3);
         assert!(
             describe_focus(&window).contains("New List"),
@@ -8002,8 +7787,8 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
             let path = std::path::Path::new(&dir).join("stress-before-assert.png");
             assert!(
-                std::process::Command::new("import")
-                    .args(["-window", "root"])
+                std::process::Command::new(".github/tests/wayland-input")
+                    .args(["capture", ""])
                     .arg(path)
                     .status()
                     .unwrap()
@@ -8186,13 +7971,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         let x = (bounds.x() + 4.0) as u32;
         let y = (bounds.y() + bounds.height() / 2.0) as u32;
         let before = before_image.get_pixel(x, y).0;
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(["mousemove", "--sync", "380", "394"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["move", "", "380", "394"]);
         wait_for_frames(&window, 3);
         assert!(
             rows[1].state_flags().contains(gtk::StateFlags::PRELIGHT),
@@ -8247,13 +8026,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
             text_contrast >= 4.5,
             "hover text contrast {text_contrast:.3}:1"
         );
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(["mousemove", "--sync", "380", "360"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["move", "", "380", "360"]);
         wait_for_frames(&window, 3);
         assert!(rows[0].state_flags().contains(gtk::StateFlags::PRELIGHT));
         assert!(rows[0].has_focus());
@@ -8305,8 +8078,8 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     if let Ok(dir) = std::env::var("ZAPTIDE_TEST_CAPTURE_DIR") {
         let path = std::path::Path::new(&dir).join("board-03-synthetic.png");
         assert!(
-            std::process::Command::new("import")
-                .args(["-window", "root"])
+            std::process::Command::new(".github/tests/wayland-input")
+                .args(["capture", ""])
                 .arg(path)
                 .status()
                 .unwrap()
@@ -8317,13 +8090,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
         rows[1].connect_activate(|_| eprintln!("pointer signal activate"));
         rows[1]
             .connect_toggled(|row| eprintln!("pointer signal toggled active={}", row.is_active()));
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(["mousemove", "--sync", &pointer_x, "310"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["move", "", &pointer_x, "310"]);
         wait_for_frames(&window, 3);
         eprintln!(
             "overlap pointer prelight={}",
@@ -8333,13 +8100,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
             rows[1].state_flags().contains(gtk::StateFlags::PRELIGHT),
             "overlapped target receives pointer"
         );
-        assert!(
-            std::process::Command::new("xdotool")
-                .args(["click", "1"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::wayland_input(&["click"]);
         wait_until("overlap pointer activation", || {
             while let Ok(command) = commands.try_recv() {
                 if let crate::backend::Command::AddChatToList {
@@ -8360,15 +8121,15 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     }
     if std::env::var_os("ZAPTIDE_TEST_MENU_RTL").is_some() {
         assert!(rows[0].has_focus(), "first RTL entry receives focus");
-        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        native_wayland_input_on(window.upcast_ref(), &row, "Down");
         wait_for_frames(&window, 3);
         assert!(rows[1].has_focus(), "Down reaches the second RTL entry");
-        native_x11_input_on(window.upcast_ref(), &row, "Up");
+        native_wayland_input_on(window.upcast_ref(), &row, "Up");
         wait_for_frames(&window, 3);
         assert!(rows[0].has_focus(), "Up returns to the first RTL entry");
-        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        native_wayland_input_on(window.upcast_ref(), &row, "Down");
         wait_for_frames(&window, 3);
-        native_x11_input_on(window.upcast_ref(), &row, "Return");
+        native_wayland_input_on(window.upcast_ref(), &row, "Return");
         wait_until("RTL list selection", || {
             while let Ok(command) = commands.try_recv() {
                 if let crate::backend::Command::AddChatToList {
@@ -8388,14 +8149,14 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
     }
     if std::env::var_os("ZAPTIDE_TEST_MENU_STRESS").is_some() {
         for (index, expected) in rows.iter().enumerate().skip(1) {
-            native_x11_input_on(window.upcast_ref(), &row, "Down");
+            native_wayland_input_on(window.upcast_ref(), &row, "Down");
             wait_for_frames(&window, 3);
             assert!(
                 expected.has_focus(),
                 "stress entry {index} reachable by keyboard"
             );
         }
-        native_x11_input_on(window.upcast_ref(), &row, "Down");
+        native_wayland_input_on(window.upcast_ref(), &row, "Down");
         wait_for_frames(&window, 3);
         assert!(
             describe_focus(&window).contains("New List"),
@@ -8406,7 +8167,7 @@ fn list_context_menu_matches_synthetic_board_order_and_colors() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     use crate::model::{CustomChatList, ListChangeOutcome};
     use crate::settings::Language;
@@ -8491,11 +8252,11 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     let capture = |name: &str| {
         if let Some(dir) = &capture_dir {
             let path = std::path::Path::new(dir).join(format!("{name}-{language}.png"));
-            let status = std::process::Command::new("import")
-                .args(["-window", "root"])
+            let status = std::process::Command::new(".github/tests/wayland-input")
+                .args(["capture", ""])
                 .arg(&path)
                 .status()
-                .expect("import");
+                .expect("capture fixture");
             assert!(status.success());
         }
     };
@@ -8531,16 +8292,9 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     };
     let press = |row: &gtk::Widget, key: &str| {
         if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
-            native_wayland_key(match key {
-                "Menu" => 0xff67,
-                "Return" => 0xff0d,
-                "Down" => 0xff54,
-                "Tab" => 0xff09,
-                "Escape" => 0xff1b,
-                _ => panic!("unsupported Wayland key: {key}"),
-            });
+            crate::wayland_input(&[key]);
         } else {
-            native_x11_input_on(window.upcast_ref(), row, key);
+            native_wayland_input_on(window.upcast_ref(), row, key);
         }
         wait_for_frames(&window, 3);
         std::thread::sleep(Duration::from_millis(150));
@@ -9641,7 +9395,7 @@ impl ChatsSection {
                 Instant::now() < deadline,
                 "timed out waiting for the results dialog closes"
             );
-            native_x11_input_on(self.window.upcast_ref(), self.window.upcast_ref(), "Escape");
+            native_wayland_input_on(self.window.upcast_ref(), self.window.upcast_ref(), "Escape");
             let retry = Instant::now() + Duration::from_millis(500);
             while !closed() && Instant::now() < retry {
                 gtk::glib::MainContext::default().iteration(false);
@@ -9656,7 +9410,7 @@ impl ChatsSection {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_new_list_sends_members_and_color_and_reports_success() {
     use crate::model::{ListChangeKind::AddChat, list_color::LIST_COLOR_CHOICES};
 
@@ -9739,7 +9493,7 @@ fn chats_section_new_list_sends_members_and_color_and_reports_success() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_rename_sends_rename_before_member_differences() {
     use crate::model::ListChangeKind::{AddChat, RemoveChat};
 
@@ -9835,7 +9589,7 @@ fn chats_section_rename_sends_rename_before_member_differences() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_members_only_edit_sends_no_rename() {
     use crate::model::ListChangeKind::{AddChat, RemoveChat};
 
@@ -9906,7 +9660,7 @@ fn chats_section_members_only_edit_sends_no_rename() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_picker_changes_merge_with_catalog_during_failure_recovery() {
     use crate::{
         backend::ListBatchStatus::Settled,
@@ -10175,7 +9929,7 @@ fn chats_section_picker_changes_merge_with_catalog_during_failure_recovery() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_confirmed_rename_recovers_failed_members_without_renaming_again() {
     use crate::{
         backend::{ListBatchOperation::Rename, ListBatchStatus::Settled},
@@ -10317,7 +10071,7 @@ fn chats_section_confirmed_rename_recovers_failed_members_without_renaming_again
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_partial_failure_is_honest_and_never_retried() {
     use crate::{
         backend::ListBatchStatus::{NotAttempted, Settled},
@@ -10505,7 +10259,7 @@ fn chats_section_partial_failure_is_honest_and_never_retried() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_reopens_retained_batch_results_without_sending_commands() {
     use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
 
@@ -10559,7 +10313,7 @@ fn chats_section_reopens_retained_batch_results_without_sending_commands() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_results_keep_original_selection_after_editor_closes() {
     use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
 
@@ -10607,7 +10361,7 @@ fn chats_section_results_keep_original_selection_after_editor_closes() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_pages_and_discards_retained_results_with_keyboard() {
     use crate::model::batch_chat_results::{BatchChatResults, Operation, Outcome};
 
@@ -10637,7 +10391,7 @@ fn chats_section_pages_and_discards_retained_results_with_keyboard() {
     assert!(!section.sees(&unconfirmed_add(21, "Person 21")));
     let next = section.button("Next Page");
     assert!(next.grab_focus());
-    native_x11_input_on(
+    native_wayland_input_on(
         section.window.upcast_ref(),
         section.window.upcast_ref(),
         "Return",
@@ -10676,7 +10430,7 @@ fn chats_section_pages_and_discards_retained_results_with_keyboard() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_switch_account_closes_and_discards_retained_results() {
     use crate::model::batch_chat_results::{BatchChatResults, Operation, Outcome};
 
@@ -10743,7 +10497,7 @@ fn chats_section_switch_account_closes_and_discards_retained_results() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_large_batch_limits_initial_alert_and_reopens_all_results() {
     use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
 
@@ -10861,7 +10615,7 @@ fn chats_section_large_batch_limits_initial_alert_and_reopens_all_results() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_preview_opens_its_own_completed_batch_after_another_finishes() {
     use crate::{backend::ListBatchStatus::Unconfirmed, model::ListChangeKind::AddChat};
 
@@ -10927,7 +10681,7 @@ fn chats_section_preview_opens_its_own_completed_batch_after_another_finishes() 
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_successful_batches_do_not_retain_results() {
     use crate::model::ListChangeKind::AddChat;
 
@@ -10997,7 +10751,7 @@ fn chats_section_successful_batches_do_not_retain_results() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_members_edit_with_an_unconfirmed_write_closes_with_a_warning() {
     use crate::{
         backend::ListBatchStatus::{Settled, Unconfirmed},
@@ -11051,7 +10805,7 @@ fn chats_section_members_edit_with_an_unconfirmed_write_closes_with_a_warning() 
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_failed_creation_keeps_the_draft_and_can_be_retried() {
     use crate::{
         backend::{
@@ -11170,7 +10924,7 @@ fn chats_section_failed_creation_keeps_the_draft_and_can_be_retried() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_failed_rename_cites_the_current_name_and_keeps_the_draft() {
     use crate::{
         backend::{ListBatchOperation::Rename, ListBatchStatus::Settled},
@@ -11218,7 +10972,7 @@ fn chats_section_failed_rename_cites_the_current_name_and_keeps_the_draft() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_hint_follows_the_selection() {
     let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsHintFollowsSelection");
     let account = section.app.model().active_account;
@@ -11254,7 +11008,7 @@ fn chats_section_hint_follows_the_selection() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_unconfirmed_is_not_success_or_failure() {
     use crate::{
         backend::{
@@ -11381,7 +11135,7 @@ fn chats_section_unconfirmed_is_not_success_or_failure() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_ignores_late_results_after_account_switch() {
     use crate::{backend::ListBatchOperation, model::ListChangeKind::AddChat};
 
@@ -11482,7 +11236,7 @@ fn chats_section_ignores_late_results_after_account_switch() {
 }
 
 #[test]
-#[ignore = "requires a private Xvfb display and a dedicated test process"]
+#[ignore = "requires a private Wayland test session"]
 fn chats_section_selection_alone_enables_save() {
     let mut section = ChatsSection::launch("dev.luminusos.ZapTide.ChatsSelectionEnablesSave");
     section.open_manager();

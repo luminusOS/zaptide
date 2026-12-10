@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires private Xvfb, Python, X11 and XTest"]
+    #[ignore = "requires a private Wayland test session"]
     fn wheel_input_stops_an_active_glide() {
         adw::init().unwrap();
         gtk::Settings::default()
@@ -494,7 +494,7 @@ mod tests {
             observed.set(position.upgrade().map(|adjustment| adjustment.value()));
             gtk::glib::Propagation::Proceed
         });
-        super::super::sidebar_runtime_tests::native_x11_input(&window, &scroller, "wheel-up");
+        super::super::sidebar_runtime_tests::native_wayland_input(&window, &scroller, "wheel-up");
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(350);
         while std::time::Instant::now() < deadline {
             context.iteration(false);

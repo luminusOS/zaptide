@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -eu
+
+runtime=$(mktemp -d)
+trap 'rm -rf -- "$runtime"' EXIT
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime/config"
+export XDG_CACHE_HOME="$runtime/cache"
+export XDG_DATA_HOME="$runtime/data" XDG_STATE_HOME="$runtime/state"
+export WLR_BACKENDS=headless WLR_RENDERER=pixman GDK_BACKEND=wayland
+export GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
+export ZAPTIDE_TEST_PRIVATE_WAYLAND=1
+cat > "$runtime/sway.conf" <<'EOF'
+xwayland disable
+output HEADLESS-1 mode 1600x1000
+default_floating_border none
+for_window [app_id=".*"] floating enable, move position 0 0
+focus_follows_mouse no
+EOF
+# Fedora gives sway CAP_SYS_NICE, which container runners need not grant.
+install -m 0755 "$(command -v sway)" "$runtime/sway"
+export ZAPTIDE_TEST_TOOLS="$(cd "$(dirname "$0")" && pwd)"
+python3 -m pywayland.scanner -o "$runtime/protocols" -i /usr/share/wayland/wayland.xml \
+    /usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml
+dbus-run-session -- bash -eu -c '
+    "$XDG_RUNTIME_DIR/sway" -c "$XDG_RUNTIME_DIR/sway.conf" &
+    pid=$!
+    trap "kill $pid 2>/dev/null || :; wait $pid || :" EXIT
+    for ((i=0; i<200; i++)); do
+        sockets=("$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
+        displays=("$XDG_RUNTIME_DIR"/wayland-[0-9]*)
+        if [[ -S ${sockets[0]} && -S ${displays[0]} ]]; then
+            export SWAYSOCK="${sockets[0]}" WAYLAND_DISPLAY="${displays[0]##*/}"
+            PYTHONPATH="$XDG_RUNTIME_DIR" python3 "$ZAPTIDE_TEST_TOOLS/wayland-seat.py" "$XDG_RUNTIME_DIR/ready" &
+            seat=$!
+            trap "kill $seat $pid 2>/dev/null || :; wait || :" EXIT
+            for ((j=0; j<200; j++)); do
+                [[ ! -f "$XDG_RUNTIME_DIR/ready" ]] || break
+                kill -0 "$seat" || exit 1
+                sleep .025
+            done
+            test -f "$XDG_RUNTIME_DIR/ready"
+            "$@"
+            exit
+        fi
+        kill -0 "$pid" || exit 1
+        sleep .025
+    done
+    exit 1
+' bash "$@"

@@ -1254,8 +1254,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs private Xvfb, Python, X11 and XTest"]
-    fn pointer_tracks_links_with_native_x11_motion() {
+    #[ignore = "requires a private Wayland test session"]
+    fn pointer_tracks_links_with_native_wayland_motion() {
         gtk::init().unwrap();
         let bubble = TextBubble::new();
         bubble.set_formatted("Plain https://example.com tail", &[]);
@@ -1285,47 +1285,12 @@ mod tests {
                 rect.x() + 1,
                 rect.y() + rect.height() / 2,
             );
-            let status = std::process::Command::new("python3")
-                .args(["-c", r#"
-import ctypes as c
-import sys
-x = c.CDLL('libX11.so.6')
-xt = c.CDLL('libXtst.so.6')
-D, W = c.c_void_p, c.c_ulong
-x.XOpenDisplay.argtypes = [c.c_char_p]
-x.XOpenDisplay.restype = D
-x.XDefaultRootWindow.argtypes = [D]
-x.XDefaultRootWindow.restype = W
-x.XQueryTree.argtypes = [D, W, c.POINTER(W), c.POINTER(W), c.POINTER(c.POINTER(W)), c.POINTER(c.c_uint)]
-x.XFetchName.argtypes = [D, W, c.POINTER(c.c_char_p)]
-x.XFree.argtypes = [c.c_void_p]
-x.XTranslateCoordinates.argtypes = [D, W, W, c.c_int, c.c_int, c.POINTER(c.c_int), c.POINTER(c.c_int), c.POINTER(W)]
-xt.XTestFakeMotionEvent.argtypes = [D, c.c_int, c.c_int, c.c_int, W]
-x.XSync.argtypes = [D, c.c_int]
-x.XCloseDisplay.argtypes = [D]
-d = x.XOpenDisplay(None)
-assert d
-root = x.XDefaultRootWindow(d)
-r, parent, children, count = W(), W(), c.POINTER(W)(), c.c_uint()
-assert x.XQueryTree(d, root, c.byref(r), c.byref(parent), c.byref(children), c.byref(count))
-found = None
-for child in children[:count.value]:
-    name = c.c_char_p()
-    if x.XFetchName(d, child, c.byref(name)):
-        if name.value == b'ZapTide link pointer fixture':
-            found = child
-        x.XFree(name)
-x.XFree(children)
-assert found is not None
-rx, ry, under = c.c_int(), c.c_int(), W()
-assert x.XTranslateCoordinates(d, found, root, int(sys.argv[1]), int(sys.argv[2]), c.byref(rx), c.byref(ry), c.byref(under))
-assert xt.XTestFakeMotionEvent(d, -1, rx.value, ry.value, 0)
-x.XSync(d, 0)
-x.XCloseDisplay(d)
-"#])
-                .args([x.to_string(), y.to_string()])
-                .status().unwrap();
-            assert!(status.success());
+            crate::wayland_input(&[
+                "move",
+                "ZapTide link pointer fixture",
+                &x.to_string(),
+                &y.to_string(),
+            ]);
             settle();
             assert_eq!(
                 view.cursor().and_then(|cursor| cursor.name()).as_deref(),
