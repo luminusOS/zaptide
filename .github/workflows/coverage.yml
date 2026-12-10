@@ -32,7 +32,7 @@ jobs:
       - name: System dependencies
         run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - name: Headless Wayland compositor
-        run: dnf install -y --setopt=install_weak_deps=False mutter mesa-dri-drivers
+        run: dnf install -y --setopt=install_weak_deps=False mutter mutter-devel mesa-dri-drivers
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
@@ -52,6 +52,17 @@ jobs:
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
+              --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
+            grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
+          done
+          for test in \
+            application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
+            application::list_members_picker::tests::picker_search_keyboard_apply_and_cancel_preserve_hidden_members \
+            native_media_widgets::text_bubble::tests::pointer_tracks_links_with_native_wayland_motion \
+            application::motion::tests::wheel_input_stops_an_active_glide \
+            application::transcript_view::tests::older_button_follows_the_scroll_position \
+            application::chats::account_selection_tests::missing_geometry_does_not_force_top; do
+            timeout 90s .github/tests/run-wayland --input cargo llvm-cov --locked --no-report \
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
