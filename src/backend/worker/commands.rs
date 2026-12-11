@@ -1252,6 +1252,12 @@ impl Worker {
             }
             Command::Completed(Completion {
                 generation: _,
+                done: Done::GroupNames { names },
+            }) => {
+                self.apply_group_names(names);
+            }
+            Command::Completed(Completion {
+                generation: _,
                 done:
                     Done::Edited {
                         chat,

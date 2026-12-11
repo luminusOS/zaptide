@@ -904,7 +904,7 @@ pub(super) async fn run_list_fixture(
     let (wa_sender, wa_events) = (sdk_sender, sdk_events);
     let client = Bot::builder()
         .with_backend(store)
-        .with_transport_factory(transport::WebSocketTransportFactory::new())
+        .with_transport_factory(transport::WebSocketTransportFactory::new().unwrap())
         .build()
         .await
         .unwrap()

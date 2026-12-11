@@ -93,6 +93,45 @@ async fn synthetic_newsletter_metadata_updates_existing_chat_and_rejects_stale_s
     );
 }
 
+#[tokio::test]
+async fn synthetic_group_names_rename_known_groups_only() {
+    let (mut worker, events, _, _) = worker();
+    let known = "120363000000000001@g.us";
+    let unknown = "120363000000000002@g.us";
+    worker.archive.ensure_chat(known, "Group").unwrap();
+    worker.session_generation = 2;
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: 1,
+            done: Done::GroupNames {
+                names: vec![(known.into(), "Stale Group".into())],
+            },
+        }))
+        .await;
+    assert_eq!(worker.archive.chat(known).unwrap().unwrap().name, "Group");
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: 2,
+            done: Done::GroupNames {
+                names: vec![
+                    (known.into(), "Synthetic Group".into()),
+                    (unknown.into(), "Not Archived".into()),
+                ],
+            },
+        }))
+        .await;
+    assert_eq!(
+        worker.archive.chat(known).unwrap().unwrap().name,
+        "Synthetic Group"
+    );
+    assert!(worker.archive.chat(unknown).unwrap().is_none());
+    assert!(
+        events.try_iter().any(
+            |event| matches!(event, Event::ChatUpdated(chat) if chat.name == "Synthetic Group")
+        )
+    );
+}
+
 #[test]
 fn synthetic_newsletter_history_does_not_replace_metadata_with_fallback() {
     let (mut worker, _, _, _) = worker();

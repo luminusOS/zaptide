@@ -1788,7 +1788,9 @@ mod tests {
     async fn offline_client(store: SqliteStore) -> Arc<Client> {
         Bot::builder()
             .with_backend(store)
-            .with_transport_factory(super::super::transport::WebSocketTransportFactory::new())
+            .with_transport_factory(
+                super::super::transport::WebSocketTransportFactory::new().unwrap(),
+            )
             .build()
             .await
             .unwrap()

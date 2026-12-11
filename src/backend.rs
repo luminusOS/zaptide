@@ -457,6 +457,10 @@ pub enum Done {
         names: Vec<(ChatId, String)>,
         requested: Option<ChatId>,
     },
+    /// Subjects of every group this account participates in.
+    GroupNames {
+        names: Vec<(ChatId, String)>,
+    },
     /// Internal completion of an edit request.
     Edited {
         chat: ChatId,

@@ -22,6 +22,58 @@ impl Worker {
         }
     }
 
+    /// Names every participating group with one `participating` query, so
+    /// groups whose history arrived without a subject do not wait for the
+    /// per-group metadata queue, which is not kept across restarts.
+    pub(super) fn fetch_group_names(&self) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let commands = self.commands.clone();
+        let generation = self.session_generation;
+        tokio::spawn(async move {
+            let names = match tokio::time::timeout(
+                Duration::from_secs(30),
+                client.groups().list_participating(),
+            )
+            .await
+            {
+                Ok(Ok(groups)) => groups
+                    .into_iter()
+                    .filter_map(|group| {
+                        let subject = group.subject.filter(|subject| !subject.trim().is_empty())?;
+                        Some((group.id.to_non_ad_string(), subject))
+                    })
+                    .collect(),
+                _ => {
+                    log::warn!("could not list participating groups");
+                    return;
+                }
+            };
+            let _ = Completion {
+                generation,
+                done: Done::GroupNames { names },
+            }
+            .send(&commands);
+        });
+    }
+
+    /// Renames known group chats to their current subjects.
+    pub(super) fn apply_group_names(&mut self, names: Vec<(ChatId, String)>) {
+        for (id, name) in names {
+            if self
+                .archive
+                .chat(&id)
+                .ok()
+                .flatten()
+                .is_some_and(|chat| chat.name != name)
+                && self.archive.rename_chat(&id, &name).is_ok()
+            {
+                self.emit_chat(&id);
+            }
+        }
+    }
+
     pub(super) fn group_retry_delay(tries: u32) -> Duration {
         Duration::from_secs(30 * 2u64.pow(tries.saturating_sub(1).min(5)))
             .min(Duration::from_secs(600))
