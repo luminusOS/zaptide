@@ -7,132 +7,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
-    let context = gtk::glib::MainContext::default();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !ready() {
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {description}"
-        );
-        context.iteration(false);
-    }
-}
+#[path = "sidebar_runtime_tests/support.rs"]
+mod support;
 
-#[test]
-#[ignore = "needs a display"]
-fn application_open_forwards_uri_to_window_action() {
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenFixture");
-    let app = relm4::main_application();
-    app.set_flags(app.flags() | gtk::gio::ApplicationFlags::NON_UNIQUE);
-    install_link_open_handler(&app);
-    app.register(None::<&gtk::gio::Cancellable>).unwrap();
-    let window = gtk::ApplicationWindow::new(&app);
-    let received = Rc::new(RefCell::new(None::<String>));
-    let observed = received.clone();
-    let action =
-        gtk::gio::SimpleAction::new("open-whatsapp-link", Some(&String::static_variant_type()));
-    action.connect_activate(move |_, value| {
-        *observed.borrow_mut() = value.and_then(|value| value.get::<String>());
-    });
-    window.add_action(&action);
-    window.present();
-    let uri = "whatsapp://send?phone=12025550137&text=hello%20world";
-    app.open(&[gtk::gio::File::for_uri(uri)], "");
-    wait_until("open action", || received.borrow().is_some());
-    assert_eq!(
-        whatsapp_link::parse(received.borrow().as_deref().unwrap()),
-        whatsapp_link::parse(uri)
-    );
-}
+use support::{
+    fixture_chats, list_filter_buttons, row_ids, send_event, wait_for_frames, wait_until,
+};
 
-#[test]
-#[ignore = "needs a display and a private session bus"]
-fn application_open_reaches_primary_on_cold_and_remote_launch() {
-    const TEST_NAME: &str = "application::sidebar_runtime_tests::application_open_reaches_primary_on_cold_and_remote_launch";
-    const CHILD: &str = "ZAPTIDE_OPEN_TEST_CHILD";
-    const OUTPUT: &str = "ZAPTIDE_OPEN_TEST_OUTPUT";
-    if let Ok(uri) = std::env::var(CHILD) {
-        use std::io::Write;
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenProcessFixture");
-        let app = relm4::main_application();
-        install_link_open_handler(&app);
-        app.connect_startup(|app| {
-            let window = gtk::ApplicationWindow::new(app);
-            let action = gtk::gio::SimpleAction::new(
-                "open-whatsapp-link",
-                Some(&String::static_variant_type()),
-            );
-            let app = app.downgrade();
-            action.connect_activate(move |_, value| {
-                let uri = value.and_then(|value| value.get::<String>()).unwrap();
-                let path = std::env::var_os(OUTPUT).unwrap();
-                let mut file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&path)
-                    .unwrap();
-                writeln!(file, "{uri}").unwrap();
-                if std::fs::read_to_string(path).unwrap().lines().count() == 2
-                    && let Some(app) = app.upgrade()
-                {
-                    app.quit();
-                }
-            });
-            window.add_action(&action);
-            window.present();
-        });
-        let status = app.run_with_args(&["zaptide-open-fixture", &uri]);
-        assert_eq!(status, gtk::glib::ExitCode::SUCCESS);
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("received");
-    let executable = std::env::current_exe().unwrap();
-    let spawn = |uri: &str| {
-        std::process::Command::new(&executable)
-            .args(["--exact", TEST_NAME, "--ignored"])
-            .env(CHILD, uri)
-            .env(OUTPUT, &output)
-            .spawn()
-            .unwrap()
-    };
-    let mut primary = spawn("whatsapp://send?text=first");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !output.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    if !output.exists() {
-        let _ = primary.kill();
-        let _ = primary.wait();
-        panic!("cold launch did not deliver the link");
-    }
-    let mut secondary = spawn("whatsapp://send?text=second");
-    while Instant::now() < deadline {
-        if primary.try_wait().unwrap().is_some() && secondary.try_wait().unwrap().is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let primary_status = primary.try_wait().unwrap();
-    let secondary_status = secondary.try_wait().unwrap();
-    if primary_status.is_none() {
-        let _ = primary.kill();
-        let _ = primary.wait();
-    }
-    if secondary_status.is_none() {
-        let _ = secondary.kill();
-        let _ = secondary.wait();
-    }
-    assert!(primary_status.is_some_and(|status| status.success()));
-    assert!(secondary_status.is_some_and(|status| status.success()));
-    let received = std::fs::read_to_string(output).unwrap();
-    let links: Vec<_> = received
-        .lines()
-        .map(|line| whatsapp_link::parse(line).unwrap().text.unwrap())
-        .collect();
-    assert_eq!(links, ["first", "second"]);
-}
+#[path = "sidebar_runtime_tests/open_links.rs"]
+mod open_links;
 
 #[path = "sidebar_runtime_tests/link_drafts.rs"]
 mod link_drafts;
@@ -413,66 +296,6 @@ fn switching_accounts_requeues_the_pending_number_lookup() {
     let link = whatsapp_link::parse(&uri).unwrap();
     assert_eq!(link.phone.as_deref(), Some("12025550137"));
     assert_eq!(link.text.as_deref(), Some("Shared"));
-}
-
-fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
-    let frames = Rc::new(Cell::new(0));
-    let observed = frames.clone();
-    widget.add_tick_callback(move |_, _| {
-        let next = observed.get() + 1;
-        observed.set(next);
-        if next >= count {
-            gtk::glib::ControlFlow::Break
-        } else {
-            gtk::glib::ControlFlow::Continue
-        }
-    });
-    widget.queue_draw();
-    wait_until("frame clock", || frames.get() >= count);
-}
-
-fn fixture_chats() -> Vec<crate::model::Chat> {
-    (0..300)
-        .map(|index| {
-            let mut chat = crate::model::Chat::new(
-                format!("fixture-{index:03}@s.whatsapp.net"),
-                format!("Fixture {index:03}"),
-            );
-            chat.last_activity = 300 - i64::from(index);
-            chat
-        })
-        .collect()
-}
-
-fn send_event(events: &mpsc::Sender<Event>, notifier: &EventNotifier, event: Event) {
-    events.send(event).expect("detached backend event receiver");
-    crate::backend::Wake::wake(notifier);
-}
-
-fn row_ids(model: &NativeApplication) -> Vec<String> {
-    (0..model.chats.len())
-        .map(|position| {
-            model
-                .chats
-                .get_visible(position)
-                .expect("chat model row")
-                .borrow()
-                .id
-                .clone()
-        })
-        .collect()
-}
-
-fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
-    let mut result = Vec::new();
-    let mut child = wrap.first_child();
-    while let Some(widget) = child {
-        child = widget.next_sibling();
-        if let Ok(button) = widget.downcast::<gtk::ToggleButton>() {
-            result.push(button);
-        }
-    }
-    result
 }
 
 #[test]
