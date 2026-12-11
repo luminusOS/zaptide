@@ -358,8 +358,7 @@ impl NativeApplication {
     ) {
         use crate::native_tray::TrayAction;
         match action {
-            // A minimised window is still visible to GTK: show it, not hide it.
-            TrayAction::ToggleWindow if self.window.is_visible() && !self.window.is_suspended() => {
+            TrayAction::ToggleWindow if super::window_on_screen(&self.window) => {
                 self.window.set_visible(false)
             }
             TrayAction::ToggleWindow | TrayAction::ShowWindow => super::show_window(&self.window),

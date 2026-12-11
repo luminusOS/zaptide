@@ -2959,6 +2959,12 @@ fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
 /// Shows and raises `window`, also when it is minimised. Wayland offers no
 /// request to unminimise, and GTK keeps a minimised window visible, so a
 /// suspended window is unmapped first: mapping it again opens it afresh.
+/// Whether `window` is on screen; a minimised window stays visible to GTK.
+pub(crate) fn window_on_screen(window: &impl IsA<gtk::Window>) -> bool {
+    let window = window.as_ref();
+    window.is_visible() && !window.is_suspended()
+}
+
 pub(crate) fn show_window(window: &impl IsA<gtk::Window>) {
     let window = window.as_ref();
     if window.is_suspended() {
