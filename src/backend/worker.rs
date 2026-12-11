@@ -1060,6 +1060,7 @@ struct Identity {
 }
 
 struct GroupInfoQueue {
+    pending_names: HashMap<String, String>,
     /// Groups queued or already requested. Queries are rate-limited.
     group_info_requested: HashSet<String>,
     /// Pending group metadata queue.
@@ -1297,6 +1298,7 @@ impl Worker {
                 older_warned: HashSet::new(),
             },
             group_info: GroupInfoQueue {
+                pending_names: HashMap::new(),
                 group_info_requested: HashSet::new(),
                 group_info_queue: std::collections::VecDeque::new(),
                 group_info_tries: HashMap::new(),

@@ -1630,6 +1630,7 @@ impl Worker {
                     },
             }) => {
                 self.group_info.group_info_tries.remove(&chat);
+                self.group_info.pending_names.remove(&chat);
                 let _ =
                     self.archive
                         .set_group_info(&chat, name.as_deref(), &participants, read_only);

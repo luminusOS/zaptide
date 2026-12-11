@@ -186,6 +186,7 @@ impl Worker {
         self.group_info.group_info_queue.clear();
         self.group_info.group_info_tries.clear();
         self.group_info.group_info_retry.clear();
+        self.group_info.pending_names.clear();
         self.newsletter_names.clear();
         self.newsletter_requested.clear();
         self.newsletter_queue.clear();

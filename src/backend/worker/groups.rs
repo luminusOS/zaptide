@@ -61,6 +61,12 @@ impl Worker {
     /// Renames known group chats to their current subjects.
     pub(super) fn apply_group_names(&mut self, names: Vec<(ChatId, String)>) {
         for (id, name) in names {
+            if !id.ends_with("@g.us") || name.trim().is_empty() {
+                continue;
+            }
+            self.group_info
+                .pending_names
+                .insert(id.clone(), name.clone());
             if self
                 .archive
                 .chat(&id)
