@@ -32,29 +32,20 @@ impl Worker {
         let commands = self.commands.clone();
         let generation = self.session_generation;
         tokio::spawn(async move {
-            let names = match tokio::time::timeout(
-                Duration::from_secs(30),
-                client.groups().list_participating(),
-            )
-            .await
-            {
-                Ok(Ok(groups)) => groups
-                    .into_iter()
-                    .filter_map(|group| {
-                        let subject = group.subject.filter(|subject| !subject.trim().is_empty())?;
-                        Some((group.id.to_non_ad_string(), subject))
+            let query = async {
+                client
+                    .groups()
+                    .list_participating()
+                    .await
+                    .map(|groups| {
+                        groups
+                            .into_iter()
+                            .map(|group| (group.id.to_non_ad_string(), group.subject))
+                            .collect()
                     })
-                    .collect(),
-                _ => {
-                    log::warn!("could not list participating groups");
-                    return;
-                }
+                    .map_err(|_| ())
             };
-            let _ = Completion {
-                generation,
-                done: Done::GroupNames { names },
-            }
-            .send(&commands);
+            complete_group_names(Duration::from_secs(30), generation, &commands, query).await;
         });
     }
 
@@ -218,5 +209,68 @@ impl Worker {
                 }
             }
         });
+    }
+}
+
+async fn complete_group_names(
+    timeout: Duration,
+    generation: u64,
+    commands: &mpsc::UnboundedSender<Command>,
+    query: impl std::future::Future<Output = Result<Vec<(ChatId, Option<String>)>, ()>>,
+) {
+    let names = match tokio::time::timeout(timeout, query).await {
+        Ok(Ok(groups)) => groups
+            .into_iter()
+            .filter_map(|(id, subject)| {
+                let subject = subject.filter(|subject| !subject.trim().is_empty())?;
+                Some((id, subject))
+            })
+            .collect(),
+        _ => {
+            log::warn!("could not list participating groups");
+            return;
+        }
+    };
+    let _ = Completion {
+        generation,
+        done: Done::GroupNames { names },
+    }
+    .send(commands);
+}
+
+#[cfg(test)]
+mod group_names_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn completion_contains_only_named_groups_and_its_session() {
+        let (commands, mut inbox) = mpsc::unbounded_channel();
+        let groups = vec![
+            ("120363000000000001@g.us".into(), Some("Synthetic".into())),
+            ("120363000000000002@g.us".into(), None),
+            ("120363000000000003@g.us".into(), Some("  ".into())),
+        ];
+        complete_group_names(Duration::from_secs(1), 17, &commands, async { Ok(groups) }).await;
+        match inbox.try_recv().unwrap() {
+            Command::Completed(Completion {
+                generation,
+                done: Done::GroupNames { names },
+            }) => {
+                assert_eq!(generation, 17);
+                assert_eq!(
+                    names,
+                    vec![("120363000000000001@g.us".into(), "Synthetic".into())]
+                );
+            }
+            other => panic!("unexpected completion: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_or_timed_out_group_query_does_not_send_completion() {
+        let (commands, mut inbox) = mpsc::unbounded_channel();
+        complete_group_names(Duration::from_secs(1), 1, &commands, async { Err(()) }).await;
+        complete_group_names(Duration::ZERO, 1, &commands, std::future::pending()).await;
+        assert!(inbox.try_recv().is_err());
     }
 }
