@@ -629,7 +629,18 @@ impl Worker {
                         })
                         .or(name)
                         .unwrap_or_else(|| fallback_name(&id)),
-                    Some(name) if ChatKind::from_id(&id) == ChatKind::Group => name,
+                    name if ChatKind::from_id(&id) == ChatKind::Group => if existing.is_none() {
+                        self.group_info.pending_names.get(&id).cloned().or(name)
+                    } else {
+                        name.or_else(|| {
+                            existing
+                                .as_ref()
+                                .filter(|row| row.name != fallback_name(&id))
+                                .map(|row| row.name.clone())
+                        })
+                        .or_else(|| self.group_info.pending_names.get(&id).cloned())
+                    }
+                    .unwrap_or_else(|| fallback_name(&id)),
                     Some(name) => {
                         // Prefer the phone's address-book name for direct chats.
                         let contact =

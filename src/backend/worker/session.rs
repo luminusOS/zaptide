@@ -19,10 +19,19 @@ impl Worker {
                 return;
             }
         };
+        let transport = match super::transport::WebSocketTransportFactory::new() {
+            Ok(transport) => transport,
+            Err(error) => {
+                self.set_status(LinkStatus::Failed(format!(
+                    "Could not prepare a secure connection: {error:#}"
+                )));
+                return;
+            }
+        };
         let sender = self.wa_sender.clone();
         let bot = Bot::builder()
             .with_backend(store.clone())
-            .with_transport_factory(super::transport::WebSocketTransportFactory::new())
+            .with_transport_factory(transport)
             // The window owns presence; see `worker::presence`.
             .with_presence_policy(PresencePolicy::Manual)
             // WhatsApp reads the linked-device name, version, and icon at pairing.
@@ -177,6 +186,7 @@ impl Worker {
         self.group_info.group_info_queue.clear();
         self.group_info.group_info_tries.clear();
         self.group_info.group_info_retry.clear();
+        self.group_info.pending_names.clear();
         self.newsletter_names.clear();
         self.newsletter_requested.clear();
         self.newsletter_queue.clear();

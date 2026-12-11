@@ -262,6 +262,7 @@ impl Worker {
                 let name = self
                     .newsletter_names
                     .get(id)
+                    .or_else(|| self.group_info.pending_names.get(id))
                     .cloned()
                     .unwrap_or_else(|| self.chat_name(id, push_name));
                 if self.archive.ensure_chat(id, &name).is_err() {
