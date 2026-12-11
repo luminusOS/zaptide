@@ -24,20 +24,20 @@ pub(super) struct WebSocketTransportFactory {
 }
 
 impl WebSocketTransportFactory {
-    pub(super) fn new() -> Self {
-        Self {
+    pub(super) fn new() -> anyhow::Result<Self> {
+        Ok(Self {
             uri: WHATSAPP_WEB_WS_URL.parse().expect("valid WhatsApp URL"),
-            connector: whatsapp_rust::transport::default_tls_connector(),
+            connector: whatsapp_rust::transport::default_tls_connector()?,
             #[cfg(test)]
             addresses: None,
-        }
+        })
     }
 
     #[cfg(test)]
     fn for_test(uri: String, addresses: Vec<SocketAddr>) -> Self {
         Self {
             uri: uri.parse().unwrap(),
-            connector: whatsapp_rust::transport::default_tls_connector(),
+            connector: whatsapp_rust::transport::default_tls_connector().unwrap(),
             addresses: Some(addresses),
         }
     }
@@ -341,7 +341,7 @@ mod tests {
     async fn factory_falls_back_after_stalled_handshake(stall_tls: bool) {
         use tokio::io::AsyncReadExt;
 
-        drop(WebSocketTransportFactory::new());
+        drop(WebSocketTransportFactory::new().unwrap());
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
@@ -419,7 +419,7 @@ mod tests {
 
     #[tokio::test]
     async fn tls_factory_validates_hostname_and_sends_sni() {
-        let factory_default = WebSocketTransportFactory::new();
+        let factory_default = WebSocketTransportFactory::new().unwrap();
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
@@ -461,7 +461,7 @@ mod tests {
 
     #[tokio::test]
     async fn default_tls_connector_rejects_untrusted_certificate() {
-        let factory_default = WebSocketTransportFactory::new();
+        let factory_default = WebSocketTransportFactory::new().unwrap();
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
@@ -489,7 +489,7 @@ mod tests {
 
     #[tokio::test]
     async fn tls_factory_rejects_trusted_certificate_for_another_hostname() {
-        drop(WebSocketTransportFactory::new());
+        drop(WebSocketTransportFactory::new().unwrap());
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["other.invalid".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
