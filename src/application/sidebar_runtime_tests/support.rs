@@ -1,0 +1,73 @@
+use super::*;
+
+pub(super) fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
+    let context = gtk::glib::MainContext::default();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready() {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {description}"
+        );
+        context.iteration(false);
+    }
+}
+
+pub(super) fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
+    let frames = Rc::new(Cell::new(0));
+    let observed = frames.clone();
+    widget.add_tick_callback(move |_, _| {
+        let next = observed.get() + 1;
+        observed.set(next);
+        if next >= count {
+            gtk::glib::ControlFlow::Break
+        } else {
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+    widget.queue_draw();
+    wait_until("frame clock", || frames.get() >= count);
+}
+
+pub(super) fn fixture_chats() -> Vec<crate::model::Chat> {
+    (0..300)
+        .map(|index| {
+            let mut chat = crate::model::Chat::new(
+                format!("fixture-{index:03}@s.whatsapp.net"),
+                format!("Fixture {index:03}"),
+            );
+            chat.last_activity = 300 - i64::from(index);
+            chat
+        })
+        .collect()
+}
+
+pub(super) fn send_event(events: &mpsc::Sender<Event>, notifier: &EventNotifier, event: Event) {
+    events.send(event).expect("detached backend event receiver");
+    crate::backend::Wake::wake(notifier);
+}
+
+pub(super) fn row_ids(model: &NativeApplication) -> Vec<String> {
+    (0..model.chats.len())
+        .map(|position| {
+            model
+                .chats
+                .get_visible(position)
+                .expect("chat model row")
+                .borrow()
+                .id
+                .clone()
+        })
+        .collect()
+}
+
+pub(super) fn list_filter_buttons(wrap: &adw::WrapBox) -> Vec<gtk::ToggleButton> {
+    let mut result = Vec::new();
+    let mut child = wrap.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if let Ok(button) = widget.downcast::<gtk::ToggleButton>() {
+            result.push(button);
+        }
+    }
+    result
+}
