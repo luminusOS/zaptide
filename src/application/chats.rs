@@ -22,12 +22,20 @@ fn add_nested_menu_child(menu: &gtk::Widget, child: &impl IsA<gtk::Widget>, id: 
 pub(super) struct ChatTargets {
     account: Option<crate::account::AccountId>,
     ids: Vec<String>,
+    revision: u64,
 }
 
 impl ChatTargets {
-    fn sync(&mut self, account: crate::account::AccountId, ids: &[String]) {
+    pub(super) fn sync(&mut self, account: crate::account::AccountId, ids: &[String]) {
+        if self.account != Some(account) || self.ids != ids {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.account = Some(account);
         ids.clone_into(&mut self.ids);
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub(super) fn get(&self, position: u32) -> Option<(crate::account::AccountId, String)> {
