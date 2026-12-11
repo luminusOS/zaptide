@@ -358,9 +358,11 @@ impl NativeApplication {
     ) {
         use crate::native_tray::TrayAction;
         match action {
-            TrayAction::ToggleWindow if self.window.is_visible() => self.window.set_visible(false),
-            TrayAction::ToggleWindow => self.window.present(),
-            TrayAction::ShowWindow => self.window.present(),
+            // A minimised window is still visible to GTK: show it, not hide it.
+            TrayAction::ToggleWindow if self.window.is_visible() && !self.window.is_suspended() => {
+                self.window.set_visible(false)
+            }
+            TrayAction::ToggleWindow | TrayAction::ShowWindow => super::show_window(&self.window),
             TrayAction::NewChat => {
                 self.window.present();
                 sender.input(Input::ShowNewChat);

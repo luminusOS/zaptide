@@ -2956,6 +2956,17 @@ fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
     }
 }
 
+/// Shows and raises `window`, also when it is minimised. Wayland offers no
+/// request to unminimise, and GTK keeps a minimised window visible, so a
+/// suspended window is unmapped first: mapping it again opens it afresh.
+pub(crate) fn show_window(window: &impl IsA<gtk::Window>) {
+    let window = window.as_ref();
+    if window.is_suspended() {
+        window.set_visible(false);
+    }
+    window.present();
+}
+
 /// Runs the native shell and starts the backend only after the first main-context turn.
 fn install_link_open_handler(gtk_app: &gtk::Application) {
     gtk_app.set_flags(gtk_app.flags() | gtk::gio::ApplicationFlags::HANDLES_OPEN);
@@ -2964,7 +2975,7 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
             .active_window()
             .or_else(|| app.windows().into_iter().next())
         {
-            window.present();
+            show_window(&window);
             for file in files {
                 let uri = file.uri();
                 let _ = gtk::prelude::WidgetExt::activate_action(
@@ -2983,6 +2994,13 @@ pub fn run(dirs: AppDirs) {
     let app = RelmApp::new(&application_id);
     let gtk_app = relm4::main_application();
     install_link_open_handler(&gtk_app);
+    // Launching again activates the running app; relm4 then only marks the
+    // window visible, which leaves a minimised one minimised.
+    gtk_app.connect_activate(|app| {
+        if let Some(window) = app.windows().into_iter().next() {
+            show_window(&window);
+        }
+    });
     // GTK reports `screensaver-active` only for an app registered with the session.
     relm4::main_application().set_register_session(true);
     app.run::<NativeApplication>(Init { dirs });
