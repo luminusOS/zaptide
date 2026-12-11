@@ -128,6 +128,49 @@ fn row_target(row: &gtk::Widget, targets: &super::chats::ChatTargets) -> Option<
     targets.for_id(&row.first_child()?.widget_name())
 }
 
+pub(super) struct PressTarget {
+    row: gtk::glib::WeakRef<gtk::Widget>,
+    child: gtk::glib::WeakRef<gtk::Widget>,
+    target: super::ChatTarget,
+    revision: u64,
+    changed: std::rc::Rc<std::cell::Cell<bool>>,
+    handler: Option<gtk::glib::SignalHandlerId>,
+}
+
+impl PressTarget {
+    pub(super) fn capture(row: &gtk::Widget, targets: &super::chats::ChatTargets) -> Option<Self> {
+        let child = row.first_child()?;
+        let target = row_target(row, targets)?;
+        let changed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let flag = changed.clone();
+        let handler = child.connect_notify_local(Some("name"), move |_, _| flag.set(true));
+        Some(Self {
+            row: row.downgrade(),
+            child: child.downgrade(),
+            target,
+            revision: targets.revision(),
+            changed,
+            handler: Some(handler),
+        })
+    }
+
+    pub(super) fn matches(&self, row: &gtk::Widget, targets: &super::chats::ChatTargets) -> bool {
+        !self.changed.get()
+            && self.revision == targets.revision()
+            && self.row.upgrade().as_ref() == Some(row)
+            && self.child.upgrade() == row.first_child()
+            && row_target(row, targets).as_ref() == Some(&self.target)
+    }
+}
+
+impl Drop for PressTarget {
+    fn drop(&mut self) {
+        if let (Some(child), Some(handler)) = (self.child.upgrade(), self.handler.take()) {
+            child.disconnect(handler);
+        }
+    }
+}
+
 fn keyboard_menu_key(key: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) -> bool {
     let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
     (key == gtk::gdk::Key::Menu && modifiers.is_empty())
@@ -581,7 +624,7 @@ impl SimpleComponent for Sidebar {
         let menu_sender = sender.clone();
         let menu_view = chat_view.downgrade();
         let menu_targets = init.chat_targets.clone();
-        menu_gesture.connect_pressed(move |gesture, _, x, y| {
+        let show_menu = std::rc::Rc::new(move |gesture: &gtk::Gesture, x, y| {
             let Some(list) = menu_view.upgrade() else {
                 return;
             };
@@ -597,7 +640,62 @@ impl SimpleComponent for Sidebar {
                 .output(SidebarOutput::ChatMenu { target, x, y })
                 .unwrap();
         });
+        menu_gesture.connect_pressed({
+            let show_menu = show_menu.clone();
+            move |gesture, _, x, y| show_menu(gesture.upcast_ref(), x, y)
+        });
         chat_view.add_controller(menu_gesture);
+        let menu_press = gtk::GestureLongPress::new();
+        menu_press.set_touch_only(true);
+        menu_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let pending = std::rc::Rc::new(std::cell::RefCell::new(None::<PressTarget>));
+        menu_press.connect_begin({
+            let pending = pending.clone();
+            let list = chat_view.downgrade();
+            let targets = init.chat_targets.clone();
+            move |gesture, sequence| {
+                let captured = list.upgrade().and_then(|list| {
+                    let (x, y) = gesture.point(sequence)?;
+                    let row = chat_list_row(&list, list.pick(x, y, gtk::PickFlags::DEFAULT)?)?;
+                    PressTarget::capture(&row, &targets.borrow())
+                });
+                *pending.borrow_mut() = captured;
+            }
+        });
+        menu_press.connect_pressed({
+            let pending = pending.clone();
+            let list = chat_view.downgrade();
+            let targets = init.chat_targets.clone();
+            move |gesture, x, y| {
+                let captured = pending.borrow_mut().take();
+                let valid = captured.as_ref().is_some_and(|captured| {
+                    list.upgrade()
+                        .and_then(|list| {
+                            chat_list_row(&list, list.pick(x, y, gtk::PickFlags::DEFAULT)?)
+                        })
+                        .is_some_and(|row| captured.matches(&row, &targets.borrow()))
+                });
+                if valid {
+                    show_menu(gesture.upcast_ref(), x, y);
+                }
+            }
+        });
+        menu_press.connect_cancel({
+            let pending = pending.clone();
+            move |_, _| {
+                pending.borrow_mut().take();
+            }
+        });
+        menu_press.connect_end({
+            let pending = pending.clone();
+            move |_, _| {
+                pending.borrow_mut().take();
+            }
+        });
+        menu_press.connect_cancelled(move |_| {
+            pending.borrow_mut().take();
+        });
+        chat_view.add_controller(menu_press);
         let menu_keys = gtk::EventControllerKey::new();
         let menu_sender = sender.clone();
         let menu_view = chat_view.downgrade();
@@ -814,5 +912,44 @@ impl Sidebar {
 
     pub(super) fn is_synced(&self, state: &SidebarState) -> bool {
         self.state == *state
+    }
+}
+
+#[cfg(test)]
+mod press_target_tests {
+    use super::*;
+    use crate::account::AccountId;
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn long_press_rejects_reordered_recycled_and_changed_targets() {
+        gtk::init().unwrap();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let child = gtk::Label::new(None);
+        child.set_widget_name("a");
+        row.append(&child);
+        let row: gtk::Widget = row.upcast();
+        let mut targets = super::super::chats::ChatTargets::default();
+        let a = vec!["a".to_owned(), "b".to_owned()];
+        let b = vec!["b".to_owned(), "a".to_owned()];
+        targets.sync(AccountId::FIRST, &a);
+
+        let press = PressTarget::capture(&row, &targets).unwrap();
+        assert!(press.matches(&row, &targets));
+        targets.sync(AccountId::FIRST, &a);
+        assert!(press.matches(&row, &targets));
+        targets.sync(AccountId::FIRST, &b);
+        assert!(!press.matches(&row, &targets));
+        targets.sync(AccountId::FIRST, &a);
+        assert!(!press.matches(&row, &targets));
+
+        let press = PressTarget::capture(&row, &targets).unwrap();
+        child.set_widget_name("b");
+        child.set_widget_name("a");
+        assert!(!press.matches(&row, &targets));
+
+        let press = PressTarget::capture(&row, &targets).unwrap();
+        targets.sync(AccountId(2), &a);
+        assert!(!press.matches(&row, &targets));
     }
 }
