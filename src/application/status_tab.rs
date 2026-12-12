@@ -245,7 +245,9 @@ impl super::NativeApplication {
         // Stickers that carry a sound cannot be placed on a photo.
         let mut stickers: Vec<std::path::PathBuf> = Vec::new();
         for path in self.recent_stickers.iter().chain(&self.favorite_stickers) {
-            if !stickers.contains(path) && super::dialogs::picker_sound_sidecar(path).is_none() {
+            if !stickers.contains(path)
+                && super::sticker_picker::picker_sound_sidecar(path).is_none()
+            {
                 stickers.push(path.clone());
             }
         }
