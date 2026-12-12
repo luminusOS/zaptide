@@ -8,6 +8,7 @@ mod attachment_helpers;
 mod audio;
 mod bubbles;
 mod calls;
+mod chat_info;
 mod chat_row_menu;
 mod chats;
 mod components;
@@ -66,10 +67,7 @@ use composer::{
     ComposerState, ComposerView, ComposerViewInit, ComposerViewInput, ComposerViewOutput,
 };
 use dialogs::{attach_tile, show_archive_confirmation, show_remove_account_confirmation};
-use dialogs::{
-    show_chat_info_dialog, show_forward_dialog, show_mention_dialog, show_new_chat_dialog,
-    show_poll_dialog,
-};
+use dialogs::{show_forward_dialog, show_mention_dialog, show_new_chat_dialog, show_poll_dialog};
 use helpers::*;
 use icons::*;
 use link_page::{LinkPage, LinkPageInit, LinkPageInput, LinkPageOutput, LinkPageState};
@@ -681,12 +679,7 @@ pub struct NativeApplication {
     starred: std::collections::HashSet<String>,
     pointer_sender: ComponentSender<NativeApplication>,
     audio: AudioState,
-    /// About row of the open contact-info dialog, filled when the fetch returns.
-    info_about: Option<(String, adw::ActionRow)>,
-    /// Chat whose full-size picture was asked for and has not arrived yet.
-    info_dialog: gtk::glib::WeakRef<adw::Dialog>,
-    full_avatar: Option<dialogs::AvatarPreview>,
-    avatar_preview_request: u64,
+    chat_info: chat_info::ChatInfoState,
     message_target: Option<String>,
     message_target_selection: Option<String>,
     /// Unread count when the chat was opened, until the first page pins it
@@ -1016,7 +1009,7 @@ pub enum Input {
     /// Keeps the selected disappearing message, or lets it run out again.
     ToggleSelectedKeep,
     /// Fetches the full-size picture of a chat and shows it.
-    ShowFullAvatar(String, dialogs::AvatarPreview),
+    ShowFullAvatar(String, chat_info::AvatarPreview),
     /// Opens the context menu of the pointed or keyboard-focused chat.
     ChatRowMenu {
         target: ChatTarget,
@@ -1887,10 +1880,7 @@ impl SimpleComponent for NativeApplication {
                 recording_meter,
                 played_voice: Default::default(),
             },
-            info_about: None,
-            info_dialog: Default::default(),
-            full_avatar: None,
-            avatar_preview_request: 0,
+            chat_info: Default::default(),
             message_target: None,
             message_target_selection: None,
             opened_unread: 0,

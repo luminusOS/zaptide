@@ -6,6 +6,7 @@ src/application/bubbles.rs
 src/application/calls.rs
 src/application/calls/screen.rs
 src/application/calls/window.rs
+src/application/chat_info.rs
 src/application/chats.rs
 src/application/composer/link_preview.rs
 src/application/composer.rs

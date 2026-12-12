@@ -602,7 +602,7 @@ pub(super) fn handle_backend_ready(
                 {
                     dialog.set_about(about.as_deref().unwrap_or_default());
                 }
-                if let Some((chat, row)) = &app.info_about
+                if let Some((chat, row)) = &app.chat_info.about
                     && chat == &id
                     && let Some(about) = about
                 {
