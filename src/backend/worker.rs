@@ -58,6 +58,7 @@ mod maintenance;
 mod newsletters;
 mod older;
 mod outbound;
+mod outgoing_messages;
 mod pins;
 mod poll_history;
 mod polls;
