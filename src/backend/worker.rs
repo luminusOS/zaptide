@@ -76,6 +76,7 @@ mod session;
 mod stars;
 mod status;
 mod status_audience;
+mod status_download;
 mod stickers;
 mod system;
 mod transport;
