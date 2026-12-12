@@ -1,4 +1,260 @@
 use super::*;
+use whatsapp_rust::features::ProfilePictureLookup;
+
+/// Profile-picture cache lifetime.
+pub(super) const AVATAR_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
+/// Part of that lifetime given up per contact, so pictures fetched together
+/// after linking go stale over half a day instead of all at once.
+pub(super) const AVATAR_SPREAD: Duration = Duration::from_secs(12 * 60 * 60);
+const AVATAR_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// One agent for every profile-picture download, so connections to the
+/// picture servers are reused and a stalled server cannot hold a thread.
+static AVATAR_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(AVATAR_TIMEOUT))
+        .build()
+        .new_agent()
+});
+
+pub(super) fn avatar_spread(id: &str) -> Duration {
+    // FNV-1a: stable across runs and builds, unlike the std hasher.
+    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    Duration::from_secs(hash % AVATAR_SPREAD.as_secs())
+}
+
+pub(super) fn avatar_is_fresh(id: &str, age: Duration) -> bool {
+    age < AVATAR_FRESH - avatar_spread(id)
+}
+
+/// The picture a cached avatar file came from, and the query that found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KnownPicture {
+    pub(super) jid: String,
+    pub(super) preview: bool,
+    pub(super) id: String,
+}
+
+impl KnownPicture {
+    pub(super) fn sidecar(path: &Path) -> PathBuf {
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(".id");
+        PathBuf::from(sidecar)
+    }
+
+    pub(super) fn read(path: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(Self::sidecar(path)).ok()?;
+        let mut lines = text.lines();
+        let jid = lines.next()?.to_owned();
+        let preview = match lines.next()? {
+            "preview" => true,
+            "image" => false,
+            _ => return None,
+        };
+        let id = lines.next().filter(|id| !id.is_empty())?.to_owned();
+        Some(Self { jid, preview, id })
+    }
+
+    pub(super) fn encode(&self) -> String {
+        let kind = if self.preview { "preview" } else { "image" };
+        format!("{}\n{kind}\n{}\n", self.jid, self.id)
+    }
+}
+
+pub(super) enum FetchedPicture {
+    Missing,
+    /// The server confirmed the cached file is still the current picture.
+    Unchanged,
+    Downloaded {
+        bytes: Vec<u8>,
+        picture: Option<KnownPicture>,
+    },
+}
+
+/// The network side of a profile-picture fetch, separate so tests can stand
+/// in for WhatsApp and the picture servers.
+pub(super) trait PictureSource: Send + Sync + 'static {
+    fn lookup(
+        &self,
+        jid: &Jid,
+        preview: bool,
+        existing_id: Option<&str>,
+    ) -> impl Future<Output = Result<ProfilePictureLookup, String>> + Send;
+
+    fn download(&self, url: String) -> impl Future<Output = Result<Vec<u8>, String>> + Send;
+}
+
+struct ClientPictures(Arc<Client>);
+
+impl PictureSource for ClientPictures {
+    async fn lookup(
+        &self,
+        jid: &Jid,
+        preview: bool,
+        existing_id: Option<&str>,
+    ) -> Result<ProfilePictureLookup, String> {
+        use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
+        let target = if jid.is_group() {
+            ProfilePictureTarget::Group(jid)
+        } else {
+            ProfilePictureTarget::Contact(jid)
+        };
+        let size = if preview {
+            ProfilePictureType::Preview
+        } else {
+            ProfilePictureType::Full
+        };
+        let request = ProfilePictureRequest::new(target, size)
+            .existing_id(existing_id)
+            .timeout(Some(AVATAR_TIMEOUT));
+        // A rate limit now arrives as an error, which counts as a failed
+        // lookup like any other.
+        self.0
+            .pictures()
+            .lookup(request)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn download(&self, url: String) -> Result<Vec<u8>, String> {
+        tokio::task::spawn_blocking(move || {
+            AVATAR_AGENT
+                .get(&url)
+                .call()
+                .and_then(|mut response| response.body_mut().read_to_vec())
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+}
+
+/// Looks the picture up for each candidate id, the requested size first,
+/// and downloads it. Separate permits for background avatars and interactive
+/// previews prevent the chat list from delaying a requested preview.
+pub(super) async fn fetch_picture(
+    source: &impl PictureSource,
+    permits: &tokio::sync::Semaphore,
+    still_wanted: impl Fn() -> bool,
+    candidates: &[Jid],
+    full: bool,
+    known: Option<&KnownPicture>,
+) -> Result<FetchedPicture, String> {
+    let _permit = permits.acquire().await.map_err(|error| error.to_string())?;
+    // A logout or picture update while queued makes the answer useless.
+    if !still_wanted() {
+        return Err("The profile-picture request is no longer current".to_owned());
+    }
+    let mut failed = false;
+    for jid in candidates {
+        let jid_text = jid.to_string();
+        for preview in [!full, false] {
+            let existing = known
+                .filter(|known| known.jid == jid_text && known.preview == preview)
+                .map(|known| known.id.as_str());
+            match source.lookup(jid, preview, existing).await {
+                Ok(ProfilePictureLookup::Found(picture)) => {
+                    let bytes = source.download(picture.url).await?;
+                    let picture = (!picture.id.is_empty()).then_some(KnownPicture {
+                        jid: jid_text,
+                        preview,
+                        id: picture.id,
+                    });
+                    return Ok(FetchedPicture::Downloaded { bytes, picture });
+                }
+                // wacore reads an empty reply to a lookup with an id as
+                // unchanged; a removed picture still arrives as PictureUpdate.
+                Ok(ProfilePictureLookup::Unchanged) if existing.is_some() => {
+                    return Ok(FetchedPicture::Unchanged);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    log::debug!("picture lookup failed: {error}");
+                    failed = true;
+                }
+            }
+        }
+    }
+    if failed {
+        Err("lookup failed".to_owned())
+    } else {
+        Ok(FetchedPicture::Missing)
+    }
+}
+
+/// Writes a downloaded picture and the id it came with, in one locked step
+/// checked against logout and picture updates. The old id goes first, so a
+/// failed write can only cost a download later, never keep an old picture.
+pub(super) async fn write_avatar_cache(
+    path: &Path,
+    bytes: &[u8],
+    picture: Option<&KnownPicture>,
+    generation: u64,
+    current_generation: &AtomicU64,
+    request_generation: (u64, &AtomicU64),
+    cache_lock: &tokio::sync::Mutex<()>,
+) -> Result<PathBuf, String> {
+    let _guard = cache_lock.lock().await;
+    let (expected, current) = request_generation;
+    let active = || {
+        current_generation.load(Ordering::Acquire) == generation
+            && current.load(Ordering::Acquire) == expected
+    };
+    let stale = || "The linked account or picture changed during the download".to_owned();
+    if !active() {
+        return Err(stale());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Profile-picture cache path is invalid".to_owned())?;
+    let sidecar = KnownPicture::sidecar(path);
+    tokio::fs::create_dir_all(parent)
+        .await
+        .map_err(|error| error.to_string())?;
+    match tokio::fs::remove_file(&sidecar).await {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(error.to_string());
+        }
+        _ => {}
+    }
+    tokio::fs::write(path, bytes)
+        .await
+        .map_err(|error| error.to_string())?;
+    if let Some(picture) = picture {
+        let _ = tokio::fs::write(&sidecar, picture.encode()).await;
+    }
+    if !active() {
+        let _ = tokio::fs::remove_file(path).await;
+        let _ = tokio::fs::remove_file(&sidecar).await;
+        return Err(stale());
+    }
+    Ok(path.to_owned())
+}
+
+/// Marks a cached picture the server confirmed as fresh again.
+pub(super) async fn keep_session_cache_file(
+    path: &Path,
+    generation: u64,
+    current_generation: &AtomicU64,
+    request_generation: (u64, &AtomicU64),
+    cache_lock: &tokio::sync::Mutex<()>,
+) -> Result<PathBuf, String> {
+    let _guard = cache_lock.lock().await;
+    let (expected, current) = request_generation;
+    if current_generation.load(Ordering::Acquire) != generation
+        || current.load(Ordering::Acquire) != expected
+    {
+        return Err("The linked account changed during the lookup".to_owned());
+    }
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+        .map_err(|error| error.to_string())?;
+    Ok(path.to_owned())
+}
 
 impl Worker {
     pub(super) fn avatar_file(&self, id: &str, full: bool) -> PathBuf {
