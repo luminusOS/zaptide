@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{OPEN_CHAT_ACTION, freedesktop, portal};
+use super::{OPEN_CHAT_ACTION, freedesktop, portal, queue};
 use crate::i18n::gettext;
 use crate::notification_sound::SoundRequest;
 use gtk::glib::variant::ToVariant;
@@ -122,7 +122,7 @@ fn route(modes: &mut HashMap<String, bool>, token: &str, sound_support: Option<b
 struct Portal {
     gio: Gio,
     support: portal::Support,
-    queue: portal::Queue,
+    queue: queue::Queue,
     /// Tokens pinned to a transport: true for the portal.
     modes: RefCell<HashMap<String, bool>>,
 }
@@ -152,15 +152,14 @@ impl SoundPort for Portal {
             default_action_target: request.token.clone(),
             sound,
         };
-        self.queue
-            .add(portal_request, move || fallback.show(request));
+        portal::add(&self.queue, portal_request, move || fallback.show(request));
     }
     fn withdraw(&self, token: &str) {
         // `route` records a token only once it may go through the portal.
         let portal = self.modes.borrow_mut().remove(token).unwrap_or(false);
         let gio = self.gio.clone();
         let id = token.to_owned();
-        self.queue.remove(token, portal, move || gio.withdraw(&id));
+        portal::remove(&self.queue, token, portal, move || gio.withdraw(&id));
     }
 }
 
@@ -196,7 +195,7 @@ type SharedSession = Arc<tokio::sync::Mutex<Option<freedesktop::Session>>>;
 /// and reports which notifications were clicked or closed.
 struct Native {
     gio: Rc<dyn Port>,
-    queue: portal::Queue,
+    queue: queue::Queue,
     session: SharedSession,
     /// Tokens the server refused, shown through GNotification until withdrawn.
     fallback: Rc<RefCell<HashSet<String>>>,
@@ -240,7 +239,7 @@ impl SoundPort for Native {
             &token,
             false,
             Box::new(move || {
-                Box::pin(portal::on_runtime(async move {
+                Box::pin(queue::on_runtime(async move {
                     let previously_delivered = delivered
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -263,7 +262,7 @@ impl SoundPort for Native {
                             .insert(id);
                     }
                     if previously_delivered && result.is_err() {
-                        return Err(portal::AMBIGUOUS.to_owned());
+                        return Err(queue::AMBIGUOUS.to_owned());
                     }
                     result
                 }))
@@ -294,12 +293,12 @@ impl SoundPort for Native {
             true,
             Box::new(move || {
                 Box::pin(async move {
-                    portal::on_runtime(async move {
+                    queue::on_runtime(async move {
                         if let Some(session) = session.lock().await.as_ref() {
                             session
                                 .withdraw(&id)
                                 .await
-                                .map_err(|_| portal::AMBIGUOUS.to_owned())?;
+                                .map_err(|_| queue::AMBIGUOUS.to_owned())?;
                         }
                         Ok(())
                     })
@@ -401,7 +400,7 @@ async fn notify(session: &freedesktop::Session, id: &str, content: Content) -> R
         )
         .await
         .map(drop)
-        .map_err(|error| portal::classify(&error))
+        .map_err(|error| queue::classify(&error))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -420,7 +419,7 @@ fn backend_choice(sandboxed: bool) -> BackendChoice {
 
 fn handle_event(
     event: freedesktop::Event,
-    queue: &portal::Queue,
+    queue: &queue::Queue,
     active: &std::sync::Mutex<HashSet<String>>,
     delivered: &std::sync::Mutex<HashSet<String>>,
     activate: impl FnOnce(&str),
@@ -463,7 +462,7 @@ pub(super) fn create(
         Rc::new(Portal {
             gio: gio.clone(),
             support,
-            queue: portal::Queue::default(),
+            queue: queue::Queue::default(),
             modes: RefCell::new(HashMap::new()),
         })
     } else {
@@ -482,7 +481,7 @@ fn native(
     closed: impl Fn(&str) + 'static,
 ) -> Rc<dyn SoundPort> {
     let (events, receiver) = async_channel::unbounded();
-    let queue = portal::Queue::default();
+    let queue = queue::Queue::default();
     let event_queue = queue.clone();
     let desktop_entry = application
         .application_id()
@@ -573,7 +572,7 @@ mod tests {
         }
     }
 
-    async fn wait_for_lane(queue: &portal::Queue, token: &str) {
+    async fn wait_for_lane(queue: &queue::Queue, token: &str) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while queue.has_pending(token) {
             assert!(
@@ -655,7 +654,7 @@ mod tests {
                     let (events, _) = async_channel::unbounded();
                     let native = Native {
                         gio: Rc::new(FakeGio(Rc::default())),
-                        queue: portal::Queue::default(),
+                        queue: queue::Queue::default(),
                         session: Arc::new(tokio::sync::Mutex::new(Some(session))),
                         fallback: Rc::default(),
                         delivered: Arc::default(),
@@ -770,7 +769,7 @@ mod tests {
                     let (events, _) = async_channel::unbounded();
                     let native = Native {
                         gio: Rc::new(FakeGio(fallback.clone())),
-                        queue: portal::Queue::default(),
+                        queue: queue::Queue::default(),
                         session: Arc::default(),
                         fallback: Rc::default(),
                         delivered: Arc::default(),
@@ -905,7 +904,7 @@ mod tests {
                     let (events, _receiver) = async_channel::unbounded();
                     let native = Native {
                         gio: Rc::new(FakeGio(fallback.clone())),
-                        queue: portal::Queue::default(),
+                        queue: queue::Queue::default(),
                         session: Arc::new(tokio::sync::Mutex::new(Some(session))),
                         fallback: Rc::default(),
                         delivered: Arc::default(),
@@ -1086,7 +1085,7 @@ mod tests {
                         (crate::account::AccountId(2), "two".into()),
                     );
                     let tokens = Rc::new(RefCell::new(tokens));
-                    let queue = portal::Queue::default();
+                    let queue = queue::Queue::default();
                     let (_gate, receiver) = async_channel::bounded::<()>(1);
                     queue.enqueue(
                         "replacing",

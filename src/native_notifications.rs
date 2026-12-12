@@ -15,6 +15,8 @@ mod adapters;
 mod freedesktop;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(target_os = "linux")]
+mod queue;
 
 const OPEN_CHAT_ACTION: &str = "open-chat";
 const CALL_ANSWER_ACTION: &str = "call-answer";
