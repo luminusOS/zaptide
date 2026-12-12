@@ -329,9 +329,10 @@ impl NativeApplication {
     ) {
         use crate::native_tray::TrayAction;
         match action {
-            TrayAction::ToggleWindow if self.window.is_visible() => self.window.set_visible(false),
-            TrayAction::ToggleWindow => self.window.present(),
-            TrayAction::ShowWindow => self.window.present(),
+            TrayAction::ToggleWindow if super::window_on_screen(&self.window) => {
+                self.window.set_visible(false)
+            }
+            TrayAction::ToggleWindow | TrayAction::ShowWindow => super::show_window(&self.window),
             TrayAction::NewChat => {
                 self.window.present();
                 sender.input(Input::ShowNewChat);

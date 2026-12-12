@@ -1499,3 +1499,45 @@ fn whatsapp_links_decode_text_and_require_a_valid_destination_or_message() {
         assert_eq!(parse(link), None, "{link}");
     }
 }
+
+/// Minimises a real window and brings it back as the tray and a relaunch do.
+/// Run under a display: `cargo test minimised_window -- --ignored`.
+#[test]
+#[ignore = "needs a display"]
+fn minimised_window_is_off_screen_and_shown_again() {
+    use std::time::{Duration, Instant};
+
+    fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+        let context = gtk::glib::MainContext::default();
+        let end = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            if Instant::now() > end {
+                return false;
+            }
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    gtk::init().expect("display");
+    let window = gtk::Window::new();
+    window.present();
+    assert!(wait_until(|| window.is_mapped()), "window never mapped");
+    assert!(window_on_screen(&window));
+
+    window.minimize();
+    assert!(
+        wait_until(|| window.is_suspended()),
+        "the compositor did not suspend the minimised window"
+    );
+    assert!(window.is_visible(), "GTK keeps a minimised window visible");
+    assert!(!window_on_screen(&window));
+
+    show_window(&window);
+    assert!(
+        wait_until(|| window_on_screen(&window)),
+        "the minimised window was not shown again"
+    );
+    window.destroy();
+}
