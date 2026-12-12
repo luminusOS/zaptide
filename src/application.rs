@@ -55,6 +55,7 @@ mod sticker_picker;
 mod storage_preferences;
 mod swipe_reply;
 mod themes;
+mod transcript_batch;
 mod transcript_view;
 mod uploads;
 mod whatsapp_link;
@@ -242,7 +243,7 @@ struct OpenChatState {
     /// Message ids of HD copies being downloaded.
     hd_downloading: std::collections::HashSet<String>,
     transcript: Vec<crate::native_transcript::TranscriptRow>,
-    pending_transcript: conversation::PendingTranscript,
+    pending_transcript: transcript_batch::PendingTranscript,
 }
 
 impl OpenChatState {
