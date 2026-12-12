@@ -16,6 +16,14 @@ pub enum TrayAction {
     Shown(bool),
 }
 
+/// A tray action with the XDG activation token the tray host sent along,
+/// without which Wayland does not let the window come to the front.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayRequest {
+    pub action: TrayAction,
+    pub activation_token: Option<String>,
+}
+
 /// Application state the tray reflects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayState {
@@ -35,7 +43,7 @@ pub fn unread_label(count: usize) -> Option<String> {
 }
 
 mod imp {
-    use super::{TrayAction, TrayState, unread_label};
+    use super::{TrayAction, TrayRequest, TrayState, unread_label};
     use crate::i18n::gettext;
     use ashpd::desktop::settings::{ColorScheme, Settings};
     use futures_util::StreamExt;
@@ -50,15 +58,31 @@ mod imp {
         state: TrayState,
         light_theme: bool,
         icon_dir: String,
-        actions: relm4::Sender<TrayAction>,
+        actions: relm4::Sender<TrayRequest>,
     }
 
     impl Tray {
+        /// Sends a click on the icon or the menu with the token the host
+        /// provided just before it, if any.
+        fn request(&self, action: TrayAction) {
+            self.actions.emit(TrayRequest {
+                action,
+                activation_token: ksni::current_xdg_activation_token(),
+            });
+        }
+
+        fn shown(&self, shown: bool) {
+            self.actions.emit(TrayRequest {
+                action: TrayAction::Shown(shown),
+                activation_token: None,
+            });
+        }
+
         fn item(label: &str, icon: &str, action: TrayAction) -> MenuItem<Self> {
             StandardItem {
                 label: label.into(),
                 icon_name: icon.into(),
-                activate: Box::new(move |tray: &mut Self| tray.actions.emit(action)),
+                activate: Box::new(move |tray: &mut Self| tray.request(action)),
                 ..Default::default()
             }
             .into()
@@ -106,7 +130,7 @@ mod imp {
         }
 
         fn activate(&mut self, _x: i32, _y: i32) {
-            self.actions.emit(TrayAction::ToggleWindow);
+            self.request(TrayAction::ToggleWindow);
         }
 
         fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -135,7 +159,7 @@ mod imp {
                     label: "Notifications".into(),
                     checked: self.state.notifications,
                     activate: Box::new(|tray: &mut Self| {
-                        tray.actions.emit(TrayAction::ToggleNotifications)
+                        tray.request(TrayAction::ToggleNotifications)
                     }),
                     ..Default::default()
                 }
@@ -156,13 +180,13 @@ mod imp {
         }
 
         fn watcher_online(&self) {
-            self.actions.emit(TrayAction::Shown(true));
+            self.shown(true);
         }
 
         fn watcher_offline(&self, _reason: OfflineReason) -> bool {
             // Keep serving: the host may come back, as when GNOME's
             // extension is switched off and on again.
-            self.actions.emit(TrayAction::Shown(false));
+            self.shown(false);
             true
         }
     }
@@ -270,7 +294,7 @@ mod imp {
         pub fn spawn(
             icon_dir: &std::path::Path,
             state: TrayState,
-            actions: relm4::Sender<TrayAction>,
+            actions: relm4::Sender<TrayRequest>,
         ) -> Option<Self> {
             // Flatpak cannot own the org.kde.StatusNotifierItem-* name.
             let sandboxed = crate::portal::sandboxed();
@@ -307,11 +331,11 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use super::{Tray, TrayAction, TrayState};
+        use super::{Tray, TrayAction, TrayRequest, TrayState};
         use ksni::{MenuItem, Tray as _};
 
-        fn tray_with(unread_chats: usize) -> (Tray, relm4::Receiver<TrayAction>) {
-            let (actions, receiver) = relm4::channel::<TrayAction>();
+        fn tray_with(unread_chats: usize) -> (Tray, relm4::Receiver<TrayRequest>) {
+            let (actions, receiver) = relm4::channel::<TrayRequest>();
             let tray = Tray {
                 state: TrayState {
                     unread_chats,
@@ -342,7 +366,10 @@ mod imp {
                     "unread={unread_chats}"
                 );
                 (first.activate)(&mut tray);
-                assert_eq!(receiver.recv_sync(), Some(TrayAction::ShowWindow));
+                assert_eq!(
+                    receiver.recv_sync().map(|request| request.action),
+                    Some(TrayAction::ShowWindow)
+                );
             }
         }
 
@@ -380,7 +407,10 @@ mod imp {
                 .expect("an enabled item");
             assert_eq!(first.label, "Mostrar janela");
             (first.activate)(&mut tray);
-            assert_eq!(receiver.recv_sync(), Some(TrayAction::ShowWindow));
+            assert_eq!(
+                receiver.recv_sync().map(|request| request.action),
+                Some(TrayAction::ShowWindow)
+            );
         }
 
         #[test]
