@@ -8,6 +8,7 @@ mod attachment_helpers;
 mod audio;
 mod bubbles;
 mod calls;
+mod chat_row_menu;
 mod chats;
 mod components;
 mod composer;
