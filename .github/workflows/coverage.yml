@@ -49,6 +49,7 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo llvm-cov --locked --no-report
           for test in \
+            application::tests::preference_coordination_propagates_and_persists_changes \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
