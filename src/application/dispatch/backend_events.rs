@@ -1,5 +1,5 @@
 use super::*;
-use crate::application::conversation::{TranscriptChange, sender_in_window};
+use crate::application::transcript_batch::{TranscriptChange, sender_in_window};
 use crate::i18n::gettext;
 
 pub(in crate::application) fn poll_error_message(event: &Event) -> Option<String> {
