@@ -1442,7 +1442,7 @@ impl Worker {
                         .ok()
                         .flatten()
                         .and_then(|message| message.content.media()?.path.clone());
-                    match super::outbound::promote_download(
+                    match super::media_cache::promote_download(
                         staged,
                         &destination,
                         recorded.as_deref(),
@@ -1523,7 +1523,7 @@ impl Worker {
                                     .sticker_audio()
                                     .and_then(|sound| sound.media.path.clone())
                             });
-                    match super::outbound::promote_download(
+                    match super::media_cache::promote_download(
                         staged,
                         &destination,
                         recorded.as_deref(),

@@ -1089,11 +1089,11 @@ fn attachment_mimes_follow_the_file_extension() {
 fn media_paths_keep_document_names_and_map_mimes() {
     let dir = Path::new("/cache");
     assert_eq!(
-        outbound::media_path(dir, "1@s.whatsapp.net", "ABC", "image/jpeg", None),
+        media_cache::media_path(dir, "1@s.whatsapp.net", "ABC", "image/jpeg", None),
         PathBuf::from("/cache/1_s_whatsapp_net-ABC.jpg")
     );
     assert_eq!(
-        outbound::media_path(
+        media_cache::media_path(
             dir,
             "1@s.whatsapp.net",
             "ABC",
@@ -1110,7 +1110,7 @@ fn media_paths_keep_document_names_and_map_mimes() {
 fn media_paths_drop_unsafe_sender_extensions() {
     let dir = Path::new("/cache");
     let path = |name: &str| {
-        outbound::media_path(
+        media_cache::media_path(
             dir,
             "1@s.whatsapp.net",
             "ABC",
@@ -1158,14 +1158,14 @@ fn media_paths_drop_unsafe_sender_extensions() {
 #[test]
 fn the_same_message_id_in_two_chats_gets_two_files() {
     let dir = Path::new("/cache");
-    let first = outbound::media_path(
+    let first = media_cache::media_path(
         dir,
         "1@s.whatsapp.net",
         "ABC",
         "application/pdf",
         Some("invoice.pdf"),
     );
-    let second = outbound::media_path(
+    let second = media_cache::media_path(
         dir,
         "2@s.whatsapp.net",
         "ABC",
@@ -1175,7 +1175,7 @@ fn the_same_message_id_in_two_chats_gets_two_files() {
     assert_ne!(first, second);
     assert_eq!(
         first,
-        outbound::media_path(
+        media_cache::media_path(
             dir,
             "1@s.whatsapp.net",
             "ABC",
@@ -1193,7 +1193,7 @@ fn promoting_a_download_never_replaces_an_existing_file() {
     let staged = dir.path().join(".download-1.tmp");
     std::fs::write(&staged, b"second").unwrap();
 
-    let promoted = outbound::promote_download(&staged, &destination, None).unwrap();
+    let promoted = media_cache::promote_download(&staged, &destination, None).unwrap();
 
     assert_eq!(promoted, dir.path().join("ABC-0b617fa3-invoice-1.pdf"));
     assert_eq!(std::fs::read(&destination).unwrap(), b"first");
@@ -1202,7 +1202,7 @@ fn promoting_a_download_never_replaces_an_existing_file() {
 
     let staged = dir.path().join(".download-2.tmp");
     std::fs::write(&staged, b"third").unwrap();
-    let again = outbound::promote_download(&staged, &destination, None).unwrap();
+    let again = media_cache::promote_download(&staged, &destination, None).unwrap();
     assert_eq!(again, dir.path().join("ABC-0b617fa3-invoice-2.pdf"));
     assert_eq!(std::fs::read(&again).unwrap(), b"third");
 
@@ -1210,7 +1210,7 @@ fn promoting_a_download_never_replaces_an_existing_file() {
     let staged = dir.path().join(".download-3.tmp");
     std::fs::write(&staged, b"fourth").unwrap();
     assert_eq!(
-        outbound::promote_download(&staged, &fresh, None).unwrap(),
+        media_cache::promote_download(&staged, &fresh, None).unwrap(),
         fresh
     );
     assert_eq!(std::fs::read(&fresh).unwrap(), b"fourth");
@@ -1218,7 +1218,7 @@ fn promoting_a_download_never_replaces_an_existing_file() {
     let staged = dir.path().join(".download-4.tmp");
     std::fs::write(&staged, b"fifth").unwrap();
     assert_eq!(
-        outbound::promote_download(&staged, &fresh, Some(&fresh)).unwrap(),
+        media_cache::promote_download(&staged, &fresh, Some(&fresh)).unwrap(),
         fresh
     );
     assert_eq!(std::fs::read(&fresh).unwrap(), b"fifth");
@@ -1236,7 +1236,7 @@ fn promoting_replaces_only_the_messages_own_numbered_file() {
     std::fs::write(&staged, b"new copy").unwrap();
 
     assert_eq!(
-        outbound::promote_download(&staged, &destination, Some(&own)).unwrap(),
+        media_cache::promote_download(&staged, &destination, Some(&own)).unwrap(),
         own
     );
     assert_eq!(std::fs::read(&own).unwrap(), b"new copy");
@@ -1251,7 +1251,8 @@ fn promoting_replaces_only_the_messages_own_numbered_file() {
     ] {
         let staged = dir.path().join(".download-2.tmp");
         std::fs::write(&staged, b"third").unwrap();
-        let promoted = outbound::promote_download(&staged, &destination, Some(&unrelated)).unwrap();
+        let promoted =
+            media_cache::promote_download(&staged, &destination, Some(&unrelated)).unwrap();
         assert_ne!(promoted, unrelated, "{unrelated:?}");
         assert!(promoted.starts_with(dir.path()));
         std::fs::remove_file(promoted).unwrap();
@@ -1261,7 +1262,7 @@ fn promoting_replaces_only_the_messages_own_numbered_file() {
 #[test]
 fn long_document_names_are_capped() {
     let name = format!("{}.pdf", "n".repeat(400));
-    let path = outbound::media_path(
+    let path = media_cache::media_path(
         Path::new("/cache"),
         "1@s.whatsapp.net",
         "ABC",
@@ -1278,10 +1279,10 @@ fn long_ids_and_chats_are_capped() {
     let id = "I".repeat(300);
     let chat = format!("{}@g.us", "9".repeat(300));
     let dir = Path::new("/cache");
-    let named = outbound::media_path(dir, &chat, &id, "application/pdf", Some("a.pdf"));
+    let named = media_cache::media_path(dir, &chat, &id, "application/pdf", Some("a.pdf"));
     let tag = named.file_name().unwrap().to_str().unwrap()[65..73].to_owned();
     assert_eq!(named, dir.join(format!("{}-{tag}-a.pdf", "I".repeat(64))));
-    let unnamed = outbound::media_path(dir, &chat, &id, "image/jpeg", None);
+    let unnamed = media_cache::media_path(dir, &chat, &id, "image/jpeg", None);
     assert_eq!(
         unnamed,
         dir.join(format!("{}-{}.jpg", "9".repeat(64), "I".repeat(64)))
