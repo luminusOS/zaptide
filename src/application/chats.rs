@@ -453,49 +453,6 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn request_full_avatar(&mut self, id: String, preview: dialogs::AvatarPreview) {
-        if !self.owns_avatar_preview(&preview) {
-            return;
-        }
-        self.avatar_preview_request = self.avatar_preview_request.wrapping_add(1);
-        let request = self.avatar_preview_request;
-        if !self
-            .backend
-            .as_ref()
-            .is_some_and(|backend| backend.send_avatar_preview(id, request))
-        {
-            preview.finish(None);
-        }
-        self.full_avatar = Some(preview);
-    }
-
-    pub(super) fn full_avatar_loaded(&self, request: u64, path: Option<std::path::PathBuf>) {
-        if request == self.avatar_preview_request
-            && let Some(preview) = &self.full_avatar
-            && self.owns_avatar_preview(preview)
-        {
-            preview.finish(path);
-        }
-    }
-
-    fn owns_avatar_preview(&self, preview: &dialogs::AvatarPreview) -> bool {
-        self.info_dialog
-            .upgrade()
-            .filter(|dialog| self.window.visible_dialog().as_ref() == Some(dialog))
-            .is_some_and(|dialog| preview.belongs_to(&dialog))
-    }
-
-    pub(super) fn close_chat_info(&mut self) {
-        if let Some(preview) = self.full_avatar.take() {
-            preview.cancel();
-        }
-        if let Some(dialog) = self.info_dialog.upgrade() {
-            dialog.force_close();
-        }
-        self.info_dialog.set(None);
-        self.info_about = None;
-    }
-
     /// Archived chats with unread messages, as counted on the phone.
     pub(super) fn archived_unread_count(&self) -> usize {
         self.chat_snapshots

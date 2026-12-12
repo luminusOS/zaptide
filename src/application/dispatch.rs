@@ -322,35 +322,6 @@ impl NativeApplication {
         }
     }
 
-    fn show_chat_info(&mut self, sender: ComponentSender<Self>) {
-        if let Some(chat) = &self.open_chat.active_chat {
-            self.show_chat_info_of(ChatTarget::new(self.active_account, chat), sender);
-        }
-    }
-
-    pub(super) fn show_chat_info_of(&mut self, target: ChatTarget, sender: ComponentSender<Self>) {
-        if let Some(chat) = self.targeted_chat(&target).cloned() {
-            self.close_chat_info();
-            self.info_about = show_chat_info_dialog(
-                &self.window,
-                (target.account, &chat),
-                &self.contacts,
-                self.avatars.get(&chat.id).map(std::path::PathBuf::as_path),
-                self.presence.get(&chat.id).copied(),
-                (&self.chat_snapshots, &self.avatars),
-                &dialog_action_callback(&sender),
-            );
-            self.info_dialog.set(self.window.visible_dialog().as_ref());
-            if self.info_about.is_some()
-                && let Some(backend) = &self.backend
-            {
-                backend.send(crate::backend::Command::ContactAbout {
-                    id: chat.id.clone(),
-                });
-            }
-        }
-    }
-
     fn handle_tray_action(
         &mut self,
         action: crate::native_tray::TrayAction,
