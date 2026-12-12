@@ -50,7 +50,6 @@ jobs:
           cargo llvm-cov --locked --no-report
           for test in \
             application::tests::preference_coordination_propagates_and_persists_changes \
-            application::tests::tray_relaunch_and_links_bring_the_window_back \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
@@ -59,6 +58,7 @@ jobs:
           done
           for test in \
             application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
+            application::tests::tray_relaunch_and_links_bring_the_window_back \
             application::list_members_picker::tests::picker_search_keyboard_apply_and_cancel_preserve_hidden_members \
             native_media_widgets::text_bubble::tests::pointer_tracks_links_with_native_wayland_motion \
             application::motion::tests::wheel_input_stops_an_active_glide \

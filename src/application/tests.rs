@@ -1659,12 +1659,23 @@ fn tray_relaunch_and_links_bring_the_window_back() {
         }))
     };
 
+    // Headless Mutter focuses a window only on request.
+    const TITLE: &str = "ZapTide Window Fixture";
+    window.set_title(Some(TITLE));
+    let focus = |failure: &str| {
+        wait_until(|| window.is_mapped(), failure);
+        if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+            crate::wayland_input(&["focus", TITLE]);
+        }
+        wait_until(|| window.is_active(), failure);
+    };
+
     window.present();
-    wait_until(|| window.is_active(), "the window never got focus");
+    focus("the window never got focus");
     tray(TrayAction::ToggleWindow);
     wait_until(|| !window.is_visible(), "the tray did not hide the window");
     tray(TrayAction::ToggleWindow);
-    wait_until(|| window.is_active(), "the tray did not show the window");
+    focus("the tray did not show the window");
 
     window.minimize();
     wait_until(|| !window.is_active(), "the minimised window kept focus");
@@ -1673,9 +1684,9 @@ fn tray_relaunch_and_links_bring_the_window_back() {
         || window.is_visible() && window.is_mapped() && !window.is_suspended(),
         "the tray did not bring back the minimised window",
     );
-    // GTK minimised a window mapped anew again, which the compositor
-    // reported only some time later.
-    let later = Instant::now() + Duration::from_secs(1);
+    // GTK minimised a window mapped anew again, which Mutter reports only
+    // three seconds later.
+    let later = Instant::now() + Duration::from_secs(4);
     wait_until(|| Instant::now() > later, "unreachable");
     assert!(!window.is_suspended(), "the window was minimised again");
 
