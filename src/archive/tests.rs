@@ -1195,6 +1195,160 @@ fn derived_fields_do_not_overwrite_newer_projection_metadata() {
 }
 
 #[test]
+fn derived_fields_accept_an_old_snapshot_when_a_recreated_row_is_identical() {
+    let archive = Archive::in_memory().unwrap();
+    let chat = "fixture@s.whatsapp.net";
+    archive.ensure_chat(chat, "Fixture").unwrap();
+    let original = message(chat, "M", 10, false);
+    archive.insert_message(&original, Some(b"raw")).unwrap();
+    let source = archive.derived_sources(0, 1).unwrap().pop().unwrap();
+
+    assert!(archive.delete_message(chat, "M").unwrap());
+    archive.insert_message(&original, Some(b"raw")).unwrap();
+    let recreated = archive.derived_sources(0, 1).unwrap().pop().unwrap();
+    assert_eq!(source.rowid, recreated.rowid);
+    assert_eq!(source.chat, recreated.chat);
+    assert_eq!(source.id, recreated.id);
+    assert_eq!(source.raw, recreated.raw);
+    assert_eq!(source.content, recreated.content);
+    assert_eq!(source.edited, recreated.edited);
+    assert_eq!(source.mentions, recreated.mentions);
+
+    assert!(
+        archive
+            .set_derived_if_unchanged(&source, &Content::text("stale"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(chat, "M").unwrap().unwrap().content,
+        Content::text("stale")
+    );
+}
+
+#[test]
+fn derived_fields_do_not_overwrite_a_recreated_message_with_a_new_rowid() {
+    let archive = Archive::in_memory().unwrap();
+    let chat = "fixture@s.whatsapp.net";
+    archive.ensure_chat(chat, "Fixture").unwrap();
+    let original = message(chat, "M", 10, false);
+    archive.insert_message(&original, Some(b"raw")).unwrap();
+    let source = archive.derived_sources(0, 1).unwrap().pop().unwrap();
+    archive
+        .insert_message(&message(chat, "OTHER", 11, false), None)
+        .unwrap();
+    assert!(archive.delete_message(chat, "M").unwrap());
+    archive.insert_message(&original, Some(b"raw")).unwrap();
+    let recreated = archive.derived_sources(0, 10).unwrap().pop().unwrap();
+    assert_ne!(source.rowid, recreated.rowid);
+
+    assert!(
+        !archive
+            .set_derived_if_unchanged(&source, &Content::text("stale"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(chat, "M").unwrap().unwrap().content,
+        original.content
+    );
+    assert!(
+        archive
+            .set_derived_if_unchanged(&recreated, &Content::text("fresh"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(chat, "M").unwrap().unwrap().content,
+        Content::text("fresh")
+    );
+}
+
+#[test]
+fn derived_fields_reject_old_snapshots_after_a_colliding_identity_merge() {
+    let archive = Archive::in_memory().unwrap();
+    let phone = "15550001001@s.whatsapp.net";
+    let privacy = "900001@lid";
+    archive.ensure_chat(phone, "Fixture").unwrap();
+    archive.ensure_chat(privacy, "Fixture").unwrap();
+    let canonical = message(phone, "M", 10, false);
+    let mut alias = message(privacy, "M", 10, false);
+    alias.content = Content::text("edited alias");
+    alias.edited = true;
+    archive
+        .insert_message(&canonical, Some(b"canonical raw"))
+        .unwrap();
+    archive.insert_message(&alias, Some(b"alias raw")).unwrap();
+    let sources = archive.derived_sources(0, 10).unwrap();
+    let canonical_source = sources.iter().find(|source| source.chat == phone).unwrap();
+    let alias_source = sources
+        .iter()
+        .find(|source| source.chat == privacy)
+        .unwrap();
+
+    archive.put_lid("900001", "15550001001").unwrap();
+    let merged_sources = archive.derived_sources(0, 10).unwrap();
+    assert_eq!(merged_sources.len(), 1);
+    let merged = &merged_sources[0];
+    assert_eq!(merged.rowid, canonical_source.rowid);
+    assert_eq!(merged.chat, phone);
+    assert_eq!(merged.raw, b"alias raw");
+    assert_eq!(merged.content, alias.content);
+    for source in [canonical_source, alias_source] {
+        assert!(
+            !archive
+                .set_derived_if_unchanged(source, &Content::text("stale"), &[], None, false)
+                .unwrap()
+        );
+    }
+    assert_eq!(
+        archive.message(phone, "M").unwrap().unwrap().content,
+        alias.content
+    );
+    assert!(
+        archive
+            .set_derived_if_unchanged(merged, &Content::text("fresh"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(phone, "M").unwrap().unwrap().content,
+        Content::text("fresh")
+    );
+}
+
+#[test]
+fn derived_fields_reject_an_alias_snapshot_after_identity_merge() {
+    let archive = Archive::in_memory().unwrap();
+    let phone = "15550001001@s.whatsapp.net";
+    let privacy = "900001@lid";
+    archive.ensure_chat(phone, "Fixture").unwrap();
+    archive.ensure_chat(privacy, "Fixture").unwrap();
+    let original = message(privacy, "M", 10, false);
+    archive.insert_message(&original, Some(b"raw")).unwrap();
+    let source = archive.derived_sources(0, 1).unwrap().pop().unwrap();
+
+    archive.put_lid("900001", "15550001001").unwrap();
+    let merged = archive.derived_sources(0, 1).unwrap().pop().unwrap();
+    assert_eq!(merged.rowid, source.rowid);
+    assert_eq!(merged.chat, phone);
+    assert!(
+        !archive
+            .set_derived_if_unchanged(&source, &Content::text("stale"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(phone, "M").unwrap().unwrap().content,
+        original.content
+    );
+    assert!(
+        archive
+            .set_derived_if_unchanged(&merged, &Content::text("fresh"), &[], None, false)
+            .unwrap()
+    );
+    assert_eq!(
+        archive.message(phone, "M").unwrap().unwrap().content,
+        Content::text("fresh")
+    );
+}
+
+#[test]
 fn only_an_identical_raw_body_keeps_a_revocation() {
     let archive = Archive::in_memory().expect("opens");
     let chat = "1@s.whatsapp.net";
