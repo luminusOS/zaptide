@@ -52,6 +52,96 @@ fn completion(
     })
 }
 
+async fn attach_offline_client(worker: &mut Worker, dir: &std::path::Path) {
+    let session = dir.join("session.db");
+    let bot = Bot::builder()
+        .with_backend(
+            whatsapp_rust::store::SqliteStore::open(session.to_str().unwrap())
+                .await
+                .unwrap(),
+        )
+        .build()
+        .await
+        .unwrap();
+    worker.client = Some(bot.client());
+}
+
+#[tokio::test]
+async fn connected_download_returns_cached_file_without_decoding_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let cached = dir.path().join("cached.jpg");
+    std::fs::write(&cached, b"cached").unwrap();
+    let (mut worker, events, _inbox, _wa) = worker();
+    attach_offline_client(&mut worker, dir.path()).await;
+    worker
+        .statuses
+        .upsert(SENDER.to_owned(), status(Some(cached.clone())));
+
+    worker
+        .handle_command(Command::DownloadStatus {
+            sender: SENDER.to_owned(),
+            id: ID.to_owned(),
+        })
+        .await;
+
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::StatusMedia { sender, id, result: Ok(path) })
+            if sender == SENDER && id == ID && path == cached
+    ));
+    assert!(events.try_recv().is_err());
+    assert_eq!(std::fs::read(cached).unwrap(), b"cached");
+}
+
+#[tokio::test]
+async fn connected_download_of_missing_status_emits_no_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut worker, events, _inbox, _wa) = worker();
+    attach_offline_client(&mut worker, dir.path()).await;
+
+    worker.download_status(SENDER.into(), ID.into());
+
+    assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn connected_download_reports_missing_keys_for_invalid_raw_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut worker, events, _inbox, _wa) = worker();
+    attach_offline_client(&mut worker, dir.path()).await;
+    let mut record = status(Some(dir.path().join("missing.jpg")));
+    record.raw = vec![0xff];
+    worker.statuses.upsert(SENDER.to_owned(), record);
+
+    worker.download_status(SENDER.into(), ID.into());
+
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::StatusMedia { sender, id, result: Err(DownloadFailure::Other(error)) })
+            if sender == SENDER && id == ID && error == "Attachment download keys are missing"
+    ));
+    assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn connected_download_reports_message_without_downloadable_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut worker, events, _inbox, _wa) = worker();
+    attach_offline_client(&mut worker, dir.path()).await;
+    let mut record = status(None);
+    record.raw = wa::Message::default().encode_to_vec();
+    worker.statuses.upsert(SENDER.to_owned(), record);
+
+    worker.download_status(SENDER.into(), ID.into());
+
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::StatusMedia { sender, id, result: Err(DownloadFailure::Other(error)) })
+            if sender == SENDER && id == ID && error == "This message has no downloadable file"
+    ));
+    assert!(events.try_recv().is_err());
+}
+
 #[tokio::test]
 async fn disconnected_download_reports_error_even_when_cached() {
     let dir = tempfile::tempdir().unwrap();
