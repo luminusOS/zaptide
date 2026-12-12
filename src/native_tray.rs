@@ -374,6 +374,28 @@ mod imp {
         }
 
         #[test]
+        fn clicks_and_host_changes_reach_the_application() {
+            let (mut tray, receiver) = tray_with(0);
+            tray.activate(0, 0);
+            tray.watcher_online();
+            assert!(tray.watcher_offline(ksni::OfflineReason::No));
+            // Outside a host's D-Bus call there is no activation token.
+            for action in [
+                TrayAction::ToggleWindow,
+                TrayAction::Shown(true),
+                TrayAction::Shown(false),
+            ] {
+                assert_eq!(
+                    receiver.recv_sync(),
+                    Some(TrayRequest {
+                        action,
+                        activation_token: None,
+                    })
+                );
+            }
+        }
+
+        #[test]
         #[ignore = "compile the catalogues with just locale first"]
         fn show_window_uses_the_selected_language() {
             const CHILD: &str = "ZAPTIDE_TEST_TRAY_TRANSLATION_CHILD";
