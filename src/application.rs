@@ -34,6 +34,7 @@ mod list_name_dialog;
 mod lists;
 mod motion;
 mod pins;
+mod preferences;
 mod presence;
 mod presentation;
 mod profile_dialog;

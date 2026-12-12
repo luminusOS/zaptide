@@ -705,6 +705,120 @@ fn native_preference_changes_round_trip_through_existing_settings_json() {
 }
 
 #[test]
+#[ignore = "requires an isolated graphical process"]
+fn preference_coordination_propagates_and_persists_changes() {
+    use crate::native_preferences::PreferenceChange;
+    use relm4::ComponentController;
+
+    let data = tempfile::tempdir().expect("private fixture");
+    let dirs = AppDirs::under(data.path());
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PreferencesFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .expect("register fixture");
+    let (backend, _events, mut active_commands) = Backend::detached_with_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init { dirs: dirs.clone() });
+    let hidden_id = crate::account::AccountId(2);
+    let mut hidden = accounts::AccountSession::detached_for_tests(hidden_id);
+    let mut hidden_commands = hidden.backend.as_mut().unwrap().capture_commands();
+    app.state()
+        .get_mut()
+        .model
+        .accounts
+        .insert(hidden_id, hidden);
+
+    while active_commands.try_recv().is_ok() {}
+    while hidden_commands.try_recv().is_ok() {}
+
+    let model = &mut app.state().get_mut().model;
+    let account_path = model.active_dirs.account_settings_file();
+    let chat = "synthetic-preferences@s.whatsapp.net";
+    model.open_chat.active_chat = Some(chat.into());
+    model.apply_preference_change(PreferenceChange::SetLinkPreviews(false));
+    assert_eq!(model.status, gettext("Preferences saved"));
+    assert!(matches!(
+        active_commands.try_recv(),
+        Ok(crate::backend::Command::SetLinkPreviews(false))
+    ));
+    assert!(hidden_commands.try_recv().is_err());
+    let shared = crate::settings::Settings::load(&dirs.settings_file());
+    let account: crate::account::AccountSettings =
+        serde_json::from_slice(&std::fs::read(&account_path).unwrap()).unwrap();
+    assert!(!shared.link_previews);
+    assert!(!account.link_previews);
+    assert_eq!(shared.last_chat.as_deref(), Some(chat));
+    assert_eq!(account.last_chat.as_deref(), Some(chat));
+
+    model.apply_preference_change(PreferenceChange::SetMediaRetentionDays(30));
+    model.apply_preference_change(PreferenceChange::SetMediaRetention(true));
+    for commands in [&mut active_commands, &mut hidden_commands] {
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetMediaRetention(None))
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetMediaRetention(Some(30)))
+        ));
+    }
+    let shared = crate::settings::Settings::load(&dirs.settings_file());
+    assert!(shared.media_retention);
+    assert_eq!(shared.media_retention_days, 30);
+
+    let download_dir = data.path().join("downloads");
+    model.apply_preference_change(PreferenceChange::SetDownloadDirectory(Some(
+        download_dir.to_string_lossy().into_owned(),
+    )));
+    for commands in [&mut active_commands, &mut hidden_commands] {
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetMediaDownloadDir(Some(path))) if path == download_dir
+        ));
+    }
+    assert_eq!(
+        crate::settings::Settings::load(&dirs.settings_file()).download_directory,
+        Some(download_dir)
+    );
+
+    let shared_before = std::fs::read(dirs.settings_file()).unwrap();
+    let account_before = std::fs::read(&account_path).unwrap();
+    model.apply_preference_change(PreferenceChange::SetDownloadDirectory(Some(
+        "relative/path".into(),
+    )));
+    assert_eq!(model.status, gettext("Preference value is invalid"));
+    assert_eq!(std::fs::read(dirs.settings_file()).unwrap(), shared_before);
+    assert_eq!(std::fs::read(&account_path).unwrap(), account_before);
+    assert!(active_commands.try_recv().is_err());
+    assert!(hidden_commands.try_recv().is_err());
+
+    let blocked = data.path().join("not-a-directory");
+    std::fs::write(&blocked, b"fixture").unwrap();
+    let shared_path = model.settings_path.clone();
+    model.settings_path = blocked.join("settings.json");
+    model.apply_preference_change(PreferenceChange::SetSendTyping(false));
+    assert_eq!(model.status, gettext("Could not save preferences"));
+    assert_eq!(std::fs::read(&account_path).unwrap(), account_before);
+
+    model.settings_path = shared_path;
+    let account_state = model.active_dirs.state.clone();
+    model.active_dirs.state = blocked.clone();
+    model.apply_preference_change(PreferenceChange::SetSendReadReceipts(false));
+    assert_eq!(model.status, gettext("Could not save preferences"));
+    let shared = crate::settings::Settings::load(&dirs.settings_file());
+    assert!(!shared.send_typing);
+    assert!(!shared.send_read_receipts);
+    assert_eq!(std::fs::read(&account_path).unwrap(), account_before);
+
+    model.active_dirs.state = account_state;
+    model.legacy_layout = true;
+    model.apply_preference_change(PreferenceChange::SetSendTyping(true));
+    assert_eq!(model.status, gettext("Preferences saved"));
+    assert!(crate::settings::Settings::load(&dirs.settings_file()).send_typing);
+    assert_eq!(std::fs::read(&account_path).unwrap(), account_before);
+}
+
+#[test]
 fn auto_download_requires_unfetched_idle_media_within_size_limit() {
     let media = crate::model::Media {
         mime: "image/jpeg".into(),
