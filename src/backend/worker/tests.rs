@@ -36,6 +36,7 @@ fn startup_reports_persisted_account_identity_without_chats() {
 
 mod group_names;
 mod newsletter;
+mod status_download;
 
 #[tokio::test]
 async fn completion_stale_media_sweep_releases_running_without_publishing() {
