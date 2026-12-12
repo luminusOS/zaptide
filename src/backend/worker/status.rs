@@ -1194,7 +1194,7 @@ impl Worker {
                 .statuses
                 .get(&sender, &id)
                 .and_then(|record| record.content.media()?.path.clone());
-            match super::outbound::promote_download(staged, &destination, recorded.as_deref()) {
+            match super::media_cache::promote_download(staged, &destination, recorded.as_deref()) {
                 Ok(promoted) => {
                     if let Some(record) = self.statuses.get_mut(&sender, &id)
                         && let Some(media) = record.content.media_mut()

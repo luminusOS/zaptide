@@ -55,6 +55,7 @@ mod ingest;
 mod link_phone;
 mod list_allocation;
 mod maintenance;
+mod media_cache;
 mod newsletters;
 mod older;
 mod outbound;
@@ -85,10 +86,8 @@ use history::ParsedHistory;
 #[cfg(test)]
 use history::parse_conversation;
 use history::{HistoryReaction, HistoryReactionBody};
-use outbound::{
-    FileSendRequest, PastedImageRequest, StagedDownload, download_staging_path, media_path,
-    stream_session_cache_file,
-};
+use media_cache::{StagedDownload, download_staging_path, media_path, stream_session_cache_file};
+use outbound::{FileSendRequest, PastedImageRequest};
 #[cfg(test)]
 use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_jpeg};
 use protocol::{base_message, classify};
