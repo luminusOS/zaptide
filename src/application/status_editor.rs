@@ -541,7 +541,7 @@ impl PhotoEditor {
             let name = gettext("Sticker {number}").replace("{number}", &(index + 1).to_string());
             button.update_property(&[gtk::accessible::Property::Label(&name)]);
             button.set_size_request(72, 72);
-            super::dialogs::load_sticker_preview(&button, &path, 64);
+            super::sticker_picker::load_sticker_preview(&button, &path, 64);
             let weak = Rc::downgrade(self);
             let popover_weak = popover.downgrade();
             button.connect_clicked(move |_| {

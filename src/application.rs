@@ -48,6 +48,7 @@ mod status_editor;
 mod status_privacy;
 mod status_tab;
 mod status_viewer;
+mod sticker_picker;
 mod storage_preferences;
 mod swipe_reply;
 mod themes;
@@ -66,7 +67,7 @@ use composer::{
 use dialogs::{attach_tile, show_archive_confirmation, show_remove_account_confirmation};
 use dialogs::{
     show_chat_info_dialog, show_forward_dialog, show_mention_dialog, show_new_chat_dialog,
-    show_poll_dialog, sticker_picker_content,
+    show_poll_dialog,
 };
 use helpers::*;
 use icons::*;
@@ -76,6 +77,7 @@ use motion::*;
 use presentation::*;
 use rows::{ChatRowWidgets, MessageRowWidgets};
 use sidebar::{Sidebar, SidebarInit, SidebarInput, SidebarOutput, SidebarState};
+use sticker_picker::sticker_picker_content;
 use transcript_view::{
     TranscriptState, TranscriptView, TranscriptViewInit, TranscriptViewInput, TranscriptViewOutput,
 };
