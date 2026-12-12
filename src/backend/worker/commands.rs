@@ -396,64 +396,11 @@ impl Worker {
                 full_name,
                 first_name,
                 to_phone,
-            } => {
-                if !self.privacy.privacy_ready
-                    || self.archive_cleanup_failed
-                    || session_generation
-                        .is_some_and(|generation| generation != self.session_generation)
-                {
-                    self.emit(Event::Error(
-                        "Contact cannot be saved until account sync is ready.".to_owned(),
-                    ));
-                    return;
-                }
-                let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&id)) else {
-                    self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
-                    return;
-                };
-                let commands = self.commands.clone();
-                let session_generation = self.session_generation;
-                tokio::spawn(async move {
-                    let error = client
-                        .chat_actions()
-                        .save_contact(&jid, Some(full_name.clone()), first_name, to_phone)
-                        .await
-                        .err()
-                        .map(|error| error.to_string());
-                    let _ = Completion {
-                        generation: session_generation,
-                        done: Done::ContactSaved {
-                            id,
-                            name: full_name,
-                            error,
-                        },
-                    }
-                    .send(&commands);
-                });
-            }
+            } => self.save_contact(session_generation, id, full_name, first_name, to_phone),
             Command::Completed(Completion {
                 generation: _,
                 done: Done::ContactSaved { id, name, error },
-            }) => {
-                if let Some(error) = error {
-                    self.emit(Event::Error(format!("Could not save contact: {error}")));
-                    return;
-                }
-                let contact = Contact {
-                    id: id.clone(),
-                    full_name: Some(name.clone()),
-                    push_name: None,
-                };
-                if let Err(error) = self.archive.upsert_contact(&contact) {
-                    log::warn!("could not store the contact: {error}");
-                }
-                self.set_in_address_book(&id, true);
-                // Preserve the stored push name during contact updates.
-                let stored = self.archive.contact(&id).ok().flatten().unwrap_or(contact);
-                self.emit(Event::Contacts(vec![stored]));
-                self.emit(Event::Info(format!("Added {name} to contacts")));
-                self.emit_chat(&id);
-            }
+            }) => self.contact_saved(id, name, error),
             Command::CheckLinkPhone { phone, request } => {
                 if !self.privacy.privacy_ready || self.archive_cleanup_failed {
                     self.emit(Event::LinkPhoneChecked {
@@ -518,59 +465,7 @@ impl Worker {
                 full_name,
                 first_name,
                 to_phone,
-            } => {
-                if !self.privacy.privacy_ready || self.archive_cleanup_failed {
-                    self.emit(Event::Error(
-                        "Wait for account sync to finish before adding a contact.".to_owned(),
-                    ));
-                    return;
-                }
-                let Some(client) = self.client.clone() else {
-                    self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
-                    return;
-                };
-                let commands = self.commands.clone();
-                let jid = Jid::pn(&phone);
-                let session_generation = self.session_generation;
-                tokio::spawn(async move {
-                    // Use WhatsApp's registration check before opening the chat.
-                    match client.contacts().is_on_whatsapp(&[jid]).await {
-                        Ok(results) => {
-                            let registered = results.iter().any(|result| result.is_registered);
-                            let lid = results
-                                .iter()
-                                .find(|result| {
-                                    result.is_registered
-                                        && result.jid.user_base() == phone
-                                        && result.jid.is_pn()
-                                })
-                                .and_then(|result| result.lid.as_ref())
-                                .filter(|lid| lid.is_lid())
-                                .map(|lid| lid.user_base().to_owned());
-                            let _ = Completion {
-                                generation: session_generation,
-                                done: Done::ContactChecked {
-                                    phone,
-                                    full_name,
-                                    first_name,
-                                    to_phone,
-                                    registered,
-                                    lid,
-                                },
-                            }
-                            .send(&commands);
-                        }
-                        Err(_) => {
-                            log::debug!("number registration check failed");
-                            let _ = Completion {
-                                generation: session_generation,
-                                done: Done::ContactCheckFailed {},
-                            }
-                            .send(&commands);
-                        }
-                    }
-                });
-            }
+            } => self.check_new_contact(phone, full_name, first_name, to_phone),
             Command::Completed(Completion {
                 generation: _,
                 done: Done::ContactCheckFailed {},
@@ -590,35 +485,14 @@ impl Worker {
                         registered,
                         lid,
                     },
-            }) => {
-                if !self.privacy.privacy_ready || self.archive_cleanup_failed {
-                    return;
-                }
-                if !registered {
-                    self.emit(Event::Error(format!(
-                        "{} is not on WhatsApp",
-                        crate::util::phone(&phone)
-                    )));
-                    return;
-                }
-                let id = format!("{phone}@s.whatsapp.net");
-                if let Some(lid) = lid {
-                    self.learn_lid(&lid, &phone);
-                }
-                if let Some(full_name) = full_name.clone() {
-                    let _ = self.commands.send(Command::SaveContact {
-                        session_generation: Some(session_generation),
-                        id: id.clone(),
-                        full_name,
-                        first_name,
-                        to_phone,
-                    });
-                }
-                self.emit(Event::ContactReady {
-                    id,
-                    name: full_name,
-                });
-            }
+            }) => self.contact_checked(
+                session_generation,
+                phone,
+                (full_name, first_name),
+                to_phone,
+                registered,
+                lid,
+            ),
             Command::SendVoice {
                 chat,
                 samples,

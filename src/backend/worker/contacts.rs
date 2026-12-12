@@ -1,3 +1,5 @@
+mod registration;
+
 use super::*;
 use crate::contact_cards::ContactCard;
 
