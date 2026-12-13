@@ -621,6 +621,14 @@ impl SimpleComponent for ComposerView {
         let composer_keys = gtk::EventControllerKey::new();
         composer_keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
         composer_keys.connect_key_pressed(move |_, key, _, modifiers| {
+            // Typing a space just before a closing marker leaves the
+            // formatted word instead of trapping the cursor between the
+            // markers; the space is then inserted after the marker.
+            if key == gtk::gdk::Key::space
+                && !modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+            {
+                skip_closing_marker(&enter_buffer);
+            }
             // WhatsApp formatting shortcuts. The raw markers stay in the
             // buffer; the formatting tags only preview them.
             let held = gtk::gdk::ModifierType::ALT_MASK
@@ -922,14 +930,9 @@ impl ComposerView {
                     match std::fs::metadata(path).map(|metadata| metadata.len()) {
                         Ok(size) if size > crate::model::status::CHAT_VIDEO_WARNING_BYTES => {
                             format!(
-                                "{} · {}",
+                                "{} · >{}",
                                 crate::util::bytes(size),
-                                gettext("over the usual {limit} limit").replace(
-                                    "{limit}",
-                                    &crate::util::bytes(
-                                        crate::model::status::CHAT_VIDEO_WARNING_BYTES
-                                    ),
-                                )
+                                crate::util::bytes(crate::model::status::CHAT_VIDEO_WARNING_BYTES)
                             )
                         }
                         Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
@@ -1093,6 +1096,32 @@ fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
     let mut at = buffer.iter_at_offset(cursor);
     buffer.insert(&mut at, &format!("{marker}{marker}"));
     buffer.place_cursor(&buffer.iter_at_offset(cursor + marker_len));
+    true
+}
+
+/// Moves the cursor past a closing formatting marker when the word before
+/// it opened with the same marker, as typed by `wrap_selection`.
+fn skip_closing_marker(buffer: &gtk::TextBuffer) -> bool {
+    let cursor = buffer.iter_at_mark(&buffer.get_insert());
+    let mut next = cursor.clone();
+    if !next.forward_char() {
+        return false;
+    }
+    let marker = buffer.text(&cursor, &next, false).to_string();
+    if !matches!(marker.as_str(), "*" | "_" | "~" | "`") {
+        return false;
+    }
+    let prefix = buffer
+        .text(&buffer.start_iter(), &cursor, false)
+        .to_string();
+    let segment_start = prefix
+        .rfind(|character: char| character.is_whitespace())
+        .map(|index| index + prefix[index..].chars().next().unwrap().len_utf8())
+        .unwrap_or(0);
+    if !prefix[segment_start..].starts_with(&marker) {
+        return false;
+    }
+    buffer.place_cursor(&next);
     true
 }
 

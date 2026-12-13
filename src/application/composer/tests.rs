@@ -533,3 +533,24 @@ fn wrap_selection_toggles_markers_and_inserts_pairs() {
     );
     assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 5);
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn space_skips_over_a_closing_marker_after_its_word() {
+    gtk::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    buffer.set_text("say *hola* there");
+    buffer.place_cursor(&buffer.iter_at_offset(9));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 10);
+
+    buffer.set_text("say ~hola~ there");
+    buffer.place_cursor(&buffer.iter_at_offset(9));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 10);
+
+    buffer.set_text("say *hola* there");
+    buffer.place_cursor(&buffer.iter_at_offset(13));
+    assert!(!skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 13);
+}
