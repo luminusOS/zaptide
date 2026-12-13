@@ -435,11 +435,15 @@ impl SimpleComponent for ComposerView {
                         set_right_margin: 12,
                         set_buffer: Some(&model.buffer),
                         update_property: &[gtk::accessible::Property::Label(&gettext("Message composer"))],
-                        update_property: &[gtk::accessible::Property::Description(&gettext("Write a message. Return inserts a line; use Send to submit when using IME."))],
+                        update_property: &[gtk::accessible::Property::Description(&gettext("Write a message. Return inserts a line; use Send to submit when using IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."))],
                         #[watch]
                         set_editable: model.state.editable,
                         #[watch]
-                        set_tooltip_text: Some(if model.state.editing { "Edit message" } else { "Write a message" }),
+                        set_tooltip_text: Some(&(if model.state.editing {
+                            gettext("Edit message")
+                        } else {
+                            gettext("Write a message")
+                        })),
                     },
                 },
 
@@ -617,6 +621,26 @@ impl SimpleComponent for ComposerView {
         let composer_keys = gtk::EventControllerKey::new();
         composer_keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
         composer_keys.connect_key_pressed(move |_, key, _, modifiers| {
+            // WhatsApp formatting shortcuts. The raw markers stay in the
+            // buffer; the formatting tags only preview them.
+            let held = gtk::gdk::ModifierType::ALT_MASK
+                | gtk::gdk::ModifierType::SUPER_MASK
+                | gtk::gdk::ModifierType::META_MASK;
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && !modifiers.intersects(held)
+            {
+                let marker = match key {
+                    gtk::gdk::Key::b | gtk::gdk::Key::B => Some("*"),
+                    gtk::gdk::Key::i | gtk::gdk::Key::I => Some("_"),
+                    gtk::gdk::Key::u | gtk::gdk::Key::U => Some("~"),
+                    _ => None,
+                };
+                if let Some(marker) = marker
+                    && wrap_selection(&enter_buffer, marker)
+                {
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
             if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
                 && super::should_send_on_enter(
                     enter_setting.get(),
@@ -1018,6 +1042,58 @@ fn attachment_card(
     });
     card.add_overlay(&remove);
     card
+}
+
+/// Wraps the selection in a WhatsApp formatting marker, or removes the
+/// markers when the selection already wears them. Without a selection,
+/// inserts an empty pair and leaves the cursor between the markers.
+fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
+    let marker_len = marker.chars().count() as i32;
+    if let Some((mut start, mut end)) = buffer.selection_bounds() {
+        let start_offset = start.offset();
+        let end_offset = end.offset();
+        let text = buffer.text(&start, &end, false).to_string();
+        if text.is_empty() {
+            return false;
+        }
+        // The selection sits inside its markers after wrapping, so a second
+        // shortcut unwraps by checking the neighbours, not the selection.
+        let wrapped = start_offset >= marker_len
+            && end_offset + marker_len <= buffer.char_count()
+            && buffer.text(
+                &buffer.iter_at_offset(start_offset - marker_len),
+                &start,
+                false,
+            ) == marker
+            && buffer.text(&end, &buffer.iter_at_offset(end_offset + marker_len), false) == marker;
+        if wrapped {
+            let mut from = buffer.iter_at_offset(start_offset - marker_len);
+            let mut to = buffer.iter_at_offset(end_offset + marker_len);
+            buffer.delete(&mut from, &mut to);
+            let mut at = buffer.iter_at_offset(start_offset - marker_len);
+            buffer.insert(&mut at, &text);
+            buffer.select_range(
+                &buffer.iter_at_offset(start_offset - marker_len),
+                &buffer.iter_at_offset(start_offset - marker_len + text.chars().count() as i32),
+            );
+            return true;
+        }
+        buffer.delete(&mut start, &mut end);
+        let inner = format!("{marker}{text}{marker}");
+        let inner_offset = start_offset + marker_len;
+        let mut at = buffer.iter_at_offset(start_offset);
+        buffer.insert(&mut at, &inner);
+        buffer.select_range(
+            &buffer.iter_at_offset(inner_offset),
+            &buffer.iter_at_offset(inner_offset + text.chars().count() as i32),
+        );
+        return true;
+    }
+    let cursor = buffer.iter_at_mark(&buffer.get_insert()).offset();
+    let mut at = buffer.iter_at_offset(cursor);
+    buffer.insert(&mut at, &format!("{marker}{marker}"));
+    buffer.place_cursor(&buffer.iter_at_offset(cursor + marker_len));
+    true
 }
 
 const LINK_TAG: &str = "zaptide-link";

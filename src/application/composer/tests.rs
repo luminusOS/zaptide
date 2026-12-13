@@ -501,3 +501,35 @@ fn pasted_wrapped_link_keeps_vertical_insets() {
     window.close();
     gtk::style_context_remove_provider_for_display(&display, &provider);
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn wrap_selection_toggles_markers_and_inserts_pairs() {
+    gtk::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    buffer.set_text("say hello there");
+    buffer.select_range(&buffer.iter_at_offset(4), &buffer.iter_at_offset(9));
+    assert!(wrap_selection(&buffer, "*"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say *hello* there"
+    );
+    let (start, end) = buffer.selection_bounds().unwrap();
+    assert_eq!((start.offset(), end.offset()), (5, 10));
+
+    assert!(wrap_selection(&buffer, "*"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say hello there"
+    );
+    let (start, end) = buffer.selection_bounds().unwrap();
+    assert_eq!((start.offset(), end.offset()), (4, 9));
+
+    buffer.place_cursor(&buffer.iter_at_offset(4));
+    assert!(wrap_selection(&buffer, "~"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say ~~hello there"
+    );
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 5);
+}
