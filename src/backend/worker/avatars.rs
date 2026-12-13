@@ -340,6 +340,13 @@ impl Worker {
             self.avatar_result(id, full, request, path);
             return;
         }
+        // Background pictures wait while history syncs: after time offline
+        // every freshness window lapses at once, and hundreds of lookups
+        // would compete with the message backlog for the same connection.
+        if request.is_none() && self.syncing {
+            self.pending_avatars.entry((id, full)).or_insert(0);
+            return;
+        }
         // Try both of our ids for our profile picture.
         let candidates: Vec<Jid> = if self.is_me(&id) || id == self.me() {
             [self.identity.me_pn.clone(), self.identity.me_lid.clone()]
@@ -474,6 +481,9 @@ impl Worker {
 
     /// Retries deferred or failed profile-picture requests.
     pub(super) fn retry_avatars(&mut self) {
+        if self.syncing {
+            return;
+        }
         if !self
             .client
             .as_ref()
