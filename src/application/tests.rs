@@ -1613,3 +1613,112 @@ fn whatsapp_links_decode_text_and_require_a_valid_destination_or_message() {
         assert_eq!(parse(link), None, "{link}");
     }
 }
+
+/// The tray, a relaunch and an opened link bring the window back. A click
+/// right after minimising, before Mutter marks the window suspended three
+/// seconds later, must bring it back too, here without the activation token a
+/// real tray host may send.
+#[test]
+#[ignore = "requires an isolated graphical process"]
+fn tray_relaunch_and_links_bring_the_window_back() {
+    use crate::native_tray::{TrayAction, TrayRequest};
+    use relm4::ComponentController;
+    use std::time::{Duration, Instant};
+
+    fn wait_until(mut ready: impl FnMut() -> bool, failure: &str) {
+        let context = gtk::glib::MainContext::default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(Instant::now() < deadline, "{failure}");
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    let data = tempfile::tempdir().expect("private fixture");
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.WindowFixture");
+    let gtk_app = relm4::main_application();
+    // As in `run`: GApplication reads its flags when registering.
+    install_activate_handler(&gtk_app);
+    install_link_open_handler(&gtk_app);
+    gtk_app
+        .register(None::<&gtk::gio::Cancellable>)
+        .expect("register fixture");
+    let (mut backend, _events) = Backend::detached();
+    let mut commands = backend.capture_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let window = app.widget().clone();
+    gtk_app.add_window(&window);
+    let tray = |action| {
+        app.emit(Input::Tray(TrayRequest {
+            action,
+            activation_token: None,
+        }))
+    };
+
+    // Headless Mutter focuses a window only on request.
+    const TITLE: &str = "ZapTide Window Fixture";
+    window.set_title(Some(TITLE));
+    let focus = |failure: &str| {
+        wait_until(|| window.is_mapped(), failure);
+        if std::env::var_os("ZAPTIDE_TEST_PRIVATE_WAYLAND").is_some() {
+            crate::wayland_input(&["focus", TITLE]);
+        }
+        wait_until(|| window.is_active(), failure);
+    };
+
+    window.present();
+    focus("the window never got focus");
+    tray(TrayAction::ToggleWindow);
+    wait_until(|| !window.is_visible(), "the tray did not hide the window");
+    tray(TrayAction::ToggleWindow);
+    focus("the tray did not show the window");
+
+    window.minimize();
+    wait_until(|| !window.is_active(), "the minimised window kept focus");
+    tray(TrayAction::ToggleWindow);
+    wait_until(
+        || window.is_visible() && window.is_mapped() && !window.is_suspended(),
+        "the tray did not bring back the minimised window",
+    );
+    // GTK minimised a window mapped anew again, which Mutter reports only
+    // three seconds later.
+    let later = Instant::now() + Duration::from_secs(4);
+    wait_until(|| Instant::now() > later, "unreachable");
+    assert!(!window.is_suspended(), "the window was minimised again");
+
+    // Focus moved to another window, so the compositor may now map the
+    // window without focusing it.
+    let shown = || window.is_visible() && window.is_mapped();
+    window.set_visible(false);
+    wait_until(|| !window.is_mapped(), "the window was not hidden");
+    gtk_app.activate();
+    wait_until(shown, "relaunching did not show the window");
+
+    focus("the window did not receive focus before opening a link");
+    window.minimize();
+    wait_until(|| window.is_suspended(), "the window was not minimised");
+    gtk_app.open(
+        &[gtk::gio::File::for_uri("whatsapp://send?text=Hello+world")],
+        "",
+    );
+    wait_until(
+        || shown() && !window.is_suspended(),
+        "opening a link did not restore the minimised window",
+    );
+    let later = Instant::now() + Duration::from_secs(4);
+    wait_until(|| Instant::now() > later, "unreachable");
+    assert!(!window.is_suspended(), "the window was minimised again");
+    wait_until(
+        || {
+            matches!(
+                commands.try_recv(),
+                Ok(crate::backend::Command::SaveSharedLink(uri, _)) if uri.contains("Hello")
+            )
+        },
+        "the opened link was not saved",
+    );
+}

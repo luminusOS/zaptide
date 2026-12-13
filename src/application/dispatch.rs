@@ -322,18 +322,32 @@ impl NativeApplication {
         }
     }
 
+    /// Without an activation token, as from a tray host that sends none, the
+    /// compositor ignores raising a window that is not focused, a minimised
+    /// one included; mapping the window again is then what brings it back.
+    fn raise_from_tray(&self, token: Option<&str>) {
+        if token.is_none() && self.window.is_visible() && !self.window.is_active() {
+            self.window.set_visible(false);
+        }
+        super::show_window(&self.window, token);
+    }
+
     fn handle_tray_action(
         &mut self,
-        action: crate::native_tray::TrayAction,
+        request: crate::native_tray::TrayRequest,
         sender: ComponentSender<Self>,
     ) {
         use crate::native_tray::TrayAction;
-        match action {
-            TrayAction::ToggleWindow if self.window.is_visible() => self.window.set_visible(false),
-            TrayAction::ToggleWindow => self.window.present(),
-            TrayAction::ShowWindow => self.window.present(),
+        let token = request.activation_token.as_deref();
+        match request.action {
+            // A minimised, covered or unfocused window is brought up instead:
+            // Wayland does not say which of those it is.
+            TrayAction::ToggleWindow if self.window.is_visible() && self.window.is_active() => {
+                self.window.set_visible(false)
+            }
+            TrayAction::ToggleWindow | TrayAction::ShowWindow => self.raise_from_tray(token),
             TrayAction::NewChat => {
-                self.window.present();
+                self.raise_from_tray(token);
                 sender.input(Input::ShowNewChat);
             }
             TrayAction::ToggleNotifications => {
@@ -343,7 +357,7 @@ impl NativeApplication {
                 }
             }
             TrayAction::Preferences => {
-                self.window.present();
+                self.raise_from_tray(token);
                 sender.input(Input::ShowPreferences);
             }
             TrayAction::Quit => sender.input(Input::Quit),

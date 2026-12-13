@@ -1160,7 +1160,7 @@ pub enum Input {
     UnlinkConfirmed,
     ShowChatInfo,
     ShowNewChat,
-    Tray(crate::native_tray::TrayAction),
+    Tray(crate::native_tray::TrayRequest),
     /// The window was shown or hidden outside the tray; `update` resyncs it.
     WindowVisibilityChanged,
     /// Focus, the screensaver, or use after inactivity can change your online
@@ -2951,6 +2951,25 @@ fn add_window_toast(window: &adw::ApplicationWindow, toast: adw::Toast) {
     }
 }
 
+/// Shows and raises `window`, also when it is minimised or on another
+/// workspace. Wayland lets a window come to the front only with an XDG
+/// activation token; without `token` GTK uses the one an activation of the
+/// application carried, if any.
+pub(crate) fn show_window(window: &impl IsA<gtk::Window>, token: Option<&str>) {
+    let window = window.as_ref();
+    // Wayland never reports that a minimised window was restored, so GTK
+    // would minimise it again whenever it is mapped anew.
+    window.unminimize();
+    if window.is_suspended() {
+        // Wayland has no unminimize request; remapping makes Mutter show it.
+        window.set_visible(false);
+    }
+    if let Some(token) = token {
+        window.set_startup_id(token);
+    }
+    window.present();
+}
+
 /// Runs the native shell and starts the backend only after the first main-context turn.
 fn install_link_open_handler(gtk_app: &gtk::Application) {
     gtk_app.set_flags(gtk_app.flags() | gtk::gio::ApplicationFlags::HANDLES_OPEN);
@@ -2959,7 +2978,7 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
             .active_window()
             .or_else(|| app.windows().into_iter().next())
         {
-            window.present();
+            show_window(&window, None);
             for file in files {
                 let uri = file.uri();
                 let _ = gtk::prelude::WidgetExt::activate_action(
@@ -2972,12 +2991,23 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
     });
 }
 
+/// Launching the app again activates the running one; relm4 then only marks
+/// the window visible, which leaves a minimised one minimised.
+fn install_activate_handler(gtk_app: &gtk::Application) {
+    gtk_app.connect_activate(|app| {
+        if let Some(window) = app.windows().into_iter().next() {
+            show_window(&window, None);
+        }
+    });
+}
+
 pub fn run(dirs: AppDirs) {
     let application_id =
         std::env::var("FLATPAK_ID").unwrap_or_else(|_| "org.luminusos.ZapTide".into());
     let app = RelmApp::new(&application_id);
     let gtk_app = relm4::main_application();
     install_link_open_handler(&gtk_app);
+    install_activate_handler(&gtk_app);
     // GTK reports `screensaver-active` only for an app registered with the session.
     relm4::main_application().set_register_session(true);
     app.run::<NativeApplication>(Init { dirs });
