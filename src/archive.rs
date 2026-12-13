@@ -1407,7 +1407,7 @@ mod sticker_tests {
         archive
             .upsert_phone_sticker("aa", b"one", 50, 0.9)
             .expect("stored");
-        let list = archive.phone_stickers().expect("lists");
+        let list = archive.phone_stickers(10).expect("lists");
         assert_eq!(
             list.iter().map(|s| s.hash.as_str()).collect::<Vec<_>>(),
             ["bb", "aa"]
@@ -1417,7 +1417,7 @@ mod sticker_tests {
         archive
             .set_sticker_path("aa", Path::new("/tmp/aa.webp"))
             .expect("filed");
-        let list = archive.phone_stickers().expect("lists");
+        let list = archive.phone_stickers(10).expect("lists");
         assert_eq!(list[1].path.as_deref(), Some(Path::new("/tmp/aa.webp")));
     }
 
@@ -1485,6 +1485,46 @@ mod sticker_tests {
         std::fs::remove_file(&file).ok();
         std::fs::remove_file(&received).ok();
         assert_eq!(recent.len(), 1);
+    }
+
+    #[test]
+    fn recent_stickers_apply_limit_after_filtering_missing_files() {
+        let dir = std::env::temp_dir();
+        let older = dir.join(format!("zaptide-recent-older-{}.webp", std::process::id()));
+        let newer = dir.join(format!("zaptide-recent-newer-{}.webp", std::process::id()));
+        let missing = dir.join(format!(
+            "zaptide-recent-missing-{}.webp",
+            std::process::id()
+        ));
+        std::fs::write(&older, b"older").expect("file");
+        std::fs::write(&newer, b"newer").expect("file");
+        let _ = std::fs::remove_file(&missing);
+        let archive = Archive::in_memory().expect("opens");
+        archive.ensure_chat("a@s.whatsapp.net", "A").expect("chat");
+        for (id, timestamp, path) in [("s1", 10, &older), ("s2", 20, &newer), ("s3", 30, &missing)]
+        {
+            archive
+                .insert_message(
+                    &sticker(
+                        "a@s.whatsapp.net",
+                        id,
+                        timestamp,
+                        Some(path.to_str().expect("utf-8")),
+                    ),
+                    Some(b"raw"),
+                )
+                .expect("inserted");
+        }
+        let recent = archive.recent_stickers(2).expect("lists");
+        std::fs::remove_file(&older).ok();
+        std::fs::remove_file(&newer).ok();
+        assert_eq!(
+            recent
+                .iter()
+                .map(|sticker| &sticker.path)
+                .collect::<Vec<_>>(),
+            vec![&newer, &older]
+        );
     }
 }
 

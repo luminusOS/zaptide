@@ -535,6 +535,7 @@ impl NativeApplication {
         let (content, stack) = sticker_picker_content(
             &self.recent_stickers,
             &self.favorite_stickers,
+            &self.sticker_packs,
             &self.active_dirs.saved_sticker_dir(),
             "all",
             &dialog_action_callback(&sender),

@@ -6,7 +6,7 @@ impl Worker {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let phone = match self.archive.phone_stickers() {
+        let phone = match self.archive.phone_stickers(PHONE_STICKER_LIMIT) {
             Ok(list) => list,
             Err(error) => {
                 log::warn!("could not list the phone's stickers: {error}");
@@ -17,7 +17,11 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
+        let mut spawned = 0;
         for sticker in phone.into_iter().filter(|sticker| sticker.path.is_none()) {
+            if spawned >= STICKER_FETCH_LIMIT {
+                break;
+            }
             if !self.sticker_fetches.insert(sticker.hash.clone()) {
                 continue;
             }
@@ -31,6 +35,7 @@ impl Worker {
             let hash = sticker.hash;
             let session_generation_shared = session_generation_shared.clone();
             let session_cache_lock = session_cache_lock.clone();
+            spawned += 1;
             tokio::spawn(async move {
                 let result = async {
                     if session_generation_shared.load(Ordering::Acquire) != session_generation {
@@ -62,9 +67,13 @@ impl Worker {
                 .send(&commands);
             });
         }
-        match self.archive.stickers_without_file(STICKER_FETCH_LIMIT) {
+        match self.archive.stickers_without_file(STICKER_FETCH_LIMIT * 5) {
             Ok(list) => {
+                let mut spawned = 0;
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -73,6 +82,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -82,10 +92,14 @@ impl Worker {
         // Starred stickers belong to the picker whoever sent them.
         match self
             .archive
-            .starred_stickers_without_file(STICKER_FETCH_LIMIT)
+            .starred_stickers_without_file(STICKER_FETCH_LIMIT * 5)
         {
             Ok(list) => {
+                let mut spawned = 0;
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -94,6 +108,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -102,9 +117,13 @@ impl Worker {
         }
         // Sounds of stickers whose picture is already on disk. The picture
         // stays; only the nested audio downloads.
-        match self.archive.stickers_without_audio(STICKER_FETCH_LIMIT) {
+        match self.archive.stickers_without_audio(STICKER_FETCH_LIMIT * 5) {
             Ok(list) => {
+                let mut spawned = 0;
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -113,6 +132,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -128,7 +148,7 @@ impl Worker {
         self.stickers_dirty = false;
         // (last use, file, starred, recent)
         let mut candidates: Vec<(i64, PathBuf, bool, bool)> = Vec::new();
-        if let Ok(phone) = self.archive.phone_stickers() {
+        if let Ok(phone) = self.archive.phone_stickers(PHONE_STICKER_LIMIT) {
             for sticker in phone {
                 if let Some(path) = sticker.path
                     && path.exists()
@@ -137,7 +157,7 @@ impl Worker {
                 }
             }
         }
-        match self.archive.recent_stickers(80) {
+        match self.archive.recent_stickers(RECENT_STICKER_LIMIT) {
             Ok(rows) => {
                 for sticker in rows {
                     candidates.push((sticker.last_used, sticker.path, false, true));
@@ -145,7 +165,7 @@ impl Worker {
             }
             Err(error) => log::warn!("could not list stickers: {error}"),
         }
-        match self.archive.starred_stickers(STICKER_FETCH_LIMIT * 4) {
+        match self.archive.starred_stickers(STARRED_STICKER_LIMIT) {
             Ok(rows) => {
                 for sticker in rows {
                     candidates.push((sticker.last_used, sticker.path, true, false));

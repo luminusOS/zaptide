@@ -212,6 +212,8 @@ impl Archive {
     }
 
     pub fn recent_stickers(&self, limit: usize) -> Result<Vec<ArchivedSticker>> {
+        // No SQL LIMIT: missing files are filtered out below, and the limit
+        // applies to stickers that can actually be shown.
         let mut statement = self.connection.prepare(
             "SELECT media_path, MAX(timestamp)
              FROM messages
@@ -221,10 +223,9 @@ impl Archive {
                AND raw IS NOT NULL
                AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
-             ORDER BY 2 DESC
-             LIMIT ?1",
+             ORDER BY 2 DESC",
         )?;
-        let rows = statement.query_map(params![limit as i64], |row| {
+        let rows = statement.query_map([], |row| {
             Ok(ArchivedSticker {
                 last_used: row.get(1)?,
                 path: std::path::PathBuf::from(row.get::<_, String>(0)?),
@@ -233,6 +234,7 @@ impl Archive {
         Ok(rows
             .flatten()
             .filter(|sticker| sticker.path.exists())
+            .take(limit)
             .collect())
     }
 
@@ -275,6 +277,7 @@ impl Archive {
     /// Downloaded stickers the person starred, whoever sent them, newest
     /// first. Locked chats contribute none, as they show nothing elsewhere.
     pub fn starred_stickers(&self, limit: usize) -> Result<Vec<ArchivedSticker>> {
+        // As recent_stickers: filter missing files before applying the limit.
         let mut statement = self.connection.prepare(
             "SELECT media_path, MAX(timestamp)
              FROM messages
@@ -284,10 +287,9 @@ impl Archive {
                              AND stars.starred = 1)
                AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
-             ORDER BY 2 DESC
-             LIMIT ?1",
+             ORDER BY 2 DESC",
         )?;
-        let rows = statement.query_map(params![limit as i64], |row| {
+        let rows = statement.query_map([], |row| {
             Ok(ArchivedSticker {
                 last_used: row.get(1)?,
                 path: std::path::PathBuf::from(row.get::<_, String>(0)?),
@@ -296,6 +298,7 @@ impl Archive {
         Ok(rows
             .flatten()
             .filter(|sticker| sticker.path.exists())
+            .take(limit)
             .collect())
     }
 
@@ -399,13 +402,13 @@ impl Archive {
         Ok(())
     }
 
-    pub fn phone_stickers(&self) -> Result<Vec<PhoneSticker>> {
+    pub fn phone_stickers(&self, limit: usize) -> Result<Vec<PhoneSticker>> {
         let mut statement = self.connection.prepare(
             "SELECT hash, raw, last_used, path FROM stickers
              ORDER BY last_used DESC, weight DESC
-             LIMIT 120",
+             LIMIT ?1",
         )?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map(params![limit as i64], |row| {
             Ok(PhoneSticker {
                 hash: row.get(0)?,
                 raw: row.get(1)?,
