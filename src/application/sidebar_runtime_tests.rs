@@ -23,6 +23,10 @@ mod link_drafts;
 #[path = "sidebar_runtime_tests/link_recipients.rs"]
 mod link_recipients;
 
+#[cfg(feature = "benchmarks")]
+#[path = "sidebar_runtime_tests/walltime.rs"]
+mod walltime;
+
 #[test]
 #[ignore = "needs a display"]
 fn saved_link_waits_for_chat_snapshot_and_connection() {

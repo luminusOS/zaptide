@@ -10,18 +10,57 @@ permissions:
   contents: read
 
 concurrency:
-  group: benchmarks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: benchmarks-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  codspeed:
+  build:
     runs-on: ubuntu-24.04
-    # Same image as the check job in ci.yml: libadwaita 1.10 is not packaged on Ubuntu.
     container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
     timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Install dependencies
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          key: benchmarks
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-codspeed@6.1.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Build benchmarks
+        run: |
+          cargo codspeed build --locked --features benchmarks --measurement-mode simulation --bench projection --bench media_thumbnail
+          test -x target/codspeed/analysis/zaptide/projection
+          test -x target/codspeed/analysis/zaptide/media_thumbnail
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          name: simulation-${{ github.run_id }}
+          path: |
+            target/codspeed/analysis/zaptide/projection
+            target/codspeed/analysis/zaptide/media_thumbnail
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  codspeed:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # CodSpeed needs setarch, which Docker's default seccomp profile blocks.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -29,38 +68,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The project has no benchmarks yet. Every later step waits for a file
-      # in benches/, so this job does nothing until the first one is added.
-      - name: Look for benchmarks
-        id: benches
-        shell: bash
-        run: |
-          if compgen -G 'benches/*.rs' > /dev/null; then
-            echo 'present=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'No benchmarks in benches/; nothing to measure.'
-          fi
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: steps.benches.outputs.present == 'true'
-      - name: System dependencies
-        if: steps.benches.outputs.present == 'true'
-        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ steps.benches.outputs.present == 'true' && !startsWith(github.ref, 'refs/tags/') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          key: benchmarks
+          name: simulation-${{ github.run_id }}
+          path: target/codspeed/analysis/zaptide
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
-        if: steps.benches.outputs.present == 'true'
         with:
-          tool: cargo-codspeed
+          tool: cargo-codspeed@6.1.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Build benchmarks
-        if: steps.benches.outputs.present == 'true'
-        run: cargo codspeed build --locked
+      - name: Restore executable permissions and check setarch
+        run: |
+          chmod +x target/codspeed/analysis/zaptide/{projection,media_thumbnail}
+          setarch x86_64 --addr-no-randomize true
       - uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        if: steps.benches.outputs.present == 'true'
+        env:
+          MALLOC_ARENA_MAX: "1"
+          MALLOC_MMAP_THRESHOLD_: "131072"
+          MALLOC_TRIM_THRESHOLD_: "131072"
+          MALLOC_TOP_PAD_: "131072"
         with:
           mode: simulation
-          run: cargo codspeed run
-          token: ${{ secrets.CODSPEED_TOKEN }}
+          runner-version: "5.8.1"
+          run: cargo codspeed run --measurement-mode simulation --bench projection --bench media_thumbnail

@@ -44,6 +44,80 @@ class RepositoryConfiguration(unittest.TestCase):
         dependencies = next(step["run"] for step in steps if step.get("name") == "System dependencies")
         self.assertTrue(installs_mutter_devel(dependencies))
 
+    def test_benchmarks_build_feature_gated_targets_in_simulation(self):
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        targets = {bench["name"]: bench for bench in manifest["bench"]}
+        self.assertEqual(targets["projection"]["required-features"], ["benchmarks"])
+        for target in ("projection", "media_thumbnail"):
+            self.assertTrue((ROOT / f"benches/{target}.rs").is_file())
+        workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())
+        build_steps = workflow["jobs"]["build"]["steps"]
+        build = next(step for step in build_steps if step.get("name") == "Build benchmarks")
+        command, *checks = build["run"].splitlines()
+        args = shlex.split(command)
+        for target in targets:
+            self.assertIn(f"test -x target/codspeed/analysis/zaptide/{target}", checks)
+        self.assertIn("--locked", args)
+        self.assertEqual(args[args.index("--features") + 1], "benchmarks")
+        self.assertEqual(args[args.index("--measurement-mode") + 1], "simulation")
+        self.assertEqual({args[i + 1] for i, arg in enumerate(args) if arg == "--bench"}, set(targets))
+        steps = workflow["jobs"]["codspeed"]["steps"]
+        action = next(step for step in steps if step.get("uses", "").startswith("CodSpeedHQ/action@"))
+        self.assertEqual(action["with"]["mode"], "simulation")
+        args = shlex.split(action["with"]["run"])
+        self.assertEqual(args[args.index("--measurement-mode") + 1], "simulation")
+        self.assertEqual({args[i + 1] for i, arg in enumerate(args) if arg == "--bench"}, set(targets))
+        self.assertRegex(action["with"]["runner-version"], r"^\d+\.\d+\.\d+$")
+        self.assertNotIn("token", action["with"])
+
+    def test_benchmark_pushes_finish_and_manual_runs_are_independent(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())
+        concurrency = workflow["concurrency"]
+        self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.run_id", concurrency["group"])
+
+    def test_benchmarks_transfer_only_same_repo_suites_to_native_runner(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())
+        runner = workflow["jobs"]["codspeed"]
+        self.assertEqual(runner["needs"], "build")
+        self.assertNotIn("container", runner)
+        steps = workflow["jobs"]["build"]["steps"]
+        checkout = next(i for i, step in enumerate(steps)
+                        if step.get("uses", "").startswith("actions/checkout@"))
+        self.assertTrue(any("git" in shlex.split(step.get("run", "")) for step in steps[:checkout]))
+        upload = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+        download = next(s for s in runner["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(upload["if"], runner["if"])
+        self.assertEqual(upload["with"]["name"], download["with"]["name"])
+        self.assertNotIn("run-id", download["with"])
+        directory = "target/codspeed/analysis/zaptide"
+        self.assertEqual(download["with"]["path"], directory)
+        self.assertEqual(set(upload["with"]["path"].splitlines()),
+                         {f"{directory}/projection", f"{directory}/media_thumbnail"})
+
+    def test_benchmark_build_has_no_oidc_and_fork_prs_skip_codspeed(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())
+        jobs = workflow["jobs"]
+        self.assertEqual(
+            jobs["codspeed"]["if"],
+            "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
+        )
+        self.assertEqual(jobs["codspeed"]["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertNotIn("secrets.", json.dumps(jobs["codspeed"]))
+        build = jobs["build"]
+        self.assertEqual(build["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets.", json.dumps(build))
+
+    def test_nightly_publish_is_serialized_and_only_publish_writes_contents(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text())
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        for name, job in workflow["jobs"].items():
+            if name == "publish":
+                self.assertEqual(job["permissions"], {"contents": "write"})
+                self.assertEqual(job["concurrency"], {"group": "nightly-publish", "cancel-in-progress": False})
+            else:
+                self.assertNotIn("permissions", job, name)
+
     def test_actions_are_immutable_and_checkouts_do_not_keep_credentials(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             workflow = yaml.safe_load(path.read_text())

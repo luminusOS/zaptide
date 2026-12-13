@@ -135,6 +135,49 @@ ZAPTIDE_DEMO_DIR=/tmp/shots ZAPTIDE_DEMO_NAME=dark \
 Set `theme` (and `custom_theme`) in `settings.json` under a throwaway
 `XDG_CONFIG_HOME` to capture the light and custom palettes.
 
+## Benchmarks
+
+Run the synthetic CPU benchmark scenarios without collecting timings:
+
+```sh
+cargo test --locked --bench projection --bench media_thumbnail --features benchmarks -- --test
+```
+
+The list benchmarks measure projection replacement, ID selection and filtering
+at 1,000 and 10,000 chats. The history benchmarks trim message IDs from either
+end of a window; they do not load or paginate messages. The media benchmarks
+decode and resize in-memory PNG, JPEG and WebP images, and decode a small inline
+PNG. These scenarios do not measure GTK interactions,
+file I/O or perceived latency. The CodSpeed workflow uses CPU simulation, not
+walltime; results from a local test run are not a CodSpeed baseline.
+Pull requests from forks only build the benchmarks on Fedora 45 without
+CodSpeed credentials. Pushes to `main`, manual runs and same-repository pull
+requests transfer both executables to an Ubuntu 26.04 runner and use GitHub
+OIDC for the CodSpeed CPU simulation outside Docker.
+
+To build the same CPU suites locally, install `cargo-codspeed` 6.1.0 and run:
+
+```sh
+cargo codspeed build --locked --features benchmarks --measurement-mode simulation --bench projection --bench media_thumbnail
+```
+
+Running `cargo codspeed run` alone checks the scenarios but does not measure
+them. The workflow pins the simulator version and fixes glibc allocation
+thresholds during measurement to reduce variation between runs. Compare
+results only with runs using the same settings.
+
+Run `python3 .github/tests/gtk-walltime.py` with the private Mutter test
+dependencies and glycin loaders installed. The script builds one test binary
+with the `benchmarks` feature and runs it with the accessibility bridge disabled
+on a private bus. It discards one warm-up run and
+reports the median and quartiles of seven fresh sessions. Each session measures
+population of 300 chats, the median of 12 clicks to select empty chats,
+application of a synthetic 60-message response, opening a local PNG until
+Copy Image is enabled, and the final search key until the matching row maps.
+Times include fixture checks and two GTK ticks. They exclude startup, network
+and archive access and do not establish when pixels reached the display.
+Use the results for local diagnostics, not as regression thresholds.
+
 ## Commits and pull requests
 
 - Use English Conventional Commit subjects, for example
