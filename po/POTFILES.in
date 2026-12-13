@@ -76,3 +76,4 @@ src/native_notifications/adapters.rs
 src/native_preferences.rs
 src/native_tray.rs
 src/services/media.rs
+src/util.rs

@@ -5,9 +5,9 @@ use phonenumber::{Mode, PhoneNumber, Type, country::Source, metadata::DATABASE};
 
 pub(super) fn selection_title(count: usize) -> String {
     match count {
-        0 => "Select Messages".to_owned(),
-        1 => "1 Selected".to_owned(),
-        count => format!("{count} Selected"),
+        0 => gettext("Select Messages"),
+        count => crate::i18n::ngettext("{count} Selected", "{count} Selected", count)
+            .replace("{count}", &count.to_string()),
     }
 }
 
@@ -275,12 +275,16 @@ pub(super) fn is_edit_completion(
 /// a clipboard image has no file name.
 pub(super) fn attachment_summary(names: &[String], count: usize) -> String {
     match names {
-        [] => format!(
-            "{count} attachment{} ready",
-            if count == 1 { "" } else { "s" }
-        ),
+        [] => crate::i18n::ngettext(
+            "{count} attachment ready",
+            "{count} attachments ready",
+            count,
+        )
+        .replace("{count}", &count.to_string()),
         [name] if count == 1 => name.clone(),
-        [name, ..] => format!("{name} and {} more", count - 1),
+        [name, ..] => gettext("{name} and {more} more")
+            .replace("{name}", name)
+            .replace("{more}", &(count - 1).to_string()),
     }
 }
 

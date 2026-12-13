@@ -364,11 +364,18 @@ pub(super) fn reaction_chip(
 ) -> gtk::Button {
     let others = count - usize::from(from_me);
     let who = match (from_me, others) {
-        (true, 0) => "You".to_owned(),
-        (true, 1) => "You and 1 other".to_owned(),
-        (true, n) => format!("You and {n} others"),
-        (false, 1) => "1 person".to_owned(),
-        (false, n) => format!("{n} people"),
+        (true, 0) => gettext("You"),
+        (true, 1) => gettext("You and 1 other"),
+        (true, n) => gettext("You and {n} others").replace("{n}", &n.to_string()),
+        (false, 1) => gettext("1 person"),
+        (false, n) => {
+            crate::i18n::ngettext("{n} person", "{n} people", n).replace("{n}", &n.to_string())
+        }
+    };
+    let action = if from_me {
+        gettext("Click to remove")
+    } else {
+        gettext("Click to react")
     };
     let button = gtk::Button::builder()
         .label(if count > 1 {
@@ -376,14 +383,12 @@ pub(super) fn reaction_chip(
         } else {
             emoji.to_owned()
         })
-        .tooltip_text(format!(
-            "{who} reacted with {emoji}\n{}",
-            if from_me {
-                "Click to remove"
-            } else {
-                "Click to react"
-            }
-        ))
+        .tooltip_text(
+            gettext("{who} reacted with {emoji}\n{action}")
+                .replace("{who}", &who)
+                .replace("{emoji}", emoji)
+                .replace("{action}", &action),
+        )
         .css_classes(["zaptide-reaction-chip"])
         .build();
     if from_me {

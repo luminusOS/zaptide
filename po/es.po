@@ -16,7 +16,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/application.rs:1288
+#: src/application.rs:1288 src/application/chat_info.rs:486
 msgid "Chat"
 msgstr "Chat"
 
@@ -48,7 +48,7 @@ msgstr "Ir al mensaje fijado"
 msgid "Follow"
 msgstr "Seguir"
 
-#: src/application.rs:1456 src/application.rs:3025
+#: src/application.rs:1456 src/application.rs:3027
 #: src/application/channels.rs:89 src/application/channels.rs:182
 #: src/application/channels.rs:213 src/application/composer.rs:244
 #: src/application/contact_sharing.rs:442 src/application/dialogs.rs:57
@@ -68,6 +68,7 @@ msgid "Forward selected messages"
 msgstr "Reenviar los mensajes seleccionados"
 
 #: src/application.rs:1473 src/application/dialogs.rs:847
+#: src/application/dialogs.rs:886
 msgid "Forward"
 msgstr "Reenviar"
 
@@ -111,114 +112,137 @@ msgstr "Cargar mensajes anteriores"
 msgid "Loading older messages…"
 msgstr "Cargando mensajes anteriores…"
 
-#: src/application.rs:2533 src/application.rs:2646
+#: src/application.rs:2374
+#, rust-format
+msgid "{name} is typing…"
+msgstr "{name} está escribiendo…"
+
+#: src/application.rs:2377 src/application/chat_info.rs:420
+msgid "Online"
+msgstr "En línea"
+
+#: src/application.rs:2379
+#, rust-format
+msgid "Last seen {when}"
+msgstr "Última vez {when}"
+
+#: src/application.rs:2390
+#, rust-format
+msgid "{name} is typing"
+msgstr "{name} está escribiendo"
+
+#: src/application.rs:2391
+msgid "Participant is typing"
+msgstr "Un participante está escribiendo"
+
+#: src/application.rs:2535 src/application.rs:2648
 msgid "Delete for Me"
 msgstr "Eliminar para mí"
 
-#: src/application.rs:2545
+#: src/application.rs:2547
 msgid "Open Attachment"
 msgstr "Abrir archivo adjunto"
 
-#: src/application.rs:2547
+#: src/application.rs:2549
 msgid "Download Attachment"
 msgstr "Descargar archivo adjunto"
 
-#: src/application.rs:2552 src/native_media_widgets/photo.rs:449
+#: src/application.rs:2554 src/native_media_widgets/photo.rs:449
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr "Mostrar en la carpeta"
 
-#: src/application.rs:2553
+#: src/application.rs:2555
 msgid "Save Attachment…"
 msgstr "Guardar archivo adjunto…"
 
-#: src/application.rs:2563
+#: src/application.rs:2565
 msgid "Open Link"
 msgstr "Abrir enlace"
 
-#: src/application.rs:2567
+#: src/application.rs:2569
 msgid "Go to Quoted Message"
 msgstr "Ir al mensaje citado"
 
-#: src/application.rs:2577 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2579 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr "Copiar imagen"
 
-#: src/application.rs:2580
+#: src/application.rs:2582
 msgid "Copy Text"
 msgstr "Copiar texto"
 
-#: src/application.rs:2586 src/application/rows.rs:627
+#: src/application.rs:2588 src/application/rows.rs:627
 msgid "Reply"
 msgstr "Responder"
 
-#: src/application.rs:2589
+#: src/application.rs:2591
 msgid "Edit"
 msgstr "Editar"
 
-#: src/application.rs:2592
+#: src/application.rs:2594
 msgid "Forward…"
 msgstr "Reenviar…"
 
-#: src/application.rs:2595 src/application/sticker_picker.rs:380
+#: src/application.rs:2597 src/application/sticker_picker.rs:380
 msgid "Unstar"
 msgstr "Quitar de destacados"
 
-#: src/application.rs:2597
+#: src/application.rs:2599
 msgid "Star"
 msgstr "Destacar"
 
-#: src/application.rs:2602
+#: src/application.rs:2604
 msgid "Unkeep"
 msgstr "Dejar de conservar"
 
-#: src/application.rs:2604
+#: src/application.rs:2606
 msgid "Keep"
 msgstr "Conservar"
 
-#: src/application.rs:2610
+#: src/application.rs:2612
 msgid "Unpin"
 msgstr "Desfijar"
 
-#: src/application.rs:2622
+#: src/application.rs:2624
 msgid "Pin"
 msgstr "Fijar"
 
-#: src/application.rs:2625
+#: src/application.rs:2627
 msgid "Select"
 msgstr "Seleccionar"
 
-#: src/application.rs:2635
+#: src/application.rs:2637
 #, rust-format
 msgid "Vote: {option}"
 msgstr "Votar por {option}"
 
-#: src/application.rs:2649
+#: src/application.rs:2651
 msgid "Delete for Everyone"
 msgstr "Eliminar para todos"
 
-#: src/application.rs:2719
+#: src/application.rs:2721
 msgid "Enter a question and two different poll options"
 msgstr "Introduce una pregunta y dos opciones diferentes"
 
-#: src/application.rs:2727
+#: src/application.rs:2729
 msgid "Creating poll"
 msgstr "Creando la encuesta"
 
-#: src/application.rs:2920
+#: src/application.rs:2922
 msgid "Message deleted"
 msgstr "Mensaje eliminado"
 
-#: src/application.rs:2927 src/application/list_name_dialog.rs:507
+#: src/application.rs:2929 src/application/list_name_dialog.rs:507
 msgid "This chat is no longer available."
 msgstr "Este chat ya no está disponible."
 
-#: src/application.rs:2967
+#: src/application.rs:2969
 msgid "Saving shared text"
 msgstr "Guardando texto compartido"
 
-#: src/application.rs:2985 src/application/dispatch.rs:326
+#: src/application.rs:2987 src/application/dispatch.rs:326
 #: src/application/dispatch.rs:327 src/application/dispatch.rs:449
 #: src/application/dispatch/backend_events.rs:612
 #: src/application/preferences.rs:31 src/application/preferences.rs:32
@@ -226,11 +250,11 @@ msgstr "Guardando texto compartido"
 msgid "Could not save preferences"
 msgstr "No se pudieron guardar las preferencias"
 
-#: src/application.rs:2987
+#: src/application.rs:2989
 msgid "Shutdown requested"
 msgstr "Se solicitó cerrar la aplicación"
 
-#: src/application.rs:3026 src/application/dispatch.rs:267
+#: src/application.rs:3028 src/application/dispatch.rs:267
 msgid "Quit"
 msgstr "Salir"
 
@@ -375,11 +399,55 @@ msgstr "Destacados"
 msgid "Kept"
 msgstr "Conservado"
 
-#: src/application/bubbles.rs:441 src/application/reaction_drawer.rs:469
+#: src/application/bubbles.rs:367 src/application/calls/window.rs:498
+#: src/application/pins.rs:69 src/application/stars.rs:172
+#: src/backend/worker/status.rs:529
+#: src/native_media_widgets/viewer/details.rs:19
+msgid "You"
+msgstr "Tú"
+
+#: src/application/bubbles.rs:368
+msgid "You and 1 other"
+msgstr "Tú y otra persona"
+
+#: src/application/bubbles.rs:369
+#, rust-format
+msgid "You and {n} others"
+msgstr "Tú y {n} personas más"
+
+#: src/application/bubbles.rs:370
+msgid "1 person"
+msgstr "1 persona"
+
+#: src/application/bubbles.rs:372
+#, rust-format
+msgid "{n} person"
+msgid_plural "{n} people"
+msgstr[0] "{n} persona"
+msgstr[1] "{n} personas"
+
+#: src/application/bubbles.rs:376
+msgid "Click to remove"
+msgstr "Haz clic para quitar"
+
+#: src/application/bubbles.rs:378
+msgid "Click to react"
+msgstr "Haz clic para reaccionar"
+
+#: src/application/bubbles.rs:387
+#, rust-format
+msgid ""
+"{who} reacted with {emoji}\n"
+"{action}"
+msgstr ""
+"{who} reaccionó con {emoji}\n"
+"{action}"
+
+#: src/application/bubbles.rs:446 src/application/reaction_drawer.rs:469
 msgid "Remove reaction"
 msgstr "Quitar reacción"
 
-#: src/application/bubbles.rs:460 src/application/reaction_drawer.rs:303
+#: src/application/bubbles.rs:465 src/application/reaction_drawer.rs:303
 msgid "More Reactions"
 msgstr "Más reacciones"
 
@@ -524,12 +592,6 @@ msgstr "Vista previa de tu cámara"
 #: src/application/calls/window.rs:484
 msgid "Camera off"
 msgstr "Cámara desactivada"
-
-#: src/application/calls/window.rs:498 src/application/pins.rs:69
-#: src/application/stars.rs:172 src/backend/worker/status.rs:529
-#: src/native_media_widgets/viewer/details.rs:19
-msgid "You"
-msgstr "Tú"
 
 #: src/application/channels.rs:38
 #, rust-format
@@ -756,28 +818,98 @@ msgstr "Cerrar"
 msgid "Loading profile picture…"
 msgstr "Cargando foto de perfil…"
 
-#: src/application/chat_info.rs:370
+#: src/application/chat_info.rs:350 src/application/dialogs.rs:961
+#, rust-format
+msgid "Group · {count} participants"
+msgstr "Grupo · {count} participantes"
+
+#: src/application/chat_info.rs:355
+msgid "Phone number unavailable"
+msgstr "Número de teléfono no disponible"
+
+#: src/application/chat_info.rs:371
 msgid "Phone"
 msgstr "Teléfono"
 
-#: src/application/chat_info.rs:378 src/native_media_widgets/contacts.rs:65
+#: src/application/chat_info.rs:379 src/native_media_widgets/contacts.rs:65
 msgid "Copy phone number"
 msgstr "Copiar número de teléfono"
 
-#: src/application/chat_info.rs:452 src/application/chat_info.rs:470
+#: src/application/chat_info.rs:406
+msgid "Saved as"
+msgstr "Guardado como"
+
+#: src/application/chat_info.rs:412
+msgid "Name on WhatsApp"
+msgstr "Nombre en WhatsApp"
+
+#: src/application/chat_info.rs:414 src/application/profile_dialog.rs:152
+msgid "About"
+msgstr "Info."
+
+#: src/application/chat_info.rs:420 src/application/status.rs:257
+msgid "Status"
+msgstr "Estado"
+
+#: src/application/chat_info.rs:422
+msgid "Last seen"
+msgstr "Última vez"
+
+#: src/application/chat_info.rs:434 src/native_preferences.rs:610
+#: src/native_preferences.rs:613
+msgid "Notifications"
+msgstr "Notificaciones"
+
+#: src/application/chat_info.rs:437
+#, rust-format
+msgid "Muted until {when}"
+msgstr "Silenciado hasta {when}"
+
+#: src/application/chat_info.rs:439 src/application/sidebar.rs:381
+#: src/application/sidebar.rs:383 src/application/status.rs:546
+msgid "Muted"
+msgstr "Silenciados"
+
+#: src/application/chat_info.rs:440
+msgid "On"
+msgstr "Activadas"
+
+#: src/application/chat_info.rs:454 src/application/chat_info.rs:472
 msgid "Disappearing messages"
 msgstr "Mensajes temporales"
 
-#: src/application/chat_info.rs:454
+#: src/application/chat_info.rs:456
 msgid "New messages in this chat disappear after this time"
 msgstr "Los mensajes nuevos de este chat desaparecen tras este tiempo"
 
-#: src/application/chat_info.rs:487 src/application/chats.rs:1831
-#: src/application/dialogs.rs:1001 src/application/dialogs.rs:1070
+#: src/application/chat_info.rs:480 src/application/sidebar.rs:368
+#: src/application/sidebar.rs:370 src/application/status.rs:556
+msgid "Pinned"
+msgstr "Fijados"
+
+#: src/application/chat_info.rs:483 src/application/chats.rs:112
+#: src/application/sidebar.rs:218
+msgid "Archived"
+msgstr "Archivados"
+
+#: src/application/chat_info.rs:492 src/application/chats.rs:1831
+#: src/application/dialogs.rs:1006 src/application/dialogs.rs:1075
 msgid "Starred Messages"
 msgstr "Mensajes destacados"
 
-#: src/application/chat_info.rs:534
+#: src/application/chat_info.rs:520
+#, rust-format
+msgid "Groups in common ({count})"
+msgstr "Grupos en común ({count})"
+
+#: src/application/chat_info.rs:532
+#, rust-format
+msgid "{count} participant"
+msgid_plural "{count} participants"
+msgstr[0] "{count} participante"
+msgstr[1] "{count} participantes"
+
+#: src/application/chat_info.rs:549
 msgid "Participants"
 msgstr "Participantes"
 
@@ -866,10 +998,6 @@ msgstr "{list} (añadiendo…)"
 msgid "{name} (archive status uncertain)"
 msgstr "{name} (estado de archivo incierto)"
 
-#: src/application/chats.rs:112 src/application/sidebar.rs:218
-msgid "Archived"
-msgstr "Archivados"
-
 #: src/application/chats.rs:334
 msgid "Loading messages"
 msgstr "Cargando mensajes"
@@ -915,7 +1043,7 @@ msgstr "Vaciar"
 msgid "Delete"
 msgstr "Eliminar"
 
-#: src/application/chats.rs:1925 src/application/conversation.rs:926
+#: src/application/chats.rs:1925 src/application/conversation.rs:929
 msgid "Transcript copied"
 msgstr "Conversación copiada"
 
@@ -943,21 +1071,41 @@ msgstr "Quitar todo"
 msgid "Attach"
 msgstr "Adjuntar"
 
+#: src/application/composer.rs:344 src/application/dispatch/attachments.rs:71
+msgid "Gallery"
+msgstr "Galería"
+
 #: src/application/composer.rs:345
 msgid "Send photos and videos"
 msgstr "Enviar fotos y videos"
+
+#: src/application/composer.rs:353
+msgid "Files"
+msgstr "Archivos"
 
 #: src/application/composer.rs:354
 msgid "Send any file as a document"
 msgstr "Enviar un archivo como documento"
 
+#: src/application/composer.rs:362 src/native_media_widgets/poll.rs:45
+msgid "Poll"
+msgstr "Encuesta"
+
 #: src/application/composer.rs:363
 msgid "Create a poll"
 msgstr "Crear una encuesta"
 
+#: src/application/composer.rs:371 src/application/dialogs.rs:628
+msgid "Mention"
+msgstr "Mencionar"
+
 #: src/application/composer.rs:372
 msgid "Mention a participant"
 msgstr "Mencionar a un participante"
+
+#: src/application/composer.rs:380
+msgid "Contact"
+msgstr "Contacto"
 
 #: src/application/composer.rs:381 src/application/composer.rs:382
 msgid "Share a contact"
@@ -991,18 +1139,32 @@ msgstr ""
 msgid "Record voice message"
 msgstr "Grabar mensaje de voz"
 
-#: src/application/composer.rs:498
+#: src/application/composer.rs:467 src/application/composer.rs:473
+msgid "Save edit"
+msgstr "Guardar cambios"
+
+#: src/application/composer.rs:469 src/application/composer.rs:475
+#: src/application/contact_sharing.rs:443
+msgid "Send"
+msgstr "Enviar"
+
+#: src/application/composer.rs:506
 msgid "Mention suggestions"
 msgstr "Sugerencias de menciones"
 
-#: src/application/composer.rs:863 src/application/composer/link_preview.rs:65
+#: src/application/composer.rs:871 src/application/composer/link_preview.rs:65
 #: src/application/composer/link_preview.rs:81
 msgid "Loading link preview"
 msgstr "Cargando la vista previa del enlace"
 
-#: src/application/composer.rs:877
+#: src/application/composer.rs:885 src/application/composer.rs:888
 msgid "Clipboard image"
 msgstr "Imagen del portapapeles"
+
+#: src/application/composer.rs:985
+#, rust-format
+msgid "Remove {name}"
+msgstr "Quitar {name}"
 
 #: src/application/contact_sharing.rs:24
 msgid "Choose a writable chat while connected to share a contact"
@@ -1083,10 +1245,6 @@ msgstr "Prueba con otro nombre o número de teléfono."
 msgid "Send Contact"
 msgstr "Enviar contacto"
 
-#: src/application/contact_sharing.rs:443
-msgid "Send"
-msgstr "Enviar"
-
 #: src/application/conversation.rs:99
 msgid "Loading quoted message"
 msgstr "Cargando el mensaje citado"
@@ -1153,9 +1311,32 @@ msgstr "Mensaje enviado"
 msgid "Message could not be sent. Draft kept."
 msgstr "No se pudo enviar el mensaje. Se conservó el borrador."
 
+#: src/application/conversation.rs:680
+msgid "Editing message"
+msgstr "Editando mensaje"
+
+#: src/application/conversation.rs:688
+msgid "Replying to message"
+msgstr "Respondiendo al mensaje"
+
+#: src/application/conversation.rs:691
+msgid "yourself"
+msgstr "ti"
+
+#: src/application/conversation.rs:700
+#, rust-format
+msgid "Replying to {who}"
+msgstr "Respondiendo a {who}"
+
 #: src/application/dialogs.rs:51
 msgid "Archive Chat?"
 msgstr "¿Archivar el chat?"
+
+#: src/application/dialogs.rs:53
+#, rust-format
+msgid "{name} moves to your archived chats. You can unarchive it at any time."
+msgstr ""
+"{name} se mueve a tus chats archivados. Puedes desarchivarlo cuando quieras."
 
 #: src/application/dialogs.rs:78
 msgid "Delete chat?"
@@ -1180,6 +1361,17 @@ msgid ""
 msgstr ""
 "Los mensajes de este chat se vaciarán aquí y en tus otros dispositivos "
 "vinculados. Los mensajes destacados se conservan."
+
+#: src/application/dialogs.rs:112
+#, rust-format
+msgid "Remove {name}?"
+msgstr "¿Quitar {name}?"
+
+#: src/application/dialogs.rs:114
+msgid ""
+"Messages saved on this computer will be deleted. Your phone keeps them, and "
+"you can link this account again later."
+msgstr ""
 
 #: src/application/dialogs.rs:136
 msgid "Delete status?"
@@ -1247,6 +1439,14 @@ msgstr "Nuevo contacto"
 msgid "Message a phone number"
 msgstr "Enviar un mensaje a un número de teléfono"
 
+#: src/application/dialogs.rs:429
+msgid "Contacts from your phone appear here once they sync."
+msgstr "Los contactos de tu teléfono aparecerán aquí cuando se sincronicen."
+
+#: src/application/dialogs.rs:431
+msgid "No contacts match this search."
+msgstr "Ningún contacto coincide con esta búsqueda."
+
 #: src/application/dialogs.rs:496
 msgid "New contact"
 msgstr "Nuevo contacto"
@@ -1267,17 +1467,13 @@ msgstr "Nombre (opcional)"
 msgid "Open Chat"
 msgstr "Abrir chat"
 
-#: src/application/dialogs.rs:559 src/application/dialogs.rs:1257
+#: src/application/dialogs.rs:559 src/application/dialogs.rs:1262
 msgid "Enter a valid phone number"
 msgstr "Introduce un número de teléfono válido"
 
 #: src/application/dialogs.rs:588
 msgid "Add Contact"
 msgstr "Añadir contacto"
-
-#: src/application/dialogs.rs:628
-msgid "Mention"
-msgstr "Mencionar"
 
 #: src/application/dialogs.rs:633
 msgid "Search participants"
@@ -1287,7 +1483,7 @@ msgstr "Buscar participantes"
 msgid "No participants match this search."
 msgstr "Ningún participante coincide con la búsqueda."
 
-#: src/application/dialogs.rs:777
+#: src/application/dialogs.rs:777 src/application/dialogs.rs:927
 msgid "Forward To"
 msgstr "Reenviar a"
 
@@ -1300,11 +1496,35 @@ msgstr "Buscar chats"
 msgid "Forwarding"
 msgstr "Reenviando"
 
-#: src/application/dialogs.rs:1008
+#: src/application/dialogs.rs:835
+msgid "No chats to forward to."
+msgstr "No hay chats a los que reenviar."
+
+#: src/application/dialogs.rs:837
+msgid "No chats match this search."
+msgstr "Ningún chat coincide con esta búsqueda."
+
+#: src/application/dialogs.rs:888
+#, rust-format
+msgid "Forward to {count} Chat"
+msgid_plural "Forward to {count} Chats"
+msgstr[0] "Reenviar a {count} chat"
+msgstr[1] "Reenviar a {count} chats"
+
+#: src/application/dialogs.rs:928
+#, rust-format
+msgid "Choose up to {limit} chats"
+msgstr "Elige hasta {limit} chats"
+
+#: src/application/dialogs.rs:966
+msgid "Direct chat"
+msgstr "Chat directo"
+
+#: src/application/dialogs.rs:1013
 msgid "No Starred Messages"
 msgstr "No hay mensajes destacados"
 
-#: src/application/dialogs.rs:1009
+#: src/application/dialogs.rs:1014
 msgid "Star a message from its menu to find it here."
 msgstr "Destaca un mensaje desde su menú para encontrarlo aquí."
 
@@ -1492,6 +1712,10 @@ msgstr "Quita la imagen del portapapeles antes de añadir archivos"
 msgid "Photos and videos"
 msgstr "Fotos y videos"
 
+#: src/application/dispatch/attachments.rs:73
+msgid "Send files as documents"
+msgstr "Enviar archivos como documentos"
+
 #: src/application/dispatch/backend_events.rs:10
 msgid "The poll was sent, but its voting key could not be saved."
 msgstr "Se envió la encuesta, pero no se pudo guardar su clave de votación."
@@ -1561,28 +1785,51 @@ msgstr "Abrir"
 msgid "The HD photo could not be downloaded"
 msgstr "No se pudo descargar la foto en HD"
 
-#: src/application/helpers.rs:307
+#: src/application/helpers.rs:8
+msgid "Select Messages"
+msgstr "Seleccionar mensajes"
+
+#: src/application/helpers.rs:9
+#, rust-format
+msgid "{count} Selected"
+msgid_plural "{count} Selected"
+msgstr[0] "{count} seleccionado"
+msgstr[1] "{count} seleccionados"
+
+#: src/application/helpers.rs:279
+#, rust-format
+msgid "{count} attachment ready"
+msgid_plural "{count} attachments ready"
+msgstr[0] "{count} adjunto listo"
+msgstr[1] "{count} adjuntos listos"
+
+#: src/application/helpers.rs:285
+#, rust-format
+msgid "{name} and {more} more"
+msgstr "{name} y {more} más"
+
+#: src/application/helpers.rs:311
 msgid "Could not save the archive change on this device."
 msgstr "No se pudo guardar el cambio de archivado en este dispositivo."
 
-#: src/application/helpers.rs:310
+#: src/application/helpers.rs:314
 msgid "Archive state may differ between this device and other devices."
 msgstr ""
 "El estado de archivado puede ser diferente en este dispositivo y en otros."
 
-#: src/application/helpers.rs:314
+#: src/application/helpers.rs:318
 msgid "Connection failed. Check your network and try again."
 msgstr "Error de conexión. Comprueba la red e inténtalo de nuevo."
 
-#: src/application/helpers.rs:316
+#: src/application/helpers.rs:320
 msgid "Permission denied. Check access and try again."
 msgstr "Permiso denegado. Comprueba los permisos e inténtalo de nuevo."
 
-#: src/application/helpers.rs:318
+#: src/application/helpers.rs:322
 msgid "Storage operation failed. Check available disk space."
 msgstr "Error de almacenamiento. Comprueba el espacio disponible en el disco."
 
-#: src/application/helpers.rs:320
+#: src/application/helpers.rs:324
 msgid "Action failed. Check connection and try again."
 msgstr "La operación falló. Comprueba la conexión e inténtalo de nuevo."
 
@@ -2378,10 +2625,6 @@ msgstr "Vistas previas de enlaces"
 msgid "Show a preview of the links you send"
 msgstr "Mostrar una vista previa de los enlaces que envías"
 
-#: src/application/profile_dialog.rs:152
-msgid "About"
-msgstr "Info."
-
 #: src/application/profile_dialog.rs:161
 msgid "Your name and About text are visible to your contacts."
 msgstr "Tus contactos pueden ver tu nombre y tu información."
@@ -2503,16 +2746,6 @@ msgstr "Mostrar solo"
 msgid "Unread"
 msgstr "Sin leer"
 
-#: src/application/sidebar.rs:368 src/application/sidebar.rs:370
-#: src/application/status.rs:556
-msgid "Pinned"
-msgstr "Fijados"
-
-#: src/application/sidebar.rs:381 src/application/sidebar.rs:383
-#: src/application/status.rs:546
-msgid "Muted"
-msgstr "Silenciados"
-
 #: src/application/sidebar.rs:453 src/application/sidebar.rs:454
 msgid "Updates"
 msgstr "Novedades"
@@ -2557,10 +2790,6 @@ msgid "{count} follower"
 msgid_plural "{count} followers"
 msgstr[0] "{count} seguidor"
 msgstr[1] "{count} seguidores"
-
-#: src/application/status.rs:257
-msgid "Status"
-msgstr "Estado"
 
 #: src/application/status.rs:276
 msgid "Recent updates"
@@ -3537,10 +3766,6 @@ msgstr "Quitar voto"
 msgid "Update vote"
 msgstr "Actualizar voto"
 
-#: src/native_media_widgets/poll.rs:45
-msgid "Poll"
-msgstr "Encuesta"
-
 #: src/native_media_widgets/poll.rs:60
 msgid "Incorrect answer"
 msgstr "Respuesta incorrecta"
@@ -3835,10 +4060,6 @@ msgstr "Guardar contactos en el teléfono"
 msgid "Also add saved contacts to the device address book"
 msgstr "Añadir también los contactos guardados a la agenda del teléfono"
 
-#: src/native_preferences.rs:610 src/native_preferences.rs:613
-msgid "Notifications"
-msgstr "Notificaciones"
-
 #: src/native_preferences.rs:618
 msgid "Desktop notifications"
 msgstr "Notificaciones del escritorio"
@@ -4112,11 +4333,50 @@ msgstr ""
 "Para acelerar la reproducción se necesita el complemento scaletempo de "
 "GStreamer (gst-plugins-good)"
 
+#: src/util.rs:50
+#, rust-format
+msgid "Yesterday at {time}"
+msgstr "Ayer a las {time}"
+
+#: src/util.rs:51 src/util.rs:54
+#, rust-format
+msgid "{day} at {time}"
+msgstr "{day} a las {time}"
+
+#: src/util.rs:72
+msgid "Today"
+msgstr "Hoy"
+
+#: src/util.rs:73
+msgid "Yesterday"
+msgstr "Ayer"
+
+#~ msgid ""
+#~ "Write a message. Return inserts a line; use Send to submit when using "
+#~ "IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."
+#~ msgstr ""
+#~ "Escribe un mensaje. Intro inserta una línea. Si usas un método de "
+#~ "entrada, pulsa Enviar para enviar el mensaje. Ctrl+B, Ctrl+I y Ctrl+U "
+#~ "aplican formato a la selección."
+
+#~ msgid "Edit message"
+#~ msgstr "Editar mensaje"
+
+#~ msgid "Write a message"
+#~ msgstr "Escribir un mensaje"
+
+#, rust-format
+#~ msgid "over the usual {limit} limit"
+#~ msgstr "supera el límite habitual de {limit}"
+
 #~ msgid "No Status Yet"
 #~ msgstr "Aún no hay estados"
 
 #~ msgid "Status updates from your contacts appear here"
 #~ msgstr "Aquí aparecen los estados de tus contactos"
+
+#~ msgid "Put pack folders in:"
+#~ msgstr "Pon las carpetas de packs en:"
 
 #~ msgid "No file chosen"
 #~ msgstr "Ningún archivo elegido"
