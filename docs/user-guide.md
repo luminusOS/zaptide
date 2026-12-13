@@ -200,8 +200,8 @@ The outgoing tone is unaffected. Answering or declining stops the incoming ring.
 
 ## Status updates
 
-Open the Status tab in the sidebar to see updates from your contacts, newest
-first. A colored ring marks threads with updates you have not seen yet; muted
+Open the Updates tab in the sidebar to see status updates from your contacts,
+newest first. A colored ring marks threads with updates you have not seen yet; muted
 threads sit at the end of the list. Select a thread to play it full-screen:
 progress segments show each update, with its posting time underneath. Photos
 and videos download on demand into ZapTide's own cache, even if you chose
@@ -228,6 +228,26 @@ computer and does not change the phone. Statuses expire after 24 hours, like on 
 phone. ZapTide saves them in the encrypted archive so they are still listed
 after a restart, and removes expired ones the next time it updates the list.
 Unlinking the account removes them too.
+
+## Channels
+
+Channels you follow are listed below the statuses in the Updates tab, with
+pinned channels first. To follow a new one, choose **+** next to Channels,
+then **Follow channel by link…**, and paste a link such as
+`https://whatsapp.com/channel/…`. ZapTide opens the channel so you can read
+its posts before choosing **Follow** below them. Following channels whose
+links you do not have, such as through a directory, is not supported.
+
+Posts can be read, reacted to and voted on. Channels have no replies, and their
+posts cannot be forwarded or pinned. Right-click or long-press a channel, or
+use the chat menu, to see its details and link, mute its notifications, pin it
+or unfollow it.
+
+**Create channel…** makes a channel you own, with a name, description and
+photo that anyone can see. As owner or admin you can post text and polls,
+edit or delete your own posts, and edit the channel from its details. Sending
+photos, videos, voice notes, files or stickers to a channel is not supported.
+Deleting a channel removes it for every follower and cannot be undone.
 
 ## Data and backups
 
@@ -413,6 +433,6 @@ this device, so use it only as a last resort.
 If ZapTide is closed or you are signed out while a request to WhatsApp is
 still unanswered, ZapTide waits up to 10 seconds for it and then continues.
 The request is not cancelled. The attempt stays counted.
-Newsletter channels are read-only. Keyboard shortcuts and screen-reader
+Channels accept only text and polls from ZapTide. Keyboard shortcuts and screen-reader
 labels are available, but accessibility is incomplete. The account-wide
 disappearing-messages default is not supported.

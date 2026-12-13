@@ -249,10 +249,19 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         tokio::spawn(async move {
-            let success = client
-                .edit_message_raw(jid, id.clone(), message, Default::default())
-                .await
-                .is_ok();
+            let success = if jid.is_newsletter() {
+                !id.starts_with("srv-")
+                    && client
+                        .newsletter()
+                        .edit_message_raw(&jid, id.clone(), message)
+                        .await
+                        .is_ok()
+            } else {
+                client
+                    .edit_message_raw(jid, id.clone(), message, Default::default())
+                    .await
+                    .is_ok()
+            };
             let _ = Completion {
                 generation: session_generation,
                 done: Done::Edited {

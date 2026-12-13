@@ -59,6 +59,7 @@ mod list_allocation;
 mod maintenance;
 mod media_cache;
 mod newsletters;
+pub(crate) use newsletters::extract_channel_invite_code;
 mod older;
 mod outbound;
 mod outgoing_messages;
@@ -916,6 +917,9 @@ struct Worker {
     newsletter_list_pending: bool,
     newsletter_retry: Vec<(Instant, String)>,
     newsletter_tries: HashMap<String, u32>,
+    newsletter_live_until: HashMap<ChatId, Instant>,
+    newsletter_fetching: HashSet<ChatId>,
+    newsletter_open_chat: Option<ChatId>,
     presence_subscribed: HashSet<String>,
     older: OlderRequests,
     /// Deferred profile-picture requests and retry counts.
@@ -1106,6 +1110,9 @@ impl Worker {
             newsletter_list_pending: false,
             newsletter_retry: Vec::new(),
             newsletter_tries: HashMap::new(),
+            newsletter_live_until: HashMap::new(),
+            newsletter_fetching: HashSet::new(),
+            newsletter_open_chat: None,
             identity: Identity {
                 me_pn: None,
                 me_lid: None,

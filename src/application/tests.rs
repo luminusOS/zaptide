@@ -1106,11 +1106,13 @@ fn reaction_summary_aggregates_counts_and_marks_our_reaction() {
             sender: "a".into(),
             from_me: true,
             emoji: "👍".into(),
+            count: None,
         },
         crate::model::Reaction {
             sender: "b".into(),
             from_me: false,
             emoji: "👍".into(),
+            count: None,
         },
     ];
 
@@ -1122,12 +1124,14 @@ fn reaction_summary_aggregates_counts_and_marks_our_reaction() {
             sender: "c".into(),
             from_me: false,
             emoji: "😂".into(),
+            count: None,
         },
     );
     reactions.push(crate::model::Reaction {
         sender: "d".into(),
         from_me: false,
         emoji: String::new(),
+        count: None,
     });
     assert_eq!(
         reaction_counts(&reactions),

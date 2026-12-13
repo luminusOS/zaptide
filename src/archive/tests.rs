@@ -81,6 +81,7 @@ fn group_message_id_collision_keeps_first_sender_and_content() {
         sender: "alice@s.whatsapp.net".into(),
         from_me: false,
         emoji: "👍".into(),
+        count: None,
     });
     original.mentions.push(crate::model::MentionRef {
         user: "alice".into(),
@@ -624,6 +625,7 @@ fn message_reads_preserve_every_column() {
         sender: chat.into(),
         from_me: false,
         emoji: "👍".into(),
+        count: None,
     });
     expected.edited = true;
     expected.mentions.push(crate::model::MentionRef {
@@ -776,6 +778,7 @@ fn a_history_snapshot_replaces_the_reaction_list() {
         sender: "3@s.whatsapp.net".into(),
         from_me: false,
         emoji: "🎉".into(),
+        count: None,
     }];
     archive.insert_message(&replay, None).expect("replay");
     let stored = archive.message(chat, "m1").expect("read").expect("exists");

@@ -693,7 +693,7 @@ impl NativeApplication {
                 .active_chat
                 .as_deref()
                 .and_then(|id| self.chat_snapshots.iter().find(|chat| chat.id == id))
-                .is_some_and(|chat| chat.can_send())
+                .is_some_and(|chat| chat.can_send() && !chat.is_channel())
     }
 
     pub(super) fn sync_transcript(&mut self) {
@@ -1202,6 +1202,7 @@ mod batch_tests {
                     sender: person(1),
                     from_me: false,
                     emoji: "👍".into(),
+                    count: None,
                 });
             }
             changes.push(TranscriptChange::Message(Box::new(message)));
@@ -1463,6 +1464,7 @@ mod batch_tests {
             sender: person(3),
             from_me: false,
             emoji: "👍".into(),
+            count: None,
         });
         assert!(message.mentions.is_empty());
         let everyone = [

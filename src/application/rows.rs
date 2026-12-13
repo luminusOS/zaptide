@@ -962,6 +962,7 @@ impl RelmListItem for MessageRow {
         ]);
         let outgoing = self.message.from_me;
         let reply_available = self.selected.is_none()
+            && !crate::model::is_channel_id(&self.message.chat)
             && !matches!(self.message.content, crate::model::Content::System { .. });
         widgets
             .reply_before

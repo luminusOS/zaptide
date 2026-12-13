@@ -108,7 +108,7 @@ async fn apply(client: &Client, edit: &ProfileEdit) -> Result<(), String> {
 }
 
 /// The picture cropped to a centred square and encoded as JPEG.
-fn square_jpeg(path: &std::path::Path) -> Result<Vec<u8>, &'static str> {
+pub(super) fn square_jpeg(path: &std::path::Path) -> Result<Vec<u8>, &'static str> {
     let image = image::open(path)
         .map_err(|_| "This file is not a picture ZapTide can read")?
         .resize_to_fill(

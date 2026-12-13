@@ -167,6 +167,29 @@ impl Worker {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
         };
+        if jid.is_newsletter() {
+            let Some(server_id) = self.archive.message_server_id(&chat, &id).ok().flatten() else {
+                self.emit(Event::Error(
+                    "This channel post is still syncing. Try reacting again in a moment."
+                        .to_owned(),
+                ));
+                return;
+            };
+            if let Ok(Some(updated)) = self.archive.set_my_channel_reaction(&chat, &id, &emoji) {
+                self.emit(Event::MessageUpdated(Box::new(updated)));
+            }
+            tokio::spawn(async move {
+                if client
+                    .newsletter()
+                    .send_reaction_raw(&jid, server_id, &emoji)
+                    .await
+                    .is_err()
+                {
+                    log::warn!("could not send a channel reaction");
+                }
+            });
+            return;
+        }
         let Ok(Some(target)) = self.archive.message(&chat, &id) else {
             return;
         };

@@ -80,10 +80,19 @@ impl Worker {
         let session_generation = self.session_generation;
         let commands = self.commands.clone();
         tokio::spawn(async move {
-            let success = client
-                .revoke_message_raw(jid, &id, RevokeType::Sender)
-                .await
-                .is_ok();
+            let success = if jid.is_newsletter() {
+                !id.starts_with("srv-")
+                    && client
+                        .newsletter()
+                        .revoke_message_raw(&jid, &id)
+                        .await
+                        .is_ok()
+            } else {
+                client
+                    .revoke_message_raw(jid, &id, RevokeType::Sender)
+                    .await
+                    .is_ok()
+            };
             let _ = Completion {
                 generation: session_generation,
                 done: Done::RevokeFinished {

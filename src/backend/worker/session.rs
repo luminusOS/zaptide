@@ -82,6 +82,7 @@ impl Worker {
     pub(super) async fn on_logged_out(&mut self) {
         self.archived_sends.clear();
         self.clear_custom_lists();
+        self.clear_newsletter_state();
         self.deferred_incoming.clear();
         self.read_elsewhere = Default::default();
         self.remote_delete = Default::default();

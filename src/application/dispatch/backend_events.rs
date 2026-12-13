@@ -429,6 +429,14 @@ pub(super) fn handle_backend_ready(
                 copy,
             } => app.hd_copy_known(&chat, message, copy),
             Event::HdArrived { chat, id } => app.hd_arrived(chat, id),
+            Event::ChannelInvitePreview { request, result } => {
+                app.channel_invite_previewed(request, result)
+            }
+            Event::ChannelFollowed { error, .. } => app.channel_followed(error),
+            Event::ChannelUnfollowed { error, .. } => app.channel_unfollowed(error),
+            Event::ChannelCreated { result } => app.channel_created(result),
+            Event::ChannelUpdated { error, .. } => app.channel_updated(error),
+            Event::ChannelDeleted { error, .. } => app.channel_deleted(error),
             Event::UploadStarted { row } => app.upload_started(*row),
             Event::UploadProgress { chat, id, percent } => app.upload_progress(&chat, &id, percent),
             Event::UploadEnded { chat, id } => app.upload_ended(&chat, &id),

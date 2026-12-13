@@ -111,12 +111,16 @@ pub(super) fn reaction_counts(reactions: &[crate::model::Reaction]) -> Vec<(Stri
         .iter()
         .filter(|reaction| !reaction.emoji.is_empty())
     {
+        let amount = usize::try_from(reaction.count.unwrap_or(1)).unwrap_or(usize::MAX);
+        if amount == 0 {
+            continue;
+        }
         match counts.iter_mut().find(|entry| entry.0 == reaction.emoji) {
             Some(entry) => {
-                entry.1 += 1;
+                entry.1 = entry.1.saturating_add(amount);
                 entry.2 |= reaction.from_me;
             }
-            None => counts.push((reaction.emoji.clone(), 1, reaction.from_me)),
+            None => counts.push((reaction.emoji.clone(), amount, reaction.from_me)),
         }
     }
     counts

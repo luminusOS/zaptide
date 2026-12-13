@@ -10,6 +10,13 @@ pub(super) struct ChatInfoState {
     avatar_preview_request: u64,
 }
 
+impl ChatInfoState {
+    /// Remembers a details dialog shown outside `show_chat_info_dialog`.
+    pub(super) fn track(&self, dialog: &adw::Dialog) {
+        self.dialog.set(Some(dialog));
+    }
+}
+
 impl NativeApplication {
     pub(super) fn show_chat_info(&mut self, sender: ComponentSender<Self>) {
         if let Some(chat) = &self.open_chat.active_chat {
@@ -18,6 +25,10 @@ impl NativeApplication {
     }
 
     pub(super) fn show_chat_info_of(&mut self, target: ChatTarget, sender: ComponentSender<Self>) {
+        if crate::model::is_channel_id(&target.chat) {
+            self.show_channel_info(target.chat, &sender);
+            return;
+        }
         if let Some(chat) = self.targeted_chat(&target).cloned() {
             self.close_chat_info();
             self.chat_info.about = show_chat_info_dialog(

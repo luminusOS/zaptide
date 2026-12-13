@@ -1,6 +1,7 @@
 .zaptide-transcript, .zaptide-transcript textview, .zaptide-transcript text { background: none; }
 .zaptide-message-row { padding: 2px 6px; }
 .zaptide-chat-list > row { padding: 0; }
+.zaptide-updates-list > row.zaptide-channel-row { padding: 0; }
 .zaptide-emoji-grid { background: none; }
 .zaptide-photo { border-radius: 10px; }
 .zaptide-photo-button { padding: 0; border-radius: 10px; }

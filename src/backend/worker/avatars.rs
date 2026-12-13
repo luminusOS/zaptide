@@ -111,11 +111,47 @@ impl PictureSource for ClientPictures {
             .timeout(Some(AVATAR_TIMEOUT));
         // A rate limit now arrives as an error, which counts as a failed
         // lookup like any other.
-        self.0
-            .pictures()
-            .lookup(request)
-            .await
-            .map_err(|error| error.to_string())
+        let outcome = self.0.pictures().lookup(request).await;
+        if jid.is_newsletter()
+            && !matches!(
+                outcome,
+                Ok(ProfilePictureLookup::Found(_) | ProfilePictureLookup::Unchanged)
+            )
+            && let Ok(meta) = self.0.newsletter().get_metadata(jid).await
+        {
+            let direct = if preview {
+                meta.preview_url.or(meta.picture_url)
+            } else {
+                meta.picture_url.or(meta.preview_url)
+            };
+            if let Some(direct) = direct.filter(|path| !path.is_empty()) {
+                if existing_id.is_some_and(|known| known == direct) {
+                    return Ok(ProfilePictureLookup::Unchanged);
+                }
+                let (url, direct_path) = if direct.starts_with("https://") {
+                    (direct.clone(), None)
+                } else if direct.starts_with('/') {
+                    (
+                        format!("https://pps.whatsapp.net{direct}"),
+                        Some(direct.clone()),
+                    )
+                } else {
+                    (
+                        format!("https://pps.whatsapp.net/{direct}"),
+                        Some(direct.clone()),
+                    )
+                };
+                return Ok(ProfilePictureLookup::Found(
+                    whatsapp_rust::features::ProfilePicture {
+                        id: direct,
+                        url,
+                        direct_path,
+                        hash: None,
+                    },
+                ));
+            }
+        }
+        outcome.map_err(|error| error.to_string())
     }
 
     async fn download(&self, url: String) -> Result<Vec<u8>, String> {

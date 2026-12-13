@@ -65,6 +65,29 @@ impl Worker {
             self.learn_source(&info.source);
         }
         let chat = self.canonical(&info.source.chat);
+        let is_channel = crate::model::is_channel_id(&chat);
+        let live_id = if is_channel {
+            info.newsletter_server_id
+                .and_then(|server_id| {
+                    self.archive
+                        .message_id_by_server_id(&chat, server_id)
+                        .ok()
+                        .flatten()
+                })
+                .unwrap_or_else(|| info.id.to_string())
+        } else {
+            info.id.to_string()
+        };
+        if is_channel
+            && matches!(
+                info.edit,
+                whatsapp_rust::wacore::types::message::EditAttribute::AdminRevoke
+                    | whatsapp_rust::wacore::types::message::EditAttribute::SenderRevoke
+            )
+        {
+            self.confirm_revoke(&chat, &live_id);
+            return;
+        }
         let sender = if from_me {
             self.me()
         } else {
@@ -197,8 +220,14 @@ impl Worker {
         };
         let quoted = self.quoted_of(base);
         let mentions = self.mentions_of(&mentioned_of(base));
+        let edited = is_channel
+            && matches!(
+                info.edit,
+                whatsapp_rust::wacore::types::message::EditAttribute::AdminEdit
+                    | whatsapp_rust::wacore::types::message::EditAttribute::MessageEdit
+            );
         let row = Message {
-            id: info.id.to_string(),
+            id: live_id.clone(),
             chat: chat.clone(),
             sender,
             sender_name: if from_me {
@@ -218,7 +247,7 @@ impl Worker {
             read_at: None,
             quoted,
             reactions: Vec::new(),
-            edited: false,
+            edited,
             mentions,
             forwarded: forwarded_of(base),
             thumbnail: thumbnail_of(base),
@@ -231,7 +260,12 @@ impl Worker {
             push_name.as_deref(),
             base.get_ephemeral_expiration(),
         );
-        if is_poll {
+        if is_channel && let Some(server_id) = info.newsletter_server_id {
+            let _ = self
+                .archive
+                .set_message_server_id(&chat, &live_id, server_id);
+        }
+        if is_poll && !is_channel {
             self.pump_poll_votes();
         }
     }

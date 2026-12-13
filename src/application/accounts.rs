@@ -832,7 +832,13 @@ pub(super) fn unread_chat_count(chats: &[std::rc::Rc<crate::model::Chat>]) -> us
     let now = crate::util::now();
     chats
         .iter()
-        .filter(|chat| chat.unread > 0 && !chat.archived && !chat.locked && !chat.muted(now))
+        .filter(|chat| {
+            !chat.is_channel()
+                && chat.unread > 0
+                && !chat.archived
+                && !chat.locked
+                && !chat.muted(now)
+        })
         .count()
 }
 
@@ -845,7 +851,7 @@ pub(super) fn notice_text(
 ) -> (String, String) {
     let sender = || contact_sender_label(message.sender_name.as_deref(), &message.sender, contacts);
     let title = match known {
-        Some(chat) if chat.is_group() => chat.name.clone(),
+        Some(chat) if chat.is_group() || chat.is_channel() => chat.name.clone(),
         _ => contacts
             .get(&message.chat)
             .and_then(crate::model::Contact::label)

@@ -35,6 +35,11 @@ impl ReadElsewhere {
 
 impl Worker {
     pub(super) fn mark_read(&mut self, chat: ChatId, receipts: bool) {
+        if crate::model::is_channel_id(&chat) {
+            let _ = self.archive.mark_read(&chat);
+            self.emit_chat(&chat);
+            return;
+        }
         let Ok(Some(row)) = self.archive.chat(&chat) else {
             return;
         };
@@ -301,6 +306,9 @@ impl Worker {
 impl Worker {
     /// Sends a played receipt for an incoming voice message.
     pub(super) fn mark_played(&mut self, chat: ChatId, message: String, sender: String) {
+        if crate::model::is_channel_id(&chat) {
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             return;
         };

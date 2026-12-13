@@ -1,5 +1,4 @@
-//! The Status tab: my status first, then recent, viewed and muted updates,
-//! grouped like the official client.
+//! The Updates tab: status updates on top, followed channels below.
 
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -7,7 +6,7 @@ use libadwaita as adw;
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
 use crate::i18n::gettext;
-use crate::model::status::StatusThread;
+use crate::model::{Chat, status::StatusThread};
 use crate::util;
 
 /// Profile picture size inside a status ring.
@@ -15,56 +14,162 @@ const AVATAR_SIZE: i32 = 38;
 /// Outer size of a status ring, picture included.
 const RING_SIZE: i32 = 48;
 const RING_WIDTH: f64 = 2.5;
+const CHANNEL_AVATAR_SIZE: i32 = 40;
 const NEW_ROW: &str = "status-new";
 const THREAD_ROW: &str = "status-thread:";
+const CHANNEL_ROW: &str = "channel-row:";
+const FOLLOW_CHANNEL_ROW: &str = "channel-follow-link";
+const CREATE_CHANNEL_ROW: &str = "channel-create";
 const HEADER_ROW: &str = "status-header";
 
-/// The Status tab: the thread list in the sidebar.
+pub(super) struct StatusActions {
+    pub(super) on_open_status: Box<dyn Fn(String)>,
+    pub(super) on_new_status: Box<dyn Fn()>,
+    pub(super) on_open_channel: Box<dyn Fn(String)>,
+    pub(super) on_follow_channel: Box<dyn Fn()>,
+    pub(super) on_create_channel: Box<dyn Fn()>,
+    pub(super) on_channel_menu: Box<dyn Fn(String, f64, f64)>,
+}
+
+/// Formats a channel follower count in the active locale.
+pub(super) fn format_follower_count(count: u64) -> String {
+    crate::i18n::ngettext(
+        "{count} follower",
+        "{count} followers",
+        count.min(usize::MAX as u64) as usize,
+    )
+    .replace("{count}", &count.to_string())
+}
+
+/// The Updates tab in the sidebar: status threads and subscribed channels.
 pub(super) struct StatusUi {
     pub(super) list: gtk::ListBox,
     pub(super) tab: bool,
     /// The latest snapshot, kept even while the list is hidden so the tab
-    /// badge and the empty state never wait for the tab to open.
+    /// badge never waits for the tab to open.
     threads: Vec<StatusThread>,
-    /// Row avatars by sender, so a picture arrival repaints one row instead
-    /// of rebuilding the whole list.
+    channels: Vec<Rc<Chat>>,
+    open_channel: Option<String>,
+    /// Row avatars by sender or channel JID, so a picture arrival repaints one
+    /// row instead of rebuilding the whole list.
     row_avatars: HashMap<String, adw::Avatar>,
-    on_new: Rc<dyn Fn()>,
+    channel_boxes: HashMap<String, gtk::Box>,
+    on_new_status: Rc<dyn Fn()>,
+    on_follow_channel: Rc<dyn Fn()>,
+    on_create_channel: Rc<dyn Fn()>,
 }
 
 impl StatusUi {
-    pub(super) fn new(on_open: impl Fn(String) + 'static, on_new: impl Fn() + 'static) -> Self {
-        let on_new: Rc<dyn Fn()> = Rc::new(on_new);
+    pub(super) fn new(actions: StatusActions) -> Self {
+        let on_open_status: Rc<dyn Fn(String)> = Rc::from(actions.on_open_status);
+        let on_new_status: Rc<dyn Fn()> = Rc::from(actions.on_new_status);
+        let on_open_channel: Rc<dyn Fn(String)> = Rc::from(actions.on_open_channel);
+        let on_follow_channel: Rc<dyn Fn()> = Rc::from(actions.on_follow_channel);
+        let on_create_channel: Rc<dyn Fn()> = Rc::from(actions.on_create_channel);
+        let on_channel_menu: Rc<dyn Fn(String, f64, f64)> = Rc::from(actions.on_channel_menu);
+
         let list = gtk::ListBox::new();
         list.add_css_class("navigation-sidebar");
+        list.add_css_class("zaptide-updates-list");
         list.set_selection_mode(gtk::SelectionMode::None);
         list.set_activate_on_single_click(true);
-        let open_new = Rc::clone(&on_new);
+        let open_new = Rc::clone(&on_new_status);
+        let follow_link = Rc::clone(&on_follow_channel);
+        let create_channel = Rc::clone(&on_create_channel);
         list.connect_row_activated(move |_, row| {
             let name = row.widget_name();
             if name.as_str() == NEW_ROW {
                 open_new();
+            } else if name.as_str() == FOLLOW_CHANNEL_ROW {
+                follow_link();
+            } else if name.as_str() == CREATE_CHANNEL_ROW {
+                create_channel();
             } else if let Some(sender) = name.as_str().strip_prefix(THREAD_ROW) {
-                on_open(sender.to_owned());
+                on_open_status(sender.to_owned());
+            } else if let Some(channel) = name.as_str().strip_prefix(CHANNEL_ROW) {
+                on_open_channel(channel.to_owned());
             }
         });
+
+        let show_menu = {
+            let list_weak = list.downgrade();
+            let on_channel_menu = Rc::clone(&on_channel_menu);
+            Rc::new(move |gesture: &gtk::Gesture, x: f64, y: f64| {
+                let Some(list) = list_weak.upgrade() else {
+                    return;
+                };
+                let Some((_, channel)) = list
+                    .pick(x, y, gtk::PickFlags::DEFAULT)
+                    .and_then(|widget| channel_row_at(&list, widget))
+                else {
+                    return;
+                };
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                on_channel_menu(channel, x, y);
+            })
+        };
+
+        let right_click = gtk::GestureClick::builder().button(3).build();
+        right_click.connect_pressed({
+            let show_menu = Rc::clone(&show_menu);
+            move |gesture, _, x, y| show_menu(gesture.upcast_ref(), x, y)
+        });
+        list.add_controller(right_click);
+
+        let long_press = gtk::GestureLongPress::new();
+        long_press.set_touch_only(true);
+        long_press.connect_pressed({
+            let show_menu = Rc::clone(&show_menu);
+            move |gesture, x, y| show_menu(gesture.upcast_ref(), x, y)
+        });
+        list.add_controller(long_press);
+
+        let menu_keys = gtk::EventControllerKey::new();
+        let list_weak = list.downgrade();
+        menu_keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+            let is_menu_key = (key == gtk::gdk::Key::Menu && modifiers.is_empty())
+                || (key == gtk::gdk::Key::F10 && modifiers == gtk::gdk::ModifierType::SHIFT_MASK);
+            if !is_menu_key {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let Some(list) = list_weak.upgrade() else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            let Some((row, channel)) = list
+                .root()
+                .and_then(|root| root.focus())
+                .and_then(|focus| channel_row_at(&list, focus))
+            else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            let Some(bounds) = row.compute_bounds(&list) else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            on_channel_menu(
+                channel,
+                f64::from(bounds.x() + bounds.width() / 2.0),
+                f64::from(bounds.y() + bounds.height() / 2.0),
+            );
+            gtk::glib::Propagation::Stop
+        });
+        list.add_controller(menu_keys);
 
         Self {
             list,
             tab: false,
             threads: Vec::new(),
+            channels: Vec::new(),
+            open_channel: None,
             row_avatars: HashMap::new(),
-            on_new,
+            channel_boxes: HashMap::new(),
+            on_new_status,
+            on_follow_channel,
+            on_create_channel,
         }
     }
 
-    /// True when no sender has a live update.
-    pub(super) fn is_empty(&self) -> bool {
-        let now = util::now();
-        !self.threads.iter().any(|thread| has_live(thread, now))
-    }
-
-    /// Live updates nobody muted and nobody saw yet.
+    /// Live status updates nobody muted and nobody saw yet.
     pub(super) fn unseen(&self) -> usize {
         let now = util::now();
         self.threads
@@ -74,14 +179,71 @@ impl StatusUi {
             .count()
     }
 
-    /// Remembers the latest snapshot without touching the list.
+    /// Remembers the latest status snapshot without touching the list.
     pub(super) fn set_threads(&mut self, threads: Vec<StatusThread>) {
         self.threads = threads;
     }
 
-    /// Rebuilds the rows from the stored snapshot; statuses change rarely.
+    /// Updates the subscribed channel snapshot. Returns true when a list rebuild
+    /// is needed because the channel rows changed.
+    pub(super) fn set_channels(
+        &mut self,
+        channels: Vec<Rc<Chat>>,
+        open_channel: Option<&str>,
+    ) -> bool {
+        let changed = self.channels.len() != channels.len()
+            || self
+                .channels
+                .iter()
+                .zip(&channels)
+                .any(|(left, right)| left != right);
+        if changed {
+            self.channels = channels;
+            self.open_channel = open_channel
+                .filter(|id| crate::model::is_channel_id(id))
+                .map(str::to_owned);
+            true
+        } else {
+            self.set_open_channel(open_channel);
+            false
+        }
+    }
+
+    /// Moves the open-channel highlight in place without rebuilding the list.
+    pub(super) fn set_open_channel(&mut self, open_channel: Option<&str>) {
+        let next = open_channel.filter(|id| crate::model::is_channel_id(id));
+        if self.open_channel.as_deref() == next {
+            return;
+        }
+        self.open_channel = next.map(str::to_owned);
+        for (id, root) in &self.channel_boxes {
+            if next == Some(id.as_str()) {
+                root.add_css_class("zaptide-chat-open");
+            } else {
+                root.remove_css_class("zaptide-chat-open");
+            }
+        }
+    }
+
+    /// Rebuilds the Updates rows from the stored status and channel snapshots.
     pub(super) fn rebuild(&mut self, avatars: &HashMap<String, PathBuf>) {
+        // Opening a channel marks it read and rebuilds the rows; removing the
+        // activated row would otherwise send the list back to the top.
+        let scroll = self
+            .list
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .map(|scroller| (scroller.vadjustment(), scroller.vadjustment().value()));
+        self.fill(avatars);
+        if let Some((adjustment, value)) = scroll {
+            adjustment.set_value(value);
+            gtk::glib::idle_add_local_once(move || adjustment.set_value(value));
+        }
+    }
+
+    fn fill(&mut self, avatars: &HashMap<String, PathBuf>) {
         self.row_avatars.clear();
+        self.channel_boxes.clear();
         while let Some(row) = self.list.last_child() {
             self.list.remove(&row);
         }
@@ -92,9 +254,10 @@ impl StatusUi {
             .filter(|thread| has_live(thread, now))
             .collect();
 
+        self.list.append(&section_header(&gettext("Status")));
         match live.iter().find(|thread| thread.from_me) {
             Some(thread) => {
-                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new);
+                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
                 self.row_avatars.insert(thread.sender.clone(), avatar);
                 self.list.append(&row);
             }
@@ -120,8 +283,35 @@ impl StatusUi {
             }
             self.list.append(&section_header(&title));
             for thread in group {
-                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new);
+                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
                 self.row_avatars.insert(thread.sender.clone(), avatar);
+                self.list.append(&row);
+            }
+        }
+
+        self.list.append(&channels_header(
+            &self.on_follow_channel,
+            &self.on_create_channel,
+        ));
+        if self.channels.is_empty() {
+            self.list.append(&channel_action_row(
+                FOLLOW_CHANNEL_ROW,
+                "insert-link-symbolic",
+                &gettext("Follow channel by link"),
+                &gettext("Open a WhatsApp channel invite link"),
+            ));
+            self.list.append(&channel_action_row(
+                CREATE_CHANNEL_ROW,
+                "list-add-symbolic",
+                &gettext("Create channel"),
+                &gettext("Broadcast updates to followers"),
+            ));
+        } else {
+            for chat in &self.channels {
+                let open = self.open_channel.as_deref() == Some(chat.id.as_str());
+                let (row, root, avatar) = channel_row(chat, open, now, avatars);
+                self.row_avatars.insert(chat.id.clone(), avatar);
+                self.channel_boxes.insert(chat.id.clone(), root);
                 self.list.append(&row);
             }
         }
@@ -140,6 +330,28 @@ impl StatusUi {
             }
             None => avatar.set_custom_image(None::<&gtk::gdk::Paintable>),
         }
+    }
+}
+
+fn channel_row_at(
+    list: &gtk::ListBox,
+    mut widget: gtk::Widget,
+) -> Option<(gtk::ListBoxRow, String)> {
+    if &widget == list.upcast_ref::<gtk::Widget>() {
+        return None;
+    }
+    loop {
+        let parent = widget.parent()?;
+        if &parent == list.upcast_ref::<gtk::Widget>() {
+            let row = widget.downcast::<gtk::ListBoxRow>().ok()?;
+            let id = row
+                .widget_name()
+                .as_str()
+                .strip_prefix(CHANNEL_ROW)?
+                .to_owned();
+            return Some((row, id));
+        }
+        widget = parent;
     }
 }
 
@@ -164,6 +376,247 @@ fn section_header(title: &str) -> gtk::ListBoxRow {
     row.set_selectable(false);
     row.set_child(Some(&label));
     row
+}
+
+/// Section header for Channels with an inline `+` menu button.
+fn channels_header(on_follow: &Rc<dyn Fn()>, on_create: &Rc<dyn Fn()>) -> gtk::ListBoxRow {
+    let label = gtk::Label::new(Some(&gettext("Channels")));
+    label.set_halign(gtk::Align::Start);
+    label.set_valign(gtk::Align::Center);
+    label.set_hexpand(true);
+    label.add_css_class("caption-heading");
+    label.add_css_class("dim-label");
+
+    let popover = gtk::Popover::new();
+    let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    menu_box.set_margin_top(4);
+    menu_box.set_margin_bottom(4);
+    menu_box.set_margin_start(4);
+    menu_box.set_margin_end(4);
+
+    let add_entry = |icon_name: &str, text: &str, callback: Rc<dyn Fn()>| {
+        let button = gtk::Button::new();
+        button.add_css_class("flat");
+        button.add_css_class("zaptide-list-menu-new");
+        button.set_accessible_role(gtk::AccessibleRole::MenuItem);
+        button.update_property(&[gtk::accessible::Property::Label(text)]);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let icon = gtk::Image::from_icon_name(icon_name);
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let title = gtk::Label::new(Some(text));
+        title.set_xalign(0.0);
+        content.append(&icon);
+        content.append(&title);
+        button.set_child(Some(&content));
+        let popover_weak = popover.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(popover) = popover_weak.upgrade() {
+                popover.popdown();
+            }
+            callback();
+        });
+        button
+    };
+
+    menu_box.append(&add_entry(
+        "insert-link-symbolic",
+        &gettext("Follow channel by link…"),
+        Rc::clone(on_follow),
+    ));
+    menu_box.append(&add_entry(
+        "list-add-symbolic",
+        &gettext("Create channel…"),
+        Rc::clone(on_create),
+    ));
+    popover.set_child(Some(&menu_box));
+
+    let add_label = gettext("Add channel");
+    let add_button = gtk::MenuButton::builder()
+        .icon_name("list-add-symbolic")
+        .tooltip_text(&add_label)
+        .valign(gtk::Align::Center)
+        .popover(&popover)
+        .css_classes(["flat", "circular"])
+        .build();
+    add_button.update_property(&[gtk::accessible::Property::Label(&add_label)]);
+
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    header.set_margin_start(12);
+    header.set_margin_end(8);
+    header.set_margin_top(14);
+    header.set_margin_bottom(2);
+    header.append(&label);
+    header.append(&add_button);
+
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(HEADER_ROW);
+    row.set_activatable(false);
+    row.set_selectable(false);
+    row.set_child(Some(&header));
+    row
+}
+
+/// Actionable placeholder row shown when no channels are followed yet.
+fn channel_action_row(
+    row_name: &str,
+    icon_name: &str,
+    title: &str,
+    subtitle: &str,
+) -> gtk::ListBoxRow {
+    let icon = gtk::Image::from_icon_name(icon_name);
+    icon.set_pixel_size(18);
+    icon.set_vexpand(true);
+    icon.set_hexpand(true);
+    let circle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    circle.set_valign(gtk::Align::Center);
+    circle.set_halign(gtk::Align::Center);
+    circle.set_size_request(CHANNEL_AVATAR_SIZE, CHANNEL_AVATAR_SIZE);
+    circle.add_css_class("zaptide-status-new");
+    circle.append(&icon);
+
+    let row_box = row_layout(&circle, title, subtitle, None);
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(row_name);
+    row.set_child(Some(&row_box));
+    row.update_property(&[gtk::accessible::Property::Label(title)]);
+    row
+}
+
+/// One subscribed channel row, matching the regular chat list's visual language.
+fn channel_row(
+    chat: &Chat,
+    open: bool,
+    now: i64,
+    avatars: &HashMap<String, PathBuf>,
+) -> (gtk::ListBoxRow, gtk::Box, adw::Avatar) {
+    let root = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(10)
+        .css_classes(["zaptide-chat-item"])
+        .build();
+    if open {
+        root.add_css_class("zaptide-chat-open");
+    }
+
+    let avatar = adw::Avatar::new(CHANNEL_AVATAR_SIZE, Some(&chat.name), true);
+    if let Some(path) = avatars.get(&chat.id)
+        && let Some(texture) = super::dialogs::cached_texture(path)
+    {
+        avatar.set_custom_image(Some(&texture));
+    }
+
+    let name = gtk::Label::builder()
+        .label(&chat.name)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .halign(gtk::Align::Start)
+        .build();
+    name.add_css_class("heading");
+
+    let name_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(4)
+        .hexpand(true)
+        .build();
+    name_box.append(&name);
+    if chat
+        .channel
+        .as_ref()
+        .is_some_and(|channel| channel.verified)
+    {
+        let verified_label = gettext("Verified channel");
+        let verified = gtk::Image::builder()
+            .icon_name("emblem-ok-symbolic")
+            .pixel_size(14)
+            .tooltip_text(&verified_label)
+            .valign(gtk::Align::Center)
+            .css_classes(["accent"])
+            .build();
+        verified.update_property(&[gtk::accessible::Property::Label(&verified_label)]);
+        name_box.append(&verified);
+    }
+
+    let title_row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .build();
+    title_row.append(&name_box);
+
+    let muted = chat.muted(now);
+    if muted {
+        let muted_label = gettext("Muted");
+        let icon = gtk::Image::builder()
+            .icon_name("notifications-disabled-symbolic")
+            .tooltip_text(&muted_label)
+            .css_classes(["dim-label"])
+            .build();
+        icon.update_property(&[gtk::accessible::Property::Label(&muted_label)]);
+        title_row.append(&icon);
+    }
+    if chat.pinned {
+        let pinned_label = gettext("Pinned");
+        let icon = gtk::Image::builder()
+            .icon_name("view-pin-symbolic")
+            .tooltip_text(&pinned_label)
+            .css_classes(["dim-label"])
+            .build();
+        icon.update_property(&[gtk::accessible::Property::Label(&pinned_label)]);
+        title_row.append(&icon);
+    }
+    if chat.unread > 0 {
+        let unread = gtk::Label::builder()
+            .label(chat.unread.to_string())
+            .valign(gtk::Align::Center)
+            .css_classes(["zaptide-unread-pill"])
+            .build();
+        if muted {
+            unread.add_css_class("muted");
+        }
+        title_row.append(&unread);
+    }
+
+    let preview_text = chat
+        .last
+        .as_ref()
+        .map(|last| last.summary.clone())
+        .filter(|summary| !summary.trim().is_empty())
+        .or_else(|| {
+            chat.channel
+                .as_ref()
+                .filter(|channel| channel.subscriber_count > 0)
+                .map(|channel| format_follower_count(channel.subscriber_count))
+        })
+        .unwrap_or_else(|| gettext("No posts yet"));
+
+    let preview = gtk::Label::builder()
+        .label(&preview_text)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .halign(gtk::Align::Start)
+        .xalign(0.0)
+        .hexpand(true)
+        .css_classes(["dim-label", "caption"])
+        .build();
+
+    let details = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(3)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
+        .build();
+    details.append(&title_row);
+    details.append(&preview);
+
+    root.append(&avatar);
+    root.append(&details);
+
+    let row = gtk::ListBoxRow::new();
+    row.add_css_class("zaptide-channel-row");
+    row.set_widget_name(&format!("{CHANNEL_ROW}{}", chat.id));
+    row.set_child(Some(&root));
+    row.update_property(&[gtk::accessible::Property::Label(&format!(
+        "{}, {}",
+        chat.name, preview_text
+    ))]);
+    (row, root, avatar)
 }
 
 /// A ring of one arc per live update: unseen arcs use the accent colour,

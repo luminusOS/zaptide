@@ -757,6 +757,7 @@ impl Worker {
                         },
                         from_me,
                         emoji,
+                        count: None,
                     })
                     .collect();
                 let quoted = message.quoted.map(|quoted| {

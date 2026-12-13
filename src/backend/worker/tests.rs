@@ -2877,6 +2877,7 @@ fn forwarded_rows_keep_content_but_reset_conversation_state() {
             sender: "two@s.whatsapp.net".into(),
             from_me: false,
             emoji: "👍".into(),
+            count: None,
         }],
         edited: true,
         mentions: Vec::new(),

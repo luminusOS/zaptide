@@ -611,6 +611,7 @@ impl StatusViewer {
                     sender: String::new(),
                     from_me: true,
                     emoji,
+                    count: None,
                 });
             }
             let item = item.clone();

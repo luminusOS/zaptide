@@ -1096,6 +1096,12 @@ impl NativeApplication {
                     self.handle_input(Input::OpenChatId(chat), sender);
                 }
             }
+            Input::OpenChatId(chat) if crate::model::is_channel_id(&chat) => {
+                // Channels are listed in the Updates tab, not among chats.
+                self.window.present();
+                self.calls.tab = false;
+                self.show_channel(chat);
+            }
             Input::OpenChatId(chat) => {
                 self.window.present();
                 self.chat_targets
@@ -1320,6 +1326,26 @@ impl NativeApplication {
             Input::NextStatusThread => self.next_status_thread(),
             Input::PreviousStatusThread => self.previous_status_thread(),
             Input::NewStatus => self.new_status(),
+            Input::OpenChannel(chat) => self.open_channel(chat),
+            Input::ShowFollowChannel => self.show_follow_channel(&sender),
+            Input::PreviewChannelInvite(invite) => self.preview_channel_invite(invite),
+            Input::ShowCreateChannel => self.show_channel_editor(None, &sender),
+            Input::ShowEditChannel(chat) => self.show_channel_editor(Some(chat), &sender),
+            Input::SubmitChannel(chat, edit) => self.submit_channel(chat, edit),
+            Input::ChannelMenu(chat, x, y) => self.show_channel_menu(chat, x, y, &sender),
+            Input::ShowChannelInfo(chat) => self.show_channel_info(chat, &sender),
+            Input::FollowChannel(chat) => self.follow_channel(chat),
+            Input::ConfirmUnfollowChannel(chat) => self.confirm_unfollow_channel(chat, &sender),
+            Input::UnfollowChannel(chat) => self.unfollow_channel(chat),
+            Input::ConfirmDeleteChannel(chat) => self.confirm_delete_channel(chat, &sender),
+            Input::DeleteChannel(chat) => self.delete_channel(chat),
+            Input::SetChannelMuted(chat, muted) => self.set_channel_muted(chat, muted),
+            Input::SetChannelPinned(chat, pinned) => {
+                if let Some(backend) = &self.backend {
+                    backend.send(crate::backend::Command::SetPinned(chat, pinned));
+                }
+            }
+            Input::FollowOpenChannel => self.follow_open_channel(),
             Input::PostStatus(post) => self.post_status(post),
             Input::SetStatusPrivacy(privacy) => self.set_status_privacy(privacy),
             Input::ReactStatus { sender, id, emoji } => self.react_status(sender, id, emoji),

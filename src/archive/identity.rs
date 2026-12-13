@@ -304,6 +304,7 @@ mod tests {
                 sender: PHONE.into(),
                 from_me: false,
                 emoji: "👍".into(),
+                count: None,
             });
             let mut failed = message(
                 if confirmed_chat == PHONE { LID } else { PHONE },
@@ -316,6 +317,7 @@ mod tests {
                 sender: "me@s.whatsapp.net".into(),
                 from_me: true,
                 emoji: "❤️".into(),
+                count: None,
             });
             archive
                 .insert_message(&confirmed, Some(b"confirmed"))

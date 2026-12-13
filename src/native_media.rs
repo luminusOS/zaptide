@@ -487,16 +487,20 @@ pub fn project_content(message: &Message) -> NativeMessageContent {
 fn project_reactions(reactions: &[crate::model::Reaction]) -> Vec<ReactionPresentation> {
     let mut projected: Vec<ReactionPresentation> = Vec::new();
     for reaction in reactions {
+        let amount = usize::try_from(reaction.count.unwrap_or(1)).unwrap_or(usize::MAX);
+        if amount == 0 {
+            continue;
+        }
         if let Some(existing) = projected
             .iter_mut()
             .find(|entry| entry.emoji == reaction.emoji)
         {
-            existing.count += 1;
+            existing.count = existing.count.saturating_add(amount);
             existing.selected |= reaction.from_me;
         } else {
             projected.push(ReactionPresentation {
                 emoji: reaction.emoji.clone(),
-                count: 1,
+                count: amount,
                 selected: reaction.from_me,
             });
         }
@@ -894,11 +898,13 @@ mod tests {
                 sender: "private-reactor-a".into(),
                 from_me: false,
                 emoji: "🔥".into(),
+                count: None,
             },
             Reaction {
                 sender: "private-reactor-b".into(),
                 from_me: true,
                 emoji: "🔥".into(),
+                count: None,
             },
         ];
 

@@ -281,6 +281,10 @@ impl Worker {
         if self.archive_cleanup_failed {
             return;
         }
+        if crate::model::is_channel_id(&chat) {
+            self.fetch_older_channel_posts(chat, request, before);
+            return;
+        }
 
         if self.older.pending_older.contains_key(&chat) {
             let before = before.unwrap_or_else(|| (i64::MAX, String::new()));
@@ -373,7 +377,17 @@ impl Worker {
         if before.is_none() {
             self.emit_pin(&chat);
         }
+        if before.is_none() {
+            if crate::model::is_channel_id(&chat) {
+                self.newsletter_open_chat = Some(chat.clone());
+            } else {
+                self.newsletter_open_chat = None;
+            }
+        }
         self.send_page(&chat, before.clone(), request);
+        if before.is_none() && crate::model::is_channel_id(&chat) {
+            self.on_open_channel(&chat, request);
+        }
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             self.request_group_info(&chat, false);
         }

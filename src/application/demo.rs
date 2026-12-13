@@ -358,6 +358,7 @@ fn maya_conversation() -> Vec<Message> {
         sender: ME.into(),
         from_me: true,
         emoji: "❤️".into(),
+        count: None,
     }];
     vec![
         message(
@@ -471,11 +472,13 @@ fn studio_conversation(assets: &Path) -> Vec<Message> {
             sender: ME.into(),
             from_me: true,
             emoji: "👍".into(),
+            count: None,
         },
         Reaction {
             sender: NOAH.into(),
             from_me: false,
             emoji: "🔥".into(),
+            count: None,
         },
     ];
     vec![
