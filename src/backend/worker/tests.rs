@@ -2996,6 +2996,41 @@ pub(in crate::backend::worker) fn worker() -> (
     (worker, events_rx, inbox, test_wa_events)
 }
 
+#[test]
+fn deferred_batch_holds_chat_and_status_snapshots_until_flushed() {
+    let (mut worker, events, _, _) = worker();
+    worker.ensure_chat("15550001001@s.whatsapp.net", Some("Ana"));
+
+    worker.deferred_chats = Some(HashSet::new());
+    worker.emit_chat("15550001001@s.whatsapp.net");
+    assert!(events.try_recv().is_err());
+
+    worker.defer_status_snapshots = true;
+    worker.emit_statuses();
+    assert!(events.try_recv().is_err());
+    assert!(worker.status_snapshot_pending);
+
+    worker.defer_status_snapshots = false;
+    if worker.status_snapshot_pending {
+        worker.status_snapshot_pending = false;
+        worker.emit_statuses();
+    }
+    let chats = worker.deferred_chats.take().unwrap();
+    assert_eq!(chats.len(), 1);
+    for chat in &chats {
+        worker.emit_chat(chat);
+    }
+    let mut kinds = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        kinds.push(match event {
+            Event::Statuses(_) => "statuses",
+            Event::ChatUpdated(_) => "chat",
+            _ => "other",
+        });
+    }
+    assert_eq!(kinds, ["statuses", "chat"]);
+}
+
 #[tokio::test]
 async fn sticker_updates_coalesce_until_flush_and_explicit_refresh_is_immediate() {
     let (mut worker, events, _inbox, _wa) = worker();

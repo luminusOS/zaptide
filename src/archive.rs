@@ -774,6 +774,16 @@ impl Archive {
             .optional()
     }
 
+    /// Name and stored kind for one chat, without the last-message join
+    /// `chat` pays for. Enough for callers that only check existence.
+    pub fn chat_name_kind(&self, id: &str) -> Result<Option<(String, String)>> {
+        self.connection
+            .query_row("SELECT name, kind FROM chats WHERE id = ?1", [id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+    }
+
     pub fn has_message(&self, chat: &str, id: &str) -> Result<bool> {
         self.connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM messages WHERE chat = ?1 AND id = ?2)",

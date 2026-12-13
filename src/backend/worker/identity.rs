@@ -292,18 +292,25 @@ impl Worker {
         if push_name.is_empty() || id == self.me() {
             return None;
         }
-        let archived = self.archive.contact(id).ok().flatten();
-        let contact = self
-            .identity
-            .contacts
-            .entry(id.to_owned())
-            .or_insert_with(|| {
+        // The in-memory map is loaded from the archive at startup and
+        // kept in step on every upsert, so a known contact needs no
+        // archive round trip per message.
+        if !self.identity.contacts.contains_key(id) {
+            let archived = self.archive.contact(id).ok().flatten();
+            self.identity.contacts.insert(
+                id.to_owned(),
                 archived.unwrap_or_else(|| Contact {
                     id: id.to_owned(),
                     full_name: None,
                     push_name: None,
-                })
-            });
+                }),
+            );
+        }
+        let contact = self
+            .identity
+            .contacts
+            .get_mut(id)
+            .expect("contact inserted");
         if contact.push_name.as_deref() == Some(push_name) {
             return None;
         }
@@ -331,11 +338,11 @@ impl Worker {
     }
 
     pub(super) fn ensure_chat(&mut self, id: &str, push_name: Option<&str>) {
-        match self.archive.chat(id) {
-            Ok(Some(chat)) => {
-                if chat.kind == ChatKind::Direct {
+        match self.archive.chat_name_kind(id) {
+            Ok(Some((stored_name, kind))) => {
+                if kind == "direct" {
                     let name = self.chat_name(id, push_name);
-                    if name != chat.name {
+                    if name != stored_name {
                         let _ = self.archive.rename_chat(id, &name);
                     }
                 }

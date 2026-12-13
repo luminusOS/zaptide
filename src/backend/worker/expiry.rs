@@ -332,7 +332,7 @@ impl Worker {
             .set_kept(chat, &change.target, change.kept, change.at_ms)
     }
 
-    pub(super) fn apply_live_keep(&self, chat: &str, change: KeepChange, local: bool) {
+    pub(super) fn apply_live_keep(&mut self, chat: &str, change: KeepChange, local: bool) {
         match self.store_keep(chat, &change) {
             Ok(Some(deadline)) => self.emit_keep(chat, change.target, change.kept, deadline, local),
             Ok(None) => {}
@@ -350,7 +350,14 @@ impl Worker {
         ));
     }
 
-    pub(super) fn emit_keep(&self, chat: &str, id: String, kept: bool, deadline: i64, local: bool) {
+    pub(super) fn emit_keep(
+        &mut self,
+        chat: &str,
+        id: String,
+        kept: bool,
+        deadline: i64,
+        local: bool,
+    ) {
         let overdue = deadline <= jiff::Timestamp::now().as_second();
         let restored = if kept && overdue {
             self.updated_message(chat, &id).map(Box::new)

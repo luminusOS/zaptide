@@ -908,6 +908,12 @@ struct Worker {
     qr: Option<String>,
     syncing: bool,
     sync_deadline: Option<Instant>,
+    /// Chats whose updates are held during an offline message batch and
+    /// emitted once per chat when it ends.
+    deferred_chats: Option<HashSet<String>>,
+    /// Status snapshots held during an offline message batch.
+    defer_status_snapshots: bool,
+    status_snapshot_pending: bool,
     group_info: GroupInfoQueue,
     newsletter_names: HashMap<String, String>,
     newsletter_requested: HashSet<String>,
@@ -1171,6 +1177,9 @@ impl Worker {
             archive_cleanup_failed: false,
             qr: None,
             syncing: false,
+            deferred_chats: None,
+            defer_status_snapshots: false,
+            status_snapshot_pending: false,
             sync_deadline: None,
             presence_subscribed: HashSet::new(),
             pending_avatars: HashMap::new(),
@@ -1474,9 +1483,13 @@ impl Worker {
         }
     }
 
-    fn emit_chat(&self, id: &str) {
-        let id = &*self.canonical_str(id);
-        if let Ok(Some(mut chat)) = self.archive.chat(id) {
+    fn emit_chat(&mut self, id: &str) {
+        let id = self.canonical_str(id);
+        if let Some(deferred) = &mut self.deferred_chats {
+            deferred.insert(id);
+            return;
+        }
+        if let Ok(Some(mut chat)) = self.archive.chat(&id) {
             self.polish_chat(&mut chat);
             self.emit(Event::ChatUpdated(Box::new(chat)));
         }
