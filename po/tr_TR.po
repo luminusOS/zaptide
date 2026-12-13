@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 21:49-0300\n"
+"POT-Creation-Date: 2026-12-14 22:03-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -150,7 +150,7 @@ msgstr "Eki aç"
 msgid "Download Attachment"
 msgstr "Eki indir"
 
-#: src/application.rs:2554 src/native_media_widgets/photo.rs:449
+#: src/application.rs:2554 src/native_media_widgets/photo.rs:460
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
@@ -920,6 +920,16 @@ msgstr[1] "{count} sohbet"
 #: src/application/chat_info.rs:549
 msgid "Participants"
 msgstr "Katılımcılar"
+
+#: src/application/chat_info.rs:578
+#, fuzzy
+msgid "Group Info"
+msgstr "_Grup bilgisi"
+
+#: src/application/chat_info.rs:580
+#, fuzzy
+msgid "Contact Info"
+msgstr "_Kişi bilgisi"
 
 #: src/application/chat_row_menu.rs:72 src/application/chats.rs:495
 msgid "_Group Info"
@@ -1790,7 +1800,7 @@ msgstr ""
 "“{name}” dosyası programlar veya etkin içerik barındırabilir. Yalnızca "
 "gönderen kişiye güveniyorsanız açın."
 
-#: src/application/document_safety.rs:197 src/native_media_widgets/photo.rs:515
+#: src/application/document_safety.rs:197 src/native_media_widgets/photo.rs:526
 #: src/native_notifications/adapters.rs:227
 msgid "Open"
 msgstr "Aç"
@@ -2438,7 +2448,7 @@ msgstr[0] ""
 msgstr[1] ""
 "ZapTide, listeyi oluşturduktan sonra {count} sohbet eklemeyi deneyecek."
 
-#: src/application/list_name_dialog.rs:254
+#: src/application/list_name_dialog.rs:254 src/application/sidebar.rs:449
 msgid "Chats"
 msgstr "Sohbetler"
 
@@ -2767,7 +2777,7 @@ msgstr "Okunmamış"
 msgid "Updates"
 msgstr "Güncellemeler"
 
-#: src/application/sidebar.rs:475
+#: src/application/sidebar.rs:475 src/application/sidebar.rs:476
 msgid "Calls"
 msgstr "Aramalar"
 
@@ -3743,27 +3753,49 @@ msgstr "Mikrofon seviyesi"
 msgid "Seek audio"
 msgstr "Seste ileri veya geri git"
 
-#: src/native_media_widgets/contacts.rs:110
+#: src/native_media_widgets/contacts.rs:70
+#, fuzzy, rust-format
+msgid "Copy {number}"
+msgstr "Sohbet {number}"
+
+#: src/native_media_widgets/contacts.rs:112
 msgid "No phone number"
 msgstr "Telefon numarası yok"
 
-#: src/native_media_widgets/photo.rs:207
+#: src/native_media_widgets/photo.rs:203
+#, rust-format
+msgid "{count} photo to download"
+msgid_plural "{count} photos to download"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/native_media_widgets/photo.rs:214
 msgid "Download all photos"
 msgstr "Tüm fotoğrafları indir"
 
-#: src/native_media_widgets/photo.rs:241 src/native_media_widgets/photo.rs:244
+#: src/native_media_widgets/photo.rs:248 src/native_media_widgets/photo.rs:251
 msgid "View photo"
 msgstr "Fotoğrafı görüntüle"
 
-#: src/native_media_widgets/photo.rs:260
+#: src/native_media_widgets/photo.rs:267
 msgid "Download photo"
 msgstr "Fotoğrafı indir"
 
-#: src/native_media_widgets/photo.rs:384
+#: src/native_media_widgets/photo.rs:389 src/native_media_widgets/photo.rs:395
 msgid "Play video"
 msgstr "Videoyu oynat"
 
-#: src/native_media_widgets/photo.rs:549
+#: src/native_media_widgets/photo.rs:391
+#, fuzzy
+msgid "Open video"
+msgstr "Görüntülü aramayı kabul et"
+
+#: src/native_media_widgets/photo.rs:538
+#, fuzzy, rust-format
+msgid "Download ({size})"
+msgstr "İndirilenler"
+
+#: src/native_media_widgets/photo.rs:562
 msgid "Downloading"
 msgstr "İndiriliyor"
 
@@ -3941,19 +3973,47 @@ msgstr "Bunun yerine başka bir uygulamayla açın"
 msgid "Open in Another App"
 msgstr "Başka bir uygulamada aç"
 
-#: src/native_media_widgets/widget.rs:396
+#: src/native_media_widgets/widget.rs:204
+#, fuzzy
+msgid "Selected reply"
+msgstr "Yanıtı gönder"
+
+#: src/native_media_widgets/widget.rs:208
+msgid "Only the recipient can choose from these buttons"
+msgstr ""
+
+#: src/native_media_widgets/widget.rs:210
+#, fuzzy
+msgid "Already answered"
+msgstr "Bitir ve yanıtla"
+
+#: src/native_media_widgets/widget.rs:329
+#, rust-format
+msgid "Already answered: {chosen}"
+msgstr ""
+
+#: src/native_media_widgets/widget.rs:332
+msgid "Only the recipient can choose from this list"
+msgstr ""
+
+#: src/native_media_widgets/widget.rs:334
+#, fuzzy
+msgid "This list can no longer be answered"
+msgstr "Bu liste artık kullanılamıyor."
+
+#: src/native_media_widgets/widget.rs:398
 msgid "This message type cannot be displayed"
 msgstr "Bu mesaj türü görüntülenemiyor"
 
-#: src/native_media_widgets/widget.rs:419
+#: src/native_media_widgets/widget.rs:421
 msgid "Image preview"
 msgstr "Görsel önizlemesi"
 
-#: src/native_media_widgets/widget.rs:431
+#: src/native_media_widgets/widget.rs:433
 msgid "Open or download attachment"
 msgstr "Eki aç veya indir"
 
-#: src/native_media_widgets/widget.rs:496
+#: src/native_media_widgets/widget.rs:498
 msgid "This link can't be opened"
 msgstr "Bu bağlantı açılamıyor"
 
@@ -4242,8 +4302,18 @@ msgstr "Klasör"
 msgid "Choose a Folder"
 msgstr "Bir klasör seç"
 
+#: src/native_preferences.rs:1014
+#, fuzzy
+msgid "Choose a download folder"
+msgstr "İndirme klasörü seç"
+
 #: src/native_preferences.rs:1020
 msgid "Restore Default Location"
+msgstr "Varsayılan konumu geri yükle"
+
+#: src/native_preferences.rs:1024
+#, fuzzy
+msgid "Restore the default download location"
 msgstr "Varsayılan konumu geri yükle"
 
 #: src/native_preferences.rs:1040

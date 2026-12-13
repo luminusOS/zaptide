@@ -575,9 +575,9 @@ pub(super) fn show_chat_info_dialog(
     view.set_content(Some(&page));
     let dialog = adw::Dialog::builder()
         .title(if chat.is_group() {
-            "Group Info"
+            gettext("Group Info")
         } else {
-            "Contact Info"
+            gettext("Contact Info")
         })
         .content_width(400)
         .content_height(if chat.is_group() { 600 } else { 560 })

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 21:49-0300\n"
+"POT-Creation-Date: 2026-12-14 22:03-0300\n"
 "PO-Revision-Date: 2026-11-20 12:00-0300\n"
 "Last-Translator: ZapTide contributors\n"
 "Language-Team: Spanish\n"
@@ -147,7 +147,7 @@ msgstr "Abrir archivo adjunto"
 msgid "Download Attachment"
 msgstr "Descargar archivo adjunto"
 
-#: src/application.rs:2554 src/native_media_widgets/photo.rs:449
+#: src/application.rs:2554 src/native_media_widgets/photo.rs:460
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
@@ -912,6 +912,14 @@ msgstr[1] "{count} participantes"
 #: src/application/chat_info.rs:549
 msgid "Participants"
 msgstr "Participantes"
+
+#: src/application/chat_info.rs:578
+msgid "Group Info"
+msgstr "Información del grupo"
+
+#: src/application/chat_info.rs:580
+msgid "Contact Info"
+msgstr "Información del contacto"
 
 #: src/application/chat_row_menu.rs:72 src/application/chats.rs:495
 msgid "_Group Info"
@@ -1776,7 +1784,7 @@ msgstr ""
 "«{name}» puede contener programas o contenido activo. Ábrelo solo si confías "
 "en quien lo envió."
 
-#: src/application/document_safety.rs:197 src/native_media_widgets/photo.rs:515
+#: src/application/document_safety.rs:197 src/native_media_widgets/photo.rs:526
 #: src/native_notifications/adapters.rs:227
 msgid "Open"
 msgstr "Abrir"
@@ -2426,7 +2434,7 @@ msgid_plural "ZapTide will try to add {count} chats after creating the list."
 msgstr[0] "ZapTide intentará añadir {count} chat después de crear la lista."
 msgstr[1] "ZapTide intentará añadir {count} chats después de crear la lista."
 
-#: src/application/list_name_dialog.rs:254
+#: src/application/list_name_dialog.rs:254 src/application/sidebar.rs:449
 msgid "Chats"
 msgstr "Chats"
 
@@ -2750,7 +2758,7 @@ msgstr "Sin leer"
 msgid "Updates"
 msgstr "Novedades"
 
-#: src/application/sidebar.rs:475
+#: src/application/sidebar.rs:475 src/application/sidebar.rs:476
 msgid "Calls"
 msgstr "Llamadas"
 
@@ -3720,27 +3728,48 @@ msgstr "Nivel del micrófono"
 msgid "Seek audio"
 msgstr "Cambiar posición del audio"
 
-#: src/native_media_widgets/contacts.rs:110
+#: src/native_media_widgets/contacts.rs:70
+#, rust-format
+msgid "Copy {number}"
+msgstr "Copiar {number}"
+
+#: src/native_media_widgets/contacts.rs:112
 msgid "No phone number"
 msgstr "Sin número de teléfono"
 
-#: src/native_media_widgets/photo.rs:207
+#: src/native_media_widgets/photo.rs:203
+#, rust-format
+msgid "{count} photo to download"
+msgid_plural "{count} photos to download"
+msgstr[0] "{count} foto por descargar"
+msgstr[1] "{count} fotos por descargar"
+
+#: src/native_media_widgets/photo.rs:214
 msgid "Download all photos"
 msgstr "Descargar todas las fotos"
 
-#: src/native_media_widgets/photo.rs:241 src/native_media_widgets/photo.rs:244
+#: src/native_media_widgets/photo.rs:248 src/native_media_widgets/photo.rs:251
 msgid "View photo"
 msgstr "Ver foto"
 
-#: src/native_media_widgets/photo.rs:260
+#: src/native_media_widgets/photo.rs:267
 msgid "Download photo"
 msgstr "Descargar foto"
 
-#: src/native_media_widgets/photo.rs:384
+#: src/native_media_widgets/photo.rs:389 src/native_media_widgets/photo.rs:395
 msgid "Play video"
 msgstr "Reproducir video"
 
-#: src/native_media_widgets/photo.rs:549
+#: src/native_media_widgets/photo.rs:391
+msgid "Open video"
+msgstr "Abrir video"
+
+#: src/native_media_widgets/photo.rs:538
+#, rust-format
+msgid "Download ({size})"
+msgstr "Descargar ({size})"
+
+#: src/native_media_widgets/photo.rs:562
 msgid "Downloading"
 msgstr "Descargando"
 
@@ -3916,19 +3945,44 @@ msgstr "Ábrelo con otra aplicación"
 msgid "Open in Another App"
 msgstr "Abrir en otra aplicación"
 
-#: src/native_media_widgets/widget.rs:396
+#: src/native_media_widgets/widget.rs:204
+msgid "Selected reply"
+msgstr "Respuesta seleccionada"
+
+#: src/native_media_widgets/widget.rs:208
+msgid "Only the recipient can choose from these buttons"
+msgstr "Solo el destinatario puede elegir entre estos botones"
+
+#: src/native_media_widgets/widget.rs:210
+msgid "Already answered"
+msgstr "Ya respondido"
+
+#: src/native_media_widgets/widget.rs:329
+#, rust-format
+msgid "Already answered: {chosen}"
+msgstr "Ya respondido: {chosen}"
+
+#: src/native_media_widgets/widget.rs:332
+msgid "Only the recipient can choose from this list"
+msgstr "Solo el destinatario puede elegir de esta lista"
+
+#: src/native_media_widgets/widget.rs:334
+msgid "This list can no longer be answered"
+msgstr "Esta lista ya no se puede responder"
+
+#: src/native_media_widgets/widget.rs:398
 msgid "This message type cannot be displayed"
 msgstr "No se puede mostrar este tipo de mensaje"
 
-#: src/native_media_widgets/widget.rs:419
+#: src/native_media_widgets/widget.rs:421
 msgid "Image preview"
 msgstr "Vista previa de la imagen"
 
-#: src/native_media_widgets/widget.rs:431
+#: src/native_media_widgets/widget.rs:433
 msgid "Open or download attachment"
 msgstr "Abrir o descargar el archivo adjunto"
 
-#: src/native_media_widgets/widget.rs:496
+#: src/native_media_widgets/widget.rs:498
 msgid "This link can't be opened"
 msgstr "No se puede abrir este enlace"
 
@@ -4218,8 +4272,16 @@ msgstr "Carpeta"
 msgid "Choose a Folder"
 msgstr "Elegir carpeta"
 
+#: src/native_preferences.rs:1014
+msgid "Choose a download folder"
+msgstr "Elegir carpeta de descargas"
+
 #: src/native_preferences.rs:1020
 msgid "Restore Default Location"
+msgstr "Restablecer ubicación predeterminada"
+
+#: src/native_preferences.rs:1024
+msgid "Restore the default download location"
 msgstr "Restablecer ubicación predeterminada"
 
 #: src/native_preferences.rs:1040

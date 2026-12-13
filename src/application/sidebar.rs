@@ -446,7 +446,7 @@ impl SimpleComponent for Sidebar {
                         add = adw::Toggle {
                             set_name: Some("chats"),
                             set_icon_name: Some("user-available-symbolic"),
-                            set_tooltip: "Chats",
+                            set_tooltip: &gettext("Chats"),
                         },
                         add = adw::Toggle {
                             set_name: Some("status"),
@@ -473,7 +473,7 @@ impl SimpleComponent for Sidebar {
                         add = adw::Toggle {
                             set_name: Some("calls"),
                             set_label: Some(&gettext("Calls")),
-                            set_tooltip: "Calls",
+                            set_tooltip: &gettext("Calls"),
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 6,

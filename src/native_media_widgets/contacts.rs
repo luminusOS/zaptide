@@ -66,7 +66,9 @@ fn copy_button(number: &str, on_action: &Rc<dyn Fn(NativeMediaAction)>) -> gtk::
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
         .build();
-    copy.update_property(&[gtk::accessible::Property::Label(&format!("Copy {number}"))]);
+    copy.update_property(&[gtk::accessible::Property::Label(
+        &gettext("Copy {number}").replace("{number}", number),
+    )]);
     let (action, number) = (on_action.clone(), number.to_owned());
     copy.connect_clicked(move |_| action(NativeMediaAction::CopyContactPhone(number.clone())));
     copy

@@ -200,17 +200,17 @@ pub(crate) fn build_media_widget_with_poll_choices(
                 button.set_sensitive(open && ids.get(index).is_some());
                 if chosen {
                     button.add_css_class("suggested-action");
-                    button.update_property(&[gtk::accessible::Property::Description(
+                    button.update_property(&[gtk::accessible::Property::Description(&gettext(
                         "Selected reply",
-                    )]);
+                    ))]);
                 } else if !open {
                     let reason = if message.from_me {
-                        "Only the recipient can choose from these buttons"
+                        gettext("Only the recipient can choose from these buttons")
                     } else {
-                        "Already answered"
+                        gettext("Already answered")
                     };
-                    button.set_tooltip_text(Some(reason));
-                    button.update_property(&[gtk::accessible::Property::Description(reason)]);
+                    button.set_tooltip_text(Some(&reason));
+                    button.update_property(&[gtk::accessible::Property::Description(&reason)]);
                 }
                 if let (true, Some(id)) = (open, ids.get(index)) {
                     let (chat, message_id, button_id) =
@@ -325,11 +325,13 @@ pub(crate) fn build_media_widget_with_poll_choices(
                 });
             } else {
                 let reason = match answered {
-                    Some(chosen) => format!("Already answered: {chosen}"),
-                    None if message.from_me => {
-                        "Only the recipient can choose from this list".into()
+                    Some(chosen) => {
+                        gettext("Already answered: {chosen}").replace("{chosen}", chosen)
                     }
-                    None => "This list can no longer be answered".into(),
+                    None if message.from_me => {
+                        gettext("Only the recipient can choose from this list")
+                    }
+                    None => gettext("This list can no longer be answered"),
                 };
                 picker.set_tooltip_text(Some(&reason));
                 picker.update_property(&[gtk::accessible::Property::Description(&reason)]);
