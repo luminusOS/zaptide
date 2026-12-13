@@ -2,6 +2,13 @@ name: Release AppImage
 
 on:
   workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+      release_channel:
+        type: string
+        default: stable
   pull_request:
     paths:
       - .github/tests/run-wayland
@@ -12,7 +19,8 @@ permissions:
   contents: read
 
 env:
-  VERSION: ${{ github.event.pull_request.head.sha || github.ref_name }}
+  VERSION: ${{ inputs.version || github.event.pull_request.head.sha || github.ref_name }}
+  ZAPTIDE_RELEASE_CHANNEL: ${{ inputs.release_channel || 'stable' }}
 
 jobs:
   # Arch container with quick-sharun: the bundle carries glibc, GTK, GStreamer and
@@ -29,6 +37,7 @@ jobs:
           pacman -Syu --noconfirm git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Build AppImage
         run: ./packaging/appimage/build.sh
@@ -44,7 +53,7 @@ jobs:
             _ "./dist/zaptide-${VERSION}-x86_64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: appimage-x86_64
+          name: ${{ inputs.release_channel == 'nightly' && format('nightly-appimage-x86_64-{0}', inputs.version) || 'appimage-x86_64' }}
           path: |
             dist/*.AppImage
             dist/*.AppImage.zsync
@@ -62,6 +71,7 @@ jobs:
         run: dnf install -y git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Build AppImage
         run: ./packaging/appimage/build.sh
@@ -76,7 +86,7 @@ jobs:
             _ "./dist/zaptide-${VERSION}-aarch64.AppImage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: appimage-aarch64
+          name: ${{ inputs.release_channel == 'nightly' && format('nightly-appimage-aarch64-{0}', inputs.version) || 'appimage-aarch64' }}
           path: |
             dist/*.AppImage
             dist/*.AppImage.zsync

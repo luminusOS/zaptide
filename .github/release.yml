@@ -1,0 +1,11 @@
+changelog:
+  categories:
+    - title: Fixed
+      labels:
+        - bug
+    - title: New
+      labels:
+        - enhancement
+    - title: Other changes
+      labels:
+        - "*"

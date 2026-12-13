@@ -126,4 +126,5 @@ when shortening documentation. Do not create a new document for each fix.
 Releases require an explicit request and follow
 [the release procedure](PACKAGING.md#releases). Ordinary fixes accumulate on
 `main`; a regression in a just-released version is the exception. Never leave
-generated release notes in place or treat a pushed tag as a finished release.
+unreviewed generated release notes in place or treat a pushed tag as a finished
+release.

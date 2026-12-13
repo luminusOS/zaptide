@@ -2,8 +2,22 @@
 # Builds the ZapTide AppImage with quick-sharun. Run it as root inside an Arch
 # Linux container (Arch ships libadwaita 1.10 and has no 32-bit libs in /usr/lib):
 #   podman run --rm -v "$PWD":/src -w /src archlinux ./packaging/appimage/build.sh
-# The result is dist/zaptide-$VERSION-$ARCH.AppImage and its .zsync file.
+# Only stable builds require a .zsync file.
 set -eux
+
+case "${ZAPTIDE_RELEASE_CHANNEL:-stable}" in
+	stable|nightly) ;;
+	*) echo "Unsupported AppImage release channel" >&2; exit 1 ;;
+esac
+
+if [ "${ZAPTIDE_RELEASE_CHANNEL:-stable}" = nightly ]; then
+	for artifact in ./dist/*.AppImage ./dist/*.AppImage.zsync; do
+		if [ -e "$artifact" ] || [ -L "$artifact" ]; then
+			echo "Nightly output directory contains an existing AppImage artifact: $artifact" >&2
+			exit 1
+		fi
+	done
+fi
 
 ARCH="$(uname -m)"
 # Pinned by commit and checked by hash; bump both together.
@@ -53,7 +67,11 @@ export STARTUPWMCLASS=org.luminusos.ZapTide
 export GTK_CLASS_FIX=1
 # Delta updates: AppImageUpdate reads this from the AppImage and fetches the
 # .zsync published next to it in the latest GitHub release.
-export UPINFO="gh-releases-zsync|luminusOS|zaptide|latest|zaptide-*-$ARCH.AppImage.zsync"
+if [ "${ZAPTIDE_RELEASE_CHANNEL:-stable}" = nightly ]; then
+	unset UPINFO GITHUB_REPOSITORY
+else
+	export UPINFO="gh-releases-zsync|luminusOS|zaptide|latest|zaptide-*-$ARCH.AppImage.zsync"
+fi
 
 ./quick-sharun /usr/bin/zaptide
 sh packaging/install-licenses.sh AppDir/share/licenses/zaptide
@@ -91,4 +109,15 @@ test -d AppDir/usr/share
 sh packaging/appimage/check-video-decoder.sh AppDir
 
 ./quick-sharun --make-appimage
-test -s "$OUTPATH/$OUTNAME.zsync"
+test -s "$OUTPATH/$OUTNAME"
+if [ "${ZAPTIDE_RELEASE_CHANNEL:-stable}" = nightly ]; then
+	section=$(LC_ALL=C readelf -p .upd_info "$OUTPATH/$OUTNAME")
+	printf '%s\n' "$section" | grep -Fq "String dump of section '.upd_info':"
+	if printf '%s\n' "$section" | grep -q '\['; then
+		echo "Nightly AppImage contains update information" >&2
+		exit 1
+	fi
+else
+	test -s "$OUTPATH/$OUTNAME.zsync"
+	LC_ALL=C readelf -p .upd_info "$OUTPATH/$OUTNAME" | grep -Fq "$UPINFO"
+fi
