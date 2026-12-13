@@ -2960,6 +2960,10 @@ pub(crate) fn show_window(window: &impl IsA<gtk::Window>, token: Option<&str>) {
     // Wayland never reports that a minimised window was restored, so GTK
     // would minimise it again whenever it is mapped anew.
     window.unminimize();
+    if window.is_suspended() {
+        // Wayland has no unminimize request; remapping makes Mutter show it.
+        window.set_visible(false);
+    }
     if let Some(token) = token {
         window.set_startup_id(token);
     }

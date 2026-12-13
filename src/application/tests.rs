@@ -1709,6 +1709,9 @@ fn tray_relaunch_and_links_bring_the_window_back() {
         || shown() && !window.is_suspended(),
         "opening a link did not restore the minimised window",
     );
+    let later = Instant::now() + Duration::from_secs(4);
+    wait_until(|| Instant::now() > later, "unreachable");
+    assert!(!window.is_suspended(), "the window was minimised again");
     wait_until(
         || {
             matches!(
