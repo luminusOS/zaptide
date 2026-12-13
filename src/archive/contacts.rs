@@ -38,9 +38,47 @@ impl Archive {
         })
     }
 
+    /// Whether any table the merge below moves rows between holds data under
+    /// the privacy-ID alias. A mapping replayed at startup normally has none:
+    /// its histories were joined when the mapping was first learned.
+    fn lid_has_alias_rows(&self, alias: &str) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1)
+             OR EXISTS(SELECT 1 FROM contacts WHERE id = ?1)
+             OR EXISTS(SELECT 1 FROM messages WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM stars WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM pins WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM polls WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM poll_history WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM poll_votes WHERE chat = ?1)
+             OR EXISTS(SELECT 1 FROM group_receipts WHERE chat = ?1 OR recipient = ?1)
+             OR EXISTS(SELECT 1 FROM message_keeps WHERE chat = ?1)",
+            [alias],
+            |row| row.get::<_, i64>(0).map(|value| value != 0),
+        )
+    }
+
     fn store_lid(&self, lid: &str, pn: &str) -> Result<bool> {
         let alias = format!("{lid}@lid");
         let canonical = format!("{pn}@s.whatsapp.net");
+        let stored = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lids WHERE lid = ?1 AND pn = ?2)",
+            params![lid, pn],
+            |row| row.get::<_, i64>(0).map(|value| value != 0),
+        )?;
+        // Replaying an already joined mapping must not pay the full merge
+        // cost per mapping on every startup; only an alias holding rows can
+        // still need joining or split repair.
+        let has_alias_rows = self.lid_has_alias_rows(&alias)?;
+        if !stored {
+            self.connection.execute(
+                "INSERT INTO lids (lid, pn) VALUES (?1, ?2) ON CONFLICT(lid) DO UPDATE SET pn = excluded.pn",
+                params![lid, pn],
+            )?;
+        }
+        if !has_alias_rows {
+            return Ok(false);
+        }
         let alias_uncertain: bool = self.connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1 AND archive_uncertain != 0)",
             [&alias],
@@ -53,11 +91,7 @@ impl Archive {
         .into_iter()
         .flatten()
         .max_by_key(|intent| intent.sequence);
-        self.connection.execute(
-            "INSERT INTO lids (lid, pn) VALUES (?1, ?2) ON CONFLICT(lid) DO UPDATE SET pn = excluded.pn",
-            params![lid, pn],
-        )?;
-        self.merge_group_recipient(&format!("{lid}@lid"), &format!("{pn}@s.whatsapp.net"))?;
+        self.merge_group_recipient(&alias, &canonical)?;
         let changed = self.connection.execute(
             "INSERT INTO chats (id, name, kind, pinned, pinned_at, pin_updated_at,
                 muted_until, mute_updated_at, locked, lock_updated_at)
@@ -79,9 +113,9 @@ impl Archive {
                     WHEN lock_updated_at IS NULL AND excluded.lock_updated_at IS NULL
                     THEN MAX(locked, excluded.locked) ELSE locked END,
                 lock_updated_at = NULLIF(MAX(COALESCE(lock_updated_at, -1), COALESCE(excluded.lock_updated_at, -1)), -1)",
-            params![format!("{lid}@lid"), format!("{pn}@s.whatsapp.net"), pn],
+            params![alias, canonical, pn],
         )?;
-        let merged = self.merge_lid_chat(&format!("{lid}@lid"), &format!("{pn}@s.whatsapp.net"))?;
+        let merged = self.merge_lid_chat(&alias, &canonical)?;
         if let Some(intent) = latest {
             self.connection.execute(
                 "UPDATE chats SET archived = ?2, archive_sequence = ?3, archive_local = ?4 WHERE id = ?1",

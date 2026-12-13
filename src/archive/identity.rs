@@ -590,4 +590,69 @@ mod tests {
             .unwrap();
         assert!(starred);
     }
+
+    #[test]
+    fn identity_replay_of_joined_mapping_stores_without_remerging() {
+        let archive = Archive::in_memory().unwrap();
+        let indexes: i64 = archive
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'group_receipts_recipient'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexes, 1);
+        archive.ensure_chat(PHONE, "Phone").unwrap();
+        archive
+            .insert_message(&message(PHONE, "one", 10, false), None)
+            .unwrap();
+
+        assert!(!archive.put_lid("900001", "15550001001").unwrap());
+        assert!(!archive.put_lid("900001", "15550001001").unwrap());
+        assert_eq!(
+            archive.lids().unwrap(),
+            [("900001".into(), "15550001001".into())]
+        );
+
+        let reopened = Archive::prepare(archive.connection).unwrap();
+        assert_eq!(reopened.chats().unwrap().len(), 1);
+        assert_eq!(reopened.messages(PHONE, None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn identity_merge_moves_group_receipts_held_only_by_recipient() {
+        let archive = Archive::in_memory().unwrap();
+        let group = "123-456@g.us";
+        archive.ensure_chat(group, "Group").unwrap();
+        archive
+            .insert_message(&message(group, "m", 100, true), None)
+            .unwrap();
+        archive
+            .connection
+            .execute(
+                &format!(
+                    "INSERT INTO group_receipts (chat, id, recipient, expected, status)
+                     VALUES ('{group}', 'm', '{LID}', 1, 1)"
+                ),
+                [],
+            )
+            .unwrap();
+
+        archive.put_lid("900001", "15550001001").unwrap();
+
+        let count = |recipient: &str| {
+            archive
+                .connection
+                .query_row(
+                    "SELECT COUNT(*) FROM group_receipts WHERE recipient = ?1",
+                    [recipient],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(count(LID), 0);
+        assert_eq!(count(PHONE), 1);
+    }
 }

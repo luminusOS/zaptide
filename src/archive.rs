@@ -438,7 +438,8 @@ impl Archive {
              CREATE INDEX IF NOT EXISTS chats_archive_sequence ON chats(archive_sequence);
              CREATE INDEX IF NOT EXISTS messages_answer_parent ON messages(
                  chat, (CASE WHEN json_valid(quoted) THEN json_extract(quoted, '$.id') END), status)
-             WHERE from_me = 1 AND quoted IS NOT NULL AND raw IS NOT NULL;",
+             WHERE from_me = 1 AND quoted IS NOT NULL AND raw IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS group_receipts_recipient ON group_receipts(recipient);",
         )?;
         transaction.execute_batch(expiry::INDEX)?;
         transaction.execute_batch(&calls::schema())?;
@@ -458,9 +459,16 @@ impl Archive {
         transaction.commit()?;
         connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
         let archive = Self { connection };
-        for (lid, pn) in archive.lids()? {
-            archive.put_lid(&lid, &pn)?;
+        let started = std::time::Instant::now();
+        let lids = archive.lids()?;
+        for (lid, pn) in &lids {
+            archive.put_lid(lid, pn)?;
         }
+        log::info!(
+            "startup lid replay: {} mappings in {:?}",
+            lids.len(),
+            started.elapsed()
+        );
         Ok(archive)
     }
 
