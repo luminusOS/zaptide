@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:03-0300\n"
+"POT-Creation-Date: 2026-12-14 22:05-0300\n"
 "PO-Revision-Date: 2026-11-20 12:00-0300\n"
 "Last-Translator: ZapTide contributors\n"
 "Language-Team: Spanish\n"
@@ -75,6 +75,26 @@ msgstr "Reenviar"
 #: src/application.rs:1499
 msgid "Drop Files to Attach"
 msgstr "Suelta los archivos para adjuntarlos"
+
+#: src/application.rs:1717 src/application/linking.rs:9
+msgid "Starting ZapTide"
+msgstr "Iniciando ZapTide"
+
+#: src/application.rs:1718
+msgid "Waiting for first native frame"
+msgstr "Esperando la primera pantalla"
+
+#: src/application.rs:1724 src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr "ZapTide necesita atención"
+
+#: src/application.rs:1725 src/application/contact_sharing.rs:78
+#: src/application/dispatch.rs:359 src/application/dispatch.rs:492
+#: src/application/dispatch.rs:882 src/application/dispatch.rs:897
+#: src/application/dispatch.rs:912 src/application/dispatch.rs:919
+#: src/application/dispatch.rs:1432 src/application/dispatch.rs:1502
+msgid "Backend unavailable"
+msgstr "Backend no disponible"
 
 #: src/application.rs:1730 src/application.rs:1770
 msgid "_Remove Account…"
@@ -1188,14 +1208,6 @@ msgstr "No se envió el contacto porque cambió el chat o la cuenta vinculada"
 msgid "Sending contact"
 msgstr "Enviando el contacto"
 
-#: src/application/contact_sharing.rs:78 src/application/dispatch.rs:359
-#: src/application/dispatch.rs:492 src/application/dispatch.rs:882
-#: src/application/dispatch.rs:897 src/application/dispatch.rs:912
-#: src/application/dispatch.rs:919 src/application/dispatch.rs:1432
-#: src/application/dispatch.rs:1502
-msgid "Backend unavailable"
-msgstr "El servicio de conexión no está disponible"
-
 #: src/application/contact_sharing.rs:87 src/application/contact_sharing.rs:150
 msgid "Finish the active file chooser first"
 msgstr "Primero termina la selección de archivos"
@@ -1883,10 +1895,6 @@ msgstr "Obtener código"
 msgid "Try Again"
 msgstr "Volver a intentar"
 
-#: src/application/linking.rs:9
-msgid "Starting ZapTide"
-msgstr "Iniciando ZapTide"
-
 #: src/application/linking.rs:10
 msgid "Preparing WhatsApp connection."
 msgstr "Preparando la conexión con WhatsApp."
@@ -1951,10 +1959,6 @@ msgstr "El teléfono desvinculó este equipo"
 #: src/application/linking.rs:44
 msgid "Requesting a new WhatsApp link code."
 msgstr "Solicitando un nuevo código de vinculación de WhatsApp."
-
-#: src/application/linking.rs:47
-msgid "ZapTide needs attention"
-msgstr "ZapTide necesita atención"
 
 #: src/application/linking.rs:48
 msgid "WhatsApp connection could not start. Check the desktop log for details."
@@ -4413,13 +4417,11 @@ msgstr "Hoy"
 msgid "Yesterday"
 msgstr "Ayer"
 
-#~ msgid ""
-#~ "Write a message. Return inserts a line; use Send to submit when using "
-#~ "IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."
-#~ msgstr ""
-#~ "Escribe un mensaje. Intro inserta una línea. Si usas un método de "
-#~ "entrada, pulsa Enviar para enviar el mensaje. Ctrl+B, Ctrl+I y Ctrl+U "
-#~ "aplican formato a la selección."
+#~ msgid "No Status Yet"
+#~ msgstr "Aún no hay estados"
+
+#~ msgid "Status updates from your contacts appear here"
+#~ msgstr "Aquí aparecen los estados de tus contactos"
 
 #~ msgid "Edit message"
 #~ msgstr "Editar mensaje"
@@ -4430,12 +4432,6 @@ msgstr "Ayer"
 #, rust-format
 #~ msgid "over the usual {limit} limit"
 #~ msgstr "supera el límite habitual de {limit}"
-
-#~ msgid "No Status Yet"
-#~ msgstr "Aún no hay estados"
-
-#~ msgid "Status updates from your contacts appear here"
-#~ msgstr "Aquí aparecen los estados de tus contactos"
 
 #~ msgid "Put pack folders in:"
 #~ msgstr "Pon las carpetas de packs en:"
@@ -4514,3 +4510,11 @@ msgstr "Ayer"
 
 #~ msgid "Phone number, including country code"
 #~ msgstr "Número de teléfono con código de país"
+
+#~ msgid ""
+#~ "Write a message. Return inserts a line; use Send to submit when using "
+#~ "IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."
+#~ msgstr ""
+#~ "Escribe un mensaje. Intro inserta una línea. Si usas un método de "
+#~ "entrada, pulsa Enviar para enviar el mensaje. Ctrl+B, Ctrl+I y Ctrl+U "
+#~ "aplican formato a la selección."

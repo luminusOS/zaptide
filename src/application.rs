@@ -1714,15 +1714,15 @@ impl SimpleComponent for NativeApplication {
         let (backend, page_title, status): (Option<Backend>, String, String) = match spawned {
             Ok(backend) => (
                 Some(backend),
-                "Starting ZapTide".into(),
-                "Waiting for first native frame".into(),
+                gettext("Starting ZapTide"),
+                gettext("Waiting for first native frame"),
             ),
             Err(_) => {
                 log::error!("native backend could not start");
                 (
                     None,
-                    "ZapTide needs attention".into(),
-                    "Backend unavailable".into(),
+                    gettext("ZapTide needs attention"),
+                    gettext("Backend unavailable"),
                 )
             }
         };

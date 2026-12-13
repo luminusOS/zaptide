@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:03-0300\n"
+"POT-Creation-Date: 2026-12-14 22:05-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -76,6 +76,26 @@ msgstr ""
 
 #: src/application.rs:1499
 msgid "Drop Files to Attach"
+msgstr ""
+
+#: src/application.rs:1717 src/application/linking.rs:9
+msgid "Starting ZapTide"
+msgstr ""
+
+#: src/application.rs:1718
+msgid "Waiting for first native frame"
+msgstr ""
+
+#: src/application.rs:1724 src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr ""
+
+#: src/application.rs:1725 src/application/contact_sharing.rs:78
+#: src/application/dispatch.rs:359 src/application/dispatch.rs:492
+#: src/application/dispatch.rs:882 src/application/dispatch.rs:897
+#: src/application/dispatch.rs:912 src/application/dispatch.rs:919
+#: src/application/dispatch.rs:1432 src/application/dispatch.rs:1502
+msgid "Backend unavailable"
 msgstr ""
 
 #: src/application.rs:1730 src/application.rs:1770
@@ -1180,14 +1200,6 @@ msgstr ""
 msgid "Sending contact"
 msgstr ""
 
-#: src/application/contact_sharing.rs:78 src/application/dispatch.rs:359
-#: src/application/dispatch.rs:492 src/application/dispatch.rs:882
-#: src/application/dispatch.rs:897 src/application/dispatch.rs:912
-#: src/application/dispatch.rs:919 src/application/dispatch.rs:1432
-#: src/application/dispatch.rs:1502
-msgid "Backend unavailable"
-msgstr ""
-
 #: src/application/contact_sharing.rs:87 src/application/contact_sharing.rs:150
 msgid "Finish the active file chooser first"
 msgstr ""
@@ -1861,10 +1873,6 @@ msgstr ""
 msgid "Try Again"
 msgstr ""
 
-#: src/application/linking.rs:9
-msgid "Starting ZapTide"
-msgstr ""
-
 #: src/application/linking.rs:10
 msgid "Preparing WhatsApp connection."
 msgstr ""
@@ -1925,10 +1933,6 @@ msgstr ""
 
 #: src/application/linking.rs:44
 msgid "Requesting a new WhatsApp link code."
-msgstr ""
-
-#: src/application/linking.rs:47
-msgid "ZapTide needs attention"
 msgstr ""
 
 #: src/application/linking.rs:48

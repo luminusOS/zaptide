@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:03-0300\n"
+"POT-Creation-Date: 2026-12-14 22:05-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -76,6 +76,27 @@ msgstr "İlet"
 #: src/application.rs:1499
 msgid "Drop Files to Attach"
 msgstr "Eklemek için dosyaları buraya bırakın"
+
+#: src/application.rs:1717 src/application/linking.rs:9
+msgid "Starting ZapTide"
+msgstr "ZapTide başlatılıyor"
+
+#: src/application.rs:1718
+#, fuzzy
+msgid "Waiting for first native frame"
+msgstr "Önceki mesaj bekleniyor."
+
+#: src/application.rs:1724 src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr "ZapTide ilgi bekliyor"
+
+#: src/application.rs:1725 src/application/contact_sharing.rs:78
+#: src/application/dispatch.rs:359 src/application/dispatch.rs:492
+#: src/application/dispatch.rs:882 src/application/dispatch.rs:897
+#: src/application/dispatch.rs:912 src/application/dispatch.rs:919
+#: src/application/dispatch.rs:1432 src/application/dispatch.rs:1502
+msgid "Backend unavailable"
+msgstr "Arka uç kullanılamıyor"
 
 #: src/application.rs:1730 src/application.rs:1770
 msgid "_Remove Account…"
@@ -1200,14 +1221,6 @@ msgstr "Kişi gönderilemedi: Sohbet veya bağlı hesap değişti"
 msgid "Sending contact"
 msgstr "Kişi gönderiliyor"
 
-#: src/application/contact_sharing.rs:78 src/application/dispatch.rs:359
-#: src/application/dispatch.rs:492 src/application/dispatch.rs:882
-#: src/application/dispatch.rs:897 src/application/dispatch.rs:912
-#: src/application/dispatch.rs:919 src/application/dispatch.rs:1432
-#: src/application/dispatch.rs:1502
-msgid "Backend unavailable"
-msgstr "Arka uç kullanılamıyor"
-
 #: src/application/contact_sharing.rs:87 src/application/contact_sharing.rs:150
 msgid "Finish the active file chooser first"
 msgstr "Önce açık olan dosya seçiciyi tamamlayın"
@@ -1900,10 +1913,6 @@ msgstr "Kod al"
 msgid "Try Again"
 msgstr "Tekrar dene"
 
-#: src/application/linking.rs:9
-msgid "Starting ZapTide"
-msgstr "ZapTide başlatılıyor"
-
 #: src/application/linking.rs:10
 msgid "Preparing WhatsApp connection."
 msgstr "WhatsApp bağlantısı hazırlanıyor."
@@ -1967,10 +1976,6 @@ msgstr "Telefon bu bilgisayarın bağlantısını kaldırdı"
 #: src/application/linking.rs:44
 msgid "Requesting a new WhatsApp link code."
 msgstr "Yeni WhatsApp bağlantı kodu isteniyor."
-
-#: src/application/linking.rs:47
-msgid "ZapTide needs attention"
-msgstr "ZapTide ilgi bekliyor"
 
 #: src/application/linking.rs:48
 msgid "WhatsApp connection could not start. Check the desktop log for details."

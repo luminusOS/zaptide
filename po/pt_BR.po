@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:03-0300\n"
+"POT-Creation-Date: 2026-12-14 22:05-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -75,6 +75,27 @@ msgstr "Encaminhar"
 #: src/application.rs:1499
 msgid "Drop Files to Attach"
 msgstr "Solte arquivos para anexar"
+
+#: src/application.rs:1717 src/application/linking.rs:9
+msgid "Starting ZapTide"
+msgstr "Iniciando o ZapTide"
+
+#: src/application.rs:1718
+#, fuzzy
+msgid "Waiting for first native frame"
+msgstr "Aguardando a mensagem anterior."
+
+#: src/application.rs:1724 src/application/linking.rs:47
+msgid "ZapTide needs attention"
+msgstr "O ZapTide precisa de atenção"
+
+#: src/application.rs:1725 src/application/contact_sharing.rs:78
+#: src/application/dispatch.rs:359 src/application/dispatch.rs:492
+#: src/application/dispatch.rs:882 src/application/dispatch.rs:897
+#: src/application/dispatch.rs:912 src/application/dispatch.rs:919
+#: src/application/dispatch.rs:1432 src/application/dispatch.rs:1502
+msgid "Backend unavailable"
+msgstr "Serviço indisponível"
 
 #: src/application.rs:1730 src/application.rs:1770
 msgid "_Remove Account…"
@@ -1199,14 +1220,6 @@ msgstr "Contato não enviado: a conversa ou a conta vinculada mudou"
 msgid "Sending contact"
 msgstr "Enviando contato"
 
-#: src/application/contact_sharing.rs:78 src/application/dispatch.rs:359
-#: src/application/dispatch.rs:492 src/application/dispatch.rs:882
-#: src/application/dispatch.rs:897 src/application/dispatch.rs:912
-#: src/application/dispatch.rs:919 src/application/dispatch.rs:1432
-#: src/application/dispatch.rs:1502
-msgid "Backend unavailable"
-msgstr "Serviço indisponível"
-
 #: src/application/contact_sharing.rs:87 src/application/contact_sharing.rs:150
 msgid "Finish the active file chooser first"
 msgstr "Conclua primeiro o seletor de arquivos aberto"
@@ -1900,10 +1913,6 @@ msgstr "Obter código"
 msgid "Try Again"
 msgstr "Tentar novamente"
 
-#: src/application/linking.rs:9
-msgid "Starting ZapTide"
-msgstr "Iniciando o ZapTide"
-
 #: src/application/linking.rs:10
 msgid "Preparing WhatsApp connection."
 msgstr "Preparando a conexão com o WhatsApp."
@@ -1967,10 +1976,6 @@ msgstr "O celular desvinculou este computador"
 #: src/application/linking.rs:44
 msgid "Requesting a new WhatsApp link code."
 msgstr "Solicitando um novo código de vinculação do WhatsApp."
-
-#: src/application/linking.rs:47
-msgid "ZapTide needs attention"
-msgstr "O ZapTide precisa de atenção"
 
 #: src/application/linking.rs:48
 msgid "WhatsApp connection could not start. Check the desktop log for details."
