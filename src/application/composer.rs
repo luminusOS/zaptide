@@ -893,7 +893,28 @@ impl ComposerView {
                 picture.set_alternative_text(Some(&name));
                 thumbnail(picture)
             } else {
-                file_tile(&name, &content_type)
+                let description = gtk::gio::content_type_get_description(&content_type);
+                let detail = if content_type.starts_with("video/") {
+                    match std::fs::metadata(path).map(|metadata| metadata.len()) {
+                        Ok(size) if size > crate::model::status::CHAT_VIDEO_WARNING_BYTES => {
+                            format!(
+                                "{} · {}",
+                                crate::util::bytes(size),
+                                gettext("over the usual {limit} limit").replace(
+                                    "{limit}",
+                                    &crate::util::bytes(
+                                        crate::model::status::CHAT_VIDEO_WARNING_BYTES
+                                    ),
+                                )
+                            )
+                        }
+                        Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
+                        Err(_) => description.to_string(),
+                    }
+                } else {
+                    description.to_string()
+                };
+                file_tile(&name, &content_type, &detail)
             };
             list.append(&attachment_card(
                 &content,
@@ -923,8 +944,8 @@ fn thumbnail(picture: gtk::Picture) -> gtk::Widget {
     clamp(wide.upcast_ref(), gtk::Orientation::Vertical).upcast()
 }
 
-/// File type icon beside the file name and type, for non-image files.
-fn file_tile(name: &str, content_type: &str) -> gtk::Widget {
+/// File type icon beside the file name and detail, for non-image files.
+fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
     let tile = gtk::Box::builder()
         .spacing(8)
         .height_request(CARD_EDGE)
@@ -950,7 +971,7 @@ fn file_tile(name: &str, content_type: &str) -> gtk::Widget {
     );
     text.append(
         &gtk::Label::builder()
-            .label(gtk::gio::content_type_get_description(content_type))
+            .label(detail)
             .xalign(0.0)
             .max_width_chars(18)
             .ellipsize(gtk::pango::EllipsizeMode::End)
