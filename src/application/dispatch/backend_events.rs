@@ -349,13 +349,16 @@ pub(super) fn handle_backend_ready(
                 saved,
                 packs,
                 recent,
+                favorites,
             } => {
                 let changed = saved != app.favorite_stickers
                     || packs != app.sticker_packs
-                    || recent != app.recent_stickers;
+                    || recent != app.recent_stickers
+                    || favorites != app.phone_favorite_stickers;
                 app.favorite_stickers = saved;
                 app.sticker_packs = packs;
                 app.recent_stickers = recent;
+                app.phone_favorite_stickers = favorites;
                 if changed {
                     app.refresh_sticker_picker(&sender);
                 }

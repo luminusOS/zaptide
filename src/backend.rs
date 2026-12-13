@@ -1449,6 +1449,8 @@ pub enum Event {
         saved: Vec<PathBuf>,
         packs: Vec<StickerPack>,
         recent: Vec<PathBuf>,
+        /// Stickers marked as favorites on the phone, synced over app state.
+        favorites: Vec<PathBuf>,
     },
     Media {
         chat: ChatId,

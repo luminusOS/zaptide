@@ -230,6 +230,7 @@ fn history_audio_wrapped_sticker_is_archived() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         false,
     );

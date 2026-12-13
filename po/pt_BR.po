@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 18:00-0300\n"
+"POT-Creation-Date: 2026-12-14 21:57-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -16,45 +16,45 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: src/application.rs:1288
+#: src/application.rs:1290
 msgid "Chat"
 msgstr "Conversa"
 
-#: src/application.rs:1302
+#: src/application.rs:1304
 msgid "Chat details"
 msgstr "Detalhes da conversa"
 
-#: src/application.rs:1319
+#: src/application.rs:1321
 msgid "Chat menu"
 msgstr "Menu da conversa"
 
-#: src/application.rs:1326 src/application.rs:1327
+#: src/application.rs:1328 src/application.rs:1329
 msgid "Start video call"
 msgstr "Iniciar chamada de vídeo"
 
-#: src/application.rs:1336 src/application.rs:1337
+#: src/application.rs:1338 src/application.rs:1339
 msgid "Start voice call"
 msgstr "Iniciar chamada de voz"
 
-#: src/application.rs:1346
+#: src/application.rs:1348
 msgid "Connection lost"
 msgstr "Conexão perdida"
 
-#: src/application.rs:1366
+#: src/application.rs:1368
 msgid "Go to pinned message"
 msgstr "Ir para a mensagem fixada"
 
-#: src/application.rs:1441 src/application/channels.rs:535
+#: src/application.rs:1443 src/application/channels.rs:527
 msgid "Follow"
 msgstr "Seguir"
 
-#: src/application.rs:1456 src/application.rs:3025
-#: src/application/channels.rs:79 src/application/channels.rs:172
-#: src/application/channels.rs:203 src/application/composer.rs:244
+#: src/application.rs:1458 src/application.rs:3030
+#: src/application/channels.rs:89 src/application/channels.rs:182
+#: src/application/channels.rs:213 src/application/composer.rs:244
 #: src/application/contact_sharing.rs:442 src/application/dialogs.rs:57
 #: src/application/dialogs.rs:98 src/application/dialogs.rs:117
 #: src/application/dialogs.rs:142 src/application/dialogs.rs:340
-#: src/application/dispatch.rs:683 src/application/dispatch.rs:1762
+#: src/application/dispatch.rs:685 src/application/dispatch.rs:1763
 #: src/application/document_safety.rs:196 src/application/link_page.rs:115
 #: src/application/list_manager.rs:778
 #: src/application/list_members_picker.rs:192
@@ -63,175 +63,175 @@ msgstr "Seguir"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/application.rs:1469
+#: src/application.rs:1471
 msgid "Forward selected messages"
 msgstr "Encaminhar mensagens selecionadas"
 
-#: src/application.rs:1473 src/application/dialogs.rs:847
+#: src/application.rs:1475 src/application/dialogs.rs:847
 msgid "Forward"
 msgstr "Encaminhar"
 
-#: src/application.rs:1499
+#: src/application.rs:1501
 msgid "Drop Files to Attach"
 msgstr "Solte arquivos para anexar"
 
-#: src/application.rs:1730 src/application.rs:1770
+#: src/application.rs:1732 src/application.rs:1772
 msgid "_Remove Account…"
 msgstr "_Remover conta…"
 
-#: src/application.rs:1731 src/application.rs:1773
+#: src/application.rs:1733 src/application.rs:1775
 msgid "_Preferences"
 msgstr "_Preferências"
 
-#: src/application.rs:1732 src/application.rs:1775
+#: src/application.rs:1734 src/application.rs:1777
 msgid "_About ZapTide"
 msgstr "_Sobre o ZapTide"
 
-#: src/application.rs:1733 src/application.rs:1776
+#: src/application.rs:1735 src/application.rs:1778
 msgid "_Quit"
 msgstr "_Sair"
 
-#: src/application.rs:1765
+#: src/application.rs:1767
 msgid "_New Chat"
 msgstr "_Nova conversa"
 
-#: src/application.rs:1767 src/application/whatsapp_link.rs:320
+#: src/application.rs:1769 src/application/whatsapp_link.rs:319
 msgid "Saved Shared Texts"
 msgstr "Textos compartilhados salvos"
 
-#: src/application.rs:1774
+#: src/application.rs:1776
 msgid "_Keyboard Shortcuts"
 msgstr "Atalhos do _teclado"
 
-#: src/application.rs:2272 src/application.rs:2297
+#: src/application.rs:2275 src/application.rs:2300
 msgid "Load older messages"
 msgstr "Carregar mensagens mais antigas"
 
-#: src/application.rs:2295 src/application/transcript_view.rs:825
+#: src/application.rs:2298 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr "Carregando mensagens mais antigas…"
 
-#: src/application.rs:2533 src/application.rs:2646
+#: src/application.rs:2536 src/application.rs:2649
 msgid "Delete for Me"
 msgstr "Apagar para mim"
 
-#: src/application.rs:2545
+#: src/application.rs:2548
 msgid "Open Attachment"
 msgstr "Abrir anexo"
 
-#: src/application.rs:2547
+#: src/application.rs:2550
 msgid "Download Attachment"
 msgstr "Baixar anexo"
 
-#: src/application.rs:2552 src/native_media_widgets/photo.rs:449
+#: src/application.rs:2555 src/native_media_widgets/photo.rs:449
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr "Mostrar na pasta"
 
-#: src/application.rs:2553
+#: src/application.rs:2556
 msgid "Save Attachment…"
 msgstr "Salvar anexo…"
 
-#: src/application.rs:2563
+#: src/application.rs:2566
 msgid "Open Link"
 msgstr "Abrir link"
 
-#: src/application.rs:2567
+#: src/application.rs:2570
 msgid "Go to Quoted Message"
 msgstr "Ir para a mensagem citada"
 
-#: src/application.rs:2577 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2580 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr "Copiar imagem"
 
-#: src/application.rs:2580
+#: src/application.rs:2583
 msgid "Copy Text"
 msgstr "Copiar texto"
 
-#: src/application.rs:2586 src/application/rows.rs:627
+#: src/application.rs:2589 src/application/rows.rs:627
 msgid "Reply"
 msgstr "Responder"
 
-#: src/application.rs:2589
+#: src/application.rs:2592
 msgid "Edit"
 msgstr "Editar"
 
-#: src/application.rs:2592
+#: src/application.rs:2595
 msgid "Forward…"
 msgstr "Encaminhar…"
 
-#: src/application.rs:2595 src/application/sticker_picker.rs:380
+#: src/application.rs:2598 src/application/sticker_picker.rs:383
 msgid "Unstar"
 msgstr "Desfavoritar"
 
-#: src/application.rs:2597
+#: src/application.rs:2600
 msgid "Star"
 msgstr "Favoritar"
 
-#: src/application.rs:2602
+#: src/application.rs:2605
 msgid "Unkeep"
 msgstr "Deixar de manter"
 
-#: src/application.rs:2604
+#: src/application.rs:2607
 msgid "Keep"
 msgstr "Manter na conversa"
 
-#: src/application.rs:2610
+#: src/application.rs:2613
 msgid "Unpin"
 msgstr "Desafixar"
 
-#: src/application.rs:2622
+#: src/application.rs:2625
 msgid "Pin"
 msgstr "Fixar"
 
-#: src/application.rs:2625
+#: src/application.rs:2628
 msgid "Select"
 msgstr "Selecionar"
 
-#: src/application.rs:2635
+#: src/application.rs:2638
 #, rust-format
 msgid "Vote: {option}"
 msgstr "Votar em {option}"
 
-#: src/application.rs:2649
+#: src/application.rs:2652
 msgid "Delete for Everyone"
 msgstr "Apagar para todos"
 
-#: src/application.rs:2719
+#: src/application.rs:2722
 msgid "Enter a question and two different poll options"
 msgstr "Informe uma pergunta e duas opções diferentes"
 
-#: src/application.rs:2727
+#: src/application.rs:2730
 msgid "Creating poll"
 msgstr "Criando enquete"
 
-#: src/application.rs:2920
+#: src/application.rs:2925
 msgid "Message deleted"
 msgstr "Mensagem apagada"
 
-#: src/application.rs:2927 src/application/list_name_dialog.rs:507
+#: src/application.rs:2932 src/application/list_name_dialog.rs:507
 msgid "This chat is no longer available."
 msgstr "Esta conversa não está mais disponível."
 
-#: src/application.rs:2967
+#: src/application.rs:2972
 #, fuzzy
 msgid "Saving shared text"
 msgstr "Textos compartilhados salvos"
 
-#: src/application.rs:2985 src/application/dispatch.rs:326
+#: src/application.rs:2990 src/application/dispatch.rs:326
 #: src/application/dispatch.rs:327 src/application/dispatch.rs:449
-#: src/application/dispatch/backend_events.rs:604
+#: src/application/dispatch/backend_events.rs:615
 #: src/application/preferences.rs:31 src/application/preferences.rs:32
 #: src/application/tests.rs:800 src/application/tests.rs:807
 msgid "Could not save preferences"
 msgstr "Não foi possível salvar as preferências"
 
-#: src/application.rs:2987
+#: src/application.rs:2992
 msgid "Shutdown requested"
 msgstr "Encerramento solicitado"
 
-#: src/application.rs:3026 src/application/dispatch.rs:267
+#: src/application.rs:3031 src/application/dispatch.rs:267
 msgid "Quit"
 msgstr "Sair"
 
@@ -369,7 +369,7 @@ msgid "View once"
 msgstr "Visualização única"
 
 #: src/application/bubbles.rs:119 src/application/bubbles.rs:122
-#: src/application/bubbles.rs:254 src/application/sticker_picker.rs:467
+#: src/application/bubbles.rs:254 src/application/sticker_picker.rs:473
 msgid "Starred"
 msgstr "Favorita"
 
@@ -533,57 +533,57 @@ msgstr "Câmera desligada"
 msgid "You"
 msgstr "Você"
 
-#: src/application/channels.rs:28
+#: src/application/channels.rs:38
 #, rust-format
 msgid "Channel · {followers}"
 msgstr "Canal · {followers}"
 
-#: src/application/channels.rs:32
+#: src/application/channels.rs:42
 msgid "Channel"
 msgstr "Canal"
 
-#: src/application/channels.rs:72 src/application/channels.rs:501
+#: src/application/channels.rs:82 src/application/channels.rs:493
 msgid "Channel link"
 msgstr "Link do canal"
 
-#: src/application/channels.rs:74
+#: src/application/channels.rs:84
 msgid "Follow Channel"
 msgstr "Seguir canal"
 
-#: src/application/channels.rs:75
+#: src/application/channels.rs:85
 msgid "Paste the link someone shared with you."
 msgstr "Cole o link que alguém compartilhou com você."
 
-#: src/application/channels.rs:80
+#: src/application/channels.rs:90
 msgid "Open Channel"
 msgstr "Abrir canal"
 
-#: src/application/channels.rs:114
+#: src/application/channels.rs:124
 msgid "Looking up the channel"
 msgstr "Procurando o canal"
 
-#: src/application/channels.rs:132 src/application/dispatch.rs:968
+#: src/application/channels.rs:142 src/application/dispatch.rs:970
 msgid "Not connected to WhatsApp"
 msgstr "Sem conexão com o WhatsApp"
 
-#: src/application/channels.rs:134
+#: src/application/channels.rs:144
 msgid "Channel not found. Check the link and try again."
 msgstr "Canal não encontrado. Verifique o link e tente novamente."
 
-#: src/application/channels.rs:136
+#: src/application/channels.rs:146
 msgid "The channel could not be loaded. Try again later."
 msgstr "Não foi possível carregar o canal. Tente novamente mais tarde."
 
-#: src/application/channels.rs:147
+#: src/application/channels.rs:157
 msgid "Following channel"
 msgstr "Seguindo o canal"
 
-#: src/application/channels.rs:166
+#: src/application/channels.rs:176
 #, rust-format
 msgid "Unfollow “{name}”?"
 msgstr "Deixar de seguir “{name}”?"
 
-#: src/application/channels.rs:168
+#: src/application/channels.rs:178
 msgid ""
 "Its updates will no longer appear here. You can follow it again from its "
 "link."
@@ -591,16 +591,16 @@ msgstr ""
 "As atualizações dele não aparecerão mais aqui. Você pode segui-lo de novo "
 "pelo link."
 
-#: src/application/channels.rs:173
+#: src/application/channels.rs:183
 msgid "Unfollow"
 msgstr "Deixar de seguir"
 
-#: src/application/channels.rs:197
+#: src/application/channels.rs:207
 #, rust-format
 msgid "Delete “{name}”?"
 msgstr "Apagar “{name}”?"
 
-#: src/application/channels.rs:199
+#: src/application/channels.rs:209
 msgid ""
 "The channel and its updates will be deleted for all followers. This cannot "
 "be undone."
@@ -608,142 +608,126 @@ msgstr ""
 "O canal e suas atualizações serão apagados para todos os seguidores. Isso "
 "não pode ser desfeito."
 
-#: src/application/channels.rs:204
+#: src/application/channels.rs:214
 msgid "Delete Channel"
 msgstr "Apagar canal"
 
-#: src/application/channels.rs:261
+#: src/application/channels.rs:271
 msgid "Creating channel"
 msgstr "Criando canal"
 
-#: src/application/channels.rs:265
+#: src/application/channels.rs:275
 msgid "Saving channel"
 msgstr "Salvando canal"
 
-#: src/application/channels.rs:272
-msgid "You now follow this channel"
-msgstr "Agora você segue este canal"
-
-#: src/application/channels.rs:279
-msgid "You unfollowed the channel"
-msgstr "Você deixou de seguir o canal"
-
-#: src/application/channels.rs:285
+#: src/application/channels.rs:289
 msgid "Channel created"
 msgstr "Canal criado"
 
-#: src/application/channels.rs:292
-msgid "Channel saved"
-msgstr "Canal salvo"
-
-#: src/application/channels.rs:299
-msgid "Channel deleted"
-msgstr "Canal apagado"
-
-#: src/application/channels.rs:325 src/application/chats.rs:493
+#: src/application/channels.rs:317 src/application/chats.rs:493
 msgid "_Channel Info"
 msgstr "_Informações do canal"
 
-#: src/application/channels.rs:330
+#: src/application/channels.rs:322
 msgid "Un_pin Channel"
 msgstr "_Desafixar canal"
 
-#: src/application/channels.rs:332
+#: src/application/channels.rs:324
 msgid "_Pin Channel"
 msgstr "_Fixar canal"
 
-#: src/application/channels.rs:338 src/application/chat_row_menu.rs:87
+#: src/application/channels.rs:330 src/application/chat_row_menu.rs:87
 #: src/application/chats.rs:509
 msgid "_Unmute Notifications"
 msgstr "_Ativar notificações"
 
-#: src/application/channels.rs:340 src/application/chat_row_menu.rs:89
+#: src/application/channels.rs:332 src/application/chat_row_menu.rs:89
 #: src/application/chats.rs:511
 msgid "_Mute Notifications"
 msgstr "_Silenciar notificações"
 
-#: src/application/channels.rs:347
+#: src/application/channels.rs:339
 msgid "_Delete Channel…"
 msgstr "_Apagar canal…"
 
-#: src/application/channels.rs:349
+#: src/application/channels.rs:341
 msgid "_Unfollow…"
 msgstr "_Deixar de seguir…"
 
-#: src/application/channels.rs:438 src/application/status.rs:526
+#: src/application/channels.rs:430 src/application/status.rs:526
 msgid "Verified channel"
 msgstr "Canal verificado"
 
-#: src/application/channels.rs:464 src/application/channels.rs:620
+#: src/application/channels.rs:456 src/application/channels.rs:612
 msgid "Description"
 msgstr "Descrição"
 
-#: src/application/channels.rs:480
+#: src/application/channels.rs:472
 msgid "Channel Info"
 msgstr "Informações do canal"
 
-#: src/application/channels.rs:508
+#: src/application/channels.rs:500
 msgid "Copy link"
 msgstr "Copiar link"
 
-#: src/application/channels.rs:521
+#: src/application/channels.rs:513
 msgid "Mute notifications"
 msgstr "Silenciar notificações"
 
-#: src/application/channels.rs:544
+#: src/application/channels.rs:536
 msgid "Edit Channel…"
 msgstr "Editar canal…"
 
-#: src/application/channels.rs:552
+#: src/application/channels.rs:544
 msgid "Delete Channel…"
 msgstr "Apagar canal…"
 
-#: src/application/channels.rs:560
+#: src/application/channels.rs:552
 msgid "Unfollow…"
 msgstr "Deixar de seguir…"
 
-#: src/application/channels.rs:602 src/application/profile_dialog.rs:135
+#: src/application/channels.rs:594 src/application/profile_dialog.rs:135
 msgid "Change Photo…"
 msgstr "Trocar foto…"
 
-#: src/application/channels.rs:606 src/application/dialogs.rs:118
+#: src/application/channels.rs:598 src/application/dialogs.rs:118
 #: src/application/profile_dialog.rs:139 src/application/status_editor.rs:377
-#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:372
+#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:375
 msgid "Remove"
 msgstr "Remover"
 
-#: src/application/channels.rs:617 src/application/list_name_dialog.rs:204
+#: src/application/channels.rs:609 src/application/list_name_dialog.rs:204
 #: src/application/profile_dialog.rs:150
 msgid "Name"
 msgstr "Nome"
 
-#: src/application/channels.rs:631
+#: src/application/channels.rs:623
 msgid "Anyone can see the name, photo and description of a channel."
 msgstr "Qualquer pessoa pode ver o nome, a foto e a descrição de um canal."
 
-#: src/application/channels.rs:636
+#: src/application/channels.rs:628
 msgid "Create Channel"
 msgstr "Criar canal"
 
-#: src/application/channels.rs:638 src/application/list_name_dialog.rs:227
+#: src/application/channels.rs:630 src/application/list_name_dialog.rs:227
 #: src/application/profile_dialog.rs:166
 msgid "Save"
 msgstr "Salvar"
 
-#: src/application/channels.rs:668
+#: src/application/channels.rs:660
 msgid "New Channel"
 msgstr "Novo canal"
 
-#: src/application/channels.rs:670
+#: src/application/channels.rs:662
 msgid "Edit Channel"
 msgstr "Editar canal"
 
-#: src/application/channels.rs:715 src/application/profile_dialog.rs:264
+#: src/application/channels.rs:713 src/application/profile_dialog.rs:264
 #: src/native_preferences.rs:914
 msgid "Images"
 msgstr "Imagens"
 
-#: src/application/channels.rs:720
+#: src/application/channels.rs:718
 msgid "Choose a Channel Photo"
 msgstr "Escolher uma foto para o canal"
 
@@ -765,8 +749,8 @@ msgstr "Foto de perfil"
 
 #: src/application/chat_info.rs:242 src/application/list_manager.rs:901
 #: src/application/list_manager.rs:981
-#: src/application/sidebar_runtime_tests.rs:460
-#: src/application/whatsapp_link.rs:153
+#: src/application/sidebar_runtime_tests.rs:463
+#: src/application/whatsapp_link.rs:152
 msgid "Close"
 msgstr "Fechar"
 
@@ -929,11 +913,11 @@ msgid "Clear"
 msgstr "Limpar"
 
 #: src/application/chats.rs:1875 src/application/dialogs.rs:82
-#: src/application/dialogs.rs:143 src/application/dispatch.rs:684
+#: src/application/dialogs.rs:143 src/application/dispatch.rs:686
 msgid "Delete"
 msgstr "Apagar"
 
-#: src/application/chats.rs:1925 src/application/conversation.rs:909
+#: src/application/chats.rs:1925 src/application/conversation.rs:926
 msgid "Transcript copied"
 msgstr "Transcrição copiada"
 
@@ -1037,10 +1021,10 @@ msgid "Sending contact"
 msgstr "Enviando contato"
 
 #: src/application/contact_sharing.rs:78 src/application/dispatch.rs:359
-#: src/application/dispatch.rs:492 src/application/dispatch.rs:882
-#: src/application/dispatch.rs:897 src/application/dispatch.rs:912
-#: src/application/dispatch.rs:919 src/application/dispatch.rs:1432
-#: src/application/dispatch.rs:1503
+#: src/application/dispatch.rs:492 src/application/dispatch.rs:884
+#: src/application/dispatch.rs:899 src/application/dispatch.rs:914
+#: src/application/dispatch.rs:921 src/application/dispatch.rs:1434
+#: src/application/dispatch.rs:1504
 msgid "Backend unavailable"
 msgstr "Serviço indisponível"
 
@@ -1149,23 +1133,23 @@ msgstr "Enviando mensagem"
 msgid "Backend unavailable. Draft kept."
 msgstr "Serviço indisponível. O rascunho foi mantido."
 
-#: src/application/conversation.rs:434
+#: src/application/conversation.rs:448
 msgid "Conversation loaded"
 msgstr "Conversa carregada"
 
-#: src/application/conversation.rs:536
+#: src/application/conversation.rs:550
 msgid "Message updated"
 msgstr "Mensagem atualizada"
 
-#: src/application/conversation.rs:544
+#: src/application/conversation.rs:558
 msgid "Edit could not be saved. Draft kept."
 msgstr "Não foi possível salvar a edição. O rascunho foi mantido."
 
-#: src/application/conversation.rs:624
+#: src/application/conversation.rs:638
 msgid "Message sent"
 msgstr "Mensagem enviada"
 
-#: src/application/conversation.rs:653
+#: src/application/conversation.rs:667
 msgid "Message could not be sent. Draft kept."
 msgstr "Não foi possível enviar a mensagem. O rascunho foi mantido."
 
@@ -1308,7 +1292,7 @@ msgid "Forward To"
 msgstr "Encaminhar para"
 
 #: src/application/dialogs.rs:782 src/application/sidebar.rs:264
-#: src/application/whatsapp_link.rs:426
+#: src/application/whatsapp_link.rs:425
 msgid "Search chats"
 msgstr "Buscar conversas"
 
@@ -1411,7 +1395,7 @@ msgid "Refreshing messages"
 msgstr "Atualizando mensagens"
 
 #: src/application/dispatch.rs:472 src/application/dispatch.rs:473
-#: src/application/dispatch.rs:1495 src/application/dispatch.rs:1496
+#: src/application/dispatch.rs:1496 src/application/dispatch.rs:1497
 msgid "Enter valid phone number with country code"
 msgstr "Informe um número de telefone válido, com o código do país"
 
@@ -1419,64 +1403,64 @@ msgstr "Informe um número de telefone válido, com o código do país"
 msgid "Checking contact on WhatsApp"
 msgstr "Verificando o contato no WhatsApp"
 
-#: src/application/dispatch.rs:676
+#: src/application/dispatch.rs:678
 msgid "Delete message?"
 msgstr "Apagar mensagem?"
 
-#: src/application/dispatch.rs:834
+#: src/application/dispatch.rs:836
 msgid "Phone number copied"
 msgstr "Número de telefone copiado"
 
-#: src/application/dispatch.rs:976 src/application/dispatch.rs:977
-#: src/application/dispatch.rs:987 src/application/themes.rs:105
+#: src/application/dispatch.rs:978 src/application/dispatch.rs:979
+#: src/application/dispatch.rs:989 src/application/themes.rs:105
 #: src/application/themes.rs:106 src/application/themes.rs:120
 #: src/application/themes.rs:121 src/application/themes.rs:145
 #: src/application/themes.rs:146
 msgid "Could not open themes folder"
 msgstr "Não foi possível abrir a pasta de temas"
 
-#: src/application/dispatch.rs:1194
+#: src/application/dispatch.rs:1196
 #: src/application/dispatch/backend_events.rs:70
 msgid "The link is saved until you connect"
 msgstr "O link ficará salvo até você se conectar"
 
-#: src/application/dispatch.rs:1414
+#: src/application/dispatch.rs:1416
 msgid "Reconnecting to WhatsApp"
 msgstr "Reconectando ao WhatsApp"
 
-#: src/application/dispatch.rs:1430
+#: src/application/dispatch.rs:1432
 msgid "Unlinking this computer"
 msgstr "Desvinculando este computador"
 
-#: src/application/dispatch.rs:1479 src/application/dispatch.rs:1487
+#: src/application/dispatch.rs:1480 src/application/dispatch.rs:1488
 msgid "Code copied"
 msgstr "Código copiado"
 
-#: src/application/dispatch.rs:1501
+#: src/application/dispatch.rs:1502
 msgid "Requesting a pairing code from WhatsApp"
 msgstr "Pedindo um código de pareamento ao WhatsApp"
 
-#: src/application/dispatch.rs:1572
+#: src/application/dispatch.rs:1573
 msgid "Contact opened"
 msgstr "Contato aberto"
 
-#: src/application/dispatch.rs:1640
+#: src/application/dispatch.rs:1641
 msgid "Could not save attachment"
 msgstr "Não foi possível salvar o anexo"
 
-#: src/application/dispatch.rs:1645
+#: src/application/dispatch.rs:1646
 msgid "Clipboard or portal action failed"
 msgstr "A área de transferência ou o portal falhou"
 
-#: src/application/dispatch.rs:1677
+#: src/application/dispatch.rs:1678
 msgid "Copied"
 msgstr "Copiado"
 
-#: src/application/dispatch.rs:1758
+#: src/application/dispatch.rs:1759
 msgid "Archive Status Uncertain"
 msgstr "Estado do arquivamento incerto"
 
-#: src/application/dispatch.rs:1759
+#: src/application/dispatch.rs:1760
 msgid ""
 "The archive status of this chat may differ on your other devices. "
 "Acknowledging this warning does not synchronize the chat."
@@ -1484,12 +1468,12 @@ msgstr ""
 "O estado do arquivamento desta conversa pode ser diferente nos seus outros "
 "dispositivos. Reconhecer este aviso não sincroniza a conversa."
 
-#: src/application/dispatch.rs:1763
+#: src/application/dispatch.rs:1764
 msgid "Acknowledge"
 msgstr "Reconhecer"
 
-#: src/application/dispatch.rs:1921
-#: src/application/sidebar_runtime_tests.rs:270
+#: src/application/dispatch.rs:1922
+#: src/application/sidebar_runtime_tests.rs:273
 msgid "Shutdown complete"
 msgstr "Encerramento concluído"
 
@@ -1514,7 +1498,7 @@ msgstr ""
 "A enquete foi enviada, mas não foi possível salvar sua chave de votação."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:682
+#: src/application/dispatch/backend_events.rs:692
 msgid "Poll creation could not be completed."
 msgstr "Não foi possível concluir a criação da enquete."
 
@@ -1523,7 +1507,7 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Seu voto foi enviado, mas não foi possível salvá-lo localmente."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:686
+#: src/application/dispatch/backend_events.rs:696
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Não foi possível enviar seu voto."
@@ -1532,11 +1516,27 @@ msgstr "Não foi possível enviar seu voto."
 msgid "No older messages available"
 msgstr "Não há mensagens mais antigas"
 
-#: src/application/dispatch/backend_events.rs:598
+#: src/application/dispatch/backend_events.rs:439
+msgid "You now follow this channel"
+msgstr "Agora você segue este canal"
+
+#: src/application/dispatch/backend_events.rs:442
+msgid "You unfollowed the channel"
+msgstr "Você deixou de seguir o canal"
+
+#: src/application/dispatch/backend_events.rs:446
+msgid "Channel saved"
+msgstr "Canal salvo"
+
+#: src/application/dispatch/backend_events.rs:449
+msgid "Channel deleted"
+msgstr "Canal apagado"
+
+#: src/application/dispatch/backend_events.rs:609
 msgid "Profile saved"
 msgstr "Perfil salvo"
 
-#: src/application/dispatch/backend_events.rs:629
+#: src/application/dispatch/backend_events.rs:639
 msgid "Contact is on WhatsApp"
 msgstr "O contato está no WhatsApp"
 
@@ -1624,8 +1624,8 @@ msgstr "Copiar código"
 msgid "Get Code"
 msgstr "Obter código"
 
-#: src/application/link_page.rs:239 src/application/whatsapp_link.rs:158
-#: src/application/whatsapp_link.rs:291
+#: src/application/link_page.rs:239 src/application/whatsapp_link.rs:157
+#: src/application/whatsapp_link.rs:290
 msgid "Try Again"
 msgstr "Tentar novamente"
 
@@ -1708,7 +1708,7 @@ msgstr ""
 "sistema para mais detalhes."
 
 #: src/application/list_batch_flow.rs:244
-#: src/application/sidebar_runtime_tests.rs:10261
+#: src/application/sidebar_runtime_tests.rs:10264
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -1837,7 +1837,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr "A alteração foi rejeitada. Verifique o nome e a cor e tente novamente."
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8548
+#: src/application/sidebar_runtime_tests.rs:8551
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -1845,7 +1845,7 @@ msgstr[0] "{count} confirmada"
 msgstr[1] "{count} confirmadas"
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8550
+#: src/application/sidebar_runtime_tests.rs:8553
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -1853,7 +1853,7 @@ msgstr[0] "{count} com falha"
 msgstr[1] "{count} com falha"
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8554
+#: src/application/sidebar_runtime_tests.rs:8557
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -1861,7 +1861,7 @@ msgstr[0] "{count} não iniciada"
 msgstr[1] "{count} não iniciadas"
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8561
+#: src/application/sidebar_runtime_tests.rs:8564
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -2101,10 +2101,10 @@ msgstr "Não foi possível excluir “{list}”: a lista está indisponível"
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8890
-#: src/application/sidebar_runtime_tests.rs:11039
-#: src/application/sidebar_runtime_tests.rs:11046
-#: src/application/sidebar_runtime_tests.rs:11047
+#: src/application/sidebar_runtime_tests.rs:8893
+#: src/application/sidebar_runtime_tests.rs:11042
+#: src/application/sidebar_runtime_tests.rs:11049
+#: src/application/sidebar_runtime_tests.rs:11050
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -2170,7 +2170,7 @@ msgid "ZapTide will try to add “{chat}” after creating the list."
 msgstr "Após criar a lista, o ZapTide tentará adicionar “{chat}”."
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8882
+#: src/application/sidebar_runtime_tests.rs:8885
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -2338,8 +2338,8 @@ msgid "Preferences saved"
 msgstr "Preferências salvas"
 
 #: src/application/profile_dialog.rs:27
-#: src/application/sidebar_runtime_tests.rs:2007
-#: src/application/sidebar_runtime_tests.rs:2128
+#: src/application/sidebar_runtime_tests.rs:2010
+#: src/application/sidebar_runtime_tests.rs:2131
 #, rust-format
 msgid "{count} list"
 msgid_plural "{count} lists"
@@ -2483,7 +2483,7 @@ msgid "Chat Type"
 msgstr "Tipo de conversa"
 
 #: src/application/sidebar.rs:302 src/application/sidebar.rs:304
-#: src/application/sticker_picker.rs:458
+#: src/application/sticker_picker.rs:464
 msgid "All"
 msgstr "Todas"
 
@@ -2533,7 +2533,7 @@ msgstr "Nenhuma chamada ainda"
 msgid "Voice and video calls appear here"
 msgstr "As chamadas de voz e de vídeo aparecem aqui"
 
-#: src/application/sidebar.rs:814 src/application/sidebar_runtime_tests.rs:5001
+#: src/application/sidebar.rs:814 src/application/sidebar_runtime_tests.rs:5004
 #: src/model/mod.rs:718
 #, rust-format
 msgid "List: {title}"
@@ -2844,11 +2844,11 @@ msgstr "Girar a foto para a direita"
 msgid "Undo"
 msgstr "Desfazer"
 
-#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:451
+#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:455
 msgid "Your recently used stickers appear here."
 msgstr "As figurinhas usadas recentemente aparecem aqui."
 
-#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:361
+#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:364
 #, fuzzy, rust-format
 msgid "Sticker {number}"
 msgstr "Conversa {number}"
@@ -3007,28 +3007,46 @@ msgstr "Não foi possível mostrar este status"
 msgid "Seen by {count}"
 msgstr "Visto por {count}"
 
-#: src/application/sticker_picker.rs:400 src/application/sticker_picker.rs:404
+#: src/application/sticker_picker.rs:403 src/application/sticker_picker.rs:407
 #: src/native_media_widgets/sticker.rs:94
 msgid "Play sticker sound"
 msgstr ""
 
-#: src/application/sticker_picker.rs:452
+#: src/application/sticker_picker.rs:456
 msgid "To add your own, copy .webp files into:"
 msgstr ""
 
-#: src/application/sticker_picker.rs:456
+#: src/application/sticker_picker.rs:458
+msgid "Put pack folders in:"
+msgstr ""
+
+#: src/application/sticker_picker.rs:462
 msgid "No Stickers Yet"
 msgstr "Nenhuma figurinha ainda"
 
-#: src/application/sticker_picker.rs:463
+#: src/application/sticker_picker.rs:469
 #, fuzzy
 msgid "No Starred Stickers"
 msgstr "Nenhuma mensagem favorita"
 
-#: src/application/sticker_picker.rs:464
+#: src/application/sticker_picker.rs:470
 #, fuzzy
 msgid "Star a sticker in a chat to keep it here."
 msgstr "Favorite uma mensagem pelo menu dela para encontrá-la aqui."
+
+#: src/application/sticker_picker.rs:478
+#, fuzzy
+msgid "No Favorite Stickers"
+msgstr "Nenhuma mensagem favorita"
+
+#: src/application/sticker_picker.rs:479
+#, fuzzy
+msgid "Stickers you favorite on WhatsApp appear here."
+msgstr "As chamadas de voz e de vídeo aparecem aqui"
+
+#: src/application/sticker_picker.rs:482
+msgid "Favorites"
+msgstr ""
 
 #: src/application/storage_preferences.rs:16
 msgid "Choose a Download Folder"
@@ -3080,86 +3098,86 @@ msgstr "Novas mensagens"
 msgid "The link is saved for later"
 msgstr "O link foi salvo para depois"
 
-#: src/application/whatsapp_link.rs:143
+#: src/application/whatsapp_link.rs:142
 msgid "Number Not on WhatsApp"
 msgstr "Número não está no WhatsApp"
 
-#: src/application/whatsapp_link.rs:145
+#: src/application/whatsapp_link.rs:144
 msgid "Could Not Check Number"
 msgstr "Não foi possível verificar o número"
 
-#: src/application/whatsapp_link.rs:148
+#: src/application/whatsapp_link.rs:147
 msgid "This number is not registered on WhatsApp."
 msgstr "Este número não está cadastrado no WhatsApp."
 
-#: src/application/whatsapp_link.rs:150
+#: src/application/whatsapp_link.rs:149
 msgid "The number could not be checked. Try again when connected."
 msgstr ""
 "Não foi possível verificar o número. Tente novamente quando estiver "
 "conectado."
 
-#: src/application/whatsapp_link.rs:155 src/application/whatsapp_link.rs:369
-#: src/application/whatsapp_link.rs:371 src/application/whatsapp_link.rs:567
+#: src/application/whatsapp_link.rs:154 src/application/whatsapp_link.rs:368
+#: src/application/whatsapp_link.rs:370 src/application/whatsapp_link.rs:565
 msgid "Copy Shared Text"
 msgstr "Copiar texto compartilhado"
 
-#: src/application/whatsapp_link.rs:285
+#: src/application/whatsapp_link.rs:284
 msgid "Could Not Save Shared Text"
 msgstr "Não foi possível salvar o texto compartilhado"
 
-#: src/application/whatsapp_link.rs:287
+#: src/application/whatsapp_link.rs:286
 msgid "This text is not saved. Try again, or copy it before quitting."
 msgstr "Este texto não foi salvo. Tente novamente ou copie-o antes de sair."
 
-#: src/application/whatsapp_link.rs:290 src/application/whatsapp_link.rs:566
+#: src/application/whatsapp_link.rs:289 src/application/whatsapp_link.rs:564
 msgid "Not Now"
 msgstr "Agora não"
 
-#: src/application/whatsapp_link.rs:292
+#: src/application/whatsapp_link.rs:291
 msgid "Copy and Remove"
 msgstr "Copiar e remover"
 
-#: src/application/whatsapp_link.rs:315
+#: src/application/whatsapp_link.rs:314
 msgid "Could not load saved shared texts"
 msgstr "Não foi possível carregar os textos compartilhados salvos"
 
-#: src/application/whatsapp_link.rs:333
+#: src/application/whatsapp_link.rs:332
 msgid "No saved shared texts"
 msgstr "Nenhum texto compartilhado salvo"
 
-#: src/application/whatsapp_link.rs:341
+#: src/application/whatsapp_link.rs:340
 msgid "Choose a chat"
 msgstr "Escolha uma conversa"
 
-#: src/application/whatsapp_link.rs:348 src/application/whatsapp_link.rs:350
+#: src/application/whatsapp_link.rs:347 src/application/whatsapp_link.rs:349
 msgid "Remove saved text"
 msgstr "Remover texto salvo"
 
-#: src/application/whatsapp_link.rs:421
+#: src/application/whatsapp_link.rs:420
 msgid "Share Text"
 msgstr "Compartilhar texto"
 
-#: src/application/whatsapp_link.rs:440
+#: src/application/whatsapp_link.rs:439
 msgid "No chats available"
 msgstr "Nenhuma conversa disponível"
 
-#: src/application/whatsapp_link.rs:563
+#: src/application/whatsapp_link.rs:561
 msgid "Existing Draft"
 msgstr "Rascunho existente"
 
-#: src/application/whatsapp_link.rs:564
+#: src/application/whatsapp_link.rs:562
 msgid "Add the shared text to the existing draft?"
 msgstr "Adicionar o texto compartilhado ao rascunho existente?"
 
-#: src/application/whatsapp_link.rs:568
+#: src/application/whatsapp_link.rs:566
 msgid "Add to Draft"
 msgstr "Adicionar ao rascunho"
 
-#: src/application/whatsapp_link.rs:625
+#: src/application/whatsapp_link.rs:623
 msgid "Shared text is waiting"
 msgstr "Há texto compartilhado aguardando"
 
-#: src/application/whatsapp_link.rs:626
+#: src/application/whatsapp_link.rs:624
 msgid "Review"
 msgstr "Revisar"
 

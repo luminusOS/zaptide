@@ -383,7 +383,8 @@ impl Archive {
         Ok(selected)
     }
 
-    /// Upserts a recent phone sticker, preserving the latest use time.
+    /// Upserts a recent phone sticker, preserving the latest use time and
+    /// any favorite mark it already carries.
     pub fn upsert_phone_sticker(
         &self,
         hash: &str,
@@ -392,19 +393,56 @@ impl Archive {
         weight: f32,
     ) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO stickers (hash, raw, last_used, weight) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite)
+             VALUES (?1, ?2, ?3, ?4, 1, 0)
              ON CONFLICT(hash) DO UPDATE SET
                  raw = excluded.raw,
                  last_used = MAX(stickers.last_used, excluded.last_used),
-                 weight = excluded.weight",
+                 weight = excluded.weight,
+                 recent = 1",
             params![hash, raw, last_used, weight as f64],
+        )?;
+        Ok(())
+    }
+
+    /// Marks a phone sticker as favorite or not, storing its metadata so it
+    /// can be downloaded like a recent one. Favorite state does not touch
+    /// recency: a sticker can be either, both, or neither.
+    pub fn set_phone_sticker_favorite(
+        &self,
+        hash: &str,
+        raw: &[u8],
+        last_used: i64,
+        favorite: bool,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite)
+             VALUES (?1, ?2, ?3, 0, 0, ?4)
+             ON CONFLICT(hash) DO UPDATE SET
+                 raw = excluded.raw,
+                 last_used = MAX(stickers.last_used, excluded.last_used),
+                 favorite = excluded.favorite",
+            params![hash, raw, last_used, favorite as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Drops a sticker from the phone recents. With a timestamp, a newer
+    /// local entry survives, matching the phone's own rule; a favorite
+    /// sticker stays listed through its favorite mark.
+    pub fn remove_recent_phone_sticker(&self, hash: &str, before: Option<i64>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE stickers SET recent = 0
+             WHERE hash = ?1 AND (?2 IS NULL OR last_used <= ?2)",
+            params![hash, before],
         )?;
         Ok(())
     }
 
     pub fn phone_stickers(&self, limit: usize) -> Result<Vec<PhoneSticker>> {
         let mut statement = self.connection.prepare(
-            "SELECT hash, raw, last_used, path FROM stickers
+            "SELECT hash, raw, last_used, path, favorite, recent FROM stickers
+             WHERE recent = 1 OR favorite = 1
              ORDER BY last_used DESC, weight DESC
              LIMIT ?1",
         )?;
@@ -416,6 +454,8 @@ impl Archive {
                 path: row
                     .get::<_, Option<String>>(3)?
                     .map(std::path::PathBuf::from),
+                favorite: row.get::<_, i64>(4)? != 0,
+                recent: row.get::<_, i64>(5)? != 0,
             })
         })?;
         rows.collect()

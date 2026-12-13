@@ -32,6 +32,7 @@ pub(super) struct AccountSession {
     pub(super) sticker_packs: Vec<crate::model::StickerPack>,
     pub(super) recent_stickers: Vec<std::path::PathBuf>,
     pub(super) favorite_stickers: Vec<std::path::PathBuf>,
+    pub(super) phone_favorite_stickers: Vec<std::path::PathBuf>,
     /// The latest status snapshot, so a hidden account's updates are on
     /// screen the moment it becomes active.
     pub(super) status_threads: Vec<crate::model::status::StatusThread>,
@@ -73,6 +74,7 @@ impl AccountSession {
             sticker_packs: Vec::new(),
             recent_stickers: Vec::new(),
             favorite_stickers: Vec::new(),
+            phone_favorite_stickers: Vec::new(),
             status_threads: Vec::new(),
             status_privacy: Default::default(),
         }
@@ -583,6 +585,10 @@ impl NativeApplication {
         std::mem::swap(&mut self.sticker_packs, &mut session.sticker_packs);
         std::mem::swap(&mut self.recent_stickers, &mut session.recent_stickers);
         std::mem::swap(&mut self.favorite_stickers, &mut session.favorite_stickers);
+        std::mem::swap(
+            &mut self.phone_favorite_stickers,
+            &mut session.phone_favorite_stickers,
+        );
         std::mem::swap(&mut self.status_threads, &mut session.status_threads);
         std::mem::swap(&mut self.status_privacy, &mut session.status_privacy);
         AVATAR_TEXTURES.with_borrow_mut(|cache| {
@@ -898,6 +904,7 @@ pub(super) fn apply_hidden_event(
                 session.sticker_packs.clear();
                 session.recent_stickers.clear();
                 session.favorite_stickers.clear();
+                session.phone_favorite_stickers.clear();
                 session.status_threads.clear();
                 session.status_privacy = Default::default();
             }
@@ -966,10 +973,12 @@ pub(super) fn apply_hidden_event(
             saved,
             packs,
             recent,
+            favorites,
         } => {
             session.favorite_stickers = saved;
             session.sticker_packs = packs;
             session.recent_stickers = recent;
+            session.phone_favorite_stickers = favorites;
         }
 
         Event::Incoming { chat, message } => {

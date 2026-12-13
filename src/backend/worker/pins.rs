@@ -426,6 +426,7 @@ mod tests {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         }
     }
 

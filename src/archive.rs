@@ -51,6 +51,8 @@ pub struct PhoneSticker {
     pub raw: Vec<u8>,
     pub last_used: i64,
     pub path: Option<std::path::PathBuf>,
+    pub favorite: bool,
+    pub recent: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -253,7 +255,9 @@ CREATE TABLE IF NOT EXISTS stickers (
     raw BLOB NOT NULL,
     last_used INTEGER NOT NULL DEFAULT 0,
     weight REAL NOT NULL DEFAULT 0,
-    path TEXT
+    path TEXT,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    recent INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS group_receipts (
     chat TEXT NOT NULL,
@@ -311,6 +315,8 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("chats", "mute_updated_at", "INTEGER"),
     ("chats", "locked", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "lock_updated_at", "INTEGER"),
+    ("stickers", "favorite", "INTEGER NOT NULL DEFAULT 0"),
+    ("stickers", "recent", "INTEGER NOT NULL DEFAULT 1"),
     // When a disappearing message runs out, in seconds; null when it never does.
     ("messages", "expires_at", "INTEGER"),
     ("messages", "kept", "INTEGER NOT NULL DEFAULT 0"),
@@ -1419,6 +1425,52 @@ mod sticker_tests {
             .expect("filed");
         let list = archive.phone_stickers(10).expect("lists");
         assert_eq!(list[1].path.as_deref(), Some(Path::new("/tmp/aa.webp")));
+    }
+
+    #[test]
+    fn phone_sticker_favorite_and_recent_flags_are_independent() {
+        let archive = Archive::in_memory().expect("opens");
+        archive
+            .set_phone_sticker_favorite("fav", b"meta", 100, true)
+            .expect("stored");
+        archive
+            .upsert_phone_sticker("both", b"meta", 90, 1.0)
+            .expect("stored");
+        archive
+            .set_phone_sticker_favorite("both", b"meta", 80, true)
+            .expect("stored");
+        let list = archive.phone_stickers(10).expect("lists");
+        let flags: Vec<(&str, bool, bool)> = list
+            .iter()
+            .map(|s| (s.hash.as_str(), s.recent, s.favorite))
+            .collect();
+        assert_eq!(flags, [("fav", false, true), ("both", true, true)]);
+
+        // A removal older than the entry keeps it; at its time it drops.
+        archive
+            .remove_recent_phone_sticker("both", Some(50))
+            .expect("removed");
+        assert_eq!(archive.phone_stickers(10).expect("lists").len(), 2);
+        archive
+            .remove_recent_phone_sticker("both", Some(90))
+            .expect("removed");
+        let list = archive.phone_stickers(10).expect("lists");
+        assert_eq!(
+            list.iter()
+                .map(|s| (s.hash.as_str(), s.recent, s.favorite))
+                .collect::<Vec<_>>(),
+            [("fav", false, true), ("both", false, true)]
+        );
+
+        // Unfavoriting a non-recent sticker drops it from the list entirely.
+        archive
+            .set_phone_sticker_favorite("fav", b"meta", 100, false)
+            .expect("stored");
+        let list = archive.phone_stickers(10).expect("lists");
+        assert_eq!(
+            list.iter().map(|s| s.hash.as_str()).collect::<Vec<_>>(),
+            ["both"]
+        );
     }
 
     #[test]

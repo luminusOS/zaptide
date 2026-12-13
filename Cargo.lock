@@ -6139,6 +6139,7 @@ dependencies = [
  "ashpd",
  "async-channel",
  "async-trait",
+ "base64 0.22.1",
  "codspeed-criterion-compat",
  "diesel",
  "directories",

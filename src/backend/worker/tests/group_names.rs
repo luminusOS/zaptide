@@ -52,6 +52,7 @@ fn synthetic_group_names_arriving_before_history_are_retained() {
         push_names: vec![],
         lids: vec![],
         stickers: vec![],
+        favorite_stickers: Vec::new(),
     };
     assert!(worker.apply_history(history, true).1);
     assert_eq!(
@@ -72,6 +73,7 @@ fn synthetic_group_history_without_subject_preserves_existing_name() {
         push_names: vec![],
         lids: vec![],
         stickers: vec![],
+        favorite_stickers: Vec::new(),
     };
     assert!(worker.apply_history(history, true).1);
     assert_eq!(

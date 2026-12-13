@@ -331,6 +331,12 @@ impl Worker {
                     self.stickers_dirty = true;
                 }
             }
+            E::FavoriteStickerUpdate(update) => {
+                self.apply_favorite_sticker(update);
+            }
+            E::RemoveRecentStickerUpdate(update) => {
+                self.apply_remove_recent_sticker(update);
+            }
             E::PinUpdate(update) => {
                 let chat = self.canonical(&update.jid);
                 self.ensure_chat(&chat, None);
