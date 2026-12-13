@@ -325,6 +325,7 @@ pub(super) fn sticker_picker_content(
     let all = recent
         .iter()
         .chain(favorites)
+        .chain(phone_favorites)
         .cloned()
         .fold(Vec::new(), |mut paths, path| {
             if !paths.contains(&path) {
@@ -604,6 +605,22 @@ mod sticker_menu_tests {
         let (content, stack) =
             sticker_picker_content(&[], &[], &[path], &[], dir.path(), "favorites", &callback);
         assert_eq!(stack.visible_child_name().as_deref(), Some("favorites"));
+        let all_scroller = stack
+            .child_by_name("all")
+            .unwrap()
+            .downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let all_viewport = all_scroller
+            .child()
+            .unwrap()
+            .downcast::<gtk::Viewport>()
+            .unwrap();
+        let all_grid = all_viewport
+            .child()
+            .unwrap()
+            .downcast::<gtk::FlowBox>()
+            .unwrap();
+        assert!(all_grid.child_at_index(0).is_some());
         let window = gtk::Window::builder().child(&content).build();
         window.present();
         let scroller = stack
