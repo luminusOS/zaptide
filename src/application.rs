@@ -2974,7 +2974,7 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
             .active_window()
             .or_else(|| app.windows().into_iter().next())
         {
-            window.present();
+            show_window(&window, None);
             for file in files {
                 let uri = file.uri();
                 let _ = gtk::prelude::WidgetExt::activate_action(

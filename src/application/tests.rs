@@ -1698,13 +1698,17 @@ fn tray_relaunch_and_links_bring_the_window_back() {
     gtk_app.activate();
     wait_until(shown, "relaunching did not show the window");
 
-    window.set_visible(false);
-    wait_until(|| !window.is_mapped(), "the window was not hidden");
+    focus("the window did not receive focus before opening a link");
+    window.minimize();
+    wait_until(|| window.is_suspended(), "the window was not minimised");
     gtk_app.open(
         &[gtk::gio::File::for_uri("whatsapp://send?text=Hello+world")],
         "",
     );
-    wait_until(shown, "opening a link did not show the window");
+    wait_until(
+        || shown() && !window.is_suspended(),
+        "opening a link did not restore the minimised window",
+    );
     wait_until(
         || {
             matches!(
