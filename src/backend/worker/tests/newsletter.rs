@@ -239,6 +239,35 @@ fn channel_post() -> crate::backend::FetchedChannelPost {
 }
 
 #[tokio::test]
+async fn channel_edit_completion_cannot_restore_a_revoked_post() {
+    let (mut worker, events, _, _) = worker();
+    let chat = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(chat)));
+    let mut post = channel_post();
+    post.from_me = true;
+    worker.finish_channel_history(chat.into(), vec![post], vec![], false, None);
+    let edit = Command::Completed(Completion {
+        generation: worker.session_generation,
+        done: Done::Edited {
+            subscription: Some(worker.channel_subscription(chat)),
+            chat: chat.into(),
+            id: "post".into(),
+            success: true,
+            content: Content::text("Late edit"),
+            mentions: vec![],
+        },
+    });
+    worker.confirm_revoke(chat, "post");
+    events.try_iter().for_each(drop);
+    worker.handle_command(edit).await;
+    assert_eq!(stored(&worker, chat, "post").content, Content::Revoked);
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::Edited { success: false, .. })
+    ));
+}
+
+#[tokio::test]
 async fn channel_history_confirmation_prevents_a_late_revoke_rollback() {
     let (mut worker, _, _, _) = worker();
     let id = "123@newsletter";
@@ -635,6 +664,14 @@ async fn following_again_rejects_completions_from_the_previous_subscription() {
         at: 123,
         result: Ok("old".into()),
     });
+    let edit = old(Done::Edited {
+        subscription: Some(previous.clone()),
+        chat: chat.into(),
+        id: "post".into(),
+        success: true,
+        content: Content::text("Old edit"),
+        mentions: vec![],
+    });
     let page = old(Done::ChannelHistoryFetched {
         subscription: previous,
         chat: chat.into(),
@@ -659,6 +696,7 @@ async fn following_again_rejects_completions_from_the_previous_subscription() {
     worker.handle_command(reaction).await;
     worker.handle_command(vote).await;
     worker.handle_command(page).await;
+    worker.handle_command(edit).await;
     assert!(current.upgrade().is_some());
     let row = worker.archive.message(chat, "post").unwrap().unwrap();
     assert!(row.reactions.is_empty());

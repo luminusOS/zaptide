@@ -1454,23 +1454,32 @@ impl Worker {
                 generation: _,
                 done:
                     Done::Edited {
+                        subscription,
                         chat,
                         id,
-
                         success,
                         content,
                         mentions,
                     },
             }) => {
-                if success
-                    && let Ok(true) = self
+                let success = success
+                    && (subscription.is_none()
+                        || matches!(
+                            self.archive.message(&chat, &id),
+                            Ok(Some(row)) if !matches!(row.content, Content::Revoked)
+                        ))
+                    && self
                         .archive
                         .set_edited_text(&chat, &id, &content, &mentions)
-                {
+                        .unwrap_or(false);
+                if success {
                     self.emit_message(&chat, &id);
                     self.emit_chat(&chat);
                 }
                 self.emit(Event::Edited { chat, id, success });
+                if !success {
+                    self.emit(Event::Error("Could not edit the message".to_owned()));
+                }
             }
             Command::Completed(Completion {
                 generation: _,

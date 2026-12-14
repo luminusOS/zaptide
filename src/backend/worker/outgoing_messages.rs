@@ -244,10 +244,10 @@ impl Worker {
         let mut message = outgoing_text(text, None, &mentions);
         self.apply_ephemeral(&chat, &mut message);
         let commands = self.commands.clone();
-        let events = self.events.clone();
-        let waker = self.waker.clone();
+        let subscription = jid
+            .is_newsletter()
+            .then(|| self.channel_subscription(&chat));
         let session_generation = self.session_generation;
-        let session_generation_shared = self.session_generation_shared.clone();
         tokio::spawn(async move {
             let success = if jid.is_newsletter() {
                 !id.starts_with("srv-")
@@ -265,19 +265,15 @@ impl Worker {
             let _ = Completion {
                 generation: session_generation,
                 done: Done::Edited {
-                    chat: chat.clone(),
+                    subscription,
+                    chat,
                     id,
-
                     success,
                     content,
                     mentions: mention_rows,
                 },
             }
             .send(&commands);
-            if !success && session_generation_shared.load(Ordering::Acquire) == session_generation {
-                let _ = events.send(Event::Error("Could not edit the message".to_owned()));
-                waker.wake();
-            }
         });
     }
 }

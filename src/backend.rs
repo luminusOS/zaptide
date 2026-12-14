@@ -571,6 +571,7 @@ pub enum Done {
     },
     /// Internal completion of an edit request.
     Edited {
+        subscription: Option<Weak<()>>,
         chat: ChatId,
         id: String,
         success: bool,
@@ -689,7 +690,11 @@ pub(crate) const ARCHIVE_REMOTE_UNCERTAIN: &str = "archive-remote-uncertain";
 impl Done {
     fn subscription_expired(&self) -> bool {
         match self {
-            Self::PollVoted {
+            Self::Edited {
+                subscription: Some(subscription),
+                ..
+            }
+            | Self::PollVoted {
                 subscription: Some(subscription),
                 ..
             }

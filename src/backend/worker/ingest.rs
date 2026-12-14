@@ -178,9 +178,14 @@ impl Worker {
                         && let Some(mut content) = classify(edited)
                     {
                         // Preserve downloaded media when updating a caption.
-                        if let Ok(Some(existing)) = self.archive.message(&chat, &target)
-                            && let (Some(new), Some(old)) =
-                                (content.media_mut(), existing.content.media())
+                        let Ok(Some(existing)) = self.archive.message(&chat, &target) else {
+                            return;
+                        };
+                        if is_channel && matches!(existing.content, Content::Revoked) {
+                            return;
+                        }
+                        if let (Some(new), Some(old)) =
+                            (content.media_mut(), existing.content.media())
                         {
                             new.path = old.path.clone();
                             // An edit carries no wrapper of its own.
