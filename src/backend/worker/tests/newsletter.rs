@@ -10,6 +10,48 @@ fn subscription(id: &str) -> crate::backend::ChannelMetadataEntry {
 }
 
 #[test]
+fn superseded_invite_cannot_restore_a_removed_channel() {
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.newsletter_invite = Some(newsletters::PendingChannelInvite::new(1));
+    worker.preview_channel_invite("!".into(), 2);
+    worker.finish_channel_unfollowed(id.into(), Ok(()));
+    worker.finish_channel_invite_preview(1, Ok(subscription(id)));
+    assert!(worker.archive.chat(id).unwrap().is_none());
+    assert!(!worker.newsletter_names.contains_key(id));
+}
+
+#[test]
+fn invite_respects_membership_changes_during_lookup() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    let mut preview = subscription(id);
+    preview.info.role = crate::model::ChannelRole::Guest;
+    worker.newsletter_invite = Some(newsletters::PendingChannelInvite::new(2));
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.finish_channel_invite_preview(1, Ok(subscription("456@newsletter")));
+    worker.finish_channel_invite_preview(2, Ok(preview));
+    assert!(worker.archive.chat("456@newsletter").unwrap().is_none());
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::ChannelInvitePreview { request: 2, result: Ok(chat) } if chat.is_following_channel()
+    )));
+
+    worker.newsletter_invite = Some(newsletters::PendingChannelInvite::new(3));
+    worker.finish_channel_unfollowed(id.into(), Ok(()));
+    worker.finish_channel_invite_preview(3, Ok(subscription(id)));
+    assert!(worker.archive.chat(id).unwrap().is_none());
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::ChannelInvitePreview {
+            request: 3,
+            result: Err(_)
+        }
+    )));
+}
+
+#[test]
 fn delayed_subscription_list_cannot_delete_a_new_follow_or_restore_an_unfollow() {
     let (mut worker, _, _, _) = worker();
     let joined = "123@newsletter";

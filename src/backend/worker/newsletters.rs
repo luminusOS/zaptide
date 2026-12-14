@@ -10,6 +10,21 @@ use crate::model::{ChannelInfo, ChannelRole};
 const CHANNEL_PAGE_SIZE: u32 = 50;
 const CHANNEL_ADDONS_LIMIT: u32 = 100;
 
+pub(super) struct PendingChannelInvite {
+    request: u64,
+    // The invite's channel ID is unknown until the lookup completes.
+    removed: HashSet<ChatId>,
+}
+
+impl PendingChannelInvite {
+    pub(super) fn new(request: u64) -> Self {
+        Self {
+            request,
+            removed: HashSet::new(),
+        }
+    }
+}
+
 pub(super) async fn confirmed_channel_send<E>(
     client: &Client,
     jid: &Jid,
@@ -235,6 +250,7 @@ impl Worker {
         self.newsletter_live_until.clear();
         self.newsletter_fetching.clear();
         self.channel_reactions_sending.clear();
+        self.newsletter_invite = None;
         self.newsletter_open_chat = None;
         self.newsletter_history_end = false;
     }
@@ -496,6 +512,7 @@ impl Worker {
                 .prune_unfollowed_channels(&subscribed_ids, self.newsletter_open_chat.as_deref())
         {
             for id in removed {
+                self.invalidate_channel_invite(&id);
                 self.emit(Event::ChatDeleted(id));
             }
             if let Some(open) = self.newsletter_open_chat.clone()
@@ -866,7 +883,14 @@ impl Worker {
         self.emit_messages(updated_rows);
     }
 
+    fn invalidate_channel_invite(&mut self, chat: &str) {
+        if let Some(pending) = &mut self.newsletter_invite {
+            pending.removed.insert(chat.to_owned());
+        }
+    }
+
     pub(super) fn preview_channel_invite(&mut self, invite: String, request: u64) {
+        self.newsletter_invite = None;
         let Some(code) = extract_channel_invite_code(&invite) else {
             self.emit(Event::ChannelInvitePreview {
                 request,
@@ -885,6 +909,7 @@ impl Worker {
             });
             return;
         };
+        self.newsletter_invite = Some(PendingChannelInvite::new(request));
         let commands = self.commands.clone();
         let generation = self.session_generation;
         tokio::spawn(async move {
@@ -913,42 +938,40 @@ impl Worker {
         request: u64,
         result: Result<ChannelMetadataEntry, String>,
     ) {
-        match result {
-            Ok(entry) => {
-                if !entry.name.trim().is_empty() {
-                    self.newsletter_names
-                        .insert(entry.id.clone(), entry.name.clone());
-                }
-                let _ = self.archive.upsert_channel_info(
-                    &entry.id,
-                    &entry.name,
-                    &entry.info,
-                    entry.muted,
-                );
-                self.fetch_avatar(entry.id.clone(), false);
-                let chat = self
-                    .archive
-                    .chat(&entry.id)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| {
-                        let mut fallback = Chat::new(entry.id.clone(), entry.name);
-                        fallback.channel = Some(entry.info);
-                        fallback
-                    });
-                self.emit(Event::ChatUpdated(Box::new(chat.clone())));
-                self.emit(Event::ChannelInvitePreview {
-                    request,
-                    result: Ok(Box::new(chat)),
-                });
+        let Some(pending) = self
+            .newsletter_invite
+            .take_if(|pending| pending.request == request)
+        else {
+            return;
+        };
+        let result = result.and_then(|entry| {
+            if pending.removed.contains(&entry.id) {
+                return Err("Channel not found. Check the link and try again.".into());
             }
-            Err(error) => {
-                self.emit(Event::ChannelInvitePreview {
-                    request,
-                    result: Err(error),
-                });
+            let unavailable = "Could not load the channel. Try again when connected.";
+            if let Some(chat) = self.archive.chat(&entry.id).map_err(|_| unavailable)?
+                && chat.is_following_channel()
+            {
+                return Ok(Box::new(chat));
             }
+            self.archive
+                .upsert_channel_info(&entry.id, &entry.name, &entry.info, entry.muted)
+                .map_err(|_| unavailable)?;
+            let chat = self
+                .archive
+                .chat(&entry.id)
+                .map_err(|_| unavailable)?
+                .ok_or(unavailable)?;
+            if !entry.name.trim().is_empty() {
+                self.newsletter_names.insert(entry.id.clone(), entry.name);
+            }
+            self.fetch_avatar(entry.id, false);
+            Ok(Box::new(chat))
+        });
+        if let Ok(chat) = &result {
+            self.emit(Event::ChatUpdated(chat.clone()));
         }
+        self.emit(Event::ChannelInvitePreview { request, result });
     }
 
     pub(super) fn follow_channel(&mut self, chat: ChatId) {
@@ -1055,6 +1078,7 @@ impl Worker {
         match result {
             Ok(()) => {
                 self.invalidate_newsletter_snapshot();
+                self.invalidate_channel_invite(&chat);
                 self.newsletter_names.remove(&chat);
                 self.newsletter_live_until.remove(&chat);
                 if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
@@ -1361,6 +1385,7 @@ impl Worker {
         match result {
             Ok(()) => {
                 self.invalidate_newsletter_snapshot();
+                self.invalidate_channel_invite(&chat);
                 self.newsletter_names.remove(&chat);
                 self.newsletter_live_until.remove(&chat);
                 if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
