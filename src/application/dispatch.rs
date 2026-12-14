@@ -1444,9 +1444,8 @@ impl NativeApplication {
             ),
             Input::StartChat { id, name } => {
                 if !self.chat_snapshots.iter().any(|chat| chat.id == id) {
-                    self.apply_chat_changes(vec![ChatChange::Update(crate::model::Chat::new(
-                        id.clone(),
-                        name,
+                    self.apply_chat_changes(vec![ChatChange::Update(Box::new(
+                        crate::model::Chat::new(id.clone(), name),
                     ))]);
                 }
                 sender.input(Input::OpenChatId(id));

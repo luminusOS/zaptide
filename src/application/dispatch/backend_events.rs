@@ -271,7 +271,7 @@ pub(super) fn handle_backend_ready(
             }
             Event::ChatUpdated(chat) => {
                 app.close_chat_row_menu_for(&chat.id);
-                app.apply_chat_changes(vec![ChatChange::Update(*chat)]);
+                app.apply_chat_changes(vec![ChatChange::Update(chat)]);
                 app.sync_list_name_dialog();
                 app.read_open_chat();
             }
@@ -622,9 +622,8 @@ pub(super) fn handle_backend_ready(
                 let display_name = name
                     .filter(|name| !name.trim().is_empty())
                     .unwrap_or_else(|| crate::util::phone(&id));
-                app.apply_chat_changes(vec![ChatChange::Update(crate::model::Chat::new(
-                    id.clone(),
-                    display_name,
+                app.apply_chat_changes(vec![ChatChange::Update(Box::new(
+                    crate::model::Chat::new(id.clone(), display_name),
                 ))]);
                 app.status = gettext("Contact is on WhatsApp");
                 sender.input(Input::OpenChatId(id));

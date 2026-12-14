@@ -225,7 +225,7 @@ fn avatar_texture_is_referenced(path: &std::path::Path) -> bool {
 
 enum ChatChange {
     Snapshot(Vec<crate::model::Chat>),
-    Update(crate::model::Chat),
+    Update(Box<crate::model::Chat>),
     /// The chat was deleted here or on another device; it reappears, as a
     /// fresh `Update`, on its own next activity.
     Remove(String),

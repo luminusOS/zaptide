@@ -731,7 +731,7 @@ impl NativeApplication {
                 ChatChange::Snapshot(chats) => self.reset_chats(chats),
                 ChatChange::Update(chat) => {
                     self.request_avatar(&chat.id);
-                    self.update_chat(chat)
+                    self.update_chat(*chat)
                 }
                 ChatChange::Remove(id) => self.remove_chat(&id),
             }
