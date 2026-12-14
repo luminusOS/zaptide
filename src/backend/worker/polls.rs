@@ -605,6 +605,7 @@ impl Worker {
                 return;
             };
             self.poll_sending.insert(request);
+            let subscription = self.channel_subscription(&chat);
             let commands = self.commands.clone();
             let session_generation = self.session_generation;
             tokio::spawn(async move {
@@ -621,6 +622,7 @@ impl Worker {
                 let _ = Completion {
                     generation: session_generation,
                     done: Done::PollVoted {
+                        subscription: Some(subscription),
                         chat,
                         message: id,
                         choices,
@@ -680,6 +682,7 @@ impl Worker {
             let _ = Completion {
                 generation: session_generation,
                 done: Done::PollVoted {
+                    subscription: None,
                     chat,
                     message: id,
                     choices,
@@ -1018,6 +1021,7 @@ mod tests {
             .handle_command(Command::Completed(Completion {
                 generation: 0,
                 done: Done::PollVoted {
+                    subscription: None,
                     chat: "chat".into(),
                     message: "poll".into(),
                     choices: vec![1],

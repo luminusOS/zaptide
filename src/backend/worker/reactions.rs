@@ -182,6 +182,7 @@ impl Worker {
                 return;
             }
             let generation = self.session_generation;
+            let subscription = self.channel_subscription(&chat);
             let commands = self.commands.clone();
             tokio::spawn(async move {
                 let accepted = newsletters::confirmed_channel_send(
@@ -196,6 +197,7 @@ impl Worker {
                 let _ = Completion {
                     generation,
                     done: Done::ChannelReacted {
+                        subscription,
                         chat,
                         message: id,
                         emoji,

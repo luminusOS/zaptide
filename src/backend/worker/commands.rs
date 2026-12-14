@@ -190,7 +190,10 @@ impl Worker {
             self.retention.running = false;
         }
         let mut command = match command {
-            Command::Completed(completion) if completion.generation != self.session_generation => {
+            Command::Completed(completion)
+                if completion.generation != self.session_generation
+                    || completion.done.subscription_expired() =>
+            {
                 completion.done.discard();
                 return;
             }
@@ -299,6 +302,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::PollVoted {
+                        subscription: _,
                         chat,
                         message,
                         choices,
@@ -1353,6 +1357,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::ChannelReacted {
+                        subscription: _,
                         chat,
                         message,
                         emoji,
@@ -1363,6 +1368,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::ChannelHistoryFetched {
+                        subscription: _,
                         chat,
                         posts,
                         addons,
@@ -1374,7 +1380,10 @@ impl Worker {
             }
             Command::Completed(Completion {
                 generation: _,
-                done: Done::ChannelHistoryFailed { chat, older, error },
+                done:
+                    Done::ChannelHistoryFailed {
+                        chat, older, error, ..
+                    },
             }) => {
                 self.fail_channel_history(chat, older, error);
             }
@@ -1386,13 +1395,13 @@ impl Worker {
             }
             Command::Completed(Completion {
                 generation: _,
-                done: Done::ChannelFollowed { chat, result },
+                done: Done::ChannelFollowed { chat, result, .. },
             }) => {
                 self.finish_channel_followed(chat, result);
             }
             Command::Completed(Completion {
                 generation: _,
-                done: Done::ChannelUnfollowed { chat, result },
+                done: Done::ChannelUnfollowed { chat, result, .. },
             }) => {
                 self.finish_channel_unfollowed(chat, result);
             }
@@ -1406,6 +1415,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::ChannelUpdated {
+                        subscription: _,
                         chat,
                         picture_changed,
                         result,
@@ -1416,7 +1426,7 @@ impl Worker {
             }
             Command::Completed(Completion {
                 generation: _,
-                done: Done::ChannelDeleted { chat, result },
+                done: Done::ChannelDeleted { chat, result, .. },
             }) => {
                 self.finish_channel_deleted(chat, result).await;
             }
@@ -1424,6 +1434,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::ChannelLiveSubscribed {
+                        subscription: _,
                         chat,
                         duration_secs,
                     },

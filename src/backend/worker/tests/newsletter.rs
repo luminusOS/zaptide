@@ -66,6 +66,7 @@ async fn deleting_an_owned_channel_removes_its_posts_and_rejects_late_edits() {
     worker
         .newsletter_live_until
         .insert(id.into(), Instant::now());
+    let previous = worker.channel_subscription(id);
     worker.finish_channel_deleted(id.into(), Ok(())).await;
     assert!(
         events
@@ -79,6 +80,7 @@ async fn deleting_an_owned_channel_removes_its_posts_and_rejects_late_edits() {
         .handle_command(Command::Completed(Completion {
             generation: worker.session_generation,
             done: Done::ChannelLiveSubscribed {
+                subscription: previous,
                 chat: id.into(),
                 duration_secs: 600,
             },
@@ -378,10 +380,12 @@ async fn channel_reaction_requires_confirmation_in_the_sending_session() {
     events.try_iter().for_each(drop);
     let generation = worker.session_generation;
     let key = (chat.to_owned(), "post".to_owned());
+    let subscription = worker.channel_subscription(chat);
     let complete = |generation, accepted| {
         Command::Completed(Completion {
             generation,
             done: Done::ChannelReacted {
+                subscription: subscription.clone(),
                 chat: key.0.clone(),
                 message: key.1.clone(),
                 emoji: "👍".into(),
@@ -596,6 +600,75 @@ fn channel_refresh_cannot_undo_confirmed_interactions() {
 }
 
 #[tokio::test]
+async fn following_again_rejects_completions_from_the_previous_subscription() {
+    let (mut worker, _, _, _) = worker();
+    let chat = "123@newsletter";
+    let key = (chat.to_owned(), "post".to_owned());
+    let refresh = (chat.to_owned(), None);
+    worker.finish_channel_followed(chat.into(), Ok(subscription(chat)));
+    worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![], false, None);
+    worker
+        .newsletter_fetching
+        .entry(refresh.clone())
+        .or_default();
+    worker.channel_reactions_sending.insert(key.clone());
+    worker.poll_sending.insert(key.clone());
+    let previous = worker.channel_subscription(chat);
+    let old = |done| {
+        Command::Completed(Completion {
+            generation: worker.session_generation,
+            done,
+        })
+    };
+    let reaction = old(Done::ChannelReacted {
+        subscription: previous.clone(),
+        chat: chat.into(),
+        message: "post".into(),
+        emoji: "👍".into(),
+        accepted: true,
+    });
+    let vote = old(Done::PollVoted {
+        subscription: Some(previous.clone()),
+        chat: chat.into(),
+        message: "post".into(),
+        choices: vec![1],
+        at: 123,
+        result: Ok("old".into()),
+    });
+    let page = old(Done::ChannelHistoryFetched {
+        subscription: previous,
+        chat: chat.into(),
+        posts: vec![channel_post()],
+        addons: vec![],
+        has_more: false,
+        older: None,
+    });
+    worker.finish_channel_unfollowed(chat.into(), Ok(()));
+    assert!(!worker.newsletter_fetching.contains_key(&refresh));
+    assert!(!worker.channel_reactions_sending.contains(&key));
+    assert!(!worker.poll_sending.contains(&key));
+    worker.finish_channel_followed(chat.into(), Ok(subscription(chat)));
+    worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![], false, None);
+    let current = worker.channel_subscription(chat);
+    worker
+        .newsletter_fetching
+        .entry(refresh.clone())
+        .or_default();
+    worker.channel_reactions_sending.insert(key.clone());
+    worker.poll_sending.insert(key.clone());
+    worker.handle_command(reaction).await;
+    worker.handle_command(vote).await;
+    worker.handle_command(page).await;
+    assert!(current.upgrade().is_some());
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    assert!(row.reactions.is_empty());
+    assert!(matches!(row.content, Content::Poll { .. }));
+    assert!(worker.newsletter_fetching.contains_key(&refresh));
+    assert!(worker.channel_reactions_sending.contains(&key));
+    assert!(worker.poll_sending.contains(&key));
+}
+
+#[tokio::test]
 async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts() {
     use whatsapp_rust::types::events::{
         NewsletterLiveUpdate, NewsletterLiveUpdateMessage, NewsletterLiveUpdatePollVote,
@@ -608,10 +681,12 @@ async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts()
     worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![], false, None);
     events.try_iter().for_each(drop);
     let key = (chat.to_owned(), "post".to_owned());
+    let subscription = worker.channel_subscription(chat);
     let vote = |generation, result| {
         Command::Completed(Completion {
             generation,
             done: Done::PollVoted {
+                subscription: Some(subscription.clone()),
                 chat: key.0.clone(),
                 message: key.1.clone(),
                 choices: vec![1],

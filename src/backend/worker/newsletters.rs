@@ -266,7 +266,18 @@ fn parse_channel_post(
 }
 
 impl Worker {
+    pub(super) fn channel_subscription(&mut self, chat: &str) -> std::sync::Weak<()> {
+        Arc::downgrade(
+            self.channel_subscriptions
+                .entry(chat.to_owned())
+                .or_default(),
+        )
+    }
+
     pub(super) fn clear_newsletter_state(&mut self) {
+        self.channel_subscriptions.clear();
+        self.poll_sending
+            .retain(|(id, _)| !crate::model::is_channel_id(id));
         self.newsletter_names.clear();
         self.newsletter_requested.clear();
         self.newsletter_queue.clear();
@@ -586,6 +597,7 @@ impl Worker {
             .insert(chat.to_owned(), Instant::now() + Duration::from_secs(30));
         let commands = self.commands.clone();
         let generation = self.session_generation;
+        let subscription = self.channel_subscription(chat);
         let chat = chat.to_owned();
         tokio::spawn(async move {
             if let Ok(Ok(duration_secs)) = tokio::time::timeout(
@@ -597,6 +609,7 @@ impl Worker {
                 let _ = Completion {
                     generation,
                     done: Done::ChannelLiveSubscribed {
+                        subscription,
                         chat,
                         duration_secs,
                     },
@@ -628,6 +641,7 @@ impl Worker {
             return;
         };
         refresh.insert(ChannelRefresh::default());
+        let subscription = self.channel_subscription(chat);
         let commands = self.commands.clone();
         let generation = self.session_generation;
         let chat = chat.to_owned();
@@ -665,6 +679,7 @@ impl Worker {
                         .filter_map(parse_channel_post)
                         .collect();
                     Done::ChannelHistoryFetched {
+                        subscription,
                         chat,
                         posts,
                         addons,
@@ -673,6 +688,7 @@ impl Worker {
                     }
                 }
                 _ => Done::ChannelHistoryFailed {
+                    subscription,
                     chat,
                     older: None,
                     error: "Could not load channel posts".to_owned(),
@@ -709,6 +725,7 @@ impl Worker {
             return;
         };
         let before_server_id = self.archive.oldest_channel_server_id(&chat).ok().flatten();
+        let subscription = self.channel_subscription(&chat);
         self.newsletter_fetching
             .entry((chat.clone(), Some(request)))
             .or_default();
@@ -730,6 +747,7 @@ impl Worker {
                         .filter_map(parse_channel_post)
                         .collect();
                     Done::ChannelHistoryFetched {
+                        subscription,
                         chat,
                         posts,
                         addons: Vec::new(),
@@ -738,6 +756,7 @@ impl Worker {
                     }
                 }
                 _ => Done::ChannelHistoryFailed {
+                    subscription,
                     chat,
                     older: Some((request, before_key)),
                     error: "Could not load older channel posts".to_owned(),
@@ -1031,6 +1050,7 @@ impl Worker {
         };
         let commands = self.commands.clone();
         let generation = self.session_generation;
+        let subscription = self.channel_subscription(&chat);
         tokio::spawn(async move {
             let result =
                 match tokio::time::timeout(Duration::from_secs(20), client.newsletter().join(&jid))
@@ -1041,7 +1061,11 @@ impl Worker {
                 };
             let _ = Completion {
                 generation,
-                done: Done::ChannelFollowed { chat, result },
+                done: Done::ChannelFollowed {
+                    subscription,
+                    chat,
+                    result,
+                },
             }
             .send(&commands);
         });
@@ -1096,6 +1120,7 @@ impl Worker {
         };
         let commands = self.commands.clone();
         let generation = self.session_generation;
+        let subscription = self.channel_subscription(&chat);
         tokio::spawn(async move {
             let result = match tokio::time::timeout(
                 Duration::from_secs(20),
@@ -1108,13 +1133,22 @@ impl Worker {
             };
             let _ = Completion {
                 generation,
-                done: Done::ChannelUnfollowed { chat, result },
+                done: Done::ChannelUnfollowed {
+                    subscription,
+                    chat,
+                    result,
+                },
             }
             .send(&commands);
         });
     }
 
     fn forget_channel(&mut self, chat: &str) {
+        self.channel_subscriptions.remove(chat);
+        self.newsletter_fetching.retain(|(id, _), _| id != chat);
+        self.channel_reactions_sending.retain(|(id, _)| id != chat);
+        self.poll_sending.retain(|(id, _)| id != chat);
+        self.pending_revokes.retain(|(id, _), _| id != chat);
         self.invalidate_channel_invite(chat);
         self.newsletter_names.remove(chat);
         self.newsletter_live_until.remove(chat);
@@ -1249,6 +1283,7 @@ impl Worker {
             return;
         };
         let picture_changed = edit.picture != PictureEdit::Keep;
+        let subscription = self.channel_subscription(&chat);
         let commands = self.commands.clone();
         let generation = self.session_generation;
         tokio::spawn(async move {
@@ -1313,6 +1348,7 @@ impl Worker {
             let _ = Completion {
                 generation,
                 done: Done::ChannelUpdated {
+                    subscription,
                     chat,
                     picture_changed,
                     result,
@@ -1390,6 +1426,7 @@ impl Worker {
         };
         let commands = self.commands.clone();
         let generation = self.session_generation;
+        let subscription = self.channel_subscription(&chat);
         tokio::spawn(async move {
             let result = match tokio::time::timeout(
                 Duration::from_secs(25),
@@ -1402,7 +1439,11 @@ impl Worker {
             };
             let _ = Completion {
                 generation,
-                done: Done::ChannelDeleted { chat, result },
+                done: Done::ChannelDeleted {
+                    subscription,
+                    chat,
+                    result,
+                },
             }
             .send(&commands);
         });

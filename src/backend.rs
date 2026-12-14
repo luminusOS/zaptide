@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -446,6 +446,7 @@ pub enum Done {
         result: Result<CreatedPoll, String>,
     },
     PollVoted {
+        subscription: Option<Weak<()>>,
         chat: ChatId,
         message: String,
         choices: Vec<usize>,
@@ -511,12 +512,14 @@ pub enum Done {
         list_succeeded: bool,
     },
     ChannelReacted {
+        subscription: Weak<()>,
         chat: ChatId,
         message: String,
         emoji: String,
         accepted: bool,
     },
     ChannelHistoryFetched {
+        subscription: Weak<()>,
         chat: ChatId,
         posts: Vec<FetchedChannelPost>,
         addons: Vec<FetchedChannelAddOn>,
@@ -524,6 +527,7 @@ pub enum Done {
         older: Option<(u64, PageKey)>,
     },
     ChannelHistoryFailed {
+        subscription: Weak<()>,
         chat: ChatId,
         older: Option<(u64, PageKey)>,
         error: String,
@@ -533,10 +537,12 @@ pub enum Done {
         result: Result<ChannelMetadataEntry, String>,
     },
     ChannelFollowed {
+        subscription: Weak<()>,
         chat: ChatId,
         result: Result<ChannelMetadataEntry, String>,
     },
     ChannelUnfollowed {
+        subscription: Weak<()>,
         chat: ChatId,
         result: Result<(), String>,
     },
@@ -544,15 +550,18 @@ pub enum Done {
         result: Result<ChannelMetadataEntry, String>,
     },
     ChannelUpdated {
+        subscription: Weak<()>,
         chat: ChatId,
         picture_changed: bool,
         result: Result<ChannelMetadataEntry, String>,
     },
     ChannelDeleted {
+        subscription: Weak<()>,
         chat: ChatId,
         result: Result<(), String>,
     },
     ChannelLiveSubscribed {
+        subscription: Weak<()>,
         chat: ChatId,
         duration_secs: u64,
     },
@@ -678,6 +687,24 @@ pub(crate) const ARCHIVE_LOCAL_FAILED: &str = "archive-local-failed";
 pub(crate) const ARCHIVE_REMOTE_UNCERTAIN: &str = "archive-remote-uncertain";
 
 impl Done {
+    fn subscription_expired(&self) -> bool {
+        match self {
+            Self::PollVoted {
+                subscription: Some(subscription),
+                ..
+            }
+            | Self::ChannelReacted { subscription, .. }
+            | Self::ChannelHistoryFetched { subscription, .. }
+            | Self::ChannelHistoryFailed { subscription, .. }
+            | Self::ChannelFollowed { subscription, .. }
+            | Self::ChannelUnfollowed { subscription, .. }
+            | Self::ChannelUpdated { subscription, .. }
+            | Self::ChannelDeleted { subscription, .. }
+            | Self::ChannelLiveSubscribed { subscription, .. } => subscription.upgrade().is_none(),
+            _ => false,
+        }
+    }
+
     fn discard(self) {
         match self {
             Self::Downloaded {
