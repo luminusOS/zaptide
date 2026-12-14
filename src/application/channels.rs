@@ -677,13 +677,18 @@ fn present_channel_editor(
 
     let refresh: Rc<dyn Fn()> = {
         let (name, description, submit, picture_edit) = (
-            name.clone(),
-            description.clone(),
-            submit.clone(),
+            name.downgrade(),
+            description.downgrade(),
+            submit.downgrade(),
             picture_edit.clone(),
         );
         let (old_name, old_description) = (old_name.clone(), old_description.clone());
         Rc::new(move || {
+            let (Some(name), Some(description), Some(submit)) =
+                (name.upgrade(), description.upgrade(), submit.upgrade())
+            else {
+                return;
+            };
             let text = name.text();
             let empty = text.trim().is_empty();
             if empty && !creating {
@@ -708,8 +713,9 @@ fn present_channel_editor(
             avatar.clone(),
             remove.clone(),
             refresh.clone(),
-            dialog.clone(),
+            dialog.downgrade(),
         );
+        let page = page.downgrade();
         change.connect_clicked(move |_| {
             let images = gtk::FileFilter::new();
             images.set_name(Some(&gettext("Images")));
@@ -720,7 +726,11 @@ fn present_channel_editor(
                 .title(gettext("Choose a Channel Photo"))
                 .filters(&filters)
                 .build();
+            let Some(dialog) = dialog.upgrade() else {
+                return;
+            };
             let window = dialog.root().and_downcast::<gtk::Window>();
+            let page = page.clone();
             let (picture_edit, avatar, remove, refresh) = (
                 picture_edit.clone(),
                 avatar.clone(),
@@ -734,13 +744,23 @@ fn present_channel_editor(
                     let Some(path) = picked.ok().and_then(|file| file.path()) else {
                         return;
                     };
-                    let Ok(texture) = gtk::gdk::Texture::from_filename(&path) else {
+                    let Some(page) = page.upgrade() else {
                         return;
                     };
-                    avatar.set_custom_image(Some(&texture));
-                    remove.set_visible(true);
-                    *picture_edit.borrow_mut() = PictureEdit::Set(path);
-                    refresh();
+                    page.set_sensitive(false);
+                    crate::native_media_widgets::decode_avatar_async(
+                        path.clone(),
+                        crate::native_media::DecodeToken::default().issue(),
+                        move |texture| {
+                            page.set_sensitive(true);
+                            if let Some(texture) = texture {
+                                avatar.set_custom_image(Some(&texture));
+                                remove.set_visible(true);
+                                *picture_edit.borrow_mut() = PictureEdit::Set(path);
+                                refresh();
+                            }
+                        },
+                    );
                 },
             );
         });
