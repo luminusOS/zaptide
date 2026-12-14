@@ -1,0 +1,202 @@
+name: Nightly
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    name: Identify build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.ref_type == 'branch' && github.ref_name == 'main'
+    outputs:
+      tag: ${{ steps.identity.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: identity
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          (( GITHUB_RUN_ATTEMPT < 1000 ))
+          printf -v serial '%s%03d' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          printf 'tag=v%s-%s.%s\n' "$version" "$(date -u +%Y%m%d)" "$serial" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: identity
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Linux archive (${{ matrix.arch }})
+    needs: [identity, ci]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            arch: aarch64
+    steps:
+      - run: dnf install -y git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: rustup target add ${{ matrix.target }}
+      - name: Install build dependencies
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel cmake libseccomp-devel fontconfig-devel perl make tar zstd
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Package Linux archive
+        env:
+          TAG: ${{ needs.identity.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          name="zaptide-${TAG}-${ARCH}-linux-gnu"
+          mkdir -p "dist/$name"
+          cp "target/${TARGET}/release/zaptide" README.md LICENSE "dist/$name/"
+          cp --parents data/org.luminusos.ZapTide.desktop data/icons/zaptide.svg data/icons/zaptide-symbolic.svg data/icons/zaptide-unread-symbolic.svg "dist/$name/"
+          cp -r po "dist/$name/"
+          sh packaging/install-licenses.sh "dist/$name/licenses/zaptide"
+          tar czf "dist/$name.tar.gz" -C dist "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nightly-linux-${{ matrix.arch }}-${{ needs.identity.outputs.tag }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  flatpak:
+    name: Flatpak bundle (${{ matrix.arch }})
+    needs: [identity, build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:c91a88269eee8fcdd73ecf43064232fbebe27411f926f63f38bdf70c51f2ceae
+      options: --privileged
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-linux-${{ matrix.arch }}-${{ needs.identity.outputs.tag }}
+          path: dist
+      - name: Unpack Linux archive
+        env:
+          TAG: ${{ needs.identity.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          name="zaptide-${TAG}-${ARCH}-linux-gnu"
+          tar xzf "dist/$name.tar.gz" -C packaging/flatpak
+          mv "packaging/flatpak/$name" packaging/flatpak/built
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6
+        with:
+          manifest-path: packaging/flatpak/org.luminusos.ZapTide.bundle.yml
+          bundle: zaptide-${{ needs.identity.outputs.tag }}-${{ matrix.arch }}.flatpak
+          arch: ${{ matrix.arch }}
+          branch: stable
+          cache: false
+          upload-artifact: false
+      - name: Verify Flatpak identity
+        env:
+          TAG: ${{ needs.identity.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/nightly-flatpak.repo"
+          ostree init --repo="$repo" --mode=archive
+          flatpak build-import-bundle "$repo" "zaptide-${TAG}-${ARCH}.flatpak"
+          test "$(ostree refs --repo="$repo")" = "app/org.luminusos.ZapTide/${ARCH}/stable"
+          commit="$(ostree rev-parse --repo="$repo" "app/org.luminusos.ZapTide/${ARCH}/stable")"
+          ostree cat --repo="$repo" "$commit" metadata > "$RUNNER_TEMP/nightly-flatpak-metadata"
+          python3 - "$RUNNER_TEMP/nightly-flatpak-metadata" "$ARCH" <<'PY'
+          import configparser
+          import sys
+          metadata = configparser.ConfigParser()
+          if not metadata.read(sys.argv[1]) or "Application" not in metadata:
+              raise SystemExit("bundle application metadata is missing")
+          app = metadata["Application"]
+          if app.get("name") != "org.luminusos.ZapTide":
+              raise SystemExit("bundle application id does not match")
+          if app.get("runtime") != f"org.gnome.Platform/{sys.argv[2]}/51":
+              raise SystemExit("bundle runtime or architecture does not match")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nightly-flatpak-${{ matrix.arch }}-${{ needs.identity.outputs.tag }}
+          path: "*.flatpak"
+          if-no-files-found: error
+          retention-days: 1
+
+  appimage:
+    name: AppImage bundle
+    needs: [identity, ci]
+    uses: ./.github/workflows/release-appimage.yml
+    with:
+      version: ${{ needs.identity.outputs.tag }}
+      release_channel: nightly
+
+  publish:
+    name: Publish nightly release
+    needs: [identity, build, flatpak, appimage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: nightly-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nightly-*-${{ needs.identity.outputs.tag }}
+          path: packages
+      - name: Verify packages and publish nightly release
+        env:
+          NIGHTLY_TAG: ${{ needs.identity.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 packaging/nightly_release.py publish packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: nightly-metadata-${{ needs.identity.outputs.tag }}
+          path: |
+            packages/checksums.txt
+            packages/build.json
+          if-no-files-found: warn

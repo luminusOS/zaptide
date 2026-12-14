@@ -39,6 +39,12 @@ pub(crate) mod media_metadata;
 pub(crate) mod media_retention;
 pub(crate) mod message_window;
 pub(crate) mod model;
+#[cfg(feature = "benchmarks")]
+#[doc(hidden)]
+pub mod benchmark {
+    pub use crate::message_window::{ACTIVE_MESSAGE_LIMIT, trim_message_window};
+    pub use crate::model::Chat;
+}
 pub(crate) mod native_actions;
 pub(crate) mod native_attachments;
 pub(crate) mod native_background;

@@ -2,7 +2,26 @@
 set -eu
 
 runtime=$(mktemp -d)
-trap 'rm -rf -- "$runtime"' EXIT
+cleanup() {
+    local status=$?
+    # The document portal can outlive the private bus. Never descend into its FUSE mount.
+    shopt -s dotglob nullglob
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        for entry in "$runtime"/*; do
+            if [[ "$entry" != "$runtime/doc" ]]; then
+                rm -rf --one-file-system -- "$entry" || exit 1
+            fi
+        done
+        rmdir -- "$runtime/doc" 2>/dev/null || :
+        if rmdir -- "$runtime" 2>/dev/null; then
+            exit "$status"
+        fi
+        sleep 0.05
+    done
+    echo "Could not clean private runtime $runtime" >&2
+    exit 1
+}
+trap cleanup EXIT
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
 export XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime/config"
 export XDG_CACHE_HOME="$runtime/cache"

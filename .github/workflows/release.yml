@@ -14,11 +14,25 @@ jobs:
   version:
     name: Check release version
     runs-on: ubuntu-24.04
+    outputs:
+      nightly: ${{ steps.channel.outputs.nightly }}
     steps:
+      - name: Identify nightly tags
+        id: channel
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9]{8}\.[1-9][0-9]*$ ]]; then
+            echo "nightly=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nightly=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.channel.outputs.nightly != 'true'
         with:
           persist-credentials: false
       - name: Match tag, manifest and lockfile
+        if: steps.channel.outputs.nightly != 'true'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -45,6 +59,7 @@ jobs:
 
   ci:
     needs: version
+    if: needs.version.outputs.nightly != 'true'
     uses: ./.github/workflows/ci.yml
 
   build:
