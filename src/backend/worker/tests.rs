@@ -2997,6 +2997,47 @@ pub(in crate::backend::worker) fn worker() -> (
 }
 
 #[test]
+fn identity_reverse_map_tracks_learning_remapping_and_load() {
+    let (mut worker, _, _, _) = worker();
+    worker.learn_lid("900001", "15550001001");
+    assert_eq!(
+        worker
+            .identity
+            .pn_to_lid
+            .get("15550001001")
+            .map(String::as_str),
+        Some("900001")
+    );
+
+    worker.learn_lid("900001", "15550001002");
+    assert!(!worker.identity.pn_to_lid.contains_key("15550001001"));
+    assert_eq!(
+        worker
+            .identity
+            .pn_to_lid
+            .get("15550001002")
+            .map(String::as_str),
+        Some("900001")
+    );
+
+    worker.identity.lid_to_pn.clear();
+    worker.identity.pn_to_lid.clear();
+    worker.load_state();
+    assert_eq!(
+        worker.identity.lid_to_pn.get("900001").map(String::as_str),
+        Some("15550001002")
+    );
+    assert_eq!(
+        worker
+            .identity
+            .pn_to_lid
+            .get("15550001002")
+            .map(String::as_str),
+        Some("900001")
+    );
+}
+
+#[test]
 fn deferred_batch_holds_chat_and_status_snapshots_until_flushed() {
     let (mut worker, events, _, _) = worker();
     worker.ensure_chat("15550001001@s.whatsapp.net", Some("Ana"));

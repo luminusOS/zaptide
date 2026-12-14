@@ -68,13 +68,24 @@ impl Worker {
                     return;
                 }
                 self.remember_identity(pn, lid, name);
+                let identity_started = Instant::now();
+                let mut known = 0usize;
+                let mut consulted = 0usize;
                 if let Ok(chats) = self.archive.chats() {
                     for chat in chats {
                         if let Some(jid) = Self::jid_of(&chat.id) {
-                            self.learn_cached_identity(&jid).await;
+                            if self.learn_cached_identity(&jid).await {
+                                consulted += 1;
+                            } else {
+                                known += 1;
+                            }
                         }
                     }
                 }
+                log::info!(
+                    "connected identity pass: {known} known, {consulted} consulted in {:?}",
+                    identity_started.elapsed()
+                );
                 self.set_status(LinkStatus::Connected);
                 self.emit_status_privacy();
                 self.fetch_subscribed_newsletters();
@@ -181,7 +192,7 @@ impl Worker {
                 self.deferred_chats = Some(HashSet::new());
                 self.defer_status_snapshots = true;
                 for inbound in batch.messages.iter() {
-                    self.learn_cached_identity(&inbound.info.source.chat).await;
+                    let _ = self.learn_cached_identity(&inbound.info.source.chat).await;
                     if self.apply_status_revoke(&inbound.message, &inbound.info) {
                         continue;
                     }

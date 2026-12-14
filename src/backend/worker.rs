@@ -712,6 +712,8 @@ struct Relocation {
     after: i64,
     moved: usize,
     forgotten: usize,
+    scanned: usize,
+    started: Option<Instant>,
 }
 
 enum RuntimeEvent {
@@ -811,6 +813,9 @@ struct Identity {
     me_about: Option<String>,
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
+    /// Phone-number user part to privacy-id user part, kept in step with
+    /// `lid_to_pn` so known identities never need an SDK backend lookup.
+    pn_to_lid: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
     /// Ids the account saved as contacts.
     address_book: HashSet<String>,
@@ -970,6 +975,7 @@ struct Batch<'a> {
 
 struct BatchState {
     lid_to_pn: HashMap<String, String>,
+    pn_to_lid: HashMap<String, String>,
     contacts: Option<HashMap<String, Contact>>,
     pending_revokes: HashMap<(ChatId, String), PendingRevoke>,
 }
@@ -1007,6 +1013,7 @@ impl Batch<'_> {
         assert!(self.owned && self.state.is_none());
         self.state = Some(BatchState {
             lid_to_pn: self.worker.identity.lid_to_pn.clone(),
+            pn_to_lid: self.worker.identity.pn_to_lid.clone(),
             contacts: contacts.then(|| self.worker.identity.contacts.clone()),
             pending_revokes: self.worker.pending_revokes.clone(),
         });
@@ -1015,6 +1022,7 @@ impl Batch<'_> {
     fn restore_state(&mut self) {
         if let Some(state) = self.state.take() {
             self.worker.identity.lid_to_pn = state.lid_to_pn;
+            self.worker.identity.pn_to_lid = state.pn_to_lid;
             self.worker.pending_revokes = state.pending_revokes;
             if let Some(contacts) = state.contacts {
                 self.worker.identity.contacts = contacts;
@@ -1135,6 +1143,7 @@ impl Worker {
                 me_name: None,
                 me_about: None,
                 lid_to_pn: HashMap::new(),
+                pn_to_lid: HashMap::new(),
                 contacts: HashMap::new(),
                 address_book: HashSet::new(),
             },
@@ -1598,6 +1607,12 @@ impl Worker {
         self.identity.me_about = self.archive.meta("me_about").ok().flatten();
         if let Ok(lids) = self.archive.lids() {
             self.identity.lid_to_pn = lids.into_iter().collect();
+            self.identity.pn_to_lid = self
+                .identity
+                .lid_to_pn
+                .iter()
+                .map(|(lid, pn)| (pn.clone(), lid.clone()))
+                .collect();
         }
         if let Ok(contacts) = self.archive.contacts() {
             self.identity.contacts = contacts

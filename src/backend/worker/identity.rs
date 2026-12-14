@@ -107,9 +107,22 @@ impl Worker {
                 for key in confirmed_revokes {
                     self.pending_revokes.remove(&key);
                 }
+                if let Some(old_pn) = self.identity.lid_to_pn.get(lid)
+                    && old_pn != pn
+                    && self
+                        .identity
+                        .pn_to_lid
+                        .get(old_pn)
+                        .is_some_and(|old| old == lid)
+                {
+                    self.identity.pn_to_lid.remove(old_pn);
+                }
                 self.identity
                     .lid_to_pn
                     .insert(lid.to_owned(), pn.to_owned());
+                self.identity
+                    .pn_to_lid
+                    .insert(pn.to_owned(), lid.to_owned());
                 if followup
                     && active.is_empty()
                     && let Some(intent) = latest
@@ -148,18 +161,32 @@ impl Worker {
         }
     }
 
-    pub(super) async fn learn_cached_identity(&mut self, jid: &Jid) {
+    /// Learns an identity pair from the SDK cache when the archive does not
+    /// know it yet. Returns whether the SDK was consulted. Known pairs are
+    /// answered from the archive maps: the SDK backend has no index by
+    /// phone number, so a cold-cache lookup per chat scans its whole
+    /// mapping table, which dominated startup before Connected.
+    pub(super) async fn learn_cached_identity(&mut self, jid: &Jid) -> bool {
         if !jid.is_lid() && !jid.is_pn() {
-            return;
+            return false;
+        }
+        let known = if jid.is_lid() {
+            self.identity.lid_to_pn.contains_key(jid.user_base())
+        } else {
+            self.identity.pn_to_lid.contains_key(jid.user_base())
+        };
+        if known {
+            return false;
         }
         let Some(client) = self.client.clone() else {
-            return;
+            return false;
         };
         match client.get_lid_pn_entry(jid).await {
             Ok(Some(entry)) => self.learn_lid(&entry.lid, &entry.phone_number),
             Ok(None) => {}
             Err(_) => log::warn!("could not read a cached identity mapping"),
         }
+        true
     }
 
     pub(super) fn learn_pair(&mut self, a: &Jid, b: &Jid) {
