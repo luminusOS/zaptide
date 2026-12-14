@@ -40,6 +40,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Build benchmarks
+        env:
+          CARGO_BUILD_JOBS: "1"
         run: |
           cargo codspeed build --locked --features benchmarks --measurement-mode simulation --bench projection --bench media_thumbnail
           test -x target/codspeed/analysis/zaptide/projection
