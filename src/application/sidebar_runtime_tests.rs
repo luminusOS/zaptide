@@ -17,6 +17,9 @@ use support::{
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
 
+#[path = "sidebar_runtime_tests/channels.rs"]
+mod channel_actions;
+
 #[path = "sidebar_runtime_tests/archived_focus.rs"]
 mod archived_focus;
 

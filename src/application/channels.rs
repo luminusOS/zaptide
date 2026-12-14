@@ -277,36 +277,18 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn channel_followed(&mut self, error: Option<String>) {
-        if error.is_none() {
-            self.status = gettext("You now follow this channel");
-            self.toast(&self.status);
-        }
-    }
-
-    pub(super) fn channel_unfollowed(&mut self, error: Option<String>) {
-        if error.is_none() {
-            self.toast(&gettext("You unfollowed the channel"));
-        }
+    pub(super) fn channel_feedback(&mut self, error: Option<String>, success: String) {
+        self.status = match error {
+            Some(error) => sanitized_error_feedback(&error),
+            None => success,
+        };
+        self.toast(&self.status);
     }
 
     pub(super) fn channel_created(&mut self, result: Result<String, String>) {
+        self.channel_feedback(result.as_ref().err().cloned(), gettext("Channel created"));
         if let Ok(chat) = result {
-            self.toast(&gettext("Channel created"));
             self.show_channel(chat);
-        }
-    }
-
-    pub(super) fn channel_updated(&mut self, error: Option<String>) {
-        if error.is_none() {
-            self.status = gettext("Channel saved");
-            self.toast(&self.status);
-        }
-    }
-
-    pub(super) fn channel_deleted(&mut self, error: Option<String>) {
-        if error.is_none() {
-            self.toast(&gettext("Channel deleted"));
         }
     }
 

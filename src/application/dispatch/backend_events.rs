@@ -432,11 +432,19 @@ pub(super) fn handle_backend_ready(
             Event::ChannelInvitePreview { request, result } => {
                 app.channel_invite_previewed(request, result)
             }
-            Event::ChannelFollowed { error, .. } => app.channel_followed(error),
-            Event::ChannelUnfollowed { error, .. } => app.channel_unfollowed(error),
+            Event::ChannelFollowed { error, .. } => {
+                app.channel_feedback(error, gettext("You now follow this channel"))
+            }
+            Event::ChannelUnfollowed { error, .. } => {
+                app.channel_feedback(error, gettext("You unfollowed the channel"))
+            }
             Event::ChannelCreated { result } => app.channel_created(result),
-            Event::ChannelUpdated { error, .. } => app.channel_updated(error),
-            Event::ChannelDeleted { error, .. } => app.channel_deleted(error),
+            Event::ChannelUpdated { error, .. } => {
+                app.channel_feedback(error, gettext("Channel saved"))
+            }
+            Event::ChannelDeleted { error, .. } => {
+                app.channel_feedback(error, gettext("Channel deleted"))
+            }
             Event::UploadStarted { row } => app.upload_started(*row),
             Event::UploadProgress { chat, id, percent } => app.upload_progress(&chat, &id, percent),
             Event::UploadEnded { chat, id } => app.upload_ended(&chat, &id),

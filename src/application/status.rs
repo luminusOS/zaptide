@@ -244,7 +244,7 @@ impl StatusUi {
     fn fill(&mut self, avatars: &HashMap<String, PathBuf>) {
         self.row_avatars.clear();
         self.channel_boxes.clear();
-        while let Some(row) = self.list.last_child() {
+        while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
         }
         let now = util::now();
