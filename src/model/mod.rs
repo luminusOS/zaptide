@@ -95,7 +95,7 @@ pub enum ChatKind {
 
 /// Whether `id` names a WhatsApp channel (`@newsletter`).
 pub fn is_channel_id(id: &str) -> bool {
-    id.rsplit('@').next() == Some("newsletter")
+    id.ends_with("@newsletter") || id == "newsletter"
 }
 
 /// Viewer's role in a WhatsApp channel (`@newsletter`).
@@ -1298,6 +1298,10 @@ mod tests {
         assert_eq!(ChatKind::from_id("1@lid"), ChatKind::Direct);
         assert_eq!(ChatKind::from_id("1-2@g.us"), ChatKind::Group);
         assert_eq!(ChatKind::from_id("1@newsletter"), ChatKind::Broadcast);
+        assert!(is_channel_id("1@newsletter"));
+        assert!(is_channel_id("newsletter"));
+        assert!(!is_channel_id("status@broadcast"));
+        assert!(!is_channel_id("1@notnewsletter"));
     }
 
     #[test]
