@@ -369,15 +369,24 @@ impl NativeApplication {
         // Deferred updates land first, so this page changes only its own
         // rows, as when every update was drawn on arrival.
         self.flush_transcript();
-        let anchor = older
+        let channel_refresh = !older && crate::model::is_channel_id(&chat);
+        let anchor = (older || (channel_refresh && !self.transcript_at_bottom()))
             .then(|| motion::reading_anchor(&self.messages.view, &self.open_chat.message_ids))
             .flatten();
         let mut page_ids = std::collections::HashSet::new();
         let messages = messages
             .into_iter()
-            .filter(|message| {
-                page_ids.insert(message.id.clone())
-                    && !self.open_chat.message_snapshots.contains_key(&message.id)
+            .filter_map(|message| {
+                if !page_ids.insert(message.id.clone()) {
+                    return None;
+                }
+                if !self.open_chat.message_snapshots.contains_key(&message.id) {
+                    return Some(message);
+                }
+                if channel_refresh {
+                    self.apply_transcript_change(TranscriptChange::Message(Box::new(message)));
+                }
+                None
             })
             .collect::<Vec<_>>();
         let live_messages_appended = !older && !messages.is_empty();
@@ -407,7 +416,13 @@ impl NativeApplication {
                 self.open_chat.message_ids.push(message.id.clone());
                 self.open_chat
                     .message_snapshots
-                    .insert(message.id.clone(), message.clone());
+                    .insert(message.id.clone(), message);
+            }
+            if channel_refresh {
+                let snapshots = &self.open_chat.message_snapshots;
+                self.open_chat
+                    .message_ids
+                    .sort_by_key(|id| snapshots[id].timestamp);
             }
         }
         for id in trim_message_window(&mut self.open_chat.message_ids, older, ACTIVE_MESSAGE_LIMIT)
@@ -421,8 +436,7 @@ impl NativeApplication {
         self.queue_waveforms();
         self.rebuild_message_rows(live_messages_appended);
         self.sync_transcript();
-        if older
-            && let Some((anchor, offset)) = anchor
+        if let Some((anchor, offset)) = anchor
             && let Some(position) = self
                 .open_chat
                 .message_ids
@@ -710,6 +724,14 @@ impl NativeApplication {
         self.open_chat.pending_transcript.text = false;
     }
 
+    fn transcript_at_bottom(&self) -> bool {
+        // A covered window gets no frames, so an active glide finishes once shown.
+        gliding()
+            || self.messages.view.vadjustment().is_none_or(|adjustment| {
+                adjustment.value() + adjustment.page_size() >= adjustment.upper() - 48.0
+            })
+    }
+
     pub(super) fn rebuild_message_rows(&mut self, live_messages_appended: bool) {
         self.open_chat.pending_transcript.rows = false;
         let len = self.open_chat.message_ids.len();
@@ -782,12 +804,7 @@ impl NativeApplication {
                 })
                 .flatten();
         }
-        // A glide still under way counts as the end: a covered window gets no
-        // frames, so the glide waits there and finishes once it is shown.
-        let at_bottom = gliding()
-            || self.messages.view.vadjustment().is_none_or(|adjustment| {
-                adjustment.value() + adjustment.page_size() >= adjustment.upper() - 48.0
-            });
+        let at_bottom = self.transcript_at_bottom();
         // Rebinding only the changed span keeps the reader's scroll position
         // through receipts, reactions, and incoming messages.
         let old_len = self.messages.len() as usize;

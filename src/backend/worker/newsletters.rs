@@ -200,6 +200,7 @@ impl Worker {
         self.newsletter_live_until.clear();
         self.newsletter_fetching.clear();
         self.newsletter_open_chat = None;
+        self.newsletter_history_end = false;
     }
 
     fn newsletter_retry_delay(tries: u32) -> Duration {
@@ -309,7 +310,9 @@ impl Worker {
             let Some(id) = self.newsletter_queue.pop_front() else {
                 return;
             };
-            if !self.newsletter_names.contains_key(&id) {
+            if self.newsletter_open_chat.as_ref() == Some(&id)
+                || !self.newsletter_names.contains_key(&id)
+            {
                 break id;
             }
         };
@@ -389,6 +392,14 @@ impl Worker {
         requested: Option<ChatId>,
         list_succeeded: bool,
     ) {
+        if self.newsletter_list_pending {
+            if requested.is_some() {
+                self.newsletter_running = false;
+            } else {
+                self.newsletter_list_running = false;
+            }
+            return;
+        }
         if let Some(id) = requested.as_ref() {
             self.newsletter_running = false;
             if !entries
@@ -419,30 +430,26 @@ impl Worker {
                 self.newsletter_names
                     .insert(entry.id.clone(), entry.name.clone());
             }
-            let is_subscribed = entry.info.role.is_following() || requested.is_none();
-            if is_subscribed {
+            let changed = if requested.is_none() {
                 subscribed_ids.insert(entry.id.clone());
-                if self
-                    .archive
+                self.archive
                     .upsert_channel_info(&entry.id, &entry.name, &entry.info, entry.muted)
                     .is_ok()
-                {
-                    self.emit_chat(&entry.id);
-                    if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
-                        self.fetch_avatar(entry.id, false);
-                    }
-                }
-            } else if self
-                .archive
-                .update_existing_channel_info(
-                    &entry.id,
-                    Some(&entry.name),
-                    &entry.info,
-                    entry.muted,
-                )
-                .unwrap_or(false)
-            {
+            } else {
+                self.archive
+                    .update_existing_channel_info(
+                        &entry.id,
+                        Some(&entry.name),
+                        &entry.info,
+                        entry.muted,
+                    )
+                    .unwrap_or(false)
+            };
+            if changed {
                 self.emit_chat(&entry.id);
+                if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
+                    self.fetch_avatar(entry.id, false);
+                }
             }
         }
 
@@ -463,36 +470,18 @@ impl Worker {
         }
     }
 
-    pub(super) fn on_open_channel(&mut self, chat: &str, request: u64) {
-        self.subscribe_channel_live_updates(chat);
-        self.refresh_channel_messages(chat, Some(request));
-        if let Some(jid) = Self::jid_of(chat)
-            && let Some(client) = self.client.clone()
-            && matches!(self.status, LinkStatus::Connected)
-        {
-            let commands = self.commands.clone();
-            let generation = self.session_generation;
-            let id = chat.to_owned();
-            tokio::spawn(async move {
-                if let Ok(Ok(meta)) = tokio::time::timeout(
-                    Duration::from_secs(20),
-                    client.newsletter().get_metadata(&jid),
-                )
-                .await
-                {
-                    let entry = metadata_entry(meta, ChannelRole::Guest);
-                    let _ = Completion {
-                        generation,
-                        done: Done::NewsletterMetadata {
-                            entries: vec![entry],
-                            requested: Some(id),
-                            list_succeeded: false,
-                        },
-                    }
-                    .send(&commands);
-                }
-            });
+    fn invalidate_newsletter_snapshot(&mut self) {
+        if self.newsletter_list_running || self.newsletter_running {
+            self.newsletter_list_pending = true;
         }
+    }
+
+    pub(super) fn on_open_channel(&mut self, chat: &str) {
+        self.subscribe_channel_live_updates(chat);
+        self.refresh_channel_messages(chat);
+        self.newsletter_queue.retain(|id| id != chat);
+        self.newsletter_queue.push_front(chat.to_owned());
+        self.pump_newsletter_info();
     }
 
     pub(super) fn subscribe_channel_live_updates(&mut self, chat: &str) {
@@ -526,7 +515,7 @@ impl Worker {
         });
     }
 
-    pub(super) fn refresh_channel_messages(&mut self, chat: &str, open_request: Option<u64>) {
+    pub(super) fn refresh_channel_messages(&mut self, chat: &str) {
         if !matches!(self.status, LinkStatus::Connected) {
             return;
         }
@@ -579,7 +568,6 @@ impl Worker {
                         addons,
                         has_more,
                         older: None,
-                        open_request,
                     }
                 }
                 _ => Done::ChannelHistoryFailed {
@@ -642,7 +630,6 @@ impl Worker {
                         addons: Vec::new(),
                         has_more,
                         older: Some((request, before_key)),
-                        open_request: None,
                     }
                 }
                 _ => Done::ChannelHistoryFailed {
@@ -662,7 +649,6 @@ impl Worker {
         addons: Vec<FetchedChannelAddOn>,
         has_more: bool,
         older: Option<(u64, super::PageKey)>,
-        open_request: Option<u64>,
     ) {
         if older.is_none() {
             self.newsletter_fetching.remove(&chat);
@@ -670,12 +656,9 @@ impl Worker {
         let addon_by_server: HashMap<u64, &FetchedChannelAddOn> =
             addons.iter().map(|item| (item.server_id, item)).collect();
 
-        let fallback_name = self
-            .newsletter_names
-            .get(&chat)
-            .cloned()
-            .unwrap_or_else(|| chat.split('@').next().unwrap_or(&chat).to_owned());
-        let _ = self.archive.ensure_chat(&chat, &fallback_name);
+        if !matches!(self.archive.chat(&chat), Ok(Some(_))) {
+            return;
+        }
 
         let mut stored_count = 0_usize;
         let me = self.me();
@@ -768,17 +751,18 @@ impl Worker {
 
         if !batch_ok {
             log::warn!("could not store fetched channel history");
+            self.fail_channel_history(chat, older, "Could not store channel posts".into());
+            return;
+        }
+        if self.newsletter_open_chat.as_ref() == Some(&chat) && !has_more {
+            self.newsletter_history_end = true;
         }
         self.emit_chat(&chat);
 
         if let Some((request, before)) = older {
             self.finish_older_request(chat, stored_count, Some(has_more), before, request);
         } else if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
-            if let Some(request) = open_request {
-                self.send_page(&chat, None, request);
-            } else {
-                self.emit(Event::RefreshTranscript);
-            }
+            self.send_page(&chat, None, None);
         }
     }
 
@@ -969,6 +953,7 @@ impl Worker {
     ) {
         match result {
             Ok(entry) => {
+                self.invalidate_newsletter_snapshot();
                 if !entry.name.trim().is_empty() {
                     self.newsletter_names
                         .insert(entry.id.clone(), entry.name.clone());
@@ -981,7 +966,7 @@ impl Worker {
                 );
                 self.emit_chat(&entry.id);
                 self.fetch_avatar(entry.id.clone(), false);
-                self.refresh_channel_messages(&entry.id, None);
+                self.refresh_channel_messages(&entry.id);
                 self.emit(Event::ChannelFollowed {
                     chat: entry.id,
                     error: None,
@@ -1033,6 +1018,8 @@ impl Worker {
     pub(super) fn finish_channel_unfollowed(&mut self, chat: ChatId, result: Result<(), String>) {
         match result {
             Ok(()) => {
+                self.invalidate_newsletter_snapshot();
+                self.newsletter_names.remove(&chat);
                 self.newsletter_live_until.remove(&chat);
                 if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
                     self.newsletter_open_chat = None;
@@ -1123,6 +1110,7 @@ impl Worker {
     pub(super) fn finish_channel_created(&mut self, result: Result<ChannelMetadataEntry, String>) {
         match result {
             Ok(mut entry) => {
+                self.invalidate_newsletter_snapshot();
                 if !entry.info.role.can_post() {
                     entry.info.role = ChannelRole::Owner;
                 }
@@ -1246,6 +1234,7 @@ impl Worker {
     ) {
         match result {
             Ok(mut entry) => {
+                self.invalidate_newsletter_snapshot();
                 if let Some(existing_role) = self
                     .archive
                     .chat(&entry.id)
@@ -1262,9 +1251,9 @@ impl Worker {
                     self.newsletter_names
                         .insert(entry.id.clone(), entry.name.clone());
                 }
-                let _ = self.archive.upsert_channel_info(
+                let _ = self.archive.update_existing_channel_info(
                     &entry.id,
-                    &entry.name,
+                    Some(&entry.name),
                     &entry.info,
                     entry.muted,
                 );
@@ -1335,6 +1324,7 @@ impl Worker {
     ) {
         match result {
             Ok(()) => {
+                self.invalidate_newsletter_snapshot();
                 self.newsletter_names.remove(&chat);
                 self.newsletter_live_until.remove(&chat);
                 if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {

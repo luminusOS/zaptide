@@ -516,7 +516,6 @@ pub enum Done {
         addons: Vec<FetchedChannelAddOn>,
         has_more: bool,
         older: Option<(u64, PageKey)>,
-        open_request: Option<u64>,
     },
     ChannelHistoryFailed {
         chat: ChatId,

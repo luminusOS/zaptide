@@ -311,7 +311,13 @@ impl Archive {
             .iter()
             .map(|option| whatsapp_rust::wacore::poll::compute_option_hash(option))
             .collect();
-        let mut counts = vec![0_usize; options.len()];
+        let mut counts = if tallies.is_empty() && my_hashes.is_some() {
+            let mut cached = state.counts.clone();
+            cached.resize(options.len(), 0);
+            cached
+        } else {
+            vec![0_usize; options.len()]
+        };
         for (option_hash, tally) in tallies {
             if let Some(index) = hashes.iter().position(|hash| hash == option_hash) {
                 counts[index] = usize::try_from(*tally).unwrap_or(usize::MAX);

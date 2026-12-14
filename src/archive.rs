@@ -890,11 +890,14 @@ impl Archive {
             && let Ok(existing_content) = serde_json::from_str::<Content>(&existing.content)
         {
             let same_raw = existing.same_raw;
-            if same_raw
+            let stale_body = !matches!(&content, Content::Revoked)
                 && (matches!(&existing_content, Content::Revoked)
-                    || existing.edited && !message.edited)
-                && !matches!(&content, Content::Revoked)
-            {
+                    || existing.edited && !message.edited);
+            if stale_body && crate::model::is_channel_id(&message.chat) {
+                // A delayed channel page can carry the original attachment keys too.
+                return Ok(true);
+            }
+            if same_raw && stale_body {
                 content = existing_content;
                 edited = existing.edited;
                 mentions = existing.mentions;

@@ -538,7 +538,7 @@ impl Worker {
                 chat: chat.clone(),
                 error: None,
             });
-            self.refresh_channel_messages(&chat, None);
+            self.refresh_channel_messages(&chat);
             return;
         }
         if let Err(error) =

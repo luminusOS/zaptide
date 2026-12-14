@@ -195,6 +195,7 @@ jobs:
             application::motion::tests::placed_rows_settle_where_requested_among_unmeasured_heights \
             application::motion::tests::wheel_input_stops_an_active_glide \
             application::transcript_view::tests::older_button_follows_the_scroll_position \
+            application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks; do
             .github/tests/wayland-input.py reset
             timeout 60s cargo test --locked --lib "$test" -- --exact --ignored --test-threads=1 | tee "$RUNNER_TEMP/transcript-scroll-test.log"

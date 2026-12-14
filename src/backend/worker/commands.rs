@@ -1358,10 +1358,9 @@ impl Worker {
                         addons,
                         has_more,
                         older,
-                        open_request,
                     },
             }) => {
-                self.finish_channel_history(chat, posts, addons, has_more, older, open_request);
+                self.finish_channel_history(chat, posts, addons, has_more, older);
             }
             Command::Completed(Completion {
                 generation: _,

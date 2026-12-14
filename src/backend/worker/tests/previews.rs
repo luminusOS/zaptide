@@ -282,7 +282,7 @@ fn linked_hd_image_is_shown_once_without_discarding_archived_messages() {
     let rows = worker.archive.messages("123-456@g.us", None, 10).unwrap();
     assert_eq!(rows.len(), 2);
     while events.try_recv().is_ok() {}
-    worker.send_page(&"123-456@g.us".into(), None, 1);
+    worker.send_page(&"123-456@g.us".into(), None, Some(1));
     let shown = events
         .try_iter()
         .find_map(|event| match event {
@@ -304,7 +304,7 @@ fn unrelated_photos_remain_visible() {
     worker.ingest(&Arc::new(image()), &first);
     worker.ingest(&Arc::new(image()), &second);
     while events.try_recv().is_ok() {}
-    worker.send_page(&"123-456@g.us".into(), None, 1);
+    worker.send_page(&"123-456@g.us".into(), None, Some(1));
     let shown = events
         .try_iter()
         .find_map(|event| match event {
@@ -331,7 +331,7 @@ fn hd_image_without_parent_remains_visible() {
     association.parent_message_key.get_or_insert_default().id = Some("missing".into());
     worker.ingest(&Arc::new(hd), &info);
     while events.try_recv().is_ok() {}
-    worker.send_page(&"123-456@g.us".into(), None, 1);
+    worker.send_page(&"123-456@g.us".into(), None, Some(1));
     let shown = events
         .try_iter()
         .find_map(|event| match event {
@@ -371,7 +371,7 @@ fn linked_images_across_history_pages_are_shown_once() {
     association.parent_message_key.get_or_insert_default().id = Some("parent".into());
     worker.ingest(&Arc::new(hd), &info);
     while events.try_recv().is_ok() {}
-    worker.send_page(&chat, None, 1);
+    worker.send_page(&chat, None, Some(1));
     let first = events
         .try_iter()
         .find_map(|event| match event {
@@ -380,7 +380,7 @@ fn linked_images_across_history_pages_are_shown_once() {
         })
         .unwrap();
     let oldest = first.first().unwrap();
-    worker.send_page(&chat, Some((oldest.timestamp, oldest.id.clone())), 2);
+    worker.send_page(&chat, Some((oldest.timestamp, oldest.id.clone())), Some(2));
     let second = events
         .try_iter()
         .find_map(|event| match event {
@@ -501,7 +501,7 @@ fn old_archived_hd_pair_is_indexed_by_backfill() {
             .try_iter()
             .any(|event| matches!(event, Event::RefreshTranscript))
     );
-    worker.send_page(&chat, None, 1);
+    worker.send_page(&chat, None, Some(1));
     let shown = events
         .try_iter()
         .find_map(|event| match event {

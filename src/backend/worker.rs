@@ -779,7 +779,7 @@ struct PendingRevoke {
 #[derive(Clone, Debug, PartialEq)]
 enum WithheldPage {
     /// `Command::LoadChat`.
-    Page(ChatId, Option<super::PageKey>, u64),
+    Page(ChatId, Option<super::PageKey>, Option<u64>),
     /// `Command::LoadUntil`.
     Until(ChatId, String, super::PageKey),
 }
@@ -920,6 +920,7 @@ struct Worker {
     newsletter_live_until: HashMap<ChatId, Instant>,
     newsletter_fetching: HashSet<ChatId>,
     newsletter_open_chat: Option<ChatId>,
+    newsletter_history_end: bool,
     presence_subscribed: HashSet<String>,
     older: OlderRequests,
     /// Deferred profile-picture requests and retry counts.
@@ -1113,6 +1114,7 @@ impl Worker {
             newsletter_live_until: HashMap::new(),
             newsletter_fetching: HashSet::new(),
             newsletter_open_chat: None,
+            newsletter_history_end: false,
             identity: Identity {
                 me_pn: None,
                 me_lid: None,

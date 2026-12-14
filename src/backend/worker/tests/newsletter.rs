@@ -1,5 +1,207 @@
 use super::*;
 
+fn subscription(id: &str) -> crate::backend::ChannelMetadataEntry {
+    crate::backend::ChannelMetadataEntry {
+        id: id.into(),
+        name: "Synthetic news".into(),
+        info: crate::model::ChannelInfo::default(),
+        muted: None,
+    }
+}
+
+#[test]
+fn delayed_subscription_list_cannot_delete_a_new_follow_or_restore_an_unfollow() {
+    let (mut worker, _, _, _) = worker();
+    let joined = "123@newsletter";
+    let left = "456@newsletter";
+    worker.finish_channel_followed(left.into(), Ok(subscription(left)));
+    worker.newsletter_list_running = true;
+    worker.finish_channel_followed(joined.into(), Ok(subscription(joined)));
+    let post = crate::archive::tests::message(joined, "post", 123, false);
+    worker.archive.insert_message(&post, None).unwrap();
+    worker.finish_channel_unfollowed(left.into(), Ok(()));
+    worker.apply_newsletter_metadata(vec![subscription(left)], None, true);
+    assert!(worker.archive.message(joined, "post").unwrap().is_some());
+    assert!(worker.archive.chat(left).unwrap().is_none());
+    assert!(!worker.newsletter_list_running);
+    assert!(worker.newsletter_list_pending);
+}
+
+fn channel_post() -> crate::backend::FetchedChannelPost {
+    crate::backend::FetchedChannelPost {
+        id: "post".into(),
+        server_id: 1,
+        timestamp: 123,
+        from_me: false,
+        sender_name: None,
+        content: Content::text("Synthetic news"),
+        edited: false,
+        forwarded: false,
+        mentions: vec![],
+        thumbnail: None,
+        raw: None,
+        reactions: vec![],
+        poll_tallies: vec![],
+    }
+}
+
+#[test]
+fn opening_a_channel_delivers_remote_posts_after_the_local_page() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.load_chat(id.into(), None, 42);
+    let post = channel_post();
+    worker.finish_channel_history(id.into(), vec![post], vec![], false, None);
+    let pages = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Messages {
+                chat,
+                messages,
+                request,
+                ..
+            } if chat == id => Some((
+                request,
+                messages.into_iter().map(|row| row.id).collect::<Vec<_>>(),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pages, [(Some(42), vec![]), (None, vec!["post".to_owned()])]);
+}
+
+#[test]
+fn delayed_channel_history_cannot_undo_an_edit_or_revocation() {
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    let original = || crate::backend::FetchedChannelPost {
+        raw: Some(b"original".to_vec()),
+        ..channel_post()
+    };
+    let edited = crate::backend::FetchedChannelPost {
+        content: Content::text("Updated"),
+        edited: true,
+        raw: Some(b"updated".to_vec()),
+        ..channel_post()
+    };
+    worker.finish_channel_history(id.into(), vec![edited], vec![], false, None);
+    worker.finish_channel_history(id.into(), vec![original()], vec![], false, None);
+    let stored = worker.archive.message(id, "post").unwrap().unwrap();
+    assert_eq!(stored.content, Content::text("Updated"));
+    assert!(stored.edited);
+    assert_eq!(worker.archive.raw(id, "post").unwrap().unwrap(), b"updated");
+
+    let revoked = crate::backend::FetchedChannelPost {
+        content: Content::Revoked,
+        ..channel_post()
+    };
+    worker.finish_channel_history(id.into(), vec![revoked], vec![], false, None);
+    worker.finish_channel_history(id.into(), vec![original()], vec![], false, None);
+    assert_eq!(
+        worker.archive.message(id, "post").unwrap().unwrap().content,
+        Content::Revoked
+    );
+}
+
+#[test]
+fn channel_paging_reaches_the_server_after_the_cached_page() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.load_chat(id.into(), None, 42);
+    let posts = (1..=50)
+        .map(|n| crate::backend::FetchedChannelPost {
+            id: n.to_string(),
+            server_id: n,
+            timestamp: n as i64,
+            ..channel_post()
+        })
+        .collect();
+    worker.finish_channel_history(id.into(), posts, vec![], true, None);
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::Messages { request: None, complete: false, messages, .. } if messages.len() == 50
+    )));
+    let before = (1, "1".to_owned());
+    worker.load_chat(id.into(), Some(before.clone()), 43);
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::OlderFetched {
+            request: 43,
+            more: true,
+            ..
+        }
+    )));
+    worker.finish_channel_history(id.into(), vec![], vec![], false, Some((44, before)));
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::Messages {
+            request: Some(44),
+            older: true,
+            complete: true,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn channel_selection_without_tallies_preserves_other_votes() {
+    use whatsapp_rust::wacore::poll::compute_option_hash;
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    let post = crate::backend::FetchedChannelPost {
+        content: Content::Poll {
+            question: "When?".into(),
+            options: vec!["Today".into(), "Tomorrow".into()],
+            state: Default::default(),
+        },
+        poll_tallies: vec![
+            (compute_option_hash("Today"), 7),
+            (compute_option_hash("Tomorrow"), 5),
+        ],
+        ..channel_post()
+    };
+    worker.finish_channel_history(id.into(), vec![post], vec![], false, None);
+    let addon = crate::backend::FetchedChannelAddOn {
+        server_id: 1,
+        reaction: None,
+        poll_hashes: Some(vec![compute_option_hash("Tomorrow")]),
+    };
+    worker.finish_channel_history(id.into(), vec![], vec![addon], false, None);
+    let message = worker.archive.message(id, "post").unwrap().unwrap();
+    let Content::Poll { state, .. } = message.content else {
+        panic!("expected a poll");
+    };
+    assert_eq!(state.counts, [7, 5]);
+    assert_eq!(state.selected, [1]);
+    assert_eq!(state.voters, 12);
+}
+
+#[test]
+fn delayed_metadata_cannot_restore_an_unfollowed_channel() {
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.newsletter_running = true;
+    worker.finish_channel_unfollowed(id.into(), Ok(()));
+    worker.apply_newsletter_metadata(vec![subscription(id)], Some(id.into()), false);
+    assert!(worker.archive.chat(id).unwrap().is_none());
+    assert!(!worker.newsletter_running);
+}
+
+#[test]
+fn channel_history_after_unfollow_does_not_recreate_the_chat() {
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.finish_channel_unfollowed(id.into(), Ok(()));
+    worker.finish_channel_history(id.into(), vec![], vec![], false, None);
+    assert!(worker.archive.chat(id).unwrap().is_none());
+}
+
 #[test]
 fn synthetic_newsletter_without_metadata_displays_numeric_id() {
     let (mut worker, _events, _inbox, _wa) = worker();
