@@ -12,6 +12,16 @@ pub(super) struct ChannelUi {
     menu: Option<gtk::PopoverMenu>,
 }
 
+impl ChannelUi {
+    pub(super) fn reset(&mut self) {
+        self.invite_request = self.invite_request.wrapping_add(1);
+        if let Some(menu) = self.menu.take() {
+            menu.popdown();
+            menu.unparent();
+        }
+    }
+}
+
 /// The public link of a channel, when the server shared its invite code.
 fn channel_link(chat: &crate::model::Chat) -> Option<String> {
     let code = chat.channel.as_ref()?.invite_code.as_deref()?;

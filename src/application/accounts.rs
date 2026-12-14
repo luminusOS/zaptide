@@ -645,6 +645,7 @@ impl NativeApplication {
         self.list_batch_pending.clear();
         self.list_creating = None;
         self.close_chat_row_menu();
+        self.channel_ui.reset();
         self.close_media_viewer();
         self.close_status_viewer();
         // Pickers answer by chat id only; an answer must not land in another account.
