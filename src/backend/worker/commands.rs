@@ -1352,6 +1352,16 @@ impl Worker {
             Command::Completed(Completion {
                 generation: _,
                 done:
+                    Done::ChannelReacted {
+                        chat,
+                        message,
+                        emoji,
+                        accepted,
+                    },
+            }) => self.finish_channel_reaction(chat, message, emoji, accepted),
+            Command::Completed(Completion {
+                generation: _,
+                done:
                     Done::ChannelHistoryFetched {
                         chat,
                         posts,

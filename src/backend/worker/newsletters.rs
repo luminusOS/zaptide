@@ -10,6 +10,41 @@ use crate::model::{ChannelInfo, ChannelRole};
 const CHANNEL_PAGE_SIZE: u32 = 50;
 const CHANNEL_ADDONS_LIMIT: u32 = 100;
 
+pub(super) async fn confirmed_channel_send<E>(
+    client: &Client,
+    jid: &Jid,
+    send: impl Future<Output = Result<whatsapp_rust::StanzaId, E>>,
+) -> Option<String> {
+    // The ACK can arrive before the send future returns its stanza ID.
+    let (handler, events) = wa_events::ChannelEventHandler::new();
+    let interest = wa_events::EventInterest::of(&[wa_events::EventKind::ServerAck]);
+    let _subscription = client.subscribe(interest, handler);
+    await_channel_ack(jid, send, events, Duration::from_secs(30)).await
+}
+
+pub(super) async fn await_channel_ack<E>(
+    jid: &Jid,
+    send: impl Future<Output = Result<whatsapp_rust::StanzaId, E>>,
+    events: async_channel::Receiver<Arc<wa_events::Event>>,
+    timeout: Duration,
+) -> Option<String> {
+    tokio::time::timeout(timeout, async {
+        let stanza = send.await.ok()?;
+        while let Ok(event) = events.recv().await {
+            if let wa_events::Event::ServerAck(ack) = event.as_ref()
+                && stanza.matches_message_ack(ack)
+                && ack.from.as_ref().is_none_or(|from| from == jid)
+            {
+                return ack.error.is_none().then(|| stanza.into_string());
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Extracts a WhatsApp channel invite code from a full link or bare token.
 pub(crate) fn extract_channel_invite_code(input: &str) -> Option<String> {
     let trimmed = input.trim();
@@ -199,6 +234,7 @@ impl Worker {
         self.newsletter_tries.clear();
         self.newsletter_live_until.clear();
         self.newsletter_fetching.clear();
+        self.channel_reactions_sending.clear();
         self.newsletter_open_chat = None;
         self.newsletter_history_end = false;
     }

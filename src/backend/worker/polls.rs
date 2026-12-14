@@ -609,12 +609,15 @@ impl Worker {
             let session_generation = self.session_generation;
             tokio::spawn(async move {
                 let at = jiff::Timestamp::now().as_millisecond();
-                let result = client
-                    .newsletter()
-                    .send_poll_vote_raw(&jid, server_id, &hashes)
-                    .await
-                    .map(|stanza| stanza.into_string())
-                    .map_err(|_| "Could not send your vote. Please try again.".into());
+                let result = newsletters::confirmed_channel_send(
+                    &client,
+                    &jid,
+                    client
+                        .newsletter()
+                        .send_poll_vote_raw(&jid, server_id, &hashes),
+                )
+                .await
+                .ok_or_else(|| "Could not send your vote. Please try again.".into());
                 let _ = Completion {
                     generation: session_generation,
                     done: Done::PollVoted {

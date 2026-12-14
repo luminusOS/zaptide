@@ -175,18 +175,34 @@ impl Worker {
                 ));
                 return;
             };
-            if let Ok(Some(updated)) = self.archive.set_my_channel_reaction(&chat, &id, &emoji) {
-                self.emit(Event::MessageUpdated(Box::new(updated)));
+            if !self
+                .channel_reactions_sending
+                .insert((chat.clone(), id.clone()))
+            {
+                return;
             }
+            let generation = self.session_generation;
+            let commands = self.commands.clone();
             tokio::spawn(async move {
-                if client
-                    .newsletter()
-                    .send_reaction_raw(&jid, server_id, &emoji)
-                    .await
-                    .is_err()
-                {
-                    log::warn!("could not send a channel reaction");
+                let accepted = newsletters::confirmed_channel_send(
+                    &client,
+                    &jid,
+                    client
+                        .newsletter()
+                        .send_reaction_raw(&jid, server_id, &emoji),
+                )
+                .await
+                .is_some();
+                let _ = Completion {
+                    generation,
+                    done: Done::ChannelReacted {
+                        chat,
+                        message: id,
+                        emoji,
+                        accepted,
+                    },
                 }
+                .send(&commands);
             });
             return;
         }
@@ -208,5 +224,28 @@ impl Worker {
                 log::warn!("could not send a reaction");
             }
         });
+    }
+
+    pub(super) fn finish_channel_reaction(
+        &mut self,
+        chat: ChatId,
+        id: String,
+        emoji: String,
+        accepted: bool,
+    ) {
+        let key = (chat, id);
+        if !self.channel_reactions_sending.remove(&key) {
+            return;
+        }
+        if !accepted {
+            self.emit(Event::Error("Could not send your reaction.".into()));
+            return;
+        }
+        let (chat, id) = key;
+        match self.archive.set_my_channel_reaction(&chat, &id, &emoji) {
+            Ok(Some(updated)) => self.emit(Event::MessageUpdated(Box::new(updated))),
+            Ok(None) => {}
+            Err(_) => self.emit(Event::Error("Could not save your reaction.".into())),
+        }
     }
 }

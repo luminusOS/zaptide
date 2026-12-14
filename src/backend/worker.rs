@@ -921,6 +921,7 @@ struct Worker {
     newsletter_fetching: HashSet<ChatId>,
     newsletter_open_chat: Option<ChatId>,
     newsletter_history_end: bool,
+    channel_reactions_sending: HashSet<(ChatId, String)>,
     presence_subscribed: HashSet<String>,
     older: OlderRequests,
     /// Deferred profile-picture requests and retry counts.
@@ -1115,6 +1116,7 @@ impl Worker {
             newsletter_fetching: HashSet::new(),
             newsletter_open_chat: None,
             newsletter_history_end: false,
+            channel_reactions_sending: HashSet::new(),
             identity: Identity {
                 me_pn: None,
                 me_lid: None,

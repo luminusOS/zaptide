@@ -510,6 +510,12 @@ pub enum Done {
         requested: Option<ChatId>,
         list_succeeded: bool,
     },
+    ChannelReacted {
+        chat: ChatId,
+        message: String,
+        emoji: String,
+        accepted: bool,
+    },
     ChannelHistoryFetched {
         chat: ChatId,
         posts: Vec<FetchedChannelPost>,

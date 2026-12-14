@@ -243,7 +243,7 @@ impl Archive {
         Ok(Some(message))
     }
 
-    /// Applies our local reaction click immediately to a channel post's counts.
+    /// Applies our confirmed reaction to a channel post's counts.
     pub fn set_my_channel_reaction(
         &self,
         chat: &str,

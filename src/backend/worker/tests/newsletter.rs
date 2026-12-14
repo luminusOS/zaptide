@@ -71,6 +71,110 @@ fn opening_a_channel_delivers_remote_posts_after_the_local_page() {
     assert_eq!(pages, [(Some(42), vec![]), (None, vec!["post".to_owned()])]);
 }
 
+#[tokio::test]
+async fn channel_ack_matches_the_message_and_channel_even_when_it_arrives_early() {
+    use newsletters::await_channel_ack;
+    let chat: Jid = "123@newsletter".parse().unwrap();
+    let other: Jid = "456@newsletter".parse().unwrap();
+    let ack = |id: &str, class: &str, from: &Jid, error: Option<&str>| {
+        Arc::new(wa_events::Event::ServerAck(
+            wa_events::ServerAck::builder()
+                .id(id.to_owned())
+                .class(class.to_owned())
+                .from(from.clone())
+                .maybe_error(error.map(str::to_owned))
+                .build(),
+        ))
+    };
+    let timeout = Duration::from_secs(1);
+    let sent = || std::future::ready(whatsapp_rust::StanzaId::new("sent"));
+    let (tx, rx) = async_channel::bounded(4);
+    for event in [
+        ack("other", "message", &chat, Some("479")),
+        ack("sent", "receipt", &chat, Some("479")),
+        ack("sent", "message", &other, Some("479")),
+        ack("sent", "message", &chat, None),
+    ] {
+        tx.try_send(event).unwrap();
+    }
+    assert_eq!(
+        await_channel_ack(&chat, sent(), rx, timeout)
+            .await
+            .as_deref(),
+        Some("sent")
+    );
+
+    let (tx, rx) = async_channel::bounded(1);
+    tx.try_send(ack("sent", "message", &chat, Some("479")))
+        .unwrap();
+    assert!(
+        await_channel_ack(&chat, sent(), rx.clone(), timeout)
+            .await
+            .is_none()
+    );
+    tx.try_send(ack("sent", "message", &chat, None)).unwrap();
+    assert!(
+        await_channel_ack(&chat, async { Err(()) }, rx, timeout)
+            .await
+            .is_none()
+    );
+
+    let (_tx, rx) = async_channel::bounded(1);
+    assert!(
+        await_channel_ack(&chat, sent(), rx, Duration::ZERO)
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn channel_reaction_requires_confirmation_in_the_sending_session() {
+    let (mut worker, events, _, _) = worker();
+    let chat = "123@newsletter";
+    worker.finish_channel_followed(chat.into(), Ok(subscription(chat)));
+    worker.finish_channel_history(chat.into(), vec![channel_post()], vec![], false, None);
+    events.try_iter().for_each(drop);
+    let generation = worker.session_generation;
+    let key = (chat.to_owned(), "post".to_owned());
+    let complete = |generation, accepted| {
+        Command::Completed(Completion {
+            generation,
+            done: Done::ChannelReacted {
+                chat: key.0.clone(),
+                message: key.1.clone(),
+                emoji: "👍".into(),
+                accepted,
+            },
+        })
+    };
+    worker.channel_reactions_sending.insert(key.clone());
+    worker
+        .handle_command(complete(generation.wrapping_add(1), true))
+        .await;
+    assert!(worker.channel_reactions_sending.contains(&key));
+    assert!(events.try_recv().is_err());
+    worker.handle_command(complete(generation, false)).await;
+    assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+    assert!(
+        worker
+            .archive
+            .message(chat, "post")
+            .unwrap()
+            .unwrap()
+            .reactions
+            .is_empty()
+    );
+
+    assert!(worker.channel_reactions_sending.insert(key.clone()));
+    worker.handle_command(complete(generation, true)).await;
+    assert!(matches!(events.try_recv(), Ok(Event::MessageUpdated(_))));
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    assert_eq!(row.reactions.len(), 1);
+    assert!(row.reactions[0].from_me);
+    assert_eq!(row.reactions[0].emoji, "👍");
+    assert_eq!(row.reactions[0].count, Some(1));
+}
+
 #[test]
 fn delayed_channel_history_cannot_undo_an_edit_or_revocation() {
     let (mut worker, _, _, _) = worker();
