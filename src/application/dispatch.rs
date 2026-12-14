@@ -7,24 +7,75 @@ mod filter_transition_tests {
     use crate::native_chat_list::{ArchiveFilter, ChatKindFilter, ChatListFilters, MutedFilter};
 
     #[test]
+    fn archive_acknowledgement_rejects_other_accounts_and_stale_targets() {
+        use super::{ChatTarget, archive_acknowledgement_matches};
+        use crate::account::AccountId;
+        let target = ChatTarget::new(AccountId(1), "one@s.whatsapp.net");
+        let mut chat = crate::model::Chat::new(target.chat.clone(), "One".into());
+        chat.archive_uncertainty = Some("old".into());
+        assert!(archive_acknowledgement_matches(
+            AccountId(1),
+            &target,
+            Some(&chat),
+            "old",
+            true
+        ));
+        assert!(!archive_acknowledgement_matches(
+            AccountId(2),
+            &target,
+            Some(&chat),
+            "old",
+            true
+        ));
+        assert!(!archive_acknowledgement_matches(
+            AccountId(1),
+            &target,
+            Some(&chat),
+            "old",
+            false
+        ));
+        assert!(!archive_acknowledgement_matches(
+            AccountId(1),
+            &target,
+            Some(&chat),
+            "new",
+            true
+        ));
+        chat.id = "other@s.whatsapp.net".into();
+        assert!(!archive_acknowledgement_matches(
+            AccountId(1),
+            &target,
+            Some(&chat),
+            "old",
+            true
+        ));
+        chat.id = target.chat.clone();
+        chat.locked = true;
+        assert!(!archive_acknowledgement_matches(
+            AccountId(1),
+            &target,
+            Some(&chat),
+            "old",
+            true
+        ));
+    }
+
+    #[test]
     fn boolean_filter_transitions_are_independent() {
         let mut filters = ChatListFilters::default();
         ChatFilterInput::Unread(true).apply(&mut filters);
         ChatFilterInput::Pinned(true).apply(&mut filters);
-        ChatFilterInput::Archived(true).apply(&mut filters);
         ChatFilterInput::Muted(true).apply(&mut filters);
         assert_eq!(
             filters,
             ChatListFilters {
                 unread_only: true,
                 pinned_only: true,
-                archive: ArchiveFilter::Only,
                 muted: MutedFilter::Only,
                 ..Default::default()
             }
         );
         ChatFilterInput::Unread(false).apply(&mut filters);
-        ChatFilterInput::Archived(false).apply(&mut filters);
         assert_eq!(
             filters,
             ChatListFilters {
@@ -77,17 +128,10 @@ pub(super) use backend_events::poll_error_message;
 
 impl ChatFilterInput {
     fn apply(self, filters: &mut crate::native_chat_list::ChatListFilters) {
-        use crate::native_chat_list::{ArchiveFilter, MutedFilter};
+        use crate::native_chat_list::MutedFilter;
         match self {
             Self::Unread(enabled) => filters.unread_only = enabled,
             Self::Pinned(enabled) => filters.pinned_only = enabled,
-            Self::Archived(enabled) => {
-                filters.archive = if enabled {
-                    ArchiveFilter::Only
-                } else {
-                    ArchiveFilter::Exclude
-                };
-            }
             Self::Muted(enabled) => {
                 filters.muted = if enabled {
                     MutedFilter::Only
@@ -98,6 +142,55 @@ impl ChatFilterInput {
             Self::Kind(kind) => kind.apply(filters),
         }
     }
+}
+
+fn valid_archived_activation(
+    targets: &super::chats::ChatTargets,
+    account: crate::account::AccountId,
+    revision: u64,
+) -> bool {
+    targets.revision() == revision
+        && targets
+            .get(0)
+            .is_some_and(|(owner, id)| owner == account && id == ARCHIVED_ENTRY_ID)
+}
+
+fn row_activation_position(
+    targets: &super::chats::ChatTargets,
+    account: crate::account::AccountId,
+    chat: &str,
+    revision: u64,
+    calls_tab: bool,
+) -> Option<u32> {
+    if calls_tab || targets.revision() != revision {
+        return None;
+    }
+    targets.position(account, chat)
+}
+
+fn valid_chat_highlight(
+    targets: &super::chats::ChatTargets,
+    account: crate::account::AccountId,
+    chat: &str,
+    revision: u64,
+) -> bool {
+    targets.revision() == revision && targets.position(account, chat).is_some()
+}
+
+fn archive_acknowledgement_matches(
+    active: crate::account::AccountId,
+    target: &ChatTarget,
+    chat: Option<&crate::model::Chat>,
+    token: &str,
+    visible: bool,
+) -> bool {
+    visible
+        && active == target.account
+        && chat.is_some_and(|chat| {
+            chat.id == target.chat
+                && !chat.locked
+                && chat.archive_uncertainty.as_deref() == Some(token)
+        })
 }
 
 impl NativeApplication {
@@ -940,6 +1033,36 @@ impl NativeApplication {
                     &dialog_action_callback(&sender),
                 );
             }
+            Input::ActivateArchived(account, revision) => {
+                let targets = self.chat_targets.borrow();
+                let valid = valid_archived_activation(&targets, account, revision);
+                drop(targets);
+                if account == self.active_account
+                    && valid
+                    && !self.showing_archived()
+                    && !self.calls.tab
+                    && !self.status_ui.tab
+                {
+                    self.sidebar_visible = true;
+                    self.show_archived_chats();
+                }
+            }
+            Input::ActivateChat(account, chat, revision) => {
+                let position = if account == self.active_account {
+                    row_activation_position(
+                        &self.chat_targets.borrow(),
+                        account,
+                        &chat,
+                        revision,
+                        self.calls.tab || self.status_ui.tab,
+                    )
+                } else {
+                    None
+                };
+                if let Some(position) = position {
+                    self.select_chat(position);
+                }
+            }
             Input::SelectChat(account, chat) => {
                 let position = self.chat_targets.borrow().position(account, &chat);
                 if let Some(position) = position {
@@ -951,9 +1074,12 @@ impl NativeApplication {
                 scroll_to_end(&self.messages.view);
             }
             Input::TranscriptAtEnd => self.recent_messages_pending = false,
-            Input::HighlightChat(position) => {
-                if let Some(chat) = self.chat_ids.get(position as usize) {
-                    self.chat_projection.select(chat.clone());
+            Input::HighlightChat(account, chat, revision) => {
+                let targets = self.chat_targets.borrow();
+                if account == self.active_account
+                    && valid_chat_highlight(&targets, account, &chat, revision)
+                {
+                    self.chat_projection.select(chat);
                 }
             }
             Input::LoadOlder(epoch) => {
@@ -972,7 +1098,9 @@ impl NativeApplication {
             }
             Input::OpenChatId(chat) => {
                 self.window.present();
-                self.calls.tab = false;
+                self.chat_targets
+                    .borrow_mut()
+                    .switch_tab(&mut self.calls.tab, false);
                 if self.status_ui.tab {
                     self.show_status_tab(false);
                 }
@@ -980,8 +1108,18 @@ impl NativeApplication {
                     .chat_snapshots
                     .iter()
                     .any(|known| known.id == chat && known.archived);
-                self.reset_chat_filters(archived);
+                if archived {
+                    self.show_archived_chats();
+                } else {
+                    self.hide_archived_chats();
+                }
                 self.sync_chat_projection();
+                if !self.chat_ids.contains(&chat) {
+                    let main_list = self.main_list.take();
+                    self.reset_chat_filters(archived);
+                    self.main_list = main_list;
+                    self.sync_chat_projection();
+                }
                 if let Some(position) = self.chat_ids.iter().position(|id| id == &chat) {
                     self.select_chat(position as u32);
                 }
@@ -1191,6 +1329,11 @@ impl NativeApplication {
             Input::MuteStatus { sender, muted } => self.mute_status(sender, muted),
             Input::MarkStatusViewed { sender, id } => self.mark_status_viewed(sender, id),
             Input::FetchStatusMedia { sender, id } => self.fetch_status_media(sender, id),
+            Input::ShowArchivedChats => {
+                self.sidebar_visible = true;
+                self.show_archived_chats();
+            }
+            Input::HideArchivedChats => self.hide_archived_chats(),
             Input::SelectCall(index) => self.select_call(index),
             Input::OpenCallChat => {
                 if let Some(chat) = self.selected_call_chat() {
@@ -1577,6 +1720,47 @@ impl NativeApplication {
             Input::ShowFullAvatar(id, preview) => self.request_full_avatar(id, preview),
             Input::ChatRowMenu { target, x, y } => self.show_chat_row_menu(&target, x, y, &sender),
             Input::ChatRowAction(target, action) => self.chat_row_action(target, action, sender),
+            Input::ReviewArchiveUncertainty(target, token) => {
+                if archive_acknowledgement_matches(
+                    self.active_account,
+                    &target,
+                    self.targeted_chat(&target).map(|chat| chat.as_ref()),
+                    &token,
+                    self.visible_targeted_chat(&target),
+                ) {
+                    let dialog = adw::AlertDialog::builder()
+                        .heading(gettext("Archive Status Uncertain"))
+                        .body(gettext("The archive status of this chat may differ on your other devices. Acknowledging this warning does not synchronize the chat."))
+                        .body_use_markup(false)
+                        .build();
+                    dialog.add_response("cancel", &gettext("Cancel"));
+                    dialog.add_response("acknowledge", &gettext("Acknowledge"));
+                    dialog.set_close_response("cancel");
+                    let sender = sender.clone();
+                    dialog.connect_response(Some("acknowledge"), move |_, _| {
+                        sender.input(Input::AcknowledgeArchiveUncertainty(
+                            target.clone(),
+                            token.clone(),
+                        ));
+                    });
+                    dialog.present(Some(&self.window));
+                }
+            }
+            Input::AcknowledgeArchiveUncertainty(target, token) => {
+                if archive_acknowledgement_matches(
+                    self.active_account,
+                    &target,
+                    self.targeted_chat(&target).map(|chat| chat.as_ref()),
+                    &token,
+                    self.visible_targeted_chat(&target),
+                ) && let Some(backend) = &self.backend
+                {
+                    backend.send(crate::backend::Command::AcknowledgeArchiveUncertainty {
+                        chat: target.chat,
+                        token,
+                    });
+                }
+            }
             Input::AddChatToList {
                 target,
                 list,
@@ -1718,5 +1902,138 @@ impl NativeApplication {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod archived_navigation_regressions {
+    use super::*;
+    use crate::account::AccountId;
+    use crate::application::chats::ChatTargets;
+
+    #[test]
+    fn archived_highlight_preserves_open_chat_selection() {
+        let mut targets = ChatTargets::default();
+        let account = AccountId::FIRST;
+        targets.sync(account, &[ARCHIVED_ENTRY_ID.into(), "chat".into()]);
+        let mut projection = crate::native_chat_list::ChatListProjection::default();
+        projection.replace_snapshot([crate::model::Chat::new("chat".into(), "Chat".into())]);
+        projection.select("chat");
+        if valid_chat_highlight(&targets, account, ARCHIVED_ENTRY_ID, targets.revision()) {
+            projection.select(ARCHIVED_ENTRY_ID);
+        }
+        assert_eq!(projection.selected_id(), Some("chat"));
+    }
+
+    #[test]
+    fn stale_archive_activation_is_rejected_after_navigation_and_account_change() {
+        let mut targets = ChatTargets::default();
+        let a = AccountId::FIRST;
+        let b = AccountId(2);
+        let entry = vec![ARCHIVED_ENTRY_ID.into(), "chat".into()];
+        targets.sync(a, &entry);
+        let revision = targets.revision();
+        assert!(valid_archived_activation(&targets, a, revision));
+        targets.sync(a, &["chat".into()]);
+        assert!(!valid_archived_activation(&targets, a, revision));
+        targets.sync(a, &entry);
+        assert!(!valid_archived_activation(&targets, a, revision));
+        let revision = targets.revision();
+        targets.sync(b, &entry);
+        assert!(!valid_archived_activation(&targets, a, revision));
+    }
+
+    #[test]
+    fn archive_activation_before_calls_round_trip_is_rejected() {
+        let mut targets = ChatTargets::default();
+        let account = AccountId::FIRST;
+        targets.sync(account, &[ARCHIVED_ENTRY_ID.into(), "chat".into()]);
+        let mut calls_tab = false;
+        let queued_revision = targets.revision();
+        targets.switch_tab(&mut calls_tab, false);
+        assert!(valid_archived_activation(
+            &targets,
+            account,
+            queued_revision
+        ));
+        targets.switch_tab(&mut calls_tab, true);
+        assert!(calls_tab);
+        assert!(!valid_archived_activation(
+            &targets,
+            account,
+            queued_revision
+        ));
+        targets.switch_tab(&mut calls_tab, false);
+        assert!(!calls_tab);
+        assert!(!valid_archived_activation(
+            &targets,
+            account,
+            queued_revision
+        ));
+        assert!(valid_archived_activation(
+            &targets,
+            account,
+            targets.revision()
+        ));
+    }
+
+    #[test]
+    fn row_activation_rejects_calls_round_trip_and_removed_then_restored_chat() {
+        let mut targets = ChatTargets::default();
+        let account = AccountId::FIRST;
+        let ids = vec!["first".into(), "second".into()];
+        targets.sync(account, &ids);
+        let revision = targets.revision();
+        assert_eq!(
+            row_activation_position(&targets, account, "first", revision, false),
+            Some(0)
+        );
+        assert_eq!(
+            row_activation_position(&targets, account, "first", revision, true),
+            None
+        );
+        let mut calls_tab = false;
+        targets.switch_tab(&mut calls_tab, true);
+        targets.switch_tab(&mut calls_tab, false);
+        assert_eq!(
+            row_activation_position(&targets, account, "first", revision, calls_tab),
+            None
+        );
+        let revision = targets.revision();
+        targets.invalidate();
+        targets.sync(account, &ids);
+        assert_eq!(
+            row_activation_position(&targets, account, "first", revision, false),
+            None
+        );
+        let revision = targets.revision();
+        targets.sync(account, &["second".into()]);
+        targets.sync(account, &ids);
+        assert_eq!(
+            row_activation_position(&targets, account, "first", revision, false),
+            None
+        );
+        assert_eq!(
+            row_activation_position(&targets, account, "first", targets.revision(), false),
+            Some(0)
+        );
+        assert_eq!(
+            row_activation_position(&targets, AccountId(2), "first", targets.revision(), false),
+            None
+        );
+    }
+
+    #[test]
+    fn stale_highlight_cannot_select_reordered_or_other_account_chat() {
+        let mut targets = ChatTargets::default();
+        let a = AccountId::FIRST;
+        targets.sync(a, &["first".into(), "second".into()]);
+        let revision = targets.revision();
+        assert!(valid_chat_highlight(&targets, a, "first", revision));
+        targets.sync(a, &["second".into(), "first".into()]);
+        assert!(!valid_chat_highlight(&targets, a, "first", revision));
+        let revision = targets.revision();
+        targets.sync(AccountId(2), &["second".into(), "first".into()]);
+        assert!(!valid_chat_highlight(&targets, a, "first", revision));
     }
 }

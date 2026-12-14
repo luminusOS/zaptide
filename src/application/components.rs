@@ -216,6 +216,7 @@ impl NativeApplication {
     pub(super) fn sync_sidebar(&self) {
         let state = SidebarState {
             search_resets: self.search_resets,
+            search_text: self.chat_projection.query().to_owned(),
             filters: self.chat_filters,
             list_account: Some(self.active_account),
             custom_lists: self.custom_lists.as_ref().map(|lists| {
@@ -235,7 +236,6 @@ impl NativeApplication {
             selected_list: self.selected_custom_list.clone(),
             selected_list_empty: self.chat_projection.list_filter_is_empty(),
             archived: self.showing_archived(),
-            archived_unread: self.archived_unread_count(),
             status: self.status_ui.tab,
             status_unseen: self.status_ui.unseen(),
             status_empty: self.status_ui.is_empty(),
@@ -245,6 +245,7 @@ impl NativeApplication {
             live_call: self.calls.in_call(),
             refreshing: self.refreshing(),
             empty: self.chat_ids.is_empty(),
+            empty_icon: self.chat_list_empty_icon(),
             empty_title: self.chat_list_empty_title(),
             empty_description: self.chat_list_empty_description(),
         };

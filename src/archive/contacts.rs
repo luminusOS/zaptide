@@ -16,7 +16,43 @@ impl Archive {
         self.atomic(|| self.store_lid(lid, pn))
     }
 
+    pub(crate) fn put_lid_with_archived(
+        &self,
+        lid: &str,
+        pn: &str,
+        archived: bool,
+        uncertain: bool,
+    ) -> Result<bool> {
+        self.atomic(|| {
+            let changed = self.store_lid(lid, pn)?;
+            if !self.set_archived_checked(&format!("{pn}@s.whatsapp.net"), archived)? {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            if uncertain {
+                self.connection.execute(
+                    "UPDATE chats SET archive_uncertain = 1, archive_uncertainty_token = hex(randomblob(16)) WHERE id = ?1",
+                    [format!("{pn}@s.whatsapp.net")],
+                )?;
+            }
+            Ok(changed)
+        })
+    }
+
     fn store_lid(&self, lid: &str, pn: &str) -> Result<bool> {
+        let alias = format!("{lid}@lid");
+        let canonical = format!("{pn}@s.whatsapp.net");
+        let alias_uncertain: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1 AND archive_uncertain != 0)",
+            [&alias],
+            |row| row.get(0),
+        )?;
+        let latest = [
+            self.archive_intent(&alias)?,
+            self.archive_intent(&canonical)?,
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|intent| intent.sequence);
         self.connection.execute(
             "INSERT INTO lids (lid, pn) VALUES (?1, ?2) ON CONFLICT(lid) DO UPDATE SET pn = excluded.pn",
             params![lid, pn],
@@ -46,6 +82,18 @@ impl Archive {
             params![format!("{lid}@lid"), format!("{pn}@s.whatsapp.net"), pn],
         )?;
         let merged = self.merge_lid_chat(&format!("{lid}@lid"), &format!("{pn}@s.whatsapp.net"))?;
+        if let Some(intent) = latest {
+            self.connection.execute(
+                "UPDATE chats SET archived = ?2, archive_sequence = ?3, archive_local = ?4 WHERE id = ?1",
+                params![canonical, intent.archived, intent.sequence, intent.local],
+            )?;
+        }
+        if alias_uncertain {
+            self.connection.execute(
+                "UPDATE chats SET archive_uncertain = 1, archive_uncertainty_token = hex(randomblob(16)) WHERE id = ?1",
+                [&canonical],
+            )?;
+        }
         Ok(changed > 0 || merged)
     }
 

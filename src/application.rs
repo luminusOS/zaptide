@@ -134,9 +134,23 @@ struct ListTag {
     slot: Option<u8>,
 }
 
+/// The id of the row that opens the archived chats. A chat id always holds
+/// an `@`, so no chat can take it.
+const ARCHIVED_ENTRY_ID: &str = "zaptide:archived-chats";
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum ChatRowKind {
+    Chat,
+    /// The first row of the main list, as many archived chats have unread messages.
+    ArchivedEntry {
+        unread: usize,
+    },
+}
+
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ChatRow {
     id: String,
+    kind: ChatRowKind,
     last_activity: i64,
     name: String,
     preview: String,
@@ -640,6 +654,11 @@ pub struct NativeApplication {
     list_creating: Option<String>,
     list_change_toast: Option<adw::Toast>,
     selected_custom_list: Option<String>,
+    /// The main list as it was left for the archived chats.
+    main_list: Option<chats::MainListContext>,
+    /// Anchors the main list where it was left once its rows are back.
+    main_list_scroll: Option<sidebar_coordinates::SavedScroll>,
+    /// Row ids of the list, led by `ARCHIVED_ENTRY_ID` when that row is shown.
     chat_ids: Vec<String>,
     chat_targets: std::rc::Rc<std::cell::RefCell<chats::ChatTargets>>,
     chat_snapshots: Vec<std::rc::Rc<crate::model::Chat>>,
@@ -651,8 +670,9 @@ pub struct NativeApplication {
     chat_menu: gtk::gio::Menu,
     chat_row_menu: gtk::glib::WeakRef<gtk::PopoverMenu>,
     chat_row_menu_target: std::cell::RefCell<Option<ChatTarget>>,
-    /// (group, pinned, muted, archived) the chat menu was last labelled for.
-    chat_menu_state: Option<(bool, bool, bool, bool)>,
+    /// (group, pinned, muted, archived, in the archived list) the chat menu
+    /// was last labelled for.
+    chat_menu_state: Option<(bool, bool, bool, bool, bool)>,
     tray: Option<crate::native_tray::TrayHandle>,
     tray_state: crate::native_tray::TrayState,
     /// Whether a tray host shows the icon, so closing can hide the window.
@@ -781,7 +801,6 @@ pub struct NativeApplication {
 pub enum ChatFilterInput {
     Unread(bool),
     Pinned(bool),
-    Archived(bool),
     Muted(bool),
     Kind(crate::native_chat_list::ChatKindFilter),
 }
@@ -847,7 +866,9 @@ pub enum Input {
     CancelAddAccount,
     ConfirmRemoveAccount,
     SelectChat(crate::account::AccountId, String),
-    HighlightChat(u32),
+    ActivateChat(crate::account::AccountId, String, u64),
+    HighlightChat(crate::account::AccountId, String, u64),
+    ActivateArchived(crate::account::AccountId, u64),
     OpenChatId(String),
     OpenWhatsAppLink(String),
     OpenExternalWhatsAppLink(String),
@@ -924,6 +945,10 @@ pub enum Input {
         id: String,
     },
     SelectCall(usize),
+    /// Replaces the main chat list with the archived chats.
+    ShowArchivedChats,
+    /// Returns from the archived chats to the main list.
+    HideArchivedChats,
     OpenCallChat,
     CallBack,
     StartCall {
@@ -1020,6 +1045,8 @@ pub enum Input {
     },
     /// An entry of that menu, for the chat it was opened on.
     ChatRowAction(ChatTarget, ChatRowAction),
+    ReviewArchiveUncertainty(ChatTarget, String),
+    AcknowledgeArchiveUncertainty(ChatTarget, String),
     /// The "Add to list" entry of that menu, with the id of the chosen list.
     AddChatToList {
         target: ChatTarget,
@@ -1194,7 +1221,7 @@ impl SimpleComponent for NativeApplication {
         adw::ApplicationWindow {
             set_title: Some("ZapTide"),
             set_default_size: (960, 640),
-            set_size_request: (420, 480),
+            set_size_request: (360, 480),
 
             connect_map[sender] => move |_| sender.input(Input::WindowMapped),
 
@@ -1505,12 +1532,20 @@ impl SimpleComponent for NativeApplication {
         chats.selection_model.set_can_unselect(true);
         let selection_sender = sender.clone();
         let observed_selection = chats.selection_model.clone();
+        let selection_targets = chat_targets.clone();
         chats
             .selection_model
             .connect_selection_changed(move |_, _, _| {
                 let position = observed_selection.selected();
                 if position != gtk::INVALID_LIST_POSITION {
-                    selection_sender.input(Input::HighlightChat(position));
+                    let targets = selection_targets.borrow();
+                    if let Some((account, chat)) = targets.get(position) {
+                        selection_sender.input(Input::HighlightChat(
+                            account,
+                            chat,
+                            targets.revision(),
+                        ));
+                    }
                 }
             });
         let chat_keys = gtk::EventControllerKey::new();
@@ -1526,7 +1561,10 @@ impl SimpleComponent for NativeApplication {
                 if let Some(view) = controller.widget().and_downcast::<gtk::ListView>() {
                     view.scroll_to(position, gtk::ListScrollFlags::FOCUS, None);
                 }
-                chat_key_sender.input(Input::HighlightChat(position));
+                let targets = key_targets.borrow();
+                if let Some((account, chat)) = targets.get(position) {
+                    chat_key_sender.input(Input::HighlightChat(account, chat, targets.revision()));
+                }
                 gtk::glib::Propagation::Stop
             };
             match key {
@@ -1552,8 +1590,18 @@ impl SimpleComponent for NativeApplication {
                     } else {
                         selected.min(count - 1)
                     };
-                    if let Some((account, chat)) = key_targets.borrow().get(current) {
-                        chat_key_sender.input(Input::SelectChat(account, chat));
+                    let targets = key_targets.borrow();
+                    if let Some((account, chat)) = targets.get(current) {
+                        if chat == ARCHIVED_ENTRY_ID {
+                            chat_key_sender
+                                .input(Input::ActivateArchived(account, targets.revision()));
+                        } else {
+                            chat_key_sender.input(Input::ActivateChat(
+                                account,
+                                chat,
+                                targets.revision(),
+                            ));
+                        }
                     }
                     gtk::glib::Propagation::Stop
                 }
@@ -1731,9 +1779,6 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::SetChatKindFilter(kind) => {
                     Input::Filter(ChatFilterInput::Kind(kind))
                 }
-                SidebarOutput::SetArchivedFilter(active) => {
-                    Input::Filter(ChatFilterInput::Archived(active))
-                }
                 SidebarOutput::SetMutedFilter(active) => {
                     Input::Filter(ChatFilterInput::Muted(active))
                 }
@@ -1746,7 +1791,13 @@ impl SimpleComponent for NativeApplication {
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::ShowStatus(active) => Input::ShowStatus(active),
                 SidebarOutput::NewStatus => Input::NewStatus,
-                SidebarOutput::SelectChat(account, chat) => Input::SelectChat(account, chat),
+                SidebarOutput::HideArchived => Input::HideArchivedChats,
+                SidebarOutput::ActivateChat(account, chat, revision) => {
+                    Input::ActivateChat(account, chat, revision)
+                }
+                SidebarOutput::ActivateArchived(account, revision) => {
+                    Input::ActivateArchived(account, revision)
+                }
                 SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
                 SidebarOutput::NewChat => Input::ShowNewChat,
                 SidebarOutput::ShowLiveCall => Input::ShowLiveCall,
@@ -1833,6 +1884,8 @@ impl SimpleComponent for NativeApplication {
             selected_custom_list: None,
             chat_ids: Vec::new(),
             chat_targets,
+            main_list: None,
+            main_list_scroll: None,
             chat_snapshots: Vec::new(),
             contacts: std::collections::HashMap::new(),
             address_book: Default::default(),

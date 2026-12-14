@@ -95,6 +95,14 @@ impl NativeApplication {
             gettext("_Archive Chat")
         };
         section.append_item(&entry(archive, "chatrow.archive", !known.archived));
+        if let Some(token) = &known.archive_uncertainty {
+            let item = gtk::gio::MenuItem::new(Some(&gettext("Review Archive Status…")), None);
+            item.set_action_and_target_value(
+                Some("chatrow.archive-uncertainty"),
+                Some(&(target.account.0, target.chat.as_str(), token.as_str()).to_variant()),
+            );
+            section.append_item(&item);
+        }
         menu.append_section(None, &section);
         use super::lists::ListMenuAvailability;
         let availability = super::lists::list_menu_availability(

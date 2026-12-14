@@ -498,7 +498,9 @@ impl NativeApplication {
     pub(super) fn show_calls_tab(&mut self, on: bool) {
         self.close_media_viewer();
         self.close_status_viewer();
-        self.calls.tab = on;
+        self.chat_targets
+            .borrow_mut()
+            .switch_tab(&mut self.calls.tab, on);
         self.calls.showing_live = false;
         if on {
             self.sidebar_visible = true;

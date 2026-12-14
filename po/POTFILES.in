@@ -1,4 +1,3 @@
-src/application/accounts.rs
 src/application/account_switcher.rs
 src/application/attachment_helpers.rs
 src/application/audio.rs
@@ -7,6 +6,7 @@ src/application/calls.rs
 src/application/calls/screen.rs
 src/application/calls/window.rs
 src/application/chat_info.rs
+src/application/chat_row_menu.rs
 src/application/chats.rs
 src/application/composer/link_preview.rs
 src/application/composer.rs
@@ -29,6 +29,7 @@ src/application/list_name_dialog.rs
 src/application/lists.rs
 src/application/pins.rs
 src/application/poll_runtime_tests.rs
+src/application/preferences.rs
 src/application/profile_dialog.rs
 src/application/reaction_drawer.rs
 src/application/rows.rs
@@ -43,7 +44,9 @@ src/application/status_privacy.rs
 src/application/status.rs
 src/application/status_tab.rs
 src/application/status_viewer.rs
+src/application/sticker_picker.rs
 src/application/storage_preferences.rs
+src/application/tests.rs
 src/application/themes.rs
 src/application/transcript_view.rs
 src/application/whatsapp_link.rs

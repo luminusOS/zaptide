@@ -293,6 +293,10 @@ pub enum Done {
         chat: ChatId,
         id: String,
     },
+    ArchivedFinished {
+        chat: ChatId,
+        success: bool,
+    },
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {
         chat: ChatId,
@@ -575,6 +579,8 @@ pub enum StatusOp {
     Muted,
     Viewed,
 }
+pub(crate) const ARCHIVE_LOCAL_FAILED: &str = "archive-local-failed";
+pub(crate) const ARCHIVE_REMOTE_UNCERTAIN: &str = "archive-remote-uncertain";
 
 impl Done {
     fn discard(self) {
@@ -891,6 +897,10 @@ pub enum Command {
         id: String,
     },
     SetArchived(ChatId, bool),
+    AcknowledgeArchiveUncertainty {
+        chat: ChatId,
+        token: String,
+    },
     SetPinned(ChatId, bool),
     /// Adds one chat to one existing, editable custom list.
     /// The displayed name is for feedback, not destination validation.

@@ -13,6 +13,10 @@ pub(super) struct ChatRowWidgets {
     pinned: gtk::Image,
     muted: gtk::Image,
     avatar: adw::Avatar,
+    details: gtk::Box,
+    archived_entry: gtk::Box,
+    archived_label: gtk::Label,
+    archived_count: gtk::Label,
 }
 
 impl RelmListItem for ChatRow {
@@ -88,8 +92,34 @@ impl RelmListItem for ChatRow {
             .visible(false)
             .build();
         details.append(&list_labels);
+        let archived_entry = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(10)
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        // As wide as an avatar, so the icon sits under the avatars and the
+        // label above lines up with the chat names.
+        let archived_icon = gtk::Image::builder()
+            .icon_name("package-x-generic-symbolic")
+            .width_request(40)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        let archived_label = gtk::Label::builder()
+            .halign(gtk::Align::Start)
+            .hexpand(true)
+            .build();
+        let archived_count = gtk::Label::builder().valign(gtk::Align::Center).build();
+        archived_count.add_css_class("zaptide-unread-pill");
+        archived_count.add_css_class("muted");
+        archived_count.add_css_class("compact");
+        archived_entry.append(&archived_icon);
+        archived_entry.append(&archived_label);
+        archived_entry.append(&archived_count);
         root.append(&avatar);
         root.append(&details);
+        root.append(&archived_entry);
         (
             root,
             ChatRowWidgets {
@@ -102,6 +132,10 @@ impl RelmListItem for ChatRow {
                 pinned,
                 muted,
                 avatar,
+                details,
+                archived_entry,
+                archived_label,
+                archived_count,
             },
         )
     }
@@ -115,6 +149,31 @@ impl RelmListItem for ChatRow {
         } else {
             root.remove_css_class("zaptide-chat-open");
         }
+        let entry = match self.kind {
+            ChatRowKind::ArchivedEntry { unread } => Some(unread),
+            ChatRowKind::Chat => None,
+        };
+        widgets.avatar.set_visible(entry.is_none());
+        widgets.details.set_visible(entry.is_none());
+        widgets.archived_entry.set_visible(entry.is_some());
+        if let Some(unread) = entry {
+            root.add_css_class("zaptide-archived-entry");
+            widgets.archived_label.set_label(&self.name);
+            widgets.archived_count.set_visible(unread > 0);
+            widgets.archived_count.set_label(&unread.to_string());
+            widgets
+                .archived_count
+                .update_property(&[gtk::accessible::Property::Label(
+                    &crate::i18n::ngettext(
+                        "{count} archived chat with unread messages",
+                        "{count} archived chats with unread messages",
+                        unread,
+                    )
+                    .replace("{count}", &unread.to_string()),
+                )]);
+            return;
+        }
+        root.remove_css_class("zaptide-archived-entry");
         widgets.name.set_label(&self.name);
         widgets.preview.set_label(&self.preview);
         while let Some(child) = widgets.list_labels.first_child() {

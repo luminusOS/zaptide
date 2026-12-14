@@ -289,6 +289,29 @@ the conversation. Kept messages show a **Kept** marker. Choose **Unkeep** to
 restore the message's original deadline. If that deadline has passed, the
 message can disappear immediately.
 
+## Archived chats
+
+Choose **Archive Chat** and confirm to move a chat out of the main list.
+**Unarchive Chat** moves it back without asking for confirmation.
+
+Choose **Archived** at the top of the chat list or **Archived Chats** in the
+open chat's menu. The row appears when the active account has at least one
+unlocked archived chat. If you don't see it, clear the search and filters
+and leave any custom list. The counter shows how many archived chats have
+unread messages.
+
+The archive has its own search and filters. Your open chat stays open.
+Use the back arrow to restore the main list's search, filters and scroll
+position. Opening a chat from a notification can reset these if the chat
+would otherwise stay hidden.
+
+ZapTide saves changes locally first. If it can't send a change, it warns you
+and doesn't automatically retry after reconnecting. Changes made at nearly
+the same time on different devices can also leave them out of sync.
+If a chat says **archive status uncertain**, check it on your phone.
+Right-click the chat in the list and choose **Review Archive Status…**.
+**Acknowledge** dismisses that warning without syncing the chat.
+
 ## Other limitations
 
 Communities and group administration are not supported.

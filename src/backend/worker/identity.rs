@@ -15,6 +15,47 @@ impl Worker {
         }
         let alias = format!("{lid}@lid");
         let canonical = format!("{pn}@s.whatsapp.net");
+        let active: Vec<_> = self
+            .archived_sends
+            .iter()
+            .filter(|(id, _)| {
+                let id = self.canonical_str(id);
+                id == alias || id == canonical
+            })
+            .map(|(id, send)| (id.clone(), *send))
+            .collect();
+        let intents: Vec<_> = match (
+            self.archive.archive_intent(&alias),
+            self.archive.archive_intent(&canonical),
+        ) {
+            (Ok(alias_intent), Ok(canonical_intent)) => [
+                alias_intent.map(|intent| (alias.clone(), intent)),
+                canonical_intent.map(|intent| (canonical.clone(), intent)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            _ => {
+                self.emit(Event::Error(
+                    crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                ));
+                return;
+            }
+        };
+        let latest = intents
+            .iter()
+            .map(|(_, intent)| *intent)
+            .chain(
+                active
+                    .iter()
+                    .filter(|(_, send)| !send.invalidated)
+                    .map(|(_, send)| crate::archive::ArchiveIntent {
+                        sequence: send.sequence,
+                        archived: send.intended,
+                        local: send.local,
+                    }),
+            )
+            .max_by_key(|intent| intent.sequence);
         let mut confirmed_revokes = Vec::new();
         for (chat, id) in self.pending_revokes.keys() {
             let other = if chat == &alias {
@@ -37,14 +78,48 @@ impl Worker {
                 confirmed_revokes.push((chat.clone(), id.clone()));
             }
         }
-        match self.archive.put_lid(lid, pn) {
+        let followup = latest.is_some_and(|intent| intent.local)
+            && (active.len() > 1
+                || intents.len() > 1
+                || active.iter().any(|(_, send)| send.invalidated));
+        let merged = if let Some(intent) = latest {
+            self.archive
+                .put_lid_with_archived(lid, pn, intent.archived, followup)
+        } else {
+            self.archive.put_lid(lid, pn)
+        };
+        match merged {
             Ok(changed) => {
+                if let Some(intent) = latest {
+                    for (id, _) in &active {
+                        if let Some(send) = self.archived_sends.get_mut(id) {
+                            send.intended = intent.archived;
+                            if followup {
+                                send.pending = Some(intent.archived);
+                            } else if !intent.local {
+                                send.pending = None;
+                            }
+                            send.sequence = intent.sequence;
+                            send.local = intent.local;
+                        }
+                    }
+                }
                 for key in confirmed_revokes {
                     self.pending_revokes.remove(&key);
                 }
                 self.identity
                     .lid_to_pn
                     .insert(lid.to_owned(), pn.to_owned());
+                if followup
+                    && active.is_empty()
+                    && let Some(intent) = latest
+                {
+                    self.defer_archived_until_commit(canonical.clone(), intent.archived);
+                } else if latest.is_some_and(|intent| !intent.local) && !active.is_empty() {
+                    self.emit(Event::Error(
+                        crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                    ));
+                }
                 self.emit(Event::ChatIdentity {
                     alias: format!("{lid}@lid"),
                     canonical: format!("{pn}@s.whatsapp.net"),
@@ -56,13 +131,20 @@ impl Worker {
                 if let Ok(Some(contact)) = self.archive.contact(&format!("{pn}@s.whatsapp.net")) {
                     self.emit(Event::Contacts(vec![contact]));
                 }
-                if changed {
+                if changed || followup {
                     self.emit_chats();
                     self.emit(Event::RefreshTranscript);
                     self.emit_pin(&canonical);
                 }
             }
-            Err(error) => log::warn!("could not remember an id mapping: {error}"),
+            Err(error) => {
+                log::warn!("could not remember an id mapping: {error}");
+                if latest.is_some() {
+                    self.emit(Event::Error(
+                        crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                    ));
+                }
+            }
         }
     }
 

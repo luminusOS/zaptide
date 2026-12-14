@@ -221,6 +221,7 @@ impl Worker {
         match result {
             Ok(removed) => {
                 if removed {
+                    self.invalidate_archived(&chat);
                     self.emit(Event::ChatDeleted(chat.clone()));
                 } else {
                     self.emit(Event::RefreshTranscript);

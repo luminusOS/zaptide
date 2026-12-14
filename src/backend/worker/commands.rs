@@ -2,7 +2,182 @@
 
 use super::*;
 
+const MAX_ARCHIVE_SENDS: usize = 1024;
+
 impl Worker {
+    fn report_archive_uncertainty(&self, chat: &str) {
+        let chat = self.canonical_str(chat);
+        match self.archive.mark_archive_uncertain(&chat) {
+            Ok(true) => self.emit_chat(&chat),
+            Ok(false) => {}
+            Err(_) => self.emit(Event::Error(crate::backend::ARCHIVE_LOCAL_FAILED.into())),
+        }
+        self.emit(Event::Error(
+            crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+        ));
+    }
+
+    pub(super) fn defer_archived_until_commit(&mut self, chat: ChatId, archived: bool) {
+        if let Some(deferred) = &mut self.deferred_archived {
+            if deferred.len() < MAX_ARCHIVE_SENDS || deferred.contains_key(&chat) {
+                deferred.insert(chat, archived);
+            } else {
+                self.report_archive_uncertainty(&chat);
+            }
+        } else {
+            self.send_archived(chat, archived);
+        }
+    }
+
+    pub(super) fn send_archived(&mut self, chat: ChatId, archived: bool) {
+        let sequence = match self.archive.archive_intent(&chat) {
+            Ok(intent) => intent.map_or(0, |intent| intent.sequence),
+            Err(_) => {
+                self.report_archive_uncertainty(&chat);
+                return;
+            }
+        };
+        let active: Vec<_> = self
+            .archived_sends
+            .keys()
+            .filter(|id| self.canonical_str(id) == chat)
+            .cloned()
+            .collect();
+        if !active.is_empty() {
+            for id in active {
+                if let Some(send) = self.archived_sends.get_mut(&id) {
+                    send.intended = archived;
+                    send.pending = Some(archived);
+                    send.sequence = sequence;
+                    send.local = true;
+                    send.invalidated = false;
+                }
+            }
+            return;
+        }
+        if self.archived_sends.len() >= MAX_ARCHIVE_SENDS {
+            self.report_archive_uncertainty(&chat);
+            return;
+        }
+        #[cfg(test)]
+        if let Some(requests) = &mut self.test_archived_requests {
+            requests.push((chat.clone(), archived));
+            self.archived_sends.insert(
+                chat,
+                ArchiveSend {
+                    intended: archived,
+                    pending: None,
+                    sequence,
+                    local: true,
+                    invalidated: false,
+                },
+            );
+            return;
+        }
+        let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
+            self.report_archive_uncertainty(&chat);
+            return;
+        };
+        if !self.status.is_connected() || !self.privacy.privacy_ready || self.archive_cleanup_failed
+        {
+            self.report_archive_uncertainty(&chat);
+            return;
+        }
+        // Other devices ignore an archive patch that names no message range.
+        let through = self
+            .archive
+            .newest_message(&chat)
+            .ok()
+            .flatten()
+            .map(|newest| newest.timestamp)
+            .or_else(|| {
+                self.archive
+                    .chat(&chat)
+                    .ok()
+                    .flatten()
+                    .map(|row| row.last_activity)
+                    .filter(|activity| *activity > 0)
+            });
+        if through.is_none() {
+            self.report_archive_uncertainty(&chat);
+        }
+        self.archived_sends.insert(
+            chat.clone(),
+            ArchiveSend {
+                intended: archived,
+                pending: None,
+                sequence,
+                local: true,
+                invalidated: false,
+            },
+        );
+        let commands = self.commands.clone();
+        let generation = self.session_generation;
+        let current_generation = self.session_generation_shared.clone();
+        tokio::spawn(async move {
+            if current_generation.load(Ordering::Acquire) != generation {
+                return;
+            }
+            let range =
+                through.map(|through| whatsapp_rust::message_range(through, None, Vec::new()));
+            let success = if archived {
+                client.chat_actions().archive_chat(&jid, range).await
+            } else {
+                client.chat_actions().unarchive_chat(&jid, range).await
+            }
+            .is_ok();
+            let _ = Completion {
+                generation,
+                done: Done::ArchivedFinished { chat, success },
+            }
+            .send(&commands);
+        });
+    }
+
+    fn finish_archived(&mut self, chat: ChatId, success: bool) {
+        let Some(send) = self.archived_sends.remove(&chat) else {
+            return;
+        };
+        if !success && !send.invalidated {
+            self.report_archive_uncertainty(&chat);
+        }
+        let chat = self.canonical_str(&chat);
+        if self
+            .archived_sends
+            .keys()
+            .any(|id| self.canonical_str(id) == chat)
+        {
+            return;
+        }
+        if let Some(archived) = send.pending {
+            if !matches!(self.archive.chat(&chat), Ok(Some(row)) if row.archived == archived) {
+                self.report_archive_uncertainty(&chat);
+                return;
+            }
+            self.send_archived(chat, archived);
+        }
+    }
+
+    pub(super) fn invalidate_archived(&mut self, chat: &str) {
+        let active: Vec<_> = self
+            .archived_sends
+            .keys()
+            .filter(|id| self.canonical_str(id) == chat)
+            .cloned()
+            .collect();
+        for id in &active {
+            if let Some(send) = self.archived_sends.get_mut(id) {
+                send.invalidated = true;
+                send.pending = None;
+            }
+        }
+        if !active.is_empty() {
+            self.emit(Event::Error(
+                crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+            ));
+        }
+    }
+
     pub(super) async fn handle_command(&mut self, command: Command) {
         if matches!(
             &command,
@@ -685,35 +860,37 @@ impl Worker {
                         error,
                     },
             }) => self.finish_status_op(op, sender, id, error),
-            Command::SetArchived(chat, archived) => {
-                let _ = self.archive.set_archived(&chat, archived);
-                self.emit_chat(&chat);
-                // Other devices ignore an archive patch that names no message
-                // range, so bound it by the chat's newest message.
-                let through = self
-                    .archive
-                    .newest_message(&self.canonical_str(&chat))
-                    .ok()
-                    .flatten()
-                    .map(|newest| newest.timestamp)
-                    .or_else(|| {
-                        self.archive
-                            .chat(&self.canonical_str(&chat))
-                            .ok()
-                            .flatten()
-                            .map(|row| row.last_activity)
-                            .filter(|activity| *activity > 0)
-                    });
-                self.tell_phone(&chat, move |client, jid| async move {
-                    let range = through
-                        .map(|through| whatsapp_rust::message_range(through, None, Vec::new()));
-                    if archived {
-                        client.chat_actions().archive_chat(&jid, range).await
-                    } else {
-                        client.chat_actions().unarchive_chat(&jid, range).await
+            Command::AcknowledgeArchiveUncertainty { chat, token } => {
+                if self.privacy.privacy_ready && !self.archive_cleanup_failed {
+                    match self.archive.acknowledge_archive_uncertainty(&chat, &token) {
+                        Ok(true) => self.emit_chat(&chat),
+                        Ok(false) => {}
+                        Err(_) => {
+                            self.emit(Event::Error(crate::backend::ARCHIVE_LOCAL_FAILED.into()))
+                        }
                     }
-                    .map_err(|error| error.to_string())
-                });
+                }
+            }
+            Command::SetArchived(chat, archived) => {
+                let chat = self.canonical_str(&chat);
+                if !self.privacy.privacy_ready
+                    || self.archive_cleanup_failed
+                    || !matches!(
+                        self.archive.observe_archived(&chat, archived, true),
+                        Ok(true)
+                    )
+                {
+                    self.emit(Event::Error(crate::backend::ARCHIVE_LOCAL_FAILED.into()));
+                    return;
+                }
+                self.emit_chat(&chat);
+                self.send_archived(chat, archived);
+            }
+            Command::Completed(Completion {
+                done: Done::ArchivedFinished { chat, success },
+                ..
+            }) => {
+                self.finish_archived(chat, success);
             }
             Command::SetPinned(chat, pinned) => {
                 let _ = self.archive.set_pinned(&chat, pinned);

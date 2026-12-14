@@ -26,6 +26,10 @@ struct Restore {
     last_input: f64,
 }
 
+/// Where the chat list was scrolled, to anchor it again after another list
+/// has replaced its rows.
+pub(super) struct SavedScroll(Geometry);
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum RestorePlan {
     Anchor(u32),
@@ -348,6 +352,24 @@ impl SidebarCoordinates {
             chats,
             proxy: proxy.value(),
         }));
+    }
+
+    /// The rows on screen now, or `None` while the list is not drawn.
+    pub(super) fn saved_scroll(&self) -> Option<SavedScroll> {
+        self.imp().geometry.borrow().clone().map(SavedScroll)
+    }
+
+    /// Takes a saved position as the last drawn one, so the next
+    /// `begin_restore` anchors on it. The proxy moved to the top while the
+    /// other list was shown, which the saved value must not be measured against.
+    pub(super) fn adopt_scroll(&self, saved: SavedScroll) {
+        let imp = self.imp();
+        let Some(proxy) = imp.proxy.borrow().clone() else {
+            return;
+        };
+        let mut geometry = saved.0;
+        geometry.proxy = proxy.value();
+        imp.geometry.replace(Some(geometry));
     }
 
     pub(super) fn begin_restore(&self, ids: &[String]) -> RestorePlan {
