@@ -223,6 +223,12 @@ impl Worker {
         (Some(context), Some(quoted))
     }
 
+    pub(super) fn begin_channel_edit(&mut self, chat: &str, id: &str) -> bool {
+        // Edits and revokes reuse the post ID as their ACK identifier.
+        let key = (chat.to_owned(), id.to_owned());
+        !self.pending_revokes.contains_key(&key) && self.channel_edits_sending.insert(key)
+    }
+
     pub(super) fn edit_text(
         &mut self,
         chat: ChatId,
@@ -239,6 +245,15 @@ impl Worker {
             });
             return;
         };
+        if jid.is_newsletter() && !self.begin_channel_edit(&chat, &id) {
+            self.emit(Event::Edited {
+                chat,
+                id,
+                success: false,
+            });
+            self.emit(Event::Error("Could not edit the message".to_owned()));
+            return;
+        }
         let content = Content::text(text.clone());
         let mention_rows = self.mentions_of(&mentions);
         let mut message = outgoing_text(text, None, &mentions);
@@ -250,12 +265,13 @@ impl Worker {
         let session_generation = self.session_generation;
         tokio::spawn(async move {
             let success = if jid.is_newsletter() {
-                !id.starts_with("srv-")
-                    && client
-                        .newsletter()
-                        .edit_message_raw(&jid, id.clone(), message)
-                        .await
-                        .is_ok()
+                newsletters::confirmed_post_change(
+                    &client,
+                    &jid,
+                    &id,
+                    client.newsletter().edit_message_raw(&jid, &id, message),
+                )
+                .await
             } else {
                 client
                     .edit_message_raw(jid, id.clone(), message, Default::default())

@@ -33,6 +33,12 @@ impl Worker {
         if self.pending_revokes.contains_key(&key) {
             return Ok(None);
         }
+        if self.channel_edits_sending.contains(&key) {
+            self.emit(Event::Error(
+                "Could not delete the message for everyone".to_owned(),
+            ));
+            return Ok(None);
+        }
         let previous = self
             .archive
             .message(chat, id)?
@@ -81,12 +87,13 @@ impl Worker {
         let commands = self.commands.clone();
         tokio::spawn(async move {
             let success = if jid.is_newsletter() {
-                !id.starts_with("srv-")
-                    && client
-                        .newsletter()
-                        .revoke_message_raw(&jid, &id)
-                        .await
-                        .is_ok()
+                newsletters::confirmed_post_change(
+                    &client,
+                    &jid,
+                    &id,
+                    client.newsletter().revoke_message_raw(&jid, &id),
+                )
+                .await
             } else {
                 client
                     .revoke_message_raw(jid, &id, RevokeType::Sender)

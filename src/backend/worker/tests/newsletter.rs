@@ -239,6 +239,50 @@ fn channel_post() -> crate::backend::FetchedChannelPost {
 }
 
 #[tokio::test]
+async fn channel_edits_and_revokes_cannot_share_a_post_ack() {
+    let (mut worker, _, _, _) = worker();
+    let chat = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(chat)));
+    let mut post = channel_post();
+    post.from_me = true;
+    worker.finish_channel_history(chat.into(), vec![post], vec![], false, None);
+    assert!(worker.begin_channel_edit(chat, "post"));
+    assert!(!worker.begin_channel_edit(chat, "post"));
+    assert_eq!(worker.begin_revoke(chat, "post").unwrap(), None);
+    let previous = stored(&worker, chat, "post").content;
+    let subscription = worker.channel_subscription(chat);
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation,
+            done: Done::Edited {
+                subscription: Some(subscription),
+                chat: chat.into(),
+                id: "post".into(),
+                success: false,
+                content: Content::text("Rejected"),
+                mentions: vec![],
+            },
+        }))
+        .await;
+    assert_eq!(stored(&worker, chat, "post").content, previous);
+    let attempt_id = worker.begin_revoke(chat, "post").unwrap().unwrap();
+    assert!(!worker.begin_channel_edit(chat, "post"));
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation,
+            done: Done::RevokeFinished {
+                chat: chat.into(),
+                message: "post".into(),
+                attempt_id,
+                success: false,
+            },
+        }))
+        .await;
+    assert_eq!(stored(&worker, chat, "post").content, previous);
+    assert!(worker.begin_channel_edit(chat, "post"));
+}
+
+#[tokio::test]
 async fn channel_edit_completion_cannot_restore_a_revoked_post() {
     let (mut worker, events, _, _) = worker();
     let chat = "123@newsletter";

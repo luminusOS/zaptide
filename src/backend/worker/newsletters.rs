@@ -65,6 +65,23 @@ impl PendingChannelInvite {
     }
 }
 
+pub(super) async fn confirmed_post_change<E>(
+    client: &Client,
+    jid: &Jid,
+    id: &str,
+    send: impl Future<Output = Result<(), E>>,
+) -> bool {
+    if id.starts_with("srv-") {
+        return false;
+    }
+    let Ok(stanza) = whatsapp_rust::StanzaId::new(id) else {
+        return false;
+    };
+    confirmed_channel_send(client, jid, async { send.await.map(|()| stanza) })
+        .await
+        .is_some()
+}
+
 pub(super) async fn confirmed_channel_send<E>(
     client: &Client,
     jid: &Jid,
@@ -289,6 +306,7 @@ impl Worker {
         self.newsletter_live_until.clear();
         self.newsletter_fetching.clear();
         self.channel_reactions_sending.clear();
+        self.channel_edits_sending.clear();
         self.newsletter_invite = None;
         self.newsletter_open_chat = None;
         self.newsletter_history_end = false;
@@ -1147,6 +1165,7 @@ impl Worker {
         self.channel_subscriptions.remove(chat);
         self.newsletter_fetching.retain(|(id, _), _| id != chat);
         self.channel_reactions_sending.retain(|(id, _)| id != chat);
+        self.channel_edits_sending.retain(|(id, _)| id != chat);
         self.poll_sending.retain(|(id, _)| id != chat);
         self.pending_revokes.retain(|(id, _), _| id != chat);
         self.invalidate_channel_invite(chat);

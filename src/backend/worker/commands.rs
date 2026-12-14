@@ -1462,6 +1462,10 @@ impl Worker {
                         mentions,
                     },
             }) => {
+                if subscription.is_some() {
+                    self.channel_edits_sending
+                        .remove(&(chat.clone(), id.clone()));
+                }
                 let success = success
                     && (subscription.is_none()
                         || matches!(
