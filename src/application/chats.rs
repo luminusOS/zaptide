@@ -1,7 +1,17 @@
 use super::*;
 use crate::i18n::gettext;
 
+/// The main list's search, filters and scroll position, kept while the
+/// archived chats are shown.
+pub(super) struct MainListContext {
+    filters: crate::native_chat_list::ChatListFilters,
+    query: String,
+    custom_list: Option<String>,
+    scroll: Option<super::sidebar_coordinates::SavedScroll>,
+}
+
 /// Captures the displayed account and chat ID before a GTK activation is queued.
+/// Rows are chats, led by the archived chats row when it is shown.
 #[derive(Default)]
 pub(super) struct ChatTargets {
     account: Option<crate::account::AccountId>,
@@ -18,6 +28,17 @@ impl ChatTargets {
         ids.clone_into(&mut self.ids);
     }
 
+    pub(super) fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub(super) fn switch_tab(&mut self, current: &mut bool, on: bool) {
+        if *current != on {
+            self.revision = self.revision.wrapping_add(1);
+            *current = on;
+        }
+    }
+
     pub(super) fn revision(&self) -> u64 {
         self.revision
     }
@@ -32,8 +53,9 @@ impl ChatTargets {
         Some(ChatTarget::new(account, chat))
     }
 
+    /// The row of a chat. The archived chats row is not a chat.
     pub(super) fn position(&self, account: crate::account::AccountId, chat: &str) -> Option<u32> {
-        if self.account != Some(account) {
+        if self.account != Some(account) || chat == ARCHIVED_ENTRY_ID {
             return None;
         }
         self.ids
@@ -62,9 +84,14 @@ fn chat_row(
         .map(|last| last.summary.clone())
         .unwrap_or_else(|| "No messages yet".into());
     ChatRow {
+        kind: ChatRowKind::Chat,
         id: chat.id.clone(),
         last_activity: chat.last_activity,
-        name: chat.name.clone(),
+        name: if chat.archive_uncertainty.is_some() {
+            gettext("{name} (archive status uncertain)").replace("{name}", &chat.name)
+        } else {
+            chat.name.clone()
+        },
         preview,
         list_labels,
         unread,
@@ -74,6 +101,24 @@ fn chat_row(
         quiet: muted || chat.archived,
         delivery,
         open,
+    }
+}
+
+fn archived_entry_row(unread: usize) -> ChatRow {
+    ChatRow {
+        kind: ChatRowKind::ArchivedEntry { unread },
+        id: ARCHIVED_ENTRY_ID.into(),
+        last_activity: 0,
+        name: gettext("Archived"),
+        preview: String::new(),
+        list_labels: Vec::new(),
+        unread: None,
+        avatar: None,
+        pinned: false,
+        muted: false,
+        quiet: true,
+        delivery: crate::model::Delivery::None,
+        open: false,
     }
 }
 
@@ -188,7 +233,12 @@ impl NativeApplication {
         // reorder's interim `scroll_to` put them.
         self.close_media_viewer();
         self.close_status_viewer();
-        let Some(chat) = self.chat_ids.get(position as usize).cloned() else {
+        let Some(chat) = self
+            .chat_ids
+            .get(position as usize)
+            .filter(|id| id.as_str() != ARCHIVED_ENTRY_ID)
+            .cloned()
+        else {
             return;
         };
         self.calls.showing_live = false;
@@ -281,6 +331,8 @@ impl NativeApplication {
     }
 
     pub(super) fn reset_chat_filters(&mut self, archived: bool) {
+        self.main_list = None;
+        self.main_list_scroll = None;
         self.chat_filters = crate::native_chat_list::ChatListFilters {
             archive: if archived {
                 crate::native_chat_list::ArchiveFilter::Only
@@ -293,6 +345,61 @@ impl NativeApplication {
         self.search_resets += 1;
         self.chat_projection.set_filters(self.chat_filters);
         self.set_custom_list_filter(None);
+    }
+
+    /// Replaces the main list with the archived chats, keeping the open
+    /// chat and remembering where the main list was.
+    pub(super) fn show_archived_chats(&mut self) {
+        if self.status_ui.tab {
+            self.show_status_tab(false);
+        }
+        if self.calls.tab {
+            self.show_calls_tab(false);
+        }
+        if self.showing_archived() {
+            return;
+        }
+        let context = MainListContext {
+            filters: self.chat_filters,
+            query: self
+                .sidebar
+                .model()
+                .current_search_text()
+                .unwrap_or_else(|| self.chat_projection.query().to_owned()),
+            custom_list: self.selected_custom_list.clone(),
+            scroll: self
+                .chat_scroll_bridge()
+                .and_then(|bridge| bridge.saved_scroll()),
+        };
+        self.reset_chat_filters(true);
+        self.main_list = Some(context);
+        self.sync_chat_projection();
+    }
+
+    /// Brings the main list back as it was left. A list that no longer
+    /// exists, or a position with nothing left to anchor on, falls back to
+    /// the plain list from the top.
+    pub(super) fn hide_archived_chats(&mut self) {
+        if !self.showing_archived() {
+            return;
+        }
+        let context = self.main_list.take();
+        self.reset_chat_filters(false);
+        if let Some(context) = context {
+            self.chat_filters = context.filters;
+            self.chat_projection.set_query(context.query);
+            self.chat_projection.set_filters(self.chat_filters);
+            self.set_custom_list_filter(context.custom_list);
+            self.main_list_scroll = context.scroll;
+        }
+        self.sync_chat_projection();
+    }
+
+    fn chat_scroll_bridge(&self) -> Option<super::sidebar_coordinates::SidebarCoordinates> {
+        self.chats
+            .view
+            .parent()
+            .and_downcast::<super::sidebar_coordinates::SidebarCoordinates>()
     }
 
     pub(super) fn set_custom_list_filter(&mut self, id: Option<String>) {
@@ -347,6 +454,7 @@ impl NativeApplication {
                 chat.pinned,
                 chat.muted(crate::util::now()),
                 chat.archived,
+                self.showing_archived(),
             )
         });
         if state == self.chat_menu_state {
@@ -354,7 +462,7 @@ impl NativeApplication {
         }
         self.chat_menu_state = state;
         self.chat_menu.remove_all();
-        let Some((group, pinned, muted, archived)) = state else {
+        let Some((group, pinned, muted, archived, in_archive)) = state else {
             return;
         };
         let section = gtk::gio::Menu::new();
@@ -398,6 +506,14 @@ impl NativeApplication {
         section.append(Some(&gettext("Clear Chat")), Some("win.chat-clear"));
         section.append(Some(&gettext("Delete Chat")), Some("win.chat-delete"));
         self.chat_menu.append_section(None, &section);
+        if !in_archive {
+            let section = gtk::gio::Menu::new();
+            section.append(
+                Some(&gettext("Archived Chats")),
+                Some("win.show-archived-chats"),
+            );
+            self.chat_menu.append_section(None, &section);
+        }
     }
 
     pub(super) fn targeted_chat(
@@ -465,8 +581,54 @@ impl NativeApplication {
         self.chat_filters.archive == crate::native_chat_list::ArchiveFilter::Only
     }
 
+    /// Whether the main list opens with the archived chats row: not in a
+    /// search, a filter or a custom list, and only while there is something
+    /// archived to open.
+    fn archived_entry_shown(&self) -> bool {
+        !self.showing_archived()
+            && !self.chat_list_narrowed()
+            && self
+                .chat_snapshots
+                .iter()
+                .any(|chat| chat.archived && !chat.locked)
+    }
+
+    /// An open chat stays open when the list moves to or from the archive;
+    /// only locking hides it.
     fn leaves_section(&self, chat: &crate::model::Chat) -> bool {
-        chat.locked || chat.archived != self.showing_archived()
+        chat.locked
+    }
+
+    /// Moves the list along with the open chat when it is archived or
+    /// unarchived from the section being shown, so the chat stays selected
+    /// where it now belongs. The calls tab keeps the sidebar to itself.
+    fn follow_open_chat(&mut self, was_archived: Option<bool>) {
+        let Some(was_archived) = was_archived else {
+            return;
+        };
+        let Some(now_archived) = self
+            .selected_chat()
+            .filter(|chat| !chat.locked)
+            .map(|chat| chat.archived)
+        else {
+            return;
+        };
+        if was_archived == now_archived
+            || self.calls.tab
+            || self.status_ui.tab
+            || was_archived != self.showing_archived()
+        {
+            return;
+        }
+        if now_archived {
+            self.show_archived_chats();
+        } else {
+            self.hide_archived_chats();
+        }
+    }
+
+    fn open_chat_archived(&self) -> Option<bool> {
+        self.selected_chat().map(|chat| chat.archived)
     }
 
     /// Whether a search or filter pill, rather than an empty section, hides chats.
@@ -479,6 +641,14 @@ impl NativeApplication {
             || filters.private_only
             || filters.groups_only
             || filters.muted == crate::native_chat_list::MutedFilter::Only
+    }
+
+    pub(super) fn chat_list_empty_icon(&self) -> &'static str {
+        if self.showing_archived() && !self.chat_list_narrowed() {
+            "package-x-generic-symbolic"
+        } else {
+            "system-search-symbolic"
+        }
     }
 
     pub(super) fn chat_list_empty_title(&self) -> String {
@@ -523,6 +693,7 @@ impl NativeApplication {
     fn remove_chat(&mut self, id: &str) {
         if let Some(index) = self.chat_snapshots.iter().position(|known| known.id == id) {
             self.chat_snapshots.remove(index);
+            self.chat_targets.borrow_mut().invalidate();
             self.chats_dirty = true;
         }
         if self.open_chat.active_chat.as_deref() == Some(id) {
@@ -535,9 +706,19 @@ impl NativeApplication {
     }
 
     pub(super) fn reset_shared_chats(&mut self, chats: Vec<std::rc::Rc<crate::model::Chat>>) {
+        let incoming: std::collections::HashSet<_> =
+            chats.iter().map(|chat| chat.id.as_str()).collect();
+        if self
+            .chat_ids
+            .iter()
+            .any(|id| id != ARCHIVED_ENTRY_ID && !incoming.contains(id.as_str()))
+        {
+            self.chat_targets.borrow_mut().invalidate();
+        }
         for chat in &chats {
             self.request_avatar(&chat.id);
         }
+        let was_archived = self.open_chat_archived();
         self.chat_snapshots = chats;
         self.chats_dirty = true;
         if self.open_chat.active_chat.as_deref().is_some_and(|id| {
@@ -548,9 +729,11 @@ impl NativeApplication {
         }) {
             self.clear_active_chat();
         }
+        self.follow_open_chat(was_archived);
     }
 
     fn update_chat(&mut self, chat: crate::model::Chat) {
+        let was_archived = self.open_chat_archived();
         if let Some(index) = self
             .chat_snapshots
             .iter()
@@ -566,6 +749,7 @@ impl NativeApplication {
         }
         self.chat_snapshots.insert(index, std::rc::Rc::new(chat));
         self.chats_dirty = true;
+        self.follow_open_chat(was_archived);
     }
 
     /// Rebuilds the chat list widget from the snapshots, once per burst of
@@ -643,18 +827,25 @@ impl NativeApplication {
     pub(super) fn sync_chat_projection(&mut self) {
         // New activity inserts rows above the visible ones, and the list keeps
         // its anchor on the old first row; stay pinned to the newest chat.
-        let at_top = self
-            .chats
-            .view
-            .parent()
-            .and_downcast::<super::sidebar_coordinates::SidebarCoordinates>()
-            .is_none_or(|bridge| bridge.at_top());
+        let bridge = self.chat_scroll_bridge();
+        let at_top = match (self.main_list_scroll.take(), &bridge) {
+            (Some(saved), Some(bridge)) => {
+                bridge.adopt_scroll(saved);
+                false
+            }
+            _ => bridge.as_ref().is_none_or(|bridge| bridge.at_top()),
+        };
         if std::mem::take(&mut self.chats_dirty) {
             self.chat_projection
                 .replace_shared_snapshot(self.chat_snapshots.iter().cloned());
             self.chat_projection.set_filters(self.chat_filters);
         }
-        let selected = self.chat_projection.selected_id().map(str::to_owned);
+        let selected = self
+            .chats
+            .get_visible(self.chats.selection_model.selected())
+            .filter(|row| row.borrow().id == ARCHIVED_ENTRY_ID)
+            .map(|_| ARCHIVED_ENTRY_ID.to_owned())
+            .or_else(|| self.chat_projection.selected_id().map(str::to_owned));
         let list_labels: Vec<_> = self
             .custom_lists
             .iter()
@@ -672,6 +863,10 @@ impl NativeApplication {
             .collect();
         self.chat_ids.clear();
         let mut rows = Vec::new();
+        if self.archived_entry_shown() {
+            self.chat_ids.push(ARCHIVED_ENTRY_ID.into());
+            rows.push(archived_entry_row(self.archived_unread_count()));
+        }
         for chat in self.chat_projection.visible() {
             self.chat_ids.push(chat.id.clone());
             let open = self.open_chat.active_chat.as_deref() == Some(chat.id.as_str());
@@ -1726,6 +1921,7 @@ mod account_selection_tests {
         adw::init().unwrap();
         let mut chats: TypedListView<ChatRow, gtk::SingleSelection> = TypedListView::new();
         let row = |index: usize| ChatRow {
+            kind: ChatRowKind::Chat,
             id: format!("synthetic-{index}"),
             last_activity: index as i64,
             name: format!("Chat {index}"),

@@ -26,7 +26,9 @@ impl super::NativeApplication {
     pub(super) fn show_status_tab(&mut self, on: bool) {
         self.close_status_viewer();
         self.close_media_viewer();
-        self.status_ui.tab = on;
+        self.chat_targets
+            .borrow_mut()
+            .switch_tab(&mut self.status_ui.tab, on);
         if on {
             self.sidebar_visible = true;
             // The list may be stale after snapshots that arrived while the

@@ -282,10 +282,33 @@ impl Worker {
             }
             E::ArchiveUpdate(update) => {
                 let chat = self.canonical(&update.jid);
-                let _ = self
-                    .archive
-                    .set_archived(&chat, update.action.archived.unwrap_or(false));
-                self.emit_chat(&chat);
+                let archived = update.action.archived.unwrap_or(false);
+                let active = self
+                    .archived_sends
+                    .iter()
+                    .filter(|(id, send)| !send.invalidated && self.canonical_str(id) == chat)
+                    .map(|(_, send)| send)
+                    .max_by_key(|send| send.sequence);
+                if let Some(active) = active {
+                    if archived != active.intended
+                        || !matches!(self.archive.chat(&chat), Ok(Some(row)) if row.archived == active.intended)
+                    {
+                        self.emit(Event::Error(
+                            crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                        ));
+                    }
+                } else {
+                    if self
+                        .archive
+                        .observe_remote_archived(&chat, &self.chat_name(&chat, None), archived)
+                        .is_err()
+                    {
+                        self.emit(Event::Error(
+                            crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                        ));
+                    }
+                    self.emit_chat(&chat);
+                }
             }
             E::StarUpdate(update) => {
                 let chat = self.canonical(&update.chat_jid);
@@ -360,6 +383,7 @@ impl Worker {
                     return;
                 };
                 if self.archive.delete_chat(&chat, through).unwrap_or(false) {
+                    self.invalidate_archived(&chat);
                     self.emit(Event::ChatDeleted(chat));
                 } else {
                     self.emit(Event::RefreshTranscript);

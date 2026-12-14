@@ -29,6 +29,8 @@
 .zaptide-emoji-grid > child { padding: 0; border-radius: 8px; }
 .zaptide-emoji-cell { font-size: 1.55em; min-width: 38px; min-height: 38px; }
 .zaptide-chat-item { padding: 8px 14px; border-radius: inherit; }
+.zaptide-chat-item.zaptide-archived-entry { min-height: 24px; }
+row:focus > .zaptide-archived-entry { outline: 2px solid currentColor; outline-offset: -2px; }
 .zaptide-list-color-0 { --zaptide-list-color: #0a7cff; --zaptide-list-text: #78b7ff; }
 .zaptide-list-color-1 { --zaptide-list-color: #ff5c2b; --zaptide-list-text: #ffa58a; }
 .zaptide-list-color-2 { --zaptide-list-color: #b65cdb; --zaptide-list-text: #d7a5eb; }

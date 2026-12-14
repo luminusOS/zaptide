@@ -14,6 +14,15 @@ use support::{
     fixture_chats, list_filter_buttons, row_ids, send_event, wait_for_frames, wait_until,
 };
 
+#[path = "sidebar_runtime_tests/archived_chats.rs"]
+mod archived_chats;
+
+#[path = "sidebar_runtime_tests/archived_focus.rs"]
+mod archived_focus;
+
+#[path = "sidebar_runtime_tests/archive_uncertainty.rs"]
+mod archive_uncertainty;
+
 #[path = "sidebar_runtime_tests/open_links.rs"]
 mod open_links;
 
@@ -754,7 +763,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
     window.set_title(Some("ZapTide Custom Lists Worker Fixture"));
     window.present();
     wait_until("worker connects with fixture chats", || {
-        app.model().link.is_connected() && app.model().chats.len() == 4
+        app.model().link.is_connected() && app.model().chats.len() == 5
     });
     wait_until("wide layout maps the transcript and sidebar", || {
         app.model().transcript_view.widget().is_mapped() && app.model().chats.view.is_mapped()
@@ -5600,6 +5609,7 @@ fn copy_control_rows(
         let item = model.chats.get_visible(position).unwrap();
         let row = item.borrow();
         ChatRow {
+            kind: row.kind,
             id: row.id.clone(),
             last_activity: row.last_activity,
             name: row.name.clone(),

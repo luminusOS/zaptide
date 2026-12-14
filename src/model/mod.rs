@@ -113,6 +113,7 @@ pub struct Chat {
     pub last_activity: i64,
     pub unread: u32,
     pub archived: bool,
+    pub archive_uncertainty: Option<String>,
     pub pinned: bool,
     /// Pin time in Unix milliseconds; zero for older archives with no ordering.
     pub pinned_at: i64,
@@ -152,6 +153,7 @@ impl Chat {
             last_activity: 0,
             unread: 0,
             archived: false,
+            archive_uncertainty: None,
             pinned: false,
             pinned_at: 0,
             muted_until: None,

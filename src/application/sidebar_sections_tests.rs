@@ -1,7 +1,7 @@
 use super::*;
 use relm4::ComponentController;
 
-const SECTIONS: [&str; 3] = ["chats", "archived", "calls"];
+const SECTIONS: [&str; 3] = ["chats", "status", "calls"];
 const CLICK_AND_ITS_TWO_SYNCS: usize = 3;
 
 fn find_toggle_group(widget: &gtk::Widget) -> Option<adw::ToggleGroup> {
@@ -83,10 +83,11 @@ fn every_sidebar_section_switch_settles_on_the_chosen_section() {
         let model = app.model();
         assert_eq!(model.calls.tab, section == "calls", "{from} to {section}");
         assert_eq!(
-            model.showing_archived(),
-            section == "archived",
+            model.status_ui.tab,
+            section == "status",
             "{from} to {section}"
         );
+        assert!(!model.showing_archived(), "{from} to {section}");
     };
     let mut current = "chats";
     for from in SECTIONS {

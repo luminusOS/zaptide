@@ -38,6 +38,8 @@ use whatsapp_rust::waproto::protobuf::Message as _;
 use whatsapp_rust::{MediaRetryResult, MediaReuploadRequest};
 
 mod answers;
+#[cfg(test)]
+mod archived_tests;
 mod avatars;
 mod calls;
 mod commands;
@@ -843,7 +845,20 @@ struct WorkerParts {
     wa_events: mpsc::UnboundedReceiver<RuntimeEvent>,
 }
 
+#[derive(Clone, Copy)]
+struct ArchiveSend {
+    intended: bool,
+    pending: Option<bool>,
+    sequence: i64,
+    local: bool,
+    invalidated: bool,
+}
+
 struct Worker {
+    archived_sends: HashMap<ChatId, ArchiveSend>,
+    deferred_archived: Option<HashMap<ChatId, bool>>,
+    #[cfg(test)]
+    test_archived_requests: Option<Vec<(ChatId, bool)>>,
     privacy: PrivacyGate,
     read_sync: ReadSync,
     /// Confirmed deletions on their way to the other devices; the archive
@@ -935,6 +950,7 @@ struct Batch<'a> {
     /// begin and the writes commit one by one as without a batch.
     owned: bool,
     state: Option<BatchState>,
+    archived_sends: Option<HashMap<ChatId, ArchiveSend>>,
 }
 
 struct BatchState {
@@ -962,6 +978,10 @@ impl Drop for Batch<'_> {
         if self.owned {
             self.worker.archive.rollback_batch();
             self.worker.uncommitted().take();
+            self.worker.deferred_archived = None;
+            if let Some(sends) = self.archived_sends.take() {
+                self.worker.archived_sends = sends;
+            }
             self.restore_state();
         }
     }
@@ -995,6 +1015,10 @@ impl Batch<'_> {
         let events = self.worker.uncommitted().take().unwrap_or_default();
         self.owned = false;
         if let Err(error) = committed {
+            self.worker.deferred_archived = None;
+            if let Some(sends) = self.archived_sends.take() {
+                self.worker.archived_sends = sends;
+            }
             self.restore_state();
             log::warn!("could not save a batch of archive changes: {error}");
             self.worker.emit_chats();
@@ -1002,11 +1026,23 @@ impl Batch<'_> {
             return false;
         }
         self.state = None;
+        let deferred = self.worker.deferred_archived.take().unwrap_or_default();
         if !events.is_empty() {
             for event in events {
                 let _ = self.worker.events.send(event);
             }
             self.worker.waker.wake();
+        }
+        for (chat, archived) in deferred {
+            match self.worker.archive.archive_intent(&chat) {
+                Ok(Some(intent)) if intent.local && intent.archived == archived => {
+                    self.worker.send_archived(chat, archived);
+                }
+                Ok(_) => {}
+                Err(_) => self.worker.emit(Event::Error(
+                    crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+                )),
+            }
         }
         true
     }
@@ -1046,6 +1082,10 @@ impl Worker {
         let privacy_snapshot =
             !privacy_confirmed && archive.chats().is_ok_and(|chats| !chats.is_empty());
         let mut worker = Self {
+            archived_sends: HashMap::new(),
+            deferred_archived: None,
+            #[cfg(test)]
+            test_archived_requests: None,
             older: OlderRequests {
                 pending_older: HashMap::new(),
                 next_older_request_id: 0,
@@ -1357,6 +1397,7 @@ impl Worker {
                 worker: self,
                 owned: false,
                 state: None,
+                archived_sends: None,
             };
         }
         if let Err(error) = self.archive.begin_batch() {
@@ -1366,14 +1407,18 @@ impl Worker {
                 worker: self,
                 owned: false,
                 state: None,
+                archived_sends: None,
             };
         }
         *uncommitted = Some(Vec::new());
         drop(uncommitted);
+        self.deferred_archived = Some(HashMap::new());
+        let archived_sends = Some(self.archived_sends.clone());
         Batch {
             worker: self,
             owned: true,
             state: None,
+            archived_sends,
         }
     }
 
@@ -1512,6 +1557,11 @@ impl Worker {
     }
 
     fn load_state(&mut self) {
+        if !matches!(self.archive.has_uncertain_archives(), Ok(false)) {
+            self.emit(Event::Error(
+                crate::backend::ARCHIVE_REMOTE_UNCERTAIN.into(),
+            ));
+        }
         self.identity.me_pn = self.archive.meta("me_pn").ok().flatten();
         self.identity.me_lid = self.archive.meta("me_lid").ok().flatten();
         self.identity.me_name = self.archive.meta("me_name").ok().flatten();

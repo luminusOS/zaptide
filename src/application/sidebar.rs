@@ -11,8 +11,10 @@ pub(super) fn list_display_name(name: Option<&str>) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SidebarState {
-    /// Changes when search is cleared from outside the entry.
+    /// Changes when the search text is replaced from outside the entry.
     pub(super) search_resets: u64,
+    /// What the entry shows after `search_resets` changed.
+    pub(super) search_text: String,
     pub(super) filters: crate::native_chat_list::ChatListFilters,
     pub(super) list_account: Option<crate::account::AccountId>,
     pub(super) custom_lists: Option<Vec<ListFilterChoice>>,
@@ -20,8 +22,8 @@ pub(super) struct SidebarState {
     pub(super) lists_updating: bool,
     pub(super) selected_list: Option<String>,
     pub(super) selected_list_empty: bool,
+    /// The list of archived chats replaces the main list and its controls.
     pub(super) archived: bool,
-    pub(super) archived_unread: usize,
     pub(super) status: bool,
     pub(super) status_unseen: usize,
     pub(super) status_empty: bool,
@@ -31,6 +33,7 @@ pub(super) struct SidebarState {
     pub(super) live_call: bool,
     pub(super) refreshing: bool,
     pub(super) empty: bool,
+    pub(super) empty_icon: &'static str,
     pub(super) empty_title: String,
     pub(super) empty_description: String,
 }
@@ -39,6 +42,7 @@ impl Default for SidebarState {
     fn default() -> Self {
         Self {
             search_resets: 0,
+            search_text: String::new(),
             filters: Default::default(),
             list_account: None,
             custom_lists: None,
@@ -47,7 +51,6 @@ impl Default for SidebarState {
             selected_list: None,
             selected_list_empty: false,
             archived: false,
-            archived_unread: 0,
             status: false,
             status_unseen: 0,
             status_empty: true,
@@ -57,6 +60,7 @@ impl Default for SidebarState {
             live_call: false,
             refreshing: false,
             empty: true,
+            empty_icon: "system-search-symbolic",
             empty_title: gettext("No Chats Yet"),
             empty_description: gettext("Conversations appear here as WhatsApp syncs."),
         }
@@ -93,14 +97,16 @@ pub(super) enum SidebarOutput {
     SetUnreadFilter(bool),
     SetPinnedFilter(bool),
     SetChatKindFilter(crate::native_chat_list::ChatKindFilter),
-    SetArchivedFilter(bool),
     SetMutedFilter(bool),
     SetCustomList(crate::account::AccountId, Option<String>),
     NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     ShowStatus(bool),
     NewStatus,
-    SelectChat(crate::account::AccountId, String),
+    /// The back button of the archived chats header.
+    HideArchived,
+    ActivateChat(crate::account::AccountId, String, u64),
+    ActivateArchived(crate::account::AccountId, u64),
     /// A popup for the pointed or focused row, in chat list coordinates.
     ChatMenu {
         target: super::ChatTarget,
@@ -185,28 +191,43 @@ impl SimpleComponent for Sidebar {
 
     view! {
         adw::ToolbarView {
-            add_top_bar = &adw::HeaderBar {
-                #[wrap(Some)]
-                set_title_widget = &gtk::Box {},
-                pack_start: &init.account_button,
-                pack_start = &adw::Spinner {
-                    set_tooltip_text: Some(&gettext("Updating messages")),
-                    #[watch]
-                    set_visible: model.state.refreshing,
+            add_top_bar = &gtk::Stack {
+                add_named[Some("chats")] = &adw::HeaderBar {
+                    #[wrap(Some)]
+                    set_title_widget = &gtk::Box {},
+                    pack_start: &init.account_button,
+                    pack_start = &adw::Spinner {
+                        set_tooltip_text: Some(&gettext("Updating messages")),
+                        #[watch]
+                        set_visible: model.state.refreshing,
+                    },
+                    pack_end = &gtk::MenuButton {
+                        set_icon_name: "open-menu-symbolic",
+                        set_tooltip_text: Some(&gettext("Main menu")),
+                        update_property: &[gtk::accessible::Property::Label(&gettext("Main menu"))],
+                        set_primary: true,
+                        set_menu_model: Some(&init.menu),
+                    },
+                    pack_end = &gtk::Button {
+                        set_icon_name: "chat-message-new-symbolic",
+                        set_tooltip_text: Some(&gettext("New chat")),
+                        update_property: &[gtk::accessible::Property::Label(&gettext("New chat"))],
+                        connect_clicked[sender] => move |_| sender.output(SidebarOutput::NewChat).unwrap(),
+                    },
                 },
-                pack_end = &gtk::MenuButton {
-                    set_icon_name: "open-menu-symbolic",
-                    set_tooltip_text: Some(&gettext("Main menu")),
-                    update_property: &[gtk::accessible::Property::Label(&gettext("Main menu"))],
-                    set_primary: true,
-                    set_menu_model: Some(&init.menu),
+                add_named[Some("archived")] = &adw::HeaderBar {
+                    #[wrap(Some)]
+                    set_title_widget = &adw::WindowTitle {
+                        set_title: &gettext("Archived"),
+                    },
+                    pack_start = &gtk::Button {
+                        set_icon_name: "go-previous-symbolic",
+                        update_property: &[gtk::accessible::Property::Label(&gettext("Back to Chats"))],
+                        connect_clicked[sender] => move |_| sender.output(SidebarOutput::HideArchived).unwrap(),
+                    },
                 },
-                pack_end = &gtk::Button {
-                    set_icon_name: "chat-message-new-symbolic",
-                    set_tooltip_text: Some(&gettext("New chat")),
-                    update_property: &[gtk::accessible::Property::Label(&gettext("New chat"))],
-                    connect_clicked[sender] => move |_| sender.output(SidebarOutput::NewChat).unwrap(),
-                },
+                #[watch]
+                set_visible_child_name: if model.state.archived { "archived" } else { "chats" },
             },
             #[wrap(Some)]
             set_content = &gtk::Box {
@@ -414,6 +435,8 @@ impl SimpleComponent for Sidebar {
                     },
                 },
                 append = &gtk::Box {
+                    #[watch]
+                    set_visible: !model.state.archived,
                     set_spacing: 4,
                     set_margin_start: 12,
                     set_margin_end: 12,
@@ -427,29 +450,6 @@ impl SimpleComponent for Sidebar {
                             set_name: Some("chats"),
                             set_icon_name: Some("user-available-symbolic"),
                             set_tooltip: "Chats",
-                        },
-                        add = adw::Toggle {
-                            set_name: Some("archived"),
-                            set_label: Some(&gettext("Archived")),
-                            set_tooltip: "Archived",
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_spacing: 6,
-                                set_halign: gtk::Align::Center,
-                                append = &gtk::Image {
-                                    set_icon_name: Some("package-x-generic-symbolic"),
-                                },
-                                append = &gtk::Label {
-                                    add_css_class: "zaptide-unread-pill",
-                                    add_css_class: "muted",
-                                    add_css_class: "compact",
-                                    set_valign: gtk::Align::Center,
-                                    #[watch]
-                                    set_visible: model.state.archived_unread > 0,
-                                    #[watch]
-                                    set_label: &model.state.archived_unread.to_string(),
-                                },
-                            },
                         },
                         add = adw::Toggle {
                             set_name: Some("status"),
@@ -495,18 +495,17 @@ impl SimpleComponent for Sidebar {
                                 },
                             },
                         },
-                        // A click yields three outputs, so the state synced
+                        // A click yields two outputs, so the state synced
                         // back in between is stale; if that sync counted as a
                         // click, the stale values would overwrite each other
                         // forever.
                         #[watch]
                         #[block_signal(section_handler)]
-                        set_active_name: Some(if model.state.calls { "calls" } else if model.state.status { "status" } else if model.state.archived { "archived" } else { "chats" }),
+                        set_active_name: Some(if model.state.calls { "calls" } else if model.state.status { "status" } else { "chats" }),
                         connect_active_name_notify[sender] => move |group| {
                             let name = group.active_name();
                             sender.output(SidebarOutput::ShowCalls(name.as_deref() == Some("calls"))).unwrap();
                             sender.output(SidebarOutput::ShowStatus(name.as_deref() == Some("status"))).unwrap();
-                            sender.output(SidebarOutput::SetArchivedFilter(name.as_deref() == Some("archived"))).unwrap();
                         } @section_handler,
                     },
                 },
@@ -521,7 +520,8 @@ impl SimpleComponent for Sidebar {
                 append = &adw::StatusPage {
                     add_css_class: "compact",
                     set_vexpand: true,
-                    set_icon_name: Some("system-search-symbolic"),
+                    #[watch]
+                    set_icon_name: Some(model.state.empty_icon),
                     #[watch]
                     set_visible: model.state.empty && !model.state.calls && !model.state.status,
                     #[watch]
@@ -614,10 +614,14 @@ impl SimpleComponent for Sidebar {
         chat_view.set_single_click_activate(true);
         let chat_sender = sender.clone();
         chat_view.connect_activate(move |_, position| {
-            if let Some((account, chat)) = chat_targets.borrow().get(position) {
-                chat_sender
-                    .output(SidebarOutput::SelectChat(account, chat))
-                    .unwrap();
+            let targets = chat_targets.borrow();
+            if let Some((account, chat)) = targets.get(position) {
+                let output = if chat == super::ARCHIVED_ENTRY_ID {
+                    SidebarOutput::ActivateArchived(account, targets.revision())
+                } else {
+                    SidebarOutput::ActivateChat(account, chat, targets.revision())
+                };
+                chat_sender.output(output).unwrap();
             }
         });
         let menu_gesture = gtk::GestureClick::builder().button(3).build();
@@ -750,7 +754,7 @@ impl SimpleComponent for Sidebar {
                 if let Some(entry) = &self.search_entry
                     && state.search_resets != self.state.search_resets
                 {
-                    entry.set_text("");
+                    entry.set_text(&state.search_text);
                 }
                 let choices_changed = state.list_account != self.state.list_account
                     || state.custom_lists != self.state.custom_lists
@@ -794,6 +798,12 @@ impl SidebarState {
 }
 
 impl Sidebar {
+    pub(super) fn current_search_text(&self) -> Option<String> {
+        self.search_entry
+            .as_ref()
+            .map(|entry| entry.text().to_string())
+    }
+
     #[cfg(test)]
     pub(super) fn list_filter_widget(&self) -> adw::WrapBox {
         self.list_filter.clone()

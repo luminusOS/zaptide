@@ -483,6 +483,32 @@ newer transaction or publish to a replaced adjustment. Release Rust borrows
 before calling GTK setters that can emit signals. Selection and application state
 remain owned by Relm4; the bridge owns only widget coordinates and geometry.
 
+## Archived chats
+
+The main list opens with a synthetic row (`ChatRowKind::ArchivedEntry`,
+`ARCHIVED_ENTRY_ID`) when an unlocked archived chat exists and no search,
+filter or custom list narrows the list. `chat_ids` and `ChatTargets` include it
+at index 0, so positions index them consistently, but it is never a chat:
+`ChatTargets::position` refuses its id, `select_chat` ignores it and no chat
+action or notification may target it. Activating it shows the archive
+view, which swaps the filters and query and saves them with the scroll anchor
+in `MainListContext`. Leaving restores them. Account changes and a plain
+`reset_chat_filters` drop that context. A chat opened from outside keeps it
+unless the chat would otherwise stay hidden.
+
+The account database orders local archive changes and remote updates by
+`archive_sequence`, not by message time. Unversioned history must not replace
+an observed value. When two identities merge, keep the latest observation
+and wait for the transaction to commit before sending a follow-up. Coalesce
+pending changes across aliases. A deleted chat's outstanding send still
+blocks a new send for that identity until it finishes.
+
+The SDK does not distinguish a delayed echo from a new change on another
+device. After the last send finishes, accept incoming updates again. A
+warning token identifies one occurrence for one chat. Acknowledging it can
+clear only that warning on an unlocked chat in the same account. It neither
+retries a send nor confirms remote state.
+
 ## Transcript scrolling
 
 A transcript resting at its end stays there when content grows after layout,

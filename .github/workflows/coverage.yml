@@ -60,6 +60,9 @@ jobs:
             application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
             application::tests::tray_relaunch_and_links_bring_the_window_back \
             application::list_members_picker::tests::picker_search_keyboard_apply_and_cancel_preserve_hidden_members \
+            application::sidebar_runtime_tests::archived_chats::archived_chats_flow \
+            application::sidebar_runtime_tests::archived_focus::archived_keyboard_focus_survives_entering_and_returning \
+            application::sidebar_runtime_tests::archive_uncertainty::archive_uncertainty_keyboard_target_and_stale_acknowledgement \
             native_media_widgets::text_bubble::tests::pointer_tracks_links_with_native_wayland_motion \
             application::motion::tests::wheel_input_stops_an_active_glide \
             application::transcript_view::tests::older_button_follows_the_scroll_position \

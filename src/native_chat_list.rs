@@ -163,6 +163,9 @@ impl ChatListProjection {
     /// filtered out or visible.
     pub fn select(&mut self, id: impl Into<ChatId>) -> bool {
         let id = id.into();
+        if self.selected_id.as_ref() == Some(&id) {
+            return true;
+        }
         if self.chats.iter().any(|chat| chat.id == id) {
             self.selected_id = Some(id);
             true
@@ -200,14 +203,26 @@ fn terms_match(chat: &Chat, terms: &[String]) -> bool {
     if terms.is_empty() {
         return true;
     }
-    let name = chat.name.to_lowercase();
-    let summary = chat
-        .last
-        .as_ref()
-        .map_or_else(String::new, |message| message.summary.to_lowercase());
-    terms
-        .iter()
-        .all(|term| name.contains(term) || summary.contains(term))
+    // Bound the sliding scan for long names and preserve Unicode lowercasing.
+    let lowercase_name =
+        (chat.name.len() > 64 || !chat.name.is_ascii()).then(|| chat.name.to_lowercase());
+    let mut summary = None;
+    terms.iter().all(|term| {
+        let in_name = match &lowercase_name {
+            Some(name) => name.contains(term),
+            None => chat
+                .name
+                .as_bytes()
+                .windows(term.len())
+                .any(|part| part.eq_ignore_ascii_case(term.as_bytes())),
+        };
+        in_name
+            || chat.last.as_ref().is_some_and(|message| {
+                summary
+                    .get_or_insert_with(|| message.summary.to_lowercase())
+                    .contains(term)
+            })
+    })
 }
 
 #[cfg(test)]
@@ -278,6 +293,31 @@ mod tests {
         assert_eq!(ids(&projection), ["ada@s.whatsapp.net"]);
         projection.set_query("missing");
         assert!(ids(&projection).is_empty());
+    }
+
+    #[test]
+    fn archived_search_combines_name_substrings_and_unicode_message_terms() {
+        let mut chat = chat("one", "Ana Martins");
+        chat.archived = true;
+        chat.last = Some(LastMessage {
+            from_me: false,
+            sender: "one".into(),
+            sender_name: None,
+            summary: "Reunião ÀS oito".into(),
+            status: Default::default(),
+        });
+        let mut projection = projection([chat.clone()]);
+        projection.set_filters(ChatListFilters {
+            archive: ArchiveFilter::Only,
+            ..Default::default()
+        });
+        projection.set_query("  ARti  reunião às ");
+        assert_eq!(ids(&projection), ["one"]);
+        chat.name = "Ana Mártins".into();
+        projection.replace_snapshot([chat]);
+        assert!(ids(&projection).is_empty());
+        projection.set_query("MÁRTI OITO");
+        assert_eq!(ids(&projection), ["one"]);
     }
 
     #[test]
@@ -391,8 +431,10 @@ mod tests {
         assert_eq!(projection.selected_chat().unwrap().name, "Updated Two");
 
         projection.set_query("no match");
+        assert!(projection.select("two"));
         assert_eq!(projection.selected_id(), Some("two"));
         projection.replace_snapshot([one]);
+        assert!(!projection.select("two"));
         assert_eq!(projection.selected_id(), None);
     }
 

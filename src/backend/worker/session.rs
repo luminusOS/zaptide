@@ -80,6 +80,7 @@ impl Worker {
     /// Content is hidden again and lock state must be read from the next
     /// account: used whenever a link ends, however it ends.
     pub(super) async fn on_logged_out(&mut self) {
+        self.archived_sends.clear();
         self.clear_custom_lists();
         self.deferred_incoming.clear();
         self.read_elsewhere = Default::default();

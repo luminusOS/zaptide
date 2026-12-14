@@ -15,6 +15,54 @@ fn sticker_hash_golden_leading_zero_and_fallback() {
 use crate::backend::{Completion, Done};
 
 #[test]
+fn synthetic_history_transfer_states_capture_current_projection() {
+    use wa::conversation::EndOfHistoryTransferType as End;
+
+    let cases = [
+        (None, None),
+        (
+            Some(End::COMPLETE_BUT_MORE_MESSAGES_REMAIN_ON_PRIMARY),
+            Some(true),
+        ),
+        (
+            Some(End::COMPLETE_ON_DEMAND_SYNC_BUT_MORE_MSG_REMAIN_ON_PRIMARY),
+            Some(true),
+        ),
+        (
+            Some(End::COMPLETE_AND_NO_MORE_MESSAGE_REMAIN_ON_PRIMARY),
+            Some(false),
+        ),
+        (
+            Some(End::COMPLETE_ON_DEMAND_SYNC_WITH_MORE_MSG_ON_PRIMARY_BUT_NO_ACCESS),
+            Some(false),
+        ),
+    ];
+    for (transfer_type, expected) in cases {
+        let parsed = parse_conversation(from_default!(wa::Conversation {
+            id: "123@s.whatsapp.net".into(),
+            end_of_history_transfer_type: transfer_type,
+        }));
+        assert!(parsed.messages.is_empty());
+        assert_eq!(parsed.more_on_phone, expected);
+    }
+}
+
+#[test]
+fn synthetic_history_missing_message_key_is_not_evidence_of_empty_history() {
+    let parsed = parse_conversation(from_default!(wa::Conversation {
+        id: "123@s.whatsapp.net".into(),
+        messages: vec![from_default!(wa::HistorySyncMsg {
+            message: MessageField::some(from_default!(wa::WebMessageInfo {
+                message: MessageField::some(wa::Message::text("synthetic")),
+            })),
+        })],
+    }));
+
+    assert!(parsed.messages.is_empty());
+    assert_eq!(parsed.more_on_phone, None);
+}
+
+#[test]
 fn startup_reports_persisted_account_identity_without_chats() {
     let (mut worker, events, _, _) = worker();
     worker.identity.me_pn = None;

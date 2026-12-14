@@ -300,6 +300,12 @@ pub(super) fn convert_premultiplied_bgra_to_rgba(pixels: &mut [u8]) {
 }
 
 pub(super) fn sanitized_error_feedback(error: &str) -> String {
+    if error == crate::backend::ARCHIVE_LOCAL_FAILED {
+        return gettext("Could not save the archive change on this device.");
+    }
+    if error == crate::backend::ARCHIVE_REMOTE_UNCERTAIN {
+        return gettext("Archive state may differ between this device and other devices.");
+    }
     let error = error.to_ascii_lowercase();
     if error.contains("timeout") || error.contains("timed out") || error.contains("connect") {
         gettext("Connection failed. Check your network and try again.")

@@ -109,6 +109,22 @@ pub(super) fn install_chat_row_actions(
         });
         group.add_action(&action);
     }
+    let review = gtk::gio::SimpleAction::new(
+        "archive-uncertainty",
+        Some(&<(u32, String, String)>::static_variant_type()),
+    );
+    let review_sender = sender.clone();
+    review.connect_activate(move |_, parameter| {
+        if let Some((account, chat, token)) =
+            parameter.and_then(gtk::glib::Variant::get::<(u32, String, String)>)
+        {
+            review_sender.input(Input::ReviewArchiveUncertainty(
+                ChatTarget::new(crate::account::AccountId(account), chat),
+                token,
+            ));
+        }
+    });
+    group.add_action(&review);
     let add = gtk::gio::SimpleAction::new(
         "addtolist",
         Some(&<(u32, String, String, String)>::static_variant_type()),
@@ -180,6 +196,7 @@ pub(super) fn install_window_actions(
     add("chat-clear", input(|| Input::ClearSelectedChat));
     add("chat-delete", input(|| Input::DeleteSelectedChat));
     add("chat-close", input(|| Input::CloseChat));
+    add("show-archived-chats", input(|| Input::ShowArchivedChats));
     add("copy-transcript", input(|| Input::CopyTranscript));
     add("close", {
         let sender = sender.clone();

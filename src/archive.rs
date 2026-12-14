@@ -63,6 +63,12 @@ pub struct Archive {
 }
 
 pub type Result<T> = std::result::Result<T, rusqlite::Error>;
+#[derive(Clone, Copy)]
+pub(crate) struct ArchiveIntent {
+    pub sequence: i64,
+    pub archived: bool,
+    pub local: bool,
+}
 type PendingQuotedMessage = (String, String, String, Vec<u8>);
 type FailedQuotedMessage = (String, Vec<u8>);
 type MediaPathRow = (
@@ -231,10 +237,14 @@ END;
 const CHAT_COLUMNS: &str =
     "c.id, c.name, c.kind, c.last_activity, c.unread, c.archived, c.pinned, c.muted_until,
                     m.from_me, m.sender_name, m.content, m.status, m.sender, c.participants, c.read_only,
-                    c.pinned_at, c.ephemeral_expiration, c.locked, c.admin";
+                    c.pinned_at, c.ephemeral_expiration, c.locked, c.admin, c.archive_uncertainty_token";
 
 const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("messages", "hd_image_parent", "TEXT"),
+    ("chats", "archive_uncertain", "INTEGER NOT NULL DEFAULT 0"),
+    ("chats", "archive_uncertainty_token", "TEXT"),
+    ("chats", "archive_sequence", "INTEGER"),
+    ("chats", "archive_local", "INTEGER"),
     ("messages", "thumbnail", "BLOB"),
     ("messages", "mentions", "TEXT NOT NULL DEFAULT '[]'"),
     ("chats", "participants", "TEXT NOT NULL DEFAULT '[]'"),
@@ -377,9 +387,15 @@ impl Archive {
                 ))?;
             }
         }
+        transaction.execute(
+            "UPDATE chats SET archive_uncertainty_token = hex(randomblob(16))
+             WHERE archive_uncertain != 0 AND archive_uncertainty_token IS NULL",
+            [],
+        )?;
         transaction.execute_batch(
             "CREATE INDEX IF NOT EXISTS messages_quoted_status ON messages(status, from_me)
              WHERE quoted IS NOT NULL AND raw IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS chats_archive_sequence ON chats(archive_sequence);
              CREATE INDEX IF NOT EXISTS messages_answer_parent ON messages(
                  chat, (CASE WHEN json_valid(quoted) THEN json_extract(quoted, '$.id') END), status)
              WHERE from_me = 1 AND quoted IS NOT NULL AND raw IS NOT NULL;",
@@ -454,7 +470,7 @@ impl Archive {
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 last_activity = MAX(last_activity, excluded.last_activity),
-                archived = excluded.archived,
+                archived = CASE WHEN archive_sequence IS NULL THEN excluded.archived ELSE archived END,
                 pinned = CASE WHEN pin_updated_at IS NULL THEN excluded.pinned ELSE pinned END,
                 pinned_at = CASE WHEN pin_updated_at IS NULL THEN excluded.pinned_at ELSE pinned_at END,
                 muted_until = CASE WHEN mute_updated_at IS NULL THEN excluded.muted_until ELSE muted_until END",
@@ -518,12 +534,96 @@ impl Archive {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn set_archived(&self, id: &str, archived: bool) -> Result<()> {
-        self.connection.execute(
+        self.set_archived_checked(id, archived).map(|_| ())
+    }
+
+    pub(crate) fn set_archived_checked(&self, id: &str, archived: bool) -> Result<bool> {
+        let changed = self.connection.execute(
             "UPDATE chats SET archived = ?2 WHERE id = ?1",
             params![id, archived],
         )?;
-        Ok(())
+        Ok(changed != 0)
+    }
+
+    pub(crate) fn archive_intent(&self, id: &str) -> Result<Option<ArchiveIntent>> {
+        self.connection
+            .query_row(
+                "SELECT archive_sequence, archived, archive_local FROM chats
+             WHERE id = ?1 AND archive_sequence IS NOT NULL",
+                [id],
+                |row| {
+                    Ok(ArchiveIntent {
+                        sequence: row.get(0)?,
+                        archived: row.get(1)?,
+                        local: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    pub(crate) fn observe_archived(&self, id: &str, archived: bool, local: bool) -> Result<bool> {
+        self.atomic(|| {
+            let sequence: i64 = self.connection.query_row(
+                "SELECT COALESCE(MAX(archive_sequence), 0) FROM chats", [], |row| row.get(0),
+            )?;
+            let sequence = sequence.checked_add(1).ok_or(rusqlite::Error::IntegralValueOutOfRange(0, sequence))?;
+            Ok(self.connection.execute(
+                "UPDATE chats SET archived = ?2, archive_sequence = ?3, archive_local = ?4 WHERE id = ?1",
+                params![id, archived, sequence, local],
+            )? != 0)
+        })
+    }
+
+    pub(crate) fn observe_remote_archived(
+        &self,
+        id: &str,
+        name: &str,
+        archived: bool,
+    ) -> Result<()> {
+        self.atomic(|| {
+            self.ensure_chat(id, name)?;
+            if !self.observe_archived(id, archived, false)? {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn has_uncertain_archives(&self) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chats WHERE archive_uncertain != 0)",
+            [],
+            |row| row.get(0),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn archive_uncertainty(&self, id: &str) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT archive_uncertainty_token FROM chats WHERE id = ?1 AND archive_uncertain != 0",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    pub(crate) fn acknowledge_archive_uncertainty(&self, id: &str, token: &str) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE chats SET archive_uncertain = 0, archive_uncertainty_token = NULL
+             WHERE id = ?1 AND archive_uncertain != 0 AND archive_uncertainty_token = ?2 AND locked = 0",
+            params![id, token],
+        )? != 0)
+    }
+
+    pub(crate) fn mark_archive_uncertain(&self, id: &str) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE chats SET archive_uncertain = 1, archive_uncertainty_token = hex(randomblob(16)) WHERE id = ?1",
+            [id],
+        )? != 0)
     }
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
