@@ -184,13 +184,13 @@ impl Archive {
         Ok(oldest.flatten().and_then(|id| u64::try_from(id).ok()))
     }
 
-    /// Replaces aggregated reaction counts on a channel post, keeping or updating
-    /// our own reaction flag.
+    /// Merges independently fetched reaction counts and viewer selection.
+    /// Missing counters preserve the totals, including the viewer's contribution.
     pub fn set_channel_reaction_counts(
         &self,
         chat: &str,
         id: &str,
-        counts: &[(String, u64)],
+        counts: Option<&[(String, u64)]>,
         my_emoji: Option<&str>,
     ) -> Result<Option<Message>> {
         let Some(mut message) = self.message(chat, id)? else {
@@ -205,17 +205,21 @@ impl Archive {
                 .map(|reaction| reaction.emoji.clone()),
         };
 
-        let mut updated = Vec::new();
-        for (emoji, count) in counts {
-            if emoji.is_empty() || *count == 0 {
-                continue;
-            }
-            updated.push(Reaction {
-                sender: String::new(),
-                from_me: own.as_deref() == Some(emoji.as_str()),
-                emoji: emoji.clone(),
-                count: Some(*count),
-            });
+        let mut updated = match counts {
+            Some(counts) => counts
+                .iter()
+                .filter(|(emoji, count)| !emoji.is_empty() && *count > 0)
+                .map(|(emoji, count)| Reaction {
+                    sender: String::new(),
+                    from_me: false,
+                    emoji: emoji.clone(),
+                    count: Some(*count),
+                })
+                .collect(),
+            None => message.reactions.clone(),
+        };
+        for reaction in &mut updated {
+            reaction.from_me = own.as_deref() == Some(reaction.emoji.as_str());
         }
         if let Some(own_emoji) = own
             && !updated.iter().any(|reaction| reaction.emoji == own_emoji)

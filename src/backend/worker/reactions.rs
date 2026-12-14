@@ -242,6 +242,9 @@ impl Worker {
             return;
         }
         let (chat, id) = key;
+        for refresh in self.channel_refreshes(&chat) {
+            refresh.reactions.insert(id.clone());
+        }
         match self.archive.set_my_channel_reaction(&chat, &id, &emoji) {
             Ok(Some(updated)) => self.emit(Event::MessageUpdated(Box::new(updated))),
             Ok(None) => {}

@@ -11,6 +11,45 @@ const CHANNEL_PAGE_SIZE: u32 = 50;
 const CHANNEL_ADDONS_LIMIT: u32 = 100;
 const CHANNEL_STORAGE_ERROR: &str = "Channel storage operation failed.";
 
+#[derive(Default)]
+pub(super) struct ChannelRefresh {
+    pub(super) reactions: HashSet<String>,
+    pub(super) votes: HashSet<String>,
+    live_reactions: HashSet<u64>,
+    live_votes: HashSet<u64>,
+}
+
+impl ChannelRefresh {
+    fn merge_interactions(
+        &self,
+        archive: &Archive,
+        chat: &str,
+        id: &str,
+        post: Option<&FetchedChannelPost>,
+        addon: Option<&FetchedChannelAddOn>,
+    ) -> crate::archive::Result<()> {
+        if !self.reactions.contains(id) {
+            let counts = post
+                .filter(|p| !p.reactions.is_empty() && !self.live_reactions.contains(&p.server_id))
+                .map(|p| p.reactions.as_slice());
+            let own = addon.and_then(|item| item.reaction.as_deref());
+            if counts.is_some() || own.is_some() {
+                archive.set_channel_reaction_counts(chat, id, counts, own)?;
+            }
+        }
+        if !self.votes.contains(id) {
+            let tallies = post
+                .filter(|p| !self.live_votes.contains(&p.server_id))
+                .map_or(&[][..], |p| p.poll_tallies.as_slice());
+            let own = addon.and_then(|item| item.poll_hashes.as_deref());
+            if !tallies.is_empty() || own.is_some() {
+                archive.set_channel_poll_tallies(chat, id, tallies, own)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct PendingChannelInvite {
     request: u64,
     // The invite's channel ID is unknown until the lookup completes.
@@ -197,20 +236,8 @@ fn parse_channel_post(
     let proto = msg.message.as_ref()?;
     let mut content = classify(proto)?;
     if let Content::Poll { options, state, .. } = &mut content {
-        let hashes: Vec<[u8; 32]> = options
-            .iter()
-            .map(|option| whatsapp_rust::wacore::poll::compute_option_hash(option))
-            .collect();
-        let mut counts = vec![0_usize; options.len()];
-        for (option_hash, tally) in &poll_tallies {
-            if let Some(index) = hashes.iter().position(|hash| hash == option_hash) {
-                counts[index] = usize::try_from(*tally).unwrap_or(usize::MAX);
-            }
-        }
-        state.voters = counts
-            .iter()
-            .fold(0_usize, |acc, &count| acc.saturating_add(count));
-        state.counts = counts;
+        // Apply tallies only after resolving the local post and checking for newer votes.
+        state.counts = vec![0; options.len()];
         state.can_vote = true;
         state.history_complete = true;
     }
@@ -579,17 +606,28 @@ impl Worker {
         });
     }
 
+    pub(super) fn channel_refreshes(
+        &mut self,
+        chat: &str,
+    ) -> impl Iterator<Item = &mut ChannelRefresh> {
+        self.newsletter_fetching
+            .iter_mut()
+            .filter_map(move |((id, _), refresh)| (id == chat).then_some(refresh))
+    }
+
     pub(super) fn refresh_channel_messages(&mut self, chat: &str) {
         if !matches!(self.status, LinkStatus::Connected) {
             return;
         }
-        if !self.newsletter_fetching.insert(chat.to_owned()) {
-            return;
-        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(chat)) else {
-            self.newsletter_fetching.remove(chat);
             return;
         };
+        let std::collections::hash_map::Entry::Vacant(refresh) =
+            self.newsletter_fetching.entry((chat.to_owned(), None))
+        else {
+            return;
+        };
+        refresh.insert(ChannelRefresh::default());
         let commands = self.commands.clone();
         let generation = self.session_generation;
         let chat = chat.to_owned();
@@ -671,6 +709,9 @@ impl Worker {
             return;
         };
         let before_server_id = self.archive.oldest_channel_server_id(&chat).ok().flatten();
+        self.newsletter_fetching
+            .entry((chat.clone(), Some(request)))
+            .or_default();
         let commands = self.commands.clone();
         let generation = self.session_generation;
         tokio::spawn(async move {
@@ -714,9 +755,10 @@ impl Worker {
         has_more: bool,
         older: Option<(u64, super::PageKey)>,
     ) {
-        if older.is_none() {
-            self.newsletter_fetching.remove(&chat);
-        }
+        let refresh = self
+            .newsletter_fetching
+            .remove(&(chat.clone(), older.as_ref().map(|(request, _)| *request)))
+            .unwrap_or_default();
         let addon_by_server: HashMap<u64, &FetchedChannelAddOn> =
             addons.iter().map(|item| (item.server_id, item)).collect();
 
@@ -774,24 +816,7 @@ impl Worker {
                         confirmed_revokes.push(id.clone());
                     }
                     let addon = addon_by_server.get(&post.server_id).copied();
-                    let my_reaction = addon.and_then(|item| item.reaction.as_deref());
-                    if !post.reactions.is_empty() || my_reaction.is_some() {
-                        let _ = self.archive.set_channel_reaction_counts(
-                            &chat,
-                            &id,
-                            &post.reactions,
-                            my_reaction,
-                        )?;
-                    }
-                    let my_poll = addon.and_then(|item| item.poll_hashes.as_deref());
-                    if !post.poll_tallies.is_empty() || my_poll.is_some() {
-                        let _ = self.archive.set_channel_poll_tallies(
-                            &chat,
-                            &id,
-                            &post.poll_tallies,
-                            my_poll,
-                        )?;
-                    }
+                    refresh.merge_interactions(&self.archive, &chat, &id, Some(post), addon)?;
                     stored_count = stored_count.saturating_add(1);
                 }
                 for addon in &addons {
@@ -804,14 +829,7 @@ impl Worker {
                     else {
                         continue;
                     };
-                    if let Some(emoji) = addon.reaction.as_deref() {
-                        let _ = self.archive.set_my_channel_reaction(&chat, &id, emoji)?;
-                    }
-                    if let Some(hashes) = addon.poll_hashes.as_deref() {
-                        let _ =
-                            self.archive
-                                .set_channel_poll_tallies(&chat, &id, &[], Some(hashes))?;
-                    }
+                    refresh.merge_interactions(&self.archive, &chat, &id, None, Some(addon))?;
                 }
                 Ok(())
             })
@@ -843,6 +861,8 @@ impl Worker {
         older: Option<(u64, super::PageKey)>,
         error: String,
     ) {
+        self.newsletter_fetching
+            .remove(&(chat.clone(), older.as_ref().map(|(request, _)| *request)));
         if let Some((request, _)) = older {
             self.emit(Event::OlderFetched {
                 chat,
@@ -850,8 +870,6 @@ impl Worker {
                 request,
             });
             self.emit(Event::Error(error));
-        } else {
-            self.newsletter_fetching.remove(&chat);
         }
     }
 
@@ -870,6 +888,12 @@ impl Worker {
             else {
                 continue;
             };
+            for refresh in self.channel_refreshes(&chat) {
+                refresh.live_reactions.insert(item.server_id);
+                if !item.votes.is_empty() {
+                    refresh.live_votes.insert(item.server_id);
+                }
+            }
             let counts: Vec<(String, u64)> = item
                 .reactions
                 .iter()
@@ -877,7 +901,7 @@ impl Worker {
                 .collect();
             let mut changed = self
                 .archive
-                .set_channel_reaction_counts(&chat, &id, &counts, None)
+                .set_channel_reaction_counts(&chat, &id, Some(&counts), None)
                 .ok()
                 .flatten()
                 .is_some();
@@ -1409,7 +1433,100 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_channel_invite_code;
+    use super::*;
+
+    #[test]
+    fn channel_metadata_prefers_explicit_permissions_over_lookup_defaults() {
+        use whatsapp_rust::features::{
+            NewsletterMetadata, NewsletterRole, NewsletterState, NewsletterVerification,
+        };
+        let mut metadata = NewsletterMetadata::builder()
+            .jid("123@newsletter".parse().unwrap())
+            .name("News".into())
+            .description("  ".into())
+            .subscriber_count(42)
+            .verification(NewsletterVerification::Verified)
+            .state(NewsletterState::Active)
+            .invite_code("  abcdef  ".into())
+            .muted(false)
+            .build();
+        let entry = metadata_entry(metadata.clone(), ChannelRole::Guest);
+        assert!(!entry.info.role.is_following());
+        assert!(entry.info.verified);
+        assert_eq!(entry.info.description, None);
+        assert_eq!(entry.info.invite_code.as_deref(), Some("abcdef"));
+        assert_eq!(entry.muted, Some(false));
+        for (role, follows, publishes) in [
+            (NewsletterRole::Guest, false, false),
+            (NewsletterRole::Subscriber, true, false),
+            (NewsletterRole::Admin, true, true),
+            (NewsletterRole::Owner, true, true),
+        ] {
+            metadata.role = Some(role);
+            let entry = metadata_entry(metadata.clone(), ChannelRole::Owner);
+            assert_eq!(entry.info.role.is_following(), follows);
+            assert_eq!(entry.info.role.can_post(), publishes);
+        }
+    }
+
+    #[test]
+    fn channel_poll_history_separates_tallies_from_the_replayed_body() {
+        use whatsapp_rust::features::{
+            NewsletterMessage, NewsletterMessageType, NewsletterPollVote,
+        };
+        use whatsapp_rust::prelude::MessageField;
+        use whatsapp_rust::wacore::types::message::EditAttribute;
+        let option_hash = whatsapp_rust::wacore::poll::compute_option_hash("Today");
+        let proto = from_default!(wa::Message {
+            poll_creation_message: MessageField::some(from_default!(
+                wa::message::PollCreationMessage {
+                    name: Some("When?".into()),
+                    options: ["Today", "Tomorrow"]
+                        .into_iter()
+                        .map(|name| {
+                            from_default!(wa::message::poll_creation_message::Option {
+                                option_name: Some(name.into()),
+                            })
+                        })
+                        .collect(),
+                    selectable_options_count: Some(1),
+                }
+            )),
+        });
+        let mut message = NewsletterMessage::builder()
+            .server_id(7)
+            .timestamp(200)
+            .original_timestamp(100)
+            .message_type(NewsletterMessageType::Poll)
+            .edit(EditAttribute::AdminEdit)
+            .is_sender(false)
+            .is_wamo_sub(false)
+            .message(proto.clone())
+            .votes(vec![
+                NewsletterPollVote::builder()
+                    .option_hash(option_hash)
+                    .count(4)
+                    .build(),
+            ])
+            .build();
+        let post = parse_channel_post(message.clone()).unwrap();
+        assert_eq!(post.id, "srv-7");
+        assert!(post.edited);
+        assert_eq!(post.timestamp, 100);
+        assert_eq!(post.raw, Some(proto.encode_to_vec()));
+        assert_eq!(post.poll_tallies, [(option_hash, 4)]);
+        let Content::Poll { state, .. } = post.content else {
+            panic!("expected poll");
+        };
+        assert!(state.can_vote && state.history_complete);
+        assert_eq!(state.counts, [0, 0]);
+        message.message = None;
+        assert!(parse_channel_post(message.clone()).is_none());
+        message.edit = EditAttribute::AdminRevoke;
+        let revoked = parse_channel_post(message).unwrap();
+        assert!(matches!(revoked.content, Content::Revoked));
+        assert!(revoked.raw.is_none());
+    }
 
     #[test]
     fn invite_codes_come_only_from_channel_links_or_bare_tokens() {

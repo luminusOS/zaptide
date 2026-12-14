@@ -530,6 +530,71 @@ fn channel_selection_without_tallies_preserves_other_votes() {
     assert_eq!(state.voters, 12);
 }
 
+#[test]
+fn channel_refresh_cannot_undo_confirmed_interactions() {
+    use whatsapp_rust::wacore::poll::compute_option_hash;
+    let (mut worker, _, _, _) = worker();
+    let chat = "123@newsletter";
+    let key = (chat.to_owned(), "post".to_owned());
+    worker.finish_channel_followed(chat.into(), Ok(subscription(chat)));
+    worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![], false, None);
+    worker
+        .newsletter_fetching
+        .entry((chat.into(), None))
+        .or_default();
+    worker.poll_sending.insert(key.clone());
+    worker.channel_reactions_sending.insert(key.clone());
+    worker.poll_voted(chat.into(), "post".into(), vec![1], 123, Ok("sent".into()));
+    worker.finish_channel_reaction(chat.into(), "post".into(), "👍".into(), true);
+    let stale = crate::backend::FetchedChannelAddOn {
+        server_id: 1,
+        reaction: Some("👎".into()),
+        poll_hashes: Some(vec![compute_option_hash("Today")]),
+    };
+    let mut post = channel_poll();
+    post.reactions.push(("👎".into(), 2));
+    worker.finish_channel_history(chat.into(), vec![post], vec![stale.clone()], false, None);
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    let Content::Poll { state, .. } = row.content else {
+        panic!("expected poll")
+    };
+    assert_eq!(state.selected, [1]);
+    assert_eq!(state.counts, [7, 6]);
+    assert_eq!(row.reactions[0].emoji, "👍");
+    assert!(row.reactions[0].from_me);
+
+    worker
+        .newsletter_fetching
+        .entry((chat.into(), None))
+        .or_default();
+    worker.poll_sending.insert(key.clone());
+    worker.channel_reactions_sending.insert(key);
+    worker.poll_voted(
+        chat.into(),
+        "post".into(),
+        vec![],
+        124,
+        Ok("withdraw".into()),
+    );
+    worker.finish_channel_reaction(chat.into(), "post".into(), String::new(), true);
+    worker.finish_channel_history(chat.into(), vec![], vec![stale.clone()], false, None);
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    let Content::Poll { state, .. } = row.content else {
+        panic!("expected poll")
+    };
+    assert!(state.selected.is_empty());
+    assert_eq!(state.counts, [7, 5]);
+    assert!(row.reactions.is_empty());
+
+    worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![stale], false, None);
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    let Content::Poll { state, .. } = row.content else {
+        panic!("expected poll")
+    };
+    assert_eq!(state.selected, [0]);
+    assert_eq!(row.reactions[0].emoji, "👎");
+}
+
 #[tokio::test]
 async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts() {
     use whatsapp_rust::types::events::{
@@ -609,6 +674,10 @@ async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts()
                 .build(),
         ])
         .build();
+    worker
+        .newsletter_fetching
+        .entry((chat.into(), None))
+        .or_default();
     worker.on_newsletter_live_update(&update);
     assert!(
         matches!(events.try_recv(), Ok(Event::MessagesUpdated(rows)) if rows.len() == 1 && rows[0].reactions[0].count == Some(3))
@@ -617,6 +686,20 @@ async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts()
     assert_eq!(poll(&worker).selected, [1]);
     worker.on_newsletter_live_update(&update);
     assert!(events.try_recv().is_err());
+
+    let mut stale = channel_poll();
+    stale.reactions.push(("👍".into(), 1));
+    let own = crate::backend::FetchedChannelAddOn {
+        server_id: 1,
+        reaction: Some("👍".into()),
+        poll_hashes: Some(vec![compute_option_hash("Tomorrow")]),
+    };
+    worker.finish_channel_history(chat.into(), vec![stale], vec![own], false, None);
+    let row = worker.archive.message(chat, "post").unwrap().unwrap();
+    assert!(row.reactions[0].from_me);
+    assert_eq!(row.reactions[0].count, Some(3));
+    assert_eq!(poll(&worker).counts, [0, 9]);
+    assert_eq!(poll(&worker).selected, [1]);
 }
 
 #[test]

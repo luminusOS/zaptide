@@ -720,6 +720,9 @@ impl Worker {
         let error = match result {
             Ok(update_id) => {
                 if crate::model::is_channel_id(&chat) {
+                    for refresh in self.channel_refreshes(&chat) {
+                        refresh.votes.insert(id.clone());
+                    }
                     match self
                         .archive
                         .set_my_channel_poll_choices(&chat, &id, &choices)
