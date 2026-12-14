@@ -9,6 +9,7 @@ use crate::model::{ChannelInfo, ChannelRole};
 
 const CHANNEL_PAGE_SIZE: u32 = 50;
 const CHANNEL_ADDONS_LIMIT: u32 = 100;
+const CHANNEL_STORAGE_ERROR: &str = "Channel storage operation failed.";
 
 pub(super) struct PendingChannelInvite {
     request: u64,
@@ -473,53 +474,63 @@ impl Worker {
             self.newsletter_list_running = false;
         }
 
-        let mut subscribed_ids = HashSet::new();
-        for entry in entries {
-            if !crate::model::is_channel_id(&entry.id) {
-                continue;
-            }
-            if !entry.name.trim().is_empty() {
-                self.newsletter_names
-                    .insert(entry.id.clone(), entry.name.clone());
-            }
-            let changed = if requested.is_none() {
-                subscribed_ids.insert(entry.id.clone());
-                self.archive
-                    .upsert_channel_info(&entry.id, &entry.name, &entry.info, entry.muted)
-                    .is_ok()
-            } else {
-                self.archive
-                    .update_existing_channel_info(
+        if requested.is_none() && !list_succeeded {
+            return;
+        }
+        let mut subscribed = HashSet::new();
+        let mut updated = Vec::new();
+        let result = self.archive.atomic(|| {
+            for entry in entries {
+                if !crate::model::is_channel_id(&entry.id) {
+                    continue;
+                }
+                if let Some(id) = &requested {
+                    if id != &entry.id
+                        || !self.archive.update_existing_channel_info(
+                            id,
+                            Some(&entry.name),
+                            &entry.info,
+                            entry.muted,
+                        )?
+                    {
+                        continue;
+                    }
+                } else {
+                    self.archive.upsert_channel_info(
                         &entry.id,
-                        Some(&entry.name),
+                        &entry.name,
                         &entry.info,
                         entry.muted,
-                    )
-                    .unwrap_or(false)
-            };
-            if changed {
-                self.emit_chat(&entry.id);
-                if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
-                    self.fetch_avatar(entry.id, false);
+                    )?;
+                    subscribed.insert(entry.id.clone());
                 }
+                updated.push(entry);
+            }
+            if requested.is_some() {
+                return Ok(Vec::new());
+            }
+            self.archive
+                .prune_unfollowed_channels(&subscribed, self.newsletter_open_chat.as_deref())
+        });
+        let Ok(removed) = result else {
+            self.emit(Event::Error(CHANNEL_STORAGE_ERROR.into()));
+            return;
+        };
+        for entry in updated {
+            self.publish_channel_metadata(&entry);
+            if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
+                self.fetch_avatar(entry.id, false);
             }
         }
-
+        for id in removed {
+            self.forget_channel(&id);
+            self.emit(Event::ChatDeleted(id));
+        }
         if requested.is_none()
-            && list_succeeded
-            && let Ok(removed) = self
-                .archive
-                .prune_unfollowed_channels(&subscribed_ids, self.newsletter_open_chat.as_deref())
+            && let Some(open) = self.newsletter_open_chat.as_deref()
+            && !subscribed.contains(open)
         {
-            for id in removed {
-                self.invalidate_channel_invite(&id);
-                self.emit(Event::ChatDeleted(id));
-            }
-            if let Some(open) = self.newsletter_open_chat.clone()
-                && !subscribed_ids.contains(&open)
-            {
-                self.emit_chat(&open);
-            }
+            self.emit_chat(open);
         }
     }
 
@@ -714,6 +725,7 @@ impl Worker {
         }
 
         let mut stored_count = 0_usize;
+        let mut confirmed_revokes = Vec::new();
         let me = self.me();
         let batch_ok = self
             .archive
@@ -758,6 +770,9 @@ impl Worker {
                         .insert_message_with_expiry(&row, post.raw.as_deref(), None)?;
                     self.archive
                         .set_message_server_id(&chat, &id, post.server_id)?;
+                    if matches!(post.content, Content::Revoked) {
+                        confirmed_revokes.push(id.clone());
+                    }
                     let addon = addon_by_server.get(&post.server_id).copied();
                     let my_reaction = addon.and_then(|item| item.reaction.as_deref());
                     if !post.reactions.is_empty() || my_reaction.is_some() {
@@ -806,6 +821,9 @@ impl Worker {
             log::warn!("could not store fetched channel history");
             self.fail_channel_history(chat, older, "Could not store channel posts".into());
             return;
+        }
+        for id in confirmed_revokes {
+            self.forget_pending_revoke(&chat, &id);
         }
         if self.newsletter_open_chat.as_ref() == Some(&chat) && !has_more {
             self.newsletter_history_end = true;
@@ -1005,40 +1023,38 @@ impl Worker {
         });
     }
 
+    fn save_channel_subscription(&mut self, entry: &ChannelMetadataEntry) -> Result<(), String> {
+        self.invalidate_newsletter_snapshot();
+        self.archive
+            .upsert_channel_info(&entry.id, &entry.name, &entry.info, entry.muted)
+            .map_err(|_| CHANNEL_STORAGE_ERROR)?;
+        self.publish_channel_metadata(entry);
+        Ok(())
+    }
+
+    fn publish_channel_metadata(&mut self, entry: &ChannelMetadataEntry) {
+        if !entry.name.trim().is_empty() {
+            self.newsletter_names
+                .insert(entry.id.clone(), entry.name.clone());
+        }
+        self.emit_chat(&entry.id);
+    }
+
     pub(super) fn finish_channel_followed(
         &mut self,
         chat: ChatId,
         result: Result<ChannelMetadataEntry, String>,
     ) {
-        match result {
-            Ok(entry) => {
-                self.invalidate_newsletter_snapshot();
-                if !entry.name.trim().is_empty() {
-                    self.newsletter_names
-                        .insert(entry.id.clone(), entry.name.clone());
-                }
-                let _ = self.archive.upsert_channel_info(
-                    &entry.id,
-                    &entry.name,
-                    &entry.info,
-                    entry.muted,
-                );
-                self.emit_chat(&entry.id);
-                self.fetch_avatar(entry.id.clone(), false);
-                self.refresh_channel_messages(&entry.id);
-                self.emit(Event::ChannelFollowed {
-                    chat: entry.id,
-                    error: None,
-                });
-            }
-            Err(error) => {
-                self.emit(Event::Error(error.clone()));
-                self.emit(Event::ChannelFollowed {
-                    chat,
-                    error: Some(error),
-                });
-            }
-        }
+        let result = result.and_then(|entry| {
+            self.save_channel_subscription(&entry)?;
+            self.fetch_avatar(entry.id.clone(), false);
+            self.refresh_channel_messages(&entry.id);
+            Ok(())
+        });
+        self.emit(Event::ChannelFollowed {
+            chat,
+            error: result.err(),
+        });
     }
 
     pub(super) fn unfollow_channel(&mut self, chat: ChatId) {
@@ -1074,28 +1090,42 @@ impl Worker {
         });
     }
 
-    pub(super) fn finish_channel_unfollowed(&mut self, chat: ChatId, result: Result<(), String>) {
-        match result {
-            Ok(()) => {
-                self.invalidate_newsletter_snapshot();
-                self.invalidate_channel_invite(&chat);
-                self.newsletter_names.remove(&chat);
-                self.newsletter_live_until.remove(&chat);
-                if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
-                    self.newsletter_open_chat = None;
-                }
-                let _ = self.archive.delete_chat(&chat, i64::MAX);
-                self.emit(Event::ChatDeleted(chat.clone()));
-                self.emit(Event::ChannelUnfollowed { chat, error: None });
-            }
-            Err(error) => {
-                self.emit(Event::Error(error.clone()));
-                self.emit(Event::ChannelUnfollowed {
-                    chat,
-                    error: Some(error),
-                });
-            }
+    fn forget_channel(&mut self, chat: &str) {
+        self.invalidate_channel_invite(chat);
+        self.newsletter_names.remove(chat);
+        self.newsletter_live_until.remove(chat);
+        self.newsletter_requested.remove(chat);
+        self.newsletter_tries.remove(chat);
+        self.newsletter_queue.retain(|id| id != chat);
+        self.newsletter_retry.retain(|(_, id)| id != chat);
+        if self.newsletter_open_chat.as_deref() == Some(chat) {
+            self.newsletter_open_chat = None;
+            self.newsletter_history_end = false;
         }
+    }
+
+    fn remove_channel_subscription(&mut self, chat: &str) -> Result<(), String> {
+        self.invalidate_newsletter_snapshot();
+        if !self
+            .archive
+            .atomic(|| self.archive.delete_chat(chat, i64::MAX))
+            .map_err(|_| CHANNEL_STORAGE_ERROR)?
+        {
+            return Err(CHANNEL_STORAGE_ERROR.into());
+        }
+        self.forget_channel(chat);
+        Ok(())
+    }
+
+    pub(super) fn finish_channel_unfollowed(&mut self, chat: ChatId, result: Result<(), String>) {
+        let result = result.and_then(|()| self.remove_channel_subscription(&chat));
+        if result.is_ok() {
+            self.emit(Event::ChatDeleted(chat.clone()));
+        }
+        self.emit(Event::ChannelUnfollowed {
+            chat,
+            error: result.err(),
+        });
     }
 
     pub(super) fn create_channel(
@@ -1168,35 +1198,17 @@ impl Worker {
     }
 
     pub(super) fn finish_channel_created(&mut self, result: Result<ChannelMetadataEntry, String>) {
-        match result {
-            Ok(mut entry) => {
-                self.invalidate_newsletter_snapshot();
-                if !entry.info.role.can_post() {
-                    entry.info.role = ChannelRole::Owner;
-                }
-                if !entry.name.trim().is_empty() {
-                    self.newsletter_names
-                        .insert(entry.id.clone(), entry.name.clone());
-                }
-                let _ = self.archive.upsert_channel_info(
-                    &entry.id,
-                    &entry.name,
-                    &entry.info,
-                    entry.muted,
-                );
-                self.emit_chat(&entry.id);
-                if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
-                    self.fetch_avatar(entry.id.clone(), false);
-                }
-                self.emit(Event::ChannelCreated {
-                    result: Ok(entry.id),
-                });
+        let result = result.and_then(|mut entry| {
+            if !entry.info.role.can_post() {
+                entry.info.role = ChannelRole::Owner;
             }
-            Err(error) => {
-                self.emit(Event::Error(error.clone()));
-                self.emit(Event::ChannelCreated { result: Err(error) });
+            self.save_channel_subscription(&entry)?;
+            if entry.info.picture_path.is_some() || entry.info.preview_path.is_some() {
+                self.fetch_avatar(entry.id.clone(), false);
             }
-        }
+            Ok(entry.id)
+        });
+        self.emit(Event::ChannelCreated { result });
     }
 
     pub(super) fn update_channel(&mut self, chat: ChatId, edit: ChannelEdit) {
@@ -1292,56 +1304,51 @@ impl Worker {
         picture_changed: bool,
         result: Result<ChannelMetadataEntry, String>,
     ) {
-        match result {
-            Ok(mut entry) => {
-                self.invalidate_newsletter_snapshot();
-                if let Some(existing_role) = self
-                    .archive
-                    .chat(&entry.id)
-                    .ok()
-                    .flatten()
-                    .and_then(|known| known.channel)
-                    .map(|info| info.role)
-                    && existing_role.can_post()
-                    && !entry.info.role.can_post()
-                {
-                    entry.info.role = existing_role;
-                }
-                if !entry.name.trim().is_empty() {
-                    self.newsletter_names
-                        .insert(entry.id.clone(), entry.name.clone());
-                }
-                let _ = self.archive.update_existing_channel_info(
+        let result = result.and_then(|mut entry| {
+            self.invalidate_newsletter_snapshot();
+            if let Some(existing_role) = self
+                .archive
+                .chat(&entry.id)
+                .map_err(|_| CHANNEL_STORAGE_ERROR)?
+                .and_then(|known| known.channel)
+                .map(|info| info.role)
+                && existing_role.can_post()
+                && !entry.info.role.can_post()
+            {
+                entry.info.role = existing_role;
+            }
+            if !self
+                .archive
+                .update_existing_channel_info(
                     &entry.id,
                     Some(&entry.name),
                     &entry.info,
                     entry.muted,
-                );
-                if picture_changed {
-                    self.invalidate_avatar_generations(&entry.id);
-                    {
-                        let _cache_guard = self.session_cache_lock.lock().await;
-                        for full in [false, true] {
-                            self.remove_avatar_files(&entry.id, full);
-                        }
+                )
+                .map_err(|_| CHANNEL_STORAGE_ERROR)?
+            {
+                return Err("Channel no longer available.".into());
+            }
+            Ok(entry)
+        });
+        if let Ok(entry) = &result {
+            if picture_changed {
+                self.invalidate_avatar_generations(&entry.id);
+                {
+                    let _cache_guard = self.session_cache_lock.lock().await;
+                    for full in [false, true] {
+                        self.remove_avatar_files(&entry.id, full);
                     }
-                    self.fetch_avatar(entry.id.clone(), false);
-                    self.fetch_avatar(entry.id.clone(), true);
                 }
-                self.emit_chat(&entry.id);
-                self.emit(Event::ChannelUpdated {
-                    chat: entry.id,
-                    error: None,
-                });
+                self.fetch_avatar(entry.id.clone(), false);
+                self.fetch_avatar(entry.id.clone(), true);
             }
-            Err(error) => {
-                self.emit(Event::Error(error.clone()));
-                self.emit(Event::ChannelUpdated {
-                    chat,
-                    error: Some(error),
-                });
-            }
+            self.publish_channel_metadata(entry);
         }
+        self.emit(Event::ChannelUpdated {
+            chat,
+            error: result.err(),
+        });
     }
 
     pub(super) fn delete_channel(&mut self, chat: ChatId) {
@@ -1382,34 +1389,21 @@ impl Worker {
         chat: ChatId,
         result: Result<(), String>,
     ) {
-        match result {
-            Ok(()) => {
-                self.invalidate_newsletter_snapshot();
-                self.invalidate_channel_invite(&chat);
-                self.newsletter_names.remove(&chat);
-                self.newsletter_live_until.remove(&chat);
-                if self.newsletter_open_chat.as_deref() == Some(chat.as_str()) {
-                    self.newsletter_open_chat = None;
+        let result = result.and_then(|()| self.remove_channel_subscription(&chat));
+        if result.is_ok() {
+            self.invalidate_avatar_generations(&chat);
+            {
+                let _cache_guard = self.session_cache_lock.lock().await;
+                for full in [false, true] {
+                    self.remove_avatar_files(&chat, full);
                 }
-                self.invalidate_avatar_generations(&chat);
-                {
-                    let _cache_guard = self.session_cache_lock.lock().await;
-                    for full in [false, true] {
-                        self.remove_avatar_files(&chat, full);
-                    }
-                }
-                let _ = self.archive.delete_chat(&chat, i64::MAX);
-                self.emit(Event::ChatDeleted(chat.clone()));
-                self.emit(Event::ChannelDeleted { chat, error: None });
             }
-            Err(error) => {
-                self.emit(Event::Error(error.clone()));
-                self.emit(Event::ChannelDeleted {
-                    chat,
-                    error: Some(error),
-                });
-            }
+            self.emit(Event::ChatDeleted(chat.clone()));
         }
+        self.emit(Event::ChannelDeleted {
+            chat,
+            error: result.err(),
+        });
     }
 }
 

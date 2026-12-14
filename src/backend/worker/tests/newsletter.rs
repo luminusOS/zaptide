@@ -9,6 +9,93 @@ fn subscription(id: &str) -> crate::backend::ChannelMetadataEntry {
     }
 }
 
+#[tokio::test]
+async fn channel_management_reports_write_failures_without_publishing_changes() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(id)));
+    worker.finish_channel_history(id.into(), vec![channel_post()], vec![], false, None);
+    events.try_iter().for_each(drop);
+    worker
+        .archive
+        .execute_batch_for_test("PRAGMA query_only = ON")
+        .unwrap();
+    let other = "456@newsletter";
+    worker.finish_channel_followed(other.into(), Ok(subscription(other)));
+    worker.finish_channel_created(Ok(subscription(other)));
+    let mut updated = subscription(id);
+    updated.name = "Unsaved".into();
+    worker
+        .finish_channel_updated(id.into(), false, Ok(updated))
+        .await;
+    worker.finish_channel_unfollowed(id.into(), Ok(()));
+    worker.finish_channel_deleted(id.into(), Ok(())).await;
+    let failures = events
+        .try_iter()
+        .map(|event| match event {
+            Event::ChannelFollowed { error: Some(_), .. } => "follow",
+            Event::ChannelCreated { result: Err(_) } => "create",
+            Event::ChannelUpdated { error: Some(_), .. } => "edit",
+            Event::ChannelUnfollowed { error: Some(_), .. } => "unfollow",
+            Event::ChannelDeleted { error: Some(_), .. } => "delete",
+            _ => panic!("unexpected event after failed write: {event:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(failures, ["follow", "create", "edit", "unfollow", "delete"]);
+    assert!(!worker.newsletter_names.contains_key(other));
+    assert_eq!(worker.newsletter_names[id], "Synthetic news");
+    assert!(worker.archive.message(id, "post").unwrap().is_some());
+}
+
+#[tokio::test]
+async fn deleting_an_owned_channel_removes_its_posts_and_rejects_late_edits() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(id)));
+    let mut edited = subscription(id);
+    edited.name = "Edited".into();
+    edited.muted = Some(true);
+    worker
+        .finish_channel_updated(id.into(), true, Ok(edited))
+        .await;
+    let chat = worker.archive.chat(id).unwrap().unwrap();
+    assert!(chat.is_channel_owner() && chat.can_send() && chat.muted(1));
+    assert_eq!(chat.name, "Edited");
+    worker.load_chat(id.into(), None, 1);
+    worker.finish_channel_history(id.into(), vec![channel_post()], vec![], false, None);
+    worker
+        .newsletter_live_until
+        .insert(id.into(), Instant::now());
+    worker.finish_channel_deleted(id.into(), Ok(())).await;
+    assert!(
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::ChannelDeleted { error: None, .. }))
+    );
+    worker
+        .finish_channel_updated(id.into(), false, Ok(subscription(id)))
+        .await;
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation,
+            done: Done::ChannelLiveSubscribed {
+                chat: id.into(),
+                duration_secs: 600,
+            },
+        }))
+        .await;
+    assert!(!worker.newsletter_live_until.contains_key(id));
+    assert!(worker.archive.chat(id).unwrap().is_none());
+    assert!(worker.archive.message(id, "post").unwrap().is_none());
+    assert!(!worker.newsletter_names.contains_key(id));
+    assert!(worker.newsletter_open_chat.is_none());
+    assert!(
+        !events
+            .try_iter()
+            .any(|event| matches!(event, Event::ChannelUpdated { error: None, .. }))
+    );
+}
+
 #[test]
 fn superseded_invite_cannot_restore_a_removed_channel() {
     let (mut worker, _, _, _) = worker();
@@ -52,6 +139,68 @@ fn invite_respects_membership_changes_during_lookup() {
 }
 
 #[test]
+fn subscription_snapshot_rolls_back_metadata_and_posts_when_pruning_fails() {
+    let (mut worker, events, _, _) = worker();
+    let gone = "123@newsletter";
+    let new = "456@newsletter";
+    let open = "789@newsletter";
+    worker.apply_newsletter_metadata(vec![subscription(gone), subscription(open)], None, true);
+    worker.finish_channel_history(gone.into(), vec![channel_post()], vec![], false, None);
+    worker.load_chat(open.into(), None, 1);
+    events.try_iter().for_each(drop);
+    worker
+        .archive
+        .execute_batch_for_test(
+            "CREATE TRIGGER fail_removal BEFORE DELETE ON chats
+         BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
+        )
+        .unwrap();
+    worker.apply_newsletter_metadata(vec![subscription(new)], None, true);
+    assert!(worker.archive.chat(new).unwrap().is_none());
+    assert!(!worker.newsletter_names.contains_key(new));
+    assert!(worker.archive.message(gone, "post").unwrap().is_some());
+    assert!(
+        worker
+            .archive
+            .chat(open)
+            .unwrap()
+            .unwrap()
+            .is_following_channel()
+    );
+    assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+    assert!(events.try_recv().is_err());
+
+    worker
+        .archive
+        .execute_batch_for_test("DROP TRIGGER fail_removal")
+        .unwrap();
+    worker.apply_newsletter_metadata(vec![subscription(new)], None, true);
+    assert!(
+        worker
+            .archive
+            .chat(new)
+            .unwrap()
+            .unwrap()
+            .is_following_channel()
+    );
+    assert!(!worker.newsletter_names.contains_key(gone));
+    assert!(worker.archive.message(gone, "post").unwrap().is_none());
+    assert!(
+        !worker
+            .archive
+            .chat(open)
+            .unwrap()
+            .unwrap()
+            .is_following_channel()
+    );
+    assert!(
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::ChatDeleted(id) if id == gone))
+    );
+}
+
+#[test]
 fn delayed_subscription_list_cannot_delete_a_new_follow_or_restore_an_unfollow() {
     let (mut worker, _, _, _) = worker();
     let joined = "123@newsletter";
@@ -85,6 +234,57 @@ fn channel_post() -> crate::backend::FetchedChannelPost {
         reactions: vec![],
         poll_tallies: vec![],
     }
+}
+
+#[tokio::test]
+async fn channel_history_confirmation_prevents_a_late_revoke_rollback() {
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(id)));
+    let mut post = channel_post();
+    post.from_me = true;
+    worker.finish_channel_history(id.into(), vec![post.clone()], vec![], false, None);
+    let attempt_id = worker.begin_revoke(id, "post").unwrap().unwrap();
+    post.content = Content::Revoked;
+    post.id = "srv-1".into();
+    worker
+        .archive
+        .execute_batch_for_test(
+            "CREATE TRIGGER fail_second_post BEFORE INSERT ON messages WHEN NEW.id = 'second'
+         BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
+        )
+        .unwrap();
+    let second = crate::backend::FetchedChannelPost {
+        id: "second".into(),
+        server_id: 2,
+        ..channel_post()
+    };
+    worker.finish_channel_history(id.into(), vec![post.clone(), second], vec![], false, None);
+    assert!(
+        worker
+            .pending_revokes
+            .contains_key(&(id.into(), "post".into()))
+    );
+    worker
+        .archive
+        .execute_batch_for_test("DROP TRIGGER fail_second_post")
+        .unwrap();
+    worker.finish_channel_history(id.into(), vec![post], vec![], false, None);
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation,
+            done: Done::RevokeFinished {
+                attempt_id,
+                chat: id.into(),
+                message: "post".into(),
+                success: false,
+            },
+        }))
+        .await;
+    assert_eq!(
+        worker.archive.message(id, "post").unwrap().unwrap().content,
+        Content::Revoked
+    );
 }
 
 #[test]
@@ -292,13 +492,9 @@ fn channel_paging_reaches_the_server_after_the_cached_page() {
     )));
 }
 
-#[test]
-fn channel_selection_without_tallies_preserves_other_votes() {
+fn channel_poll() -> crate::backend::FetchedChannelPost {
     use whatsapp_rust::wacore::poll::compute_option_hash;
-    let (mut worker, _, _, _) = worker();
-    let id = "123@newsletter";
-    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
-    let post = crate::backend::FetchedChannelPost {
+    crate::backend::FetchedChannelPost {
         content: Content::Poll {
             question: "When?".into(),
             options: vec!["Today".into(), "Tomorrow".into()],
@@ -309,8 +505,16 @@ fn channel_selection_without_tallies_preserves_other_votes() {
             (compute_option_hash("Tomorrow"), 5),
         ],
         ..channel_post()
-    };
-    worker.finish_channel_history(id.into(), vec![post], vec![], false, None);
+    }
+}
+
+#[test]
+fn channel_selection_without_tallies_preserves_other_votes() {
+    use whatsapp_rust::wacore::poll::compute_option_hash;
+    let (mut worker, _, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.finish_channel_history(id.into(), vec![channel_poll()], vec![], false, None);
     let addon = crate::backend::FetchedChannelAddOn {
         server_id: 1,
         reaction: None,
@@ -324,6 +528,95 @@ fn channel_selection_without_tallies_preserves_other_votes() {
     assert_eq!(state.counts, [7, 5]);
     assert_eq!(state.selected, [1]);
     assert_eq!(state.voters, 12);
+}
+
+#[tokio::test]
+async fn channel_vote_changes_only_after_confirmation_and_survives_live_counts() {
+    use whatsapp_rust::types::events::{
+        NewsletterLiveUpdate, NewsletterLiveUpdateMessage, NewsletterLiveUpdatePollVote,
+        NewsletterLiveUpdateReaction,
+    };
+    use whatsapp_rust::wacore::poll::compute_option_hash;
+    let (mut worker, events, _, _) = worker();
+    let chat = "123@newsletter";
+    worker.finish_channel_followed(chat.into(), Ok(subscription(chat)));
+    worker.finish_channel_history(chat.into(), vec![channel_poll()], vec![], false, None);
+    events.try_iter().for_each(drop);
+    let key = (chat.to_owned(), "post".to_owned());
+    let vote = |generation, result| {
+        Command::Completed(Completion {
+            generation,
+            done: Done::PollVoted {
+                chat: key.0.clone(),
+                message: key.1.clone(),
+                choices: vec![1],
+                at: 124,
+                result,
+            },
+        })
+    };
+    let generation = worker.session_generation;
+    assert!(worker.poll_sending.insert(key.clone()));
+    worker
+        .handle_command(vote(generation.wrapping_add(1), Ok("old".into())))
+        .await;
+    assert!(events.try_recv().is_err());
+    worker
+        .handle_command(vote(generation, Err("Rejected".into())))
+        .await;
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::PollVoted { error: Some(_), .. })
+    ));
+    let poll = |worker: &Worker| {
+        let row = worker.archive.message(chat, "post").unwrap().unwrap();
+        let Content::Poll { state, .. } = row.content else {
+            panic!("expected poll")
+        };
+        state
+    };
+    assert!(poll(&worker).selected.is_empty());
+    assert_eq!(poll(&worker).counts, [7, 5]);
+
+    assert!(worker.poll_sending.insert(key.clone()));
+    worker
+        .handle_command(vote(generation, Ok("sent".into())))
+        .await;
+    assert!(matches!(events.try_recv(), Ok(Event::MessageUpdated(_))));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::PollVoted { error: None, .. })
+    ));
+    assert_eq!(poll(&worker).selected, [1]);
+    assert_eq!(poll(&worker).counts, [7, 6]);
+    let update = NewsletterLiveUpdate::builder()
+        .newsletter_jid(chat.parse().unwrap())
+        .messages(vec![
+            NewsletterLiveUpdateMessage::builder()
+                .server_id(1)
+                .reactions(vec![
+                    NewsletterLiveUpdateReaction::builder()
+                        .code("👍".into())
+                        .count(3)
+                        .build(),
+                ])
+                .votes(vec![
+                    NewsletterLiveUpdatePollVote::builder()
+                        .option_hash(compute_option_hash("Tomorrow"))
+                        .count(9)
+                        .build(),
+                ])
+                .build(),
+        ])
+        .build();
+    worker.on_newsletter_live_update(&update);
+    assert!(
+        matches!(events.try_recv(), Ok(Event::MessagesUpdated(rows)) if rows.len() == 1 && rows[0].reactions[0].count == Some(3))
+    );
+    assert_eq!(poll(&worker).counts, [0, 9]);
+    assert_eq!(poll(&worker).selected, [1]);
+    worker.on_newsletter_live_update(&update);
+    assert!(events.try_recv().is_err());
 }
 
 #[test]

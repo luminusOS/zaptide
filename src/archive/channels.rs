@@ -123,7 +123,7 @@ impl Archive {
             }
             if keep_id == Some(id.as_str()) {
                 meta.role = crate::model::ChannelRole::Guest;
-                let _ = self.update_existing_channel_info(&id, None, &meta, None);
+                self.update_existing_channel_info(&id, None, &meta, None)?;
                 continue;
             }
             if self.delete_chat(&id, i64::MAX)? {

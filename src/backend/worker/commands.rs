@@ -1428,10 +1428,10 @@ impl Worker {
                         duration_secs,
                     },
             }) => {
-                self.newsletter_live_until.insert(
-                    chat,
-                    Instant::now() + Duration::from_secs(duration_secs.saturating_sub(10).max(30)),
-                );
+                if let Some(until) = self.newsletter_live_until.get_mut(&chat) {
+                    *until = Instant::now()
+                        + Duration::from_secs(duration_secs.saturating_sub(10).max(30));
+                }
             }
             Command::Completed(Completion {
                 generation: _,
