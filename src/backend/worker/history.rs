@@ -580,7 +580,7 @@ impl Worker {
             };
             if let Err(_error) = self.archive.upsert_phone_sticker(
                 &hash,
-                &sticker.encode_to_vec(),
+                &stickers::sticker_download_metadata(sticker),
                 seconds(sticker.last_sticker_sent_ts.unwrap_or(0)),
                 sticker.weight.unwrap_or(0.0),
             ) {
@@ -603,7 +603,7 @@ impl Worker {
             };
             if let Err(_error) = self.archive.set_phone_sticker_favorite(
                 &hash,
-                &sticker.encode_to_vec(),
+                &stickers::sticker_download_metadata(sticker),
                 seconds(sticker.last_sticker_sent_ts.unwrap_or(0)),
                 true,
             ) {

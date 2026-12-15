@@ -49,9 +49,12 @@ pub use statuses::StoredStatus;
 pub struct PhoneSticker {
     pub hash: String,
     pub raw: Vec<u8>,
+    #[cfg(test)]
     pub last_used: i64,
     pub path: Option<std::path::PathBuf>,
+    #[cfg(test)]
     pub favorite: bool,
+    #[cfg(test)]
     pub recent: bool,
 }
 
@@ -257,6 +260,7 @@ CREATE TABLE IF NOT EXISTS stickers (
     weight REAL NOT NULL DEFAULT 0,
     path TEXT,
     favorite INTEGER NOT NULL DEFAULT 0,
+    favorite_at INTEGER NOT NULL DEFAULT 0,
     recent INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS group_receipts (
@@ -316,6 +320,7 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("chats", "locked", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "lock_updated_at", "INTEGER"),
     ("stickers", "favorite", "INTEGER NOT NULL DEFAULT 0"),
+    ("stickers", "favorite_at", "INTEGER NOT NULL DEFAULT 0"),
     ("stickers", "recent", "INTEGER NOT NULL DEFAULT 1"),
     // When a disappearing message runs out, in seconds; null when it never does.
     ("messages", "expires_at", "INTEGER"),
@@ -1425,6 +1430,33 @@ mod sticker_tests {
             .expect("filed");
         let list = archive.phone_stickers(10).expect("lists");
         assert_eq!(list[1].path.as_deref(), Some(Path::new("/tmp/aa.webp")));
+    }
+
+    #[test]
+    fn favorite_time_never_prevents_removing_an_older_recent_sticker() {
+        let archive = Archive::in_memory().unwrap();
+        for favorite_first in [false, true] {
+            let hash = favorite_first.to_string();
+            if favorite_first {
+                archive
+                    .set_phone_sticker_favorite(&hash, b"meta", 100, true)
+                    .unwrap();
+            }
+            archive
+                .upsert_phone_sticker(&hash, b"meta", 90, 1.0)
+                .unwrap();
+            if !favorite_first {
+                archive
+                    .set_phone_sticker_favorite(&hash, b"meta", 100, true)
+                    .unwrap();
+            }
+            archive
+                .remove_recent_phone_sticker(&hash, Some(90))
+                .unwrap();
+        }
+        let listed = archive.phone_stickers(10).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|s| s.favorite && !s.recent));
     }
 
     #[test]

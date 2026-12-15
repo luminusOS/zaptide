@@ -233,7 +233,7 @@ impl Archive {
         })?;
         Ok(rows
             .flatten()
-            .filter(|sticker| sticker.path.exists())
+            .filter(|sticker| sticker.path.is_file())
             .take(limit)
             .collect())
     }
@@ -297,7 +297,7 @@ impl Archive {
         })?;
         Ok(rows
             .flatten()
-            .filter(|sticker| sticker.path.exists())
+            .filter(|sticker| sticker.path.is_file())
             .take(limit)
             .collect())
     }
@@ -396,7 +396,7 @@ impl Archive {
             "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite)
              VALUES (?1, ?2, ?3, ?4, 1, 0)
              ON CONFLICT(hash) DO UPDATE SET
-                 raw = excluded.raw,
+                 raw = CASE WHEN length(excluded.raw) > 0 THEN excluded.raw ELSE stickers.raw END,
                  last_used = MAX(stickers.last_used, excluded.last_used),
                  weight = excluded.weight,
                  recent = 1",
@@ -412,17 +412,18 @@ impl Archive {
         &self,
         hash: &str,
         raw: &[u8],
-        last_used: i64,
+        favorite_at: i64,
         favorite: bool,
     ) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite)
-             VALUES (?1, ?2, ?3, 0, 0, ?4)
+            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite, favorite_at)
+             VALUES (?1, ?2, 0, 0, 0, ?4, ?3)
              ON CONFLICT(hash) DO UPDATE SET
-                 raw = excluded.raw,
-                 last_used = MAX(stickers.last_used, excluded.last_used),
+                 raw = CASE WHEN excluded.favorite AND length(excluded.raw) > 0
+                            THEN excluded.raw ELSE stickers.raw END,
+                 favorite_at = excluded.favorite_at,
                  favorite = excluded.favorite",
-            params![hash, raw, last_used, favorite as i64],
+            params![hash, raw, favorite_at, favorite],
         )?;
         Ok(())
     }
@@ -439,26 +440,62 @@ impl Archive {
         Ok(())
     }
 
-    pub fn phone_stickers(&self, limit: usize) -> Result<Vec<PhoneSticker>> {
+    pub(crate) fn cached_phone_stickers(
+        &self,
+        favorites: bool,
+        limit: usize,
+    ) -> Result<Vec<ArchivedSticker>> {
+        let mut statement = self.connection.prepare(if favorites {
+            "SELECT path, favorite_at FROM stickers WHERE favorite = 1 AND path IS NOT NULL
+             ORDER BY favorite_at DESC, hash"
+        } else {
+            "SELECT path, last_used FROM stickers WHERE recent = 1 AND path IS NOT NULL
+             ORDER BY last_used DESC, weight DESC, hash"
+        })?;
+        let rows = statement.query_map([], |row| {
+            Ok(ArchivedSticker {
+                path: row.get::<_, String>(0)?.into(),
+                last_used: row.get(1)?,
+            })
+        })?;
+        rows.filter(|row| row.as_ref().is_ok_and(|s| s.path.is_file()) || row.is_err())
+            .take(limit)
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn phone_stickers(&self, limit: usize) -> Result<Vec<PhoneSticker>> {
+        self.matching_phone_stickers(limit, |_| true)
+    }
+
+    pub(crate) fn matching_phone_stickers(
+        &self,
+        limit: usize,
+        accept: impl Fn(&PhoneSticker) -> bool,
+    ) -> Result<Vec<PhoneSticker>> {
         let mut statement = self.connection.prepare(
             "SELECT hash, raw, last_used, path, favorite, recent FROM stickers
              WHERE recent = 1 OR favorite = 1
-             ORDER BY last_used DESC, weight DESC
-             LIMIT ?1",
+             ORDER BY MAX(last_used, CASE WHEN favorite THEN favorite_at ELSE 0 END) DESC, weight DESC, hash",
         )?;
-        let rows = statement.query_map(params![limit as i64], |row| {
+        let rows = statement.query_map([], |row| {
             Ok(PhoneSticker {
                 hash: row.get(0)?,
                 raw: row.get(1)?,
+                #[cfg(test)]
                 last_used: row.get(2)?,
                 path: row
                     .get::<_, Option<String>>(3)?
                     .map(std::path::PathBuf::from),
-                favorite: row.get::<_, i64>(4)? != 0,
-                recent: row.get::<_, i64>(5)? != 0,
+                #[cfg(test)]
+                favorite: row.get(4)?,
+                #[cfg(test)]
+                recent: row.get(5)?,
             })
         })?;
-        rows.collect()
+        rows.filter(|row| row.as_ref().is_ok_and(&accept) || row.is_err())
+            .take(limit)
+            .collect()
     }
 
     pub fn set_sticker_path(&self, hash: &str, path: &Path) -> Result<()> {
