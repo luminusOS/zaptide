@@ -721,7 +721,7 @@ impl NativeApplication {
         self.open_chat.transcript.clear();
         self.open_chat.pending_transcript.clear();
         self.message_menu.popdown();
-        if let Some((picker, _)) = &self.sticker_picker {
+        if let Some((picker, _)) = self.sticker_picker.take() {
             picker.popdown();
         }
     }

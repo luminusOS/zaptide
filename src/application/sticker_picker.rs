@@ -303,10 +303,7 @@ fn attach_sticker_menu(
     button.add_controller(press);
 }
 
-/// Shows every sticker, with a switch at the bottom to starred and pack pages.
-/// `recent` lists each distinct sticker, `favorites` the starred subset, and
-/// each imported pack gets its own page. Stickers copied into the `saved_dir`
-/// root or starred can be removed from the menu.
+/// Keeps phone favorites separate from starred messages and local packs.
 pub(super) fn sticker_picker_content(
     recent: &[std::path::PathBuf],
     favorites: &[std::path::PathBuf],
@@ -322,18 +319,15 @@ pub(super) fn sticker_picker_content(
         .vexpand(true)
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
-    let all = recent
+    let starred: std::collections::HashSet<_> = favorites.iter().collect();
+    let mut seen = std::collections::HashSet::new();
+    let all: Vec<_> = recent
         .iter()
         .chain(favorites)
         .chain(phone_favorites)
+        .filter(|path| seen.insert(*path))
         .cloned()
-        .fold(Vec::new(), |mut paths, path| {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-            paths
-        });
-    // One audible preview at a time across both tabs.
+        .collect();
     let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> = std::rc::Rc::default();
     let build_page = |stickers: &[std::path::PathBuf], title: String, text: String| {
         if stickers.is_empty() {
@@ -378,7 +372,7 @@ pub(super) fn sticker_picker_content(
                     DialogAction::RemoveSticker,
                     on_action,
                 );
-            } else if favorites.contains(path) {
+            } else if starred.contains(path) {
                 attach_sticker_menu(
                     &button,
                     gettext("Unstar"),
@@ -471,7 +465,7 @@ pub(super) fn sticker_picker_content(
             gettext("Star a sticker in a chat to keep it here."),
         ),
         Some("starred"),
-        &gettext("Starred"),
+        &crate::i18n::pgettext("sticker collection", "Starred"),
     );
     stack.add_titled(
         &build_page(
@@ -482,10 +476,13 @@ pub(super) fn sticker_picker_content(
         Some("favorites"),
         &gettext("Favorites"),
     );
-    for (index, pack) in packs.iter().enumerate() {
+    for pack in packs {
         stack.add_titled(
             &build_page(&pack.stickers, pack.name.clone(), all_text.clone()),
-            Some(&format!("pack-{index}")),
+            Some(&format!(
+                "pack-{}",
+                hex::encode(pack.dir.as_os_str().as_encoded_bytes())
+            )),
             &pack.name,
         );
     }
@@ -502,7 +499,11 @@ pub(super) fn sticker_picker_content(
         .margin_bottom(6)
         .build();
     content.append(&stack);
-    content.append(&switcher);
+    let tabs = gtk::ScrolledWindow::builder()
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(&switcher)
+        .build();
+    content.append(&tabs);
     (content, stack)
 }
 
@@ -672,13 +673,54 @@ mod sticker_menu_tests {
                 observed.set(observed.get() + 1);
             }
         });
-        let (content, stack) =
-            sticker_picker_content(&[], &[], &[], &[pack], dir.path(), "pack-0", &callback);
-        assert_eq!(stack.visible_child_name().as_deref(), Some("pack-0"));
+        let (_, initial) = sticker_picker_content(
+            &[],
+            &[],
+            &[],
+            std::slice::from_ref(&pack),
+            dir.path(),
+            "all",
+            &callback,
+        );
+        let selected = initial
+            .pages()
+            .item(3)
+            .unwrap()
+            .downcast::<gtk::StackPage>()
+            .unwrap()
+            .name()
+            .unwrap();
+        let newer = crate::model::StickerPack {
+            dir: dir.path().join("packs/newer"),
+            name: "Another pack with a long folder name".repeat(4),
+            stickers: vec![path.clone()],
+            local: true,
+        };
+        let (content, stack) = sticker_picker_content(
+            &[],
+            &[],
+            &[],
+            &[newer, pack],
+            dir.path(),
+            &selected,
+            &callback,
+        );
+        assert_eq!(
+            stack.visible_child_name().as_deref(),
+            Some(selected.as_str())
+        );
+        assert_eq!(
+            stack
+                .page(&stack.visible_child().unwrap())
+                .title()
+                .as_deref(),
+            Some("Test Pack")
+        );
+        assert!(content.measure(gtk::Orientation::Horizontal, -1).0 <= 400);
         let window = gtk::Window::builder().child(&content).build();
         window.present();
         let scroller = stack
-            .child_by_name("pack-0")
+            .child_by_name(&selected)
             .unwrap()
             .downcast::<gtk::ScrolledWindow>()
             .unwrap();

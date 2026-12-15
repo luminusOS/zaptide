@@ -86,6 +86,10 @@ pub(super) fn handle_backend_ready(
                     app.link_ready_accounts.remove(&account);
                     app.account_known = false;
                     app.leave_screen();
+                    app.recent_stickers.clear();
+                    app.favorite_stickers.clear();
+                    app.phone_favorite_stickers.clear();
+                    app.sticker_packs.clear();
                     clear_avatar_textures();
                     app.notifications.clear_account(account);
                     app.chat_snapshots.clear();

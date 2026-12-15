@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 21:57-0300\n"
+"POT-Creation-Date: 2026-12-14 22:00-0300\n"
 "PO-Revision-Date: 2026-10-13 17:25-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -161,7 +161,7 @@ msgstr "Editar"
 msgid "Forward…"
 msgstr "Encaminhar…"
 
-#: src/application.rs:2598 src/application/sticker_picker.rs:383
+#: src/application.rs:2598 src/application/sticker_picker.rs:378
 msgid "Unstar"
 msgstr "Desfavoritar"
 
@@ -221,7 +221,7 @@ msgstr "Textos compartilhados salvos"
 
 #: src/application.rs:2990 src/application/dispatch.rs:326
 #: src/application/dispatch.rs:327 src/application/dispatch.rs:449
-#: src/application/dispatch/backend_events.rs:615
+#: src/application/dispatch/backend_events.rs:619
 #: src/application/preferences.rs:31 src/application/preferences.rs:32
 #: src/application/tests.rs:800 src/application/tests.rs:807
 msgid "Could not save preferences"
@@ -369,7 +369,7 @@ msgid "View once"
 msgstr "Visualização única"
 
 #: src/application/bubbles.rs:119 src/application/bubbles.rs:122
-#: src/application/bubbles.rs:254 src/application/sticker_picker.rs:473
+#: src/application/bubbles.rs:254
 msgid "Starred"
 msgstr "Favorita"
 
@@ -692,7 +692,7 @@ msgstr "Trocar foto…"
 
 #: src/application/channels.rs:598 src/application/dialogs.rs:118
 #: src/application/profile_dialog.rs:139 src/application/status_editor.rs:377
-#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:375
+#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:370
 msgid "Remove"
 msgstr "Remover"
 
@@ -1498,7 +1498,7 @@ msgstr ""
 "A enquete foi enviada, mas não foi possível salvar sua chave de votação."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:692
+#: src/application/dispatch/backend_events.rs:696
 msgid "Poll creation could not be completed."
 msgstr "Não foi possível concluir a criação da enquete."
 
@@ -1507,36 +1507,36 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Seu voto foi enviado, mas não foi possível salvá-lo localmente."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:696
+#: src/application/dispatch/backend_events.rs:700
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Não foi possível enviar seu voto."
 
-#: src/application/dispatch/backend_events.rs:345
+#: src/application/dispatch/backend_events.rs:349
 msgid "No older messages available"
 msgstr "Não há mensagens mais antigas"
 
-#: src/application/dispatch/backend_events.rs:439
+#: src/application/dispatch/backend_events.rs:443
 msgid "You now follow this channel"
 msgstr "Agora você segue este canal"
 
-#: src/application/dispatch/backend_events.rs:442
+#: src/application/dispatch/backend_events.rs:446
 msgid "You unfollowed the channel"
 msgstr "Você deixou de seguir o canal"
 
-#: src/application/dispatch/backend_events.rs:446
+#: src/application/dispatch/backend_events.rs:450
 msgid "Channel saved"
 msgstr "Canal salvo"
 
-#: src/application/dispatch/backend_events.rs:449
+#: src/application/dispatch/backend_events.rs:453
 msgid "Channel deleted"
 msgstr "Canal apagado"
 
-#: src/application/dispatch/backend_events.rs:609
+#: src/application/dispatch/backend_events.rs:613
 msgid "Profile saved"
 msgstr "Perfil salvo"
 
-#: src/application/dispatch/backend_events.rs:639
+#: src/application/dispatch/backend_events.rs:643
 msgid "Contact is on WhatsApp"
 msgstr "O contato está no WhatsApp"
 
@@ -1708,7 +1708,7 @@ msgstr ""
 "sistema para mais detalhes."
 
 #: src/application/list_batch_flow.rs:244
-#: src/application/sidebar_runtime_tests.rs:10264
+#: src/application/sidebar_runtime_tests.rs:10291
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -1837,7 +1837,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr "A alteração foi rejeitada. Verifique o nome e a cor e tente novamente."
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8551
+#: src/application/sidebar_runtime_tests.rs:8578
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -1845,7 +1845,7 @@ msgstr[0] "{count} confirmada"
 msgstr[1] "{count} confirmadas"
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8553
+#: src/application/sidebar_runtime_tests.rs:8580
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -1853,7 +1853,7 @@ msgstr[0] "{count} com falha"
 msgstr[1] "{count} com falha"
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8557
+#: src/application/sidebar_runtime_tests.rs:8584
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -1861,7 +1861,7 @@ msgstr[0] "{count} não iniciada"
 msgstr[1] "{count} não iniciadas"
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8564
+#: src/application/sidebar_runtime_tests.rs:8591
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -2101,10 +2101,10 @@ msgstr "Não foi possível excluir “{list}”: a lista está indisponível"
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8893
-#: src/application/sidebar_runtime_tests.rs:11042
-#: src/application/sidebar_runtime_tests.rs:11049
-#: src/application/sidebar_runtime_tests.rs:11050
+#: src/application/sidebar_runtime_tests.rs:8920
+#: src/application/sidebar_runtime_tests.rs:11069
+#: src/application/sidebar_runtime_tests.rs:11076
+#: src/application/sidebar_runtime_tests.rs:11077
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -2170,7 +2170,7 @@ msgid "ZapTide will try to add “{chat}” after creating the list."
 msgstr "Após criar a lista, o ZapTide tentará adicionar “{chat}”."
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8885
+#: src/application/sidebar_runtime_tests.rs:8912
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -2483,7 +2483,7 @@ msgid "Chat Type"
 msgstr "Tipo de conversa"
 
 #: src/application/sidebar.rs:302 src/application/sidebar.rs:304
-#: src/application/sticker_picker.rs:464
+#: src/application/sticker_picker.rs:459
 msgid "All"
 msgstr "Todas"
 
@@ -2844,14 +2844,14 @@ msgstr "Girar a foto para a direita"
 msgid "Undo"
 msgstr "Desfazer"
 
-#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:455
+#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:450
 msgid "Your recently used stickers appear here."
 msgstr "As figurinhas usadas recentemente aparecem aqui."
 
-#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:364
-#, fuzzy, rust-format
+#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:359
+#, rust-format
 msgid "Sticker {number}"
-msgstr "Conversa {number}"
+msgstr "Figurinha {number}"
 
 #: src/application/status_editor.rs:571
 msgid "Type your text"
@@ -3007,46 +3007,47 @@ msgstr "Não foi possível mostrar este status"
 msgid "Seen by {count}"
 msgstr "Visto por {count}"
 
-#: src/application/sticker_picker.rs:403 src/application/sticker_picker.rs:407
+#: src/application/sticker_picker.rs:398 src/application/sticker_picker.rs:402
 #: src/native_media_widgets/sticker.rs:94
 msgid "Play sticker sound"
-msgstr ""
+msgstr "Reproduzir som da figurinha"
 
-#: src/application/sticker_picker.rs:456
+#: src/application/sticker_picker.rs:451
 msgid "To add your own, copy .webp files into:"
-msgstr ""
+msgstr "Para adicionar suas figurinhas, copie arquivos .webp para:"
 
-#: src/application/sticker_picker.rs:458
+#: src/application/sticker_picker.rs:453
 msgid "Put pack folders in:"
-msgstr ""
+msgstr "Coloque as pastas dos pacotes em:"
 
-#: src/application/sticker_picker.rs:462
+#: src/application/sticker_picker.rs:457
 msgid "No Stickers Yet"
 msgstr "Nenhuma figurinha ainda"
 
-#: src/application/sticker_picker.rs:469
-#, fuzzy
+#: src/application/sticker_picker.rs:464
 msgid "No Starred Stickers"
-msgstr "Nenhuma mensagem favorita"
+msgstr "Nenhuma figurinha marcada com estrela"
 
-#: src/application/sticker_picker.rs:470
-#, fuzzy
+#: src/application/sticker_picker.rs:465
 msgid "Star a sticker in a chat to keep it here."
-msgstr "Favorite uma mensagem pelo menu dela para encontrá-la aqui."
+msgstr "Marque uma figurinha com estrela na conversa para guardá-la aqui."
 
-#: src/application/sticker_picker.rs:478
-#, fuzzy
+#: src/application/sticker_picker.rs:468
+msgctxt "sticker collection"
+msgid "Starred"
+msgstr "Com estrela"
+
+#: src/application/sticker_picker.rs:473
 msgid "No Favorite Stickers"
-msgstr "Nenhuma mensagem favorita"
+msgstr "Nenhuma figurinha favorita"
 
-#: src/application/sticker_picker.rs:479
-#, fuzzy
+#: src/application/sticker_picker.rs:474
 msgid "Stickers you favorite on WhatsApp appear here."
-msgstr "As chamadas de voz e de vídeo aparecem aqui"
+msgstr "As figurinhas que você favoritar no WhatsApp aparecem aqui."
 
-#: src/application/sticker_picker.rs:482
+#: src/application/sticker_picker.rs:477
 msgid "Favorites"
-msgstr ""
+msgstr "Favoritas"
 
 #: src/application/storage_preferences.rs:16
 msgid "Choose a Download Folder"
