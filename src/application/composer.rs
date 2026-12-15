@@ -21,6 +21,8 @@ pub(super) struct ComposerState {
     pub(super) attachment_paths: Vec<std::path::PathBuf>,
     pub(super) clipboard_preview: Option<gtk::gdk::Texture>,
     pub(super) can_attach: bool,
+    /// Polls also go to channels, which accept no uploaded files.
+    pub(super) can_poll: bool,
     pub(super) can_mention: bool,
     pub(super) mention_candidates: Vec<crate::native_composer::MentionCandidate>,
     pub(super) editable: bool,
@@ -47,6 +49,7 @@ impl Default for ComposerState {
             attachment_paths: Vec::new(),
             clipboard_preview: None,
             can_attach: false,
+            can_poll: false,
             can_mention: false,
             mention_candidates: Vec::new(),
             editable: false,
@@ -361,7 +364,7 @@ impl SimpleComponent for ComposerView {
                                 add_css_class: "flat",
                                 add_css_class: "zaptide-attach-tile",
                                 #[watch]
-                                set_sensitive: model.state.can_attach,
+                                set_sensitive: model.state.can_poll,
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowPollCreator).unwrap() },
                             },
                             attach[1, 1, 1, 1] = &gtk::Button {
@@ -408,6 +411,8 @@ impl SimpleComponent for ComposerView {
                     set_valign: gtk::Align::End,
                     add_css_class: "flat",
                     add_css_class: "circular",
+                    #[watch]
+                    set_sensitive: model.state.can_attach,
                     connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::ShowStickerPicker).unwrap(),
                 },
 

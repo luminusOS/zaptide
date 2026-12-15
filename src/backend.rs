@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -17,6 +17,7 @@ mod read_sync;
 mod worker;
 #[cfg(test)]
 pub(crate) use worker::SdkEvents;
+pub(crate) use worker::extract_channel_invite_code;
 
 /// Maximum backend events applied in one native main-context turn.
 pub const EVENT_BATCH_LIMIT: usize = 256;
@@ -212,6 +213,49 @@ pub struct ProfileEdit {
     pub picture: PictureEdit,
 }
 
+/// Changes to an owned or administered WhatsApp channel.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChannelEdit {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub picture: PictureEdit,
+}
+
+/// Fetched metadata for a WhatsApp channel (`@newsletter`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelMetadataEntry {
+    pub id: ChatId,
+    pub name: String,
+    pub info: crate::model::ChannelInfo,
+    pub muted: Option<bool>,
+}
+
+/// One parsed channel post from `newsletter().get_messages`.
+#[derive(Clone, Debug)]
+pub struct FetchedChannelPost {
+    pub id: String,
+    pub server_id: u64,
+    pub timestamp: i64,
+    pub from_me: bool,
+    pub sender_name: Option<String>,
+    pub content: Content,
+    pub edited: bool,
+    pub forwarded: bool,
+    pub mentions: Vec<String>,
+    pub thumbnail: Option<Vec<u8>>,
+    pub raw: Option<Vec<u8>>,
+    pub reactions: Vec<(String, u64)>,
+    pub poll_tallies: Vec<([u8; 32], u64)>,
+}
+
+/// This account's own reaction or poll selection on a channel post.
+#[derive(Clone, Debug)]
+pub struct FetchedChannelAddOn {
+    pub server_id: u64,
+    pub reaction: Option<String>,
+    pub poll_hashes: Option<Vec<[u8; 32]>>,
+}
+
 /// What a cleanup run removed. The archive forgets those files afterwards.
 #[derive(Clone, Debug)]
 pub struct MediaSwept {
@@ -402,6 +446,7 @@ pub enum Done {
         result: Result<CreatedPoll, String>,
     },
     PollVoted {
+        subscription: Option<Weak<()>>,
         chat: ChatId,
         message: String,
         choices: Vec<usize>,
@@ -461,12 +506,72 @@ pub enum Done {
         names: Vec<(ChatId, String)>,
         requested: Option<ChatId>,
     },
+    NewsletterMetadata {
+        entries: Vec<ChannelMetadataEntry>,
+        requested: Option<ChatId>,
+        list_succeeded: bool,
+    },
+    ChannelReacted {
+        subscription: Weak<()>,
+        chat: ChatId,
+        message: String,
+        emoji: String,
+        accepted: bool,
+    },
+    ChannelHistoryFetched {
+        subscription: Weak<()>,
+        chat: ChatId,
+        posts: Vec<FetchedChannelPost>,
+        addons: Vec<FetchedChannelAddOn>,
+        has_more: bool,
+        older: Option<(u64, PageKey)>,
+    },
+    ChannelHistoryFailed {
+        subscription: Weak<()>,
+        chat: ChatId,
+        older: Option<(u64, PageKey)>,
+        error: String,
+    },
+    ChannelInvitePreviewed {
+        request: u64,
+        result: Result<ChannelMetadataEntry, String>,
+    },
+    ChannelFollowed {
+        subscription: Weak<()>,
+        chat: ChatId,
+        result: Result<ChannelMetadataEntry, String>,
+    },
+    ChannelUnfollowed {
+        subscription: Weak<()>,
+        chat: ChatId,
+        result: Result<(), String>,
+    },
+    ChannelCreated {
+        result: Result<ChannelMetadataEntry, String>,
+    },
+    ChannelUpdated {
+        subscription: Weak<()>,
+        chat: ChatId,
+        picture_changed: bool,
+        result: Result<ChannelMetadataEntry, String>,
+    },
+    ChannelDeleted {
+        subscription: Weak<()>,
+        chat: ChatId,
+        result: Result<(), String>,
+    },
+    ChannelLiveSubscribed {
+        subscription: Weak<()>,
+        chat: ChatId,
+        duration_secs: u64,
+    },
     /// Subjects of every group this account participates in.
     GroupNames {
         names: Vec<(ChatId, String)>,
     },
     /// Internal completion of an edit request.
     Edited {
+        subscription: Option<Weak<()>>,
         chat: ChatId,
         id: String,
         success: bool,
@@ -583,6 +688,28 @@ pub(crate) const ARCHIVE_LOCAL_FAILED: &str = "archive-local-failed";
 pub(crate) const ARCHIVE_REMOTE_UNCERTAIN: &str = "archive-remote-uncertain";
 
 impl Done {
+    fn subscription_expired(&self) -> bool {
+        match self {
+            Self::Edited {
+                subscription: Some(subscription),
+                ..
+            }
+            | Self::PollVoted {
+                subscription: Some(subscription),
+                ..
+            }
+            | Self::ChannelReacted { subscription, .. }
+            | Self::ChannelHistoryFetched { subscription, .. }
+            | Self::ChannelHistoryFailed { subscription, .. }
+            | Self::ChannelFollowed { subscription, .. }
+            | Self::ChannelUnfollowed { subscription, .. }
+            | Self::ChannelUpdated { subscription, .. }
+            | Self::ChannelDeleted { subscription, .. }
+            | Self::ChannelLiveSubscribed { subscription, .. } => subscription.upgrade().is_none(),
+            _ => false,
+        }
+    }
+
     fn discard(self) {
         match self {
             Self::Downloaded {
@@ -895,6 +1022,34 @@ pub enum Command {
     DownloadStatus {
         sender: String,
         id: String,
+    },
+    /// Looks up a channel from its invite code or link before following.
+    PreviewChannelInvite {
+        invite: String,
+        request: u64,
+    },
+    /// Subscribes to a WhatsApp channel (`@newsletter`).
+    FollowChannel {
+        chat: ChatId,
+    },
+    /// Unsubscribes from a WhatsApp channel (`@newsletter`).
+    UnfollowChannel {
+        chat: ChatId,
+    },
+    /// Creates a new WhatsApp channel owned by this account.
+    CreateChannel {
+        name: String,
+        description: Option<String>,
+        picture: Option<PathBuf>,
+    },
+    /// Updates an owned or administered channel's name, description or picture.
+    UpdateChannel {
+        chat: ChatId,
+        edit: ChannelEdit,
+    },
+    /// Permanently deletes an owned channel.
+    DeleteChannel {
+        chat: ChatId,
     },
     SetArchived(ChatId, bool),
     AcknowledgeArchiveUncertainty {
@@ -1321,6 +1476,30 @@ pub enum Event {
         sender: String,
         id: String,
         success: bool,
+    },
+    /// Preview of a channel resolved from an invite link or code.
+    ChannelInvitePreview {
+        request: u64,
+        result: Result<Box<Chat>, String>,
+    },
+    ChannelFollowed {
+        chat: ChatId,
+        error: Option<String>,
+    },
+    ChannelUnfollowed {
+        chat: ChatId,
+        error: Option<String>,
+    },
+    ChannelCreated {
+        result: Result<ChatId, String>,
+    },
+    ChannelUpdated {
+        chat: ChatId,
+        error: Option<String>,
+    },
+    ChannelDeleted {
+        chat: ChatId,
+        error: Option<String>,
     },
     /// Link-time history sync state.
     Syncing(bool),

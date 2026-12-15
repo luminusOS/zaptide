@@ -167,6 +167,47 @@ impl Worker {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
         };
+        if jid.is_newsletter() {
+            let Some(server_id) = self.archive.message_server_id(&chat, &id).ok().flatten() else {
+                self.emit(Event::Error(
+                    "This channel post is still syncing. Try reacting again in a moment."
+                        .to_owned(),
+                ));
+                return;
+            };
+            if !self
+                .channel_reactions_sending
+                .insert((chat.clone(), id.clone()))
+            {
+                return;
+            }
+            let generation = self.session_generation;
+            let subscription = self.channel_subscription(&chat);
+            let commands = self.commands.clone();
+            tokio::spawn(async move {
+                let accepted = newsletters::confirmed_channel_send(
+                    &client,
+                    &jid,
+                    client
+                        .newsletter()
+                        .send_reaction_raw(&jid, server_id, &emoji),
+                )
+                .await
+                .is_some();
+                let _ = Completion {
+                    generation,
+                    done: Done::ChannelReacted {
+                        subscription,
+                        chat,
+                        message: id,
+                        emoji,
+                        accepted,
+                    },
+                }
+                .send(&commands);
+            });
+            return;
+        }
         let Ok(Some(target)) = self.archive.message(&chat, &id) else {
             return;
         };
@@ -185,5 +226,31 @@ impl Worker {
                 log::warn!("could not send a reaction");
             }
         });
+    }
+
+    pub(super) fn finish_channel_reaction(
+        &mut self,
+        chat: ChatId,
+        id: String,
+        emoji: String,
+        accepted: bool,
+    ) {
+        let key = (chat, id);
+        if !self.channel_reactions_sending.remove(&key) {
+            return;
+        }
+        if !accepted {
+            self.emit(Event::Error("Could not send your reaction.".into()));
+            return;
+        }
+        let (chat, id) = key;
+        for refresh in self.channel_refreshes(&chat) {
+            refresh.reactions.insert(id.clone());
+        }
+        match self.archive.set_my_channel_reaction(&chat, &id, &emoji) {
+            Ok(Some(updated)) => self.emit(Event::MessageUpdated(Box::new(updated))),
+            Ok(None) => {}
+            Err(_) => self.emit(Event::Error("Could not save your reaction.".into())),
+        }
     }
 }

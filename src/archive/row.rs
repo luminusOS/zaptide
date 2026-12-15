@@ -50,8 +50,13 @@ pub(super) fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
     };
     let kind: String = row.get(2)?;
     let participants: String = row.get(13)?;
+    let id: String = row.get(0)?;
+    let channel_meta: Option<String> = row.get(20)?;
+    let channel = channel_meta
+        .and_then(|json| serde_json::from_str::<crate::model::ChannelInfo>(&json).ok())
+        .or_else(|| crate::model::is_channel_id(&id).then(crate::model::ChannelInfo::default));
     Ok(Chat {
-        id: row.get(0)?,
+        id,
         name: row.get(1)?,
         kind: kind_from_name(&kind),
         last_activity: row.get(3)?,
@@ -71,5 +76,6 @@ pub(super) fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
             .get::<_, Option<u32>>(16)?
             .filter(|expiration| *expiration != 0),
         admin: row.get(18)?,
+        channel,
     })
 }

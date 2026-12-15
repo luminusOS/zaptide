@@ -223,6 +223,12 @@ impl Worker {
         (Some(context), Some(quoted))
     }
 
+    pub(super) fn begin_channel_edit(&mut self, chat: &str, id: &str) -> bool {
+        // Edits and revokes reuse the post ID as their ACK identifier.
+        let key = (chat.to_owned(), id.to_owned());
+        !self.pending_revokes.contains_key(&key) && self.channel_edits_sending.insert(key)
+    }
+
     pub(super) fn edit_text(
         &mut self,
         chat: ChatId,
@@ -239,36 +245,51 @@ impl Worker {
             });
             return;
         };
+        if jid.is_newsletter() && !self.begin_channel_edit(&chat, &id) {
+            self.emit(Event::Edited {
+                chat,
+                id,
+                success: false,
+            });
+            self.emit(Event::Error("Could not edit the message".to_owned()));
+            return;
+        }
         let content = Content::text(text.clone());
         let mention_rows = self.mentions_of(&mentions);
         let mut message = outgoing_text(text, None, &mentions);
         self.apply_ephemeral(&chat, &mut message);
         let commands = self.commands.clone();
-        let events = self.events.clone();
-        let waker = self.waker.clone();
+        let subscription = jid
+            .is_newsletter()
+            .then(|| self.channel_subscription(&chat));
         let session_generation = self.session_generation;
-        let session_generation_shared = self.session_generation_shared.clone();
         tokio::spawn(async move {
-            let success = client
-                .edit_message_raw(jid, id.clone(), message, Default::default())
+            let success = if jid.is_newsletter() {
+                newsletters::confirmed_post_change(
+                    &client,
+                    &jid,
+                    &id,
+                    client.newsletter().edit_message_raw(&jid, &id, message),
+                )
                 .await
-                .is_ok();
+            } else {
+                client
+                    .edit_message_raw(jid, id.clone(), message, Default::default())
+                    .await
+                    .is_ok()
+            };
             let _ = Completion {
                 generation: session_generation,
                 done: Done::Edited {
-                    chat: chat.clone(),
+                    subscription,
+                    chat,
                     id,
-
                     success,
                     content,
                     mentions: mention_rows,
                 },
             }
             .send(&commands);
-            if !success && session_generation_shared.load(Ordering::Acquire) == session_generation {
-                let _ = events.send(Event::Error("Could not edit the message".to_owned()));
-                waker.wake();
-            }
         });
     }
 }

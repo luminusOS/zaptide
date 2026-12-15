@@ -65,6 +65,29 @@ impl Worker {
             self.learn_source(&info.source);
         }
         let chat = self.canonical(&info.source.chat);
+        let is_channel = crate::model::is_channel_id(&chat);
+        let live_id = if is_channel {
+            info.newsletter_server_id
+                .and_then(|server_id| {
+                    self.archive
+                        .message_id_by_server_id(&chat, server_id)
+                        .ok()
+                        .flatten()
+                })
+                .unwrap_or_else(|| info.id.to_string())
+        } else {
+            info.id.to_string()
+        };
+        if is_channel
+            && matches!(
+                info.edit,
+                whatsapp_rust::wacore::types::message::EditAttribute::AdminRevoke
+                    | whatsapp_rust::wacore::types::message::EditAttribute::SenderRevoke
+            )
+        {
+            self.confirm_revoke(&chat, &live_id);
+            return;
+        }
         let sender = if from_me {
             self.me()
         } else {
@@ -155,15 +178,23 @@ impl Worker {
                         && let Some(mut content) = classify(edited)
                     {
                         // Preserve downloaded media when updating a caption.
-                        if let Ok(Some(existing)) = self.archive.message(&chat, &target)
-                            && let (Some(new), Some(old)) =
-                                (content.media_mut(), existing.content.media())
+                        let Ok(Some(existing)) = self.archive.message(&chat, &target) else {
+                            return;
+                        };
+                        if is_channel && matches!(existing.content, Content::Revoked) {
+                            return;
+                        }
+                        if let (Some(new), Some(old)) =
+                            (content.media_mut(), existing.content.media())
                         {
                             new.path = old.path.clone();
                             // An edit carries no wrapper of its own.
                             new.view_once = old.view_once;
                         }
                         if let Ok(true) = self.archive.set_content(&chat, &target, &content, true) {
+                            if is_channel {
+                                self.record_channel_edit(&chat, &target);
+                            }
                             self.emit_message(&chat, &target);
                             self.emit_chat(&chat);
                         }
@@ -197,8 +228,14 @@ impl Worker {
         };
         let quoted = self.quoted_of(base);
         let mentions = self.mentions_of(&mentioned_of(base));
+        let edited = is_channel
+            && matches!(
+                info.edit,
+                whatsapp_rust::wacore::types::message::EditAttribute::AdminEdit
+                    | whatsapp_rust::wacore::types::message::EditAttribute::MessageEdit
+            );
         let row = Message {
-            id: info.id.to_string(),
+            id: live_id.clone(),
             chat: chat.clone(),
             sender,
             sender_name: if from_me {
@@ -218,7 +255,7 @@ impl Worker {
             read_at: None,
             quoted,
             reactions: Vec::new(),
-            edited: false,
+            edited,
             mentions,
             forwarded: forwarded_of(base),
             thumbnail: thumbnail_of(base),
@@ -231,7 +268,12 @@ impl Worker {
             push_name.as_deref(),
             base.get_ephemeral_expiration(),
         );
-        if is_poll {
+        if is_channel && let Some(server_id) = info.newsletter_server_id {
+            let _ = self
+                .archive
+                .set_message_server_id(&chat, &live_id, server_id);
+        }
+        if is_poll && !is_channel {
             self.pump_poll_votes();
         }
     }
@@ -344,6 +386,9 @@ impl Worker {
                 log::warn!("could not store a message: {error}");
                 return;
             }
+        }
+        if message.edited && crate::model::is_channel_id(&chat) {
+            self.record_channel_edit(&chat, &message.id);
         }
         // The standard photo keeps its place; its HD copy only adds to it.
         if let Ok(Some(parent)) = self.archive.hd_image_parent_of(&message) {

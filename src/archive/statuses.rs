@@ -218,6 +218,7 @@ mod tests {
                 sender: SENDER.to_owned(),
                 from_me: false,
                 emoji: "❤️".to_owned(),
+                count: None,
             }],
             viewers: Vec::new(),
             recipients: Vec::new(),

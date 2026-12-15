@@ -22,7 +22,7 @@ pub(super) fn apply_address_book(
 }
 
 impl super::NativeApplication {
-    /// Shows the status tab instead of chats or calls.
+    /// Shows the Updates tab instead of chats or calls.
     pub(super) fn show_status_tab(&mut self, on: bool) {
         self.close_status_viewer();
         self.close_media_viewer();
@@ -31,6 +31,7 @@ impl super::NativeApplication {
             .switch_tab(&mut self.status_ui.tab, on);
         if on {
             self.sidebar_visible = true;
+            self.sync_updates_channels();
             // The list may be stale after snapshots that arrived while the
             // tab or the viewer hid it.
             self.status_ui.rebuild(&self.avatars);
@@ -345,15 +346,8 @@ impl super::NativeApplication {
         }
     }
 
-    /// Repaints one status row when its profile picture arrives.
+    /// Repaints one status or channel row when its picture arrives.
     pub(super) fn refresh_status_avatars(&mut self, sender: &str) {
-        if !self
-            .status_threads
-            .iter()
-            .any(|thread| thread.sender == sender)
-        {
-            return;
-        }
         self.status_ui.avatar_loaded(sender, &self.avatars);
         if let Some(viewer) = self.status_viewer.clone()
             && viewer.sender() == sender

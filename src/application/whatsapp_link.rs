@@ -123,9 +123,8 @@ impl super::NativeApplication {
             self.link_lookup = None;
             let id = format!("{phone}@s.whatsapp.net");
             if !self.chat_snapshots.iter().any(|chat| chat.id == id) {
-                self.apply_chat_changes(vec![super::ChatChange::Update(crate::model::Chat::new(
-                    id,
-                    phone.clone(),
+                self.apply_chat_changes(vec![super::ChatChange::Update(Box::new(
+                    crate::model::Chat::new(id, phone.clone()),
                 ))]);
             }
             let mut uri = url::Url::parse("whatsapp://send").expect("static URL");
@@ -524,9 +523,8 @@ impl super::NativeApplication {
             else {
                 return;
             };
-            self.apply_chat_changes(vec![super::ChatChange::Update(crate::model::Chat::new(
-                chat.clone(),
-                name,
+            self.apply_chat_changes(vec![super::ChatChange::Update(Box::new(
+                crate::model::Chat::new(chat.clone(), name),
             ))]);
         }
         if self.open_chat.active_chat.as_deref() != Some(chat.as_str()) {

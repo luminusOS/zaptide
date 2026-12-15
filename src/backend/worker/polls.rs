@@ -244,6 +244,32 @@ impl Worker {
         if !matches!(row.content, Content::Poll { .. }) {
             return;
         }
+        if crate::model::is_channel_id(&row.chat) {
+            let can_vote = self
+                .archive
+                .message_server_id(&row.chat, &row.id)
+                .ok()
+                .flatten()
+                .is_some();
+            if let Content::Poll { options, state, .. } = &mut row.content {
+                state.selectable = if state.selectable == 0 {
+                    options.len()
+                } else {
+                    state.selectable.min(options.len())
+                };
+                state.counts.resize(options.len(), 0);
+                state.voters = state
+                    .counts
+                    .iter()
+                    .fold(0_usize, |acc, &count| acc.saturating_add(count));
+                state.can_vote = can_vote;
+                state.history_complete = true;
+                state.refresh_needed = false;
+                state.refreshing = false;
+                state.refresh_failed = false;
+            }
+            return;
+        }
         // Older archives already retain the creation protobuf. Upgrade lazily,
         // without resetting the session or scanning all message bodies at startup.
         let raw = self
@@ -337,18 +363,29 @@ impl Worker {
     }
 
     pub(super) fn create_poll(&mut self, chat: ChatId, draft: PollDraft) {
-        let error = if !self.status.is_connected() {
-            Some("Not connected to WhatsApp")
-        } else if ChatKind::from_id(&chat) == ChatKind::Broadcast
-            || self
+        let is_channel = crate::model::is_channel_id(&chat);
+        let channel_writable = is_channel
+            && self
                 .archive
                 .chat(&chat)
                 .ok()
                 .flatten()
-                .is_some_and(|chat| chat.read_only)
+                .is_some_and(|known| known.can_send());
+        let error = if !self.status.is_connected() {
+            Some("Not connected to WhatsApp")
+        } else if (ChatKind::from_id(&chat) == ChatKind::Broadcast && !channel_writable)
+            || (!is_channel
+                && self
+                    .archive
+                    .chat(&chat)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|chat| chat.read_only))
         {
             Some("Polls cannot be sent to this chat.")
-        } else if self.ephemeral_expiration(&chat).is_some() {
+        } else if is_channel && draft.correct.is_some() {
+            Some("Quizzes are not supported in channels.")
+        } else if !is_channel && self.ephemeral_expiration(&chat).is_some() {
             Some("Poll creation in disappearing-message chats is not supported yet.")
         } else {
             None
@@ -390,6 +427,20 @@ impl Worker {
                     .pn()
                     .ok_or("Not connected to WhatsApp")?
                     .to_non_ad_string();
+                if jid.is_newsletter() {
+                    let selectable_count = if draft.multiple { 0 } else { 1 };
+                    let sent = client
+                        .newsletter()
+                        .send_poll(&jid, &draft.question, &draft.options, selectable_count)
+                        .await
+                        .map_err(|_| "Could not send the poll. Please try again.")?;
+                    return Ok(super::super::CreatedPoll {
+                        id: sent.message_id.into_string(),
+                        secret: Vec::new(),
+                        creator,
+                        recipients,
+                    });
+                }
                 let polls = client.polls();
                 let result = if let Some(correct) = draft.correct {
                     polls
@@ -480,6 +531,16 @@ impl Worker {
             forwarded: false,
             thumbnail: None,
         };
+        if crate::model::is_channel_id(&chat) {
+            let raw = creation_archive(&row.content, &[], draft.correct).encode_to_vec();
+            self.store_message(row, Some(raw), None);
+            self.emit(Event::PollCreated {
+                chat: chat.clone(),
+                error: None,
+            });
+            self.refresh_channel_messages(&chat);
+            return;
+        }
         if let Err(error) =
             self.archive
                 .save_poll(&chat, &row.id, &created.creator, &created.secret)
@@ -505,6 +566,72 @@ impl Worker {
     pub(super) fn vote_poll(&mut self, chat: ChatId, id: String, mut choices: Vec<usize>) {
         let request = (chat.clone(), id.clone());
         if self.poll_sending.contains(&request) {
+            return;
+        }
+        if crate::model::is_channel_id(&chat) {
+            let prepared = (|| {
+                if !self.status.is_connected() {
+                    return None;
+                }
+                let client = self.client.clone()?;
+                let jid = Self::jid_of(&chat)?;
+                let server_id = self.archive.message_server_id(&chat, &id).ok()??;
+                let mut row = self.archive.message(&chat, &id).ok()??;
+                self.polish_poll(&mut row);
+                let Content::Poll { options, state, .. } = row.content else {
+                    return None;
+                };
+                choices.sort_unstable();
+                choices.dedup();
+                if choices.len() > state.selectable
+                    || choices.iter().any(|&index| index >= options.len())
+                {
+                    return None;
+                }
+                let hashes: Vec<[u8; 32]> = choices
+                    .iter()
+                    .map(|&index| whatsapp_rust::wacore::poll::compute_option_hash(&options[index]))
+                    .collect();
+                Some((client, jid, server_id, hashes))
+            })();
+            let Some((client, jid, server_id, hashes)) = prepared else {
+                self.emit(Event::PollVoted {
+                    chat,
+                    message: id,
+                    error: Some(
+                        "This poll is not ready for voting. Reconnect and try again.".into(),
+                    ),
+                });
+                return;
+            };
+            self.poll_sending.insert(request);
+            let subscription = self.channel_subscription(&chat);
+            let commands = self.commands.clone();
+            let session_generation = self.session_generation;
+            tokio::spawn(async move {
+                let at = jiff::Timestamp::now().as_millisecond();
+                let result = newsletters::confirmed_channel_send(
+                    &client,
+                    &jid,
+                    client
+                        .newsletter()
+                        .send_poll_vote_raw(&jid, server_id, &hashes),
+                )
+                .await
+                .ok_or_else(|| "Could not send your vote. Please try again.".into());
+                let _ = Completion {
+                    generation: session_generation,
+                    done: Done::PollVoted {
+                        subscription: Some(subscription),
+                        chat,
+                        message: id,
+                        choices,
+                        at,
+                        result,
+                    },
+                }
+                .send(&commands);
+            });
             return;
         }
         let prepared = (|| {
@@ -555,6 +682,7 @@ impl Worker {
             let _ = Completion {
                 generation: session_generation,
                 done: Done::PollVoted {
+                    subscription: None,
                     chat,
                     message: id,
                     choices,
@@ -594,23 +722,43 @@ impl Worker {
         }
         let error = match result {
             Ok(update_id) => {
-                let vote = PollVote {
-                    chat: chat.clone(),
-                    poll: id.clone(),
-                    voter: self.me(),
-                    sender: self.me(),
-                    update_id,
-                    at,
-                    from_me: true,
-                    choices: Some(choices),
-                    encrypted: None,
-                };
-                match self.archive.save_poll_vote(&vote) {
-                    Ok(_) => {
-                        self.emit_message(&chat, &id);
-                        None
+                if crate::model::is_channel_id(&chat) {
+                    for refresh in self.channel_refreshes(&chat) {
+                        refresh.votes.insert(id.clone());
                     }
-                    Err(_) => Some("Your vote was sent, but could not be saved locally.".into()),
+                    match self
+                        .archive
+                        .set_my_channel_poll_choices(&chat, &id, &choices)
+                    {
+                        Ok(_) => {
+                            self.emit_message(&chat, &id);
+                            None
+                        }
+                        Err(_) => {
+                            Some("Your vote was sent, but could not be saved locally.".into())
+                        }
+                    }
+                } else {
+                    let vote = PollVote {
+                        chat: chat.clone(),
+                        poll: id.clone(),
+                        voter: self.me(),
+                        sender: self.me(),
+                        update_id,
+                        at,
+                        from_me: true,
+                        choices: Some(choices),
+                        encrypted: None,
+                    };
+                    match self.archive.save_poll_vote(&vote) {
+                        Ok(_) => {
+                            self.emit_message(&chat, &id);
+                            None
+                        }
+                        Err(_) => {
+                            Some("Your vote was sent, but could not be saved locally.".into())
+                        }
+                    }
                 }
             }
             Err(error) => Some(error),
@@ -873,6 +1021,7 @@ mod tests {
             .handle_command(Command::Completed(Completion {
                 generation: 0,
                 done: Done::PollVoted {
+                    subscription: None,
                     chat: "chat".into(),
                     message: "poll".into(),
                     choices: vec![1],

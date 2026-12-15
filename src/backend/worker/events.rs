@@ -513,6 +513,9 @@ impl Worker {
                 self.flush_call_history();
                 self.refresh_custom_lists().await;
             }
+            E::NewsletterLiveUpdate(update) => {
+                self.on_newsletter_live_update(update);
+            }
             E::IncomingCall(call) => self.on_call_signal(call),
             E::MissedCall(missed) => self.on_missed_call(missed),
             E::CallEndedElsewhere(ended) => self.on_call_elsewhere(ended),

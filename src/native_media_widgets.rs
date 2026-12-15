@@ -721,11 +721,13 @@ mod tests {
                 sender: "a".into(),
                 from_me: false,
                 emoji: "👍".into(),
+                count: None,
             },
             Reaction {
                 sender: "b".into(),
                 from_me: true,
                 emoji: "👍".into(),
+                count: None,
             },
         ];
         let projected = project_content(&message);

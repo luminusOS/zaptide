@@ -77,14 +77,19 @@ impl ChatListProjection {
         self.replace_shared_snapshot(chats.into_iter().map(Rc::new));
     }
 
-    /// Replaces the snapshot using chats shared with the caller.
+    /// Replaces the snapshot using chats shared with the caller. Channels
+    /// belong to Updates and are never selectable in the chat list.
     pub fn replace_shared_snapshot(&mut self, chats: impl IntoIterator<Item = Rc<Chat>>) {
         self.chats.clear();
+        let chats = chats.into_iter();
         // Scanning the growing list per chat would make a 10k snapshot
         // replacement quadratic.
         let mut positions: std::collections::HashMap<ChatId, usize> =
-            std::collections::HashMap::new();
+            std::collections::HashMap::with_capacity(chats.size_hint().0);
         for chat in chats {
+            if chat.is_channel() {
+                continue;
+            }
             match positions.get(&chat.id) {
                 Some(&index) => self.chats[index] = chat,
                 None => {
@@ -128,8 +133,8 @@ impl ChatListProjection {
             .is_some_and(|members| members.is_empty())
     }
 
-    /// Iterates visible chats in snapshot order. Locked chats are always
-    /// excluded from this normal chat-list projection.
+    /// Iterates visible chats in snapshot order. Locked chats and channels are
+    /// always excluded from this normal chat-list projection.
     pub fn visible(&self) -> impl Iterator<Item = &Chat> {
         let terms: Vec<String> = self
             .query
@@ -537,5 +542,27 @@ mod tests {
             projection.visible().next().unwrap(),
             replacement.as_ref()
         ));
+    }
+
+    #[test]
+    fn channels_stay_out_of_chat_and_archive_projections() {
+        let mut archived_channel = chat("99@newsletter", "Archived Channel");
+        archived_channel.archived = true;
+        let mut projection = projection([
+            chat("one@s.whatsapp.net", "One"),
+            chat("42@newsletter", "News Channel"),
+            archived_channel,
+        ]);
+        assert_eq!(ids(&projection), ["one@s.whatsapp.net"]);
+        assert!(projection.select("one@s.whatsapp.net"));
+        assert!(!projection.select("42@newsletter"));
+        assert_eq!(projection.selected_id(), Some("one@s.whatsapp.net"));
+
+        projection.set_filters(ChatListFilters {
+            archive: ArchiveFilter::Only,
+            ..Default::default()
+        });
+        assert!(ids(&projection).is_empty());
+        assert!(!projection.select("99@newsletter"));
     }
 }

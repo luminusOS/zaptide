@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::model::{Chat, ChatKind, Content, Delivery, Message};
 
 mod calls;
+mod channels;
 mod contacts;
 mod deletion;
 mod derived;
@@ -99,7 +100,7 @@ const BATCH: &str = "archive_batch";
 /// Statements prepared once and reused: the hot reads and the history,
 /// receipt and re-derive writes. Keep it at least the number of
 /// `prepare_cached` call sites so none of them is evicted.
-const CACHED_STATEMENTS: usize = 20;
+const CACHED_STATEMENTS: usize = 24;
 
 fn preserve_media_path(existing: &Content, incoming: &mut Content) {
     let (existing_media, incoming_media) = match (existing, &mut *incoming) {
@@ -152,6 +153,42 @@ fn keep_answer<'a>(stored: Option<&str>, content: &'a Content) -> std::borrow::C
         .filter(|answer| content.choice(answer).is_some())
         .and_then(|answer| content.with_answer(Some(answer.to_owned())))
         .map_or(std::borrow::Cow::Borrowed(content), std::borrow::Cow::Owned)
+}
+
+/// Keeps server poll tallies and our own selection across channel re-inserts
+/// whose plaintext body carries only the poll definition.
+fn keep_channel_poll_state(stored: Option<&str>, content: &mut Content, chat: &str) {
+    if !crate::model::is_channel_id(chat) {
+        return;
+    }
+    let Content::Poll {
+        options: new_options,
+        state: new_state,
+        ..
+    } = content
+    else {
+        return;
+    };
+    let Some(Content::Poll {
+        options: old_options,
+        state: old_state,
+        ..
+    }) = stored.and_then(|json| serde_json::from_str::<Content>(json).ok())
+    else {
+        return;
+    };
+    if old_options != *new_options {
+        return;
+    }
+    if new_state.selected.is_empty() && !old_state.selected.is_empty() {
+        new_state.selected = old_state.selected;
+    }
+    if new_state.counts.iter().all(|&count| count == 0)
+        && old_state.counts.iter().any(|&count| count > 0)
+    {
+        new_state.counts = old_state.counts;
+        new_state.voters = old_state.voters;
+    }
 }
 
 /// History rows often omit reactions. Keep any already stored when the
@@ -237,9 +274,12 @@ END;
 const CHAT_COLUMNS: &str =
     "c.id, c.name, c.kind, c.last_activity, c.unread, c.archived, c.pinned, c.muted_until,
                     m.from_me, m.sender_name, m.content, m.status, m.sender, c.participants, c.read_only,
-                    c.pinned_at, c.ephemeral_expiration, c.locked, c.admin, c.archive_uncertainty_token";
+                    c.pinned_at, c.ephemeral_expiration, c.locked, c.admin, c.archive_uncertainty_token,
+                    c.channel_meta";
 
 const MIGRATIONS: &[(&str, &str, &str)] = &[
+    ("chats", "channel_meta", "TEXT"),
+    ("messages", "server_id", "INTEGER"),
     ("messages", "hd_image_parent", "TEXT"),
     ("chats", "archive_uncertain", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "archive_uncertainty_token", "TEXT"),
@@ -402,6 +442,7 @@ impl Archive {
         )?;
         transaction.execute_batch(expiry::INDEX)?;
         transaction.execute_batch(&calls::schema())?;
+        transaction.execute_batch(channels::SCHEMA)?;
         transaction.execute_batch(media::SCHEMA)?;
         transaction.execute_batch(
             "CREATE INDEX IF NOT EXISTS messages_hd_image_parent
@@ -464,16 +505,21 @@ impl Archive {
 
     /// Creates a chat or replaces a phone-number title with a better name.
     pub fn upsert_chat(&self, chat: &Chat) -> Result<()> {
+        let channel_meta = chat
+            .channel
+            .as_ref()
+            .and_then(|info| serde_json::to_string(info).ok());
         self.connection.execute(
-            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned, muted_until, pinned_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned, muted_until, pinned_at, channel_meta)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 last_activity = MAX(last_activity, excluded.last_activity),
                 archived = CASE WHEN archive_sequence IS NULL THEN excluded.archived ELSE archived END,
                 pinned = CASE WHEN pin_updated_at IS NULL THEN excluded.pinned ELSE pinned END,
                 pinned_at = CASE WHEN pin_updated_at IS NULL THEN excluded.pinned_at ELSE pinned_at END,
-                muted_until = CASE WHEN mute_updated_at IS NULL THEN excluded.muted_until ELSE muted_until END",
+                muted_until = CASE WHEN mute_updated_at IS NULL THEN excluded.muted_until ELSE muted_until END,
+                channel_meta = COALESCE(excluded.channel_meta, channel_meta)",
             params![
                 chat.id,
                 chat.name,
@@ -484,6 +530,7 @@ impl Archive {
                 chat.pinned,
                 chat.muted_until,
                 chat.pinned_at,
+                channel_meta,
             ],
         )?;
         Ok(())
@@ -832,17 +879,25 @@ impl Archive {
         let reactions = merged_reactions(message, existing.as_ref().map(|row| &*row.reactions));
         let mut content =
             keep_answer(existing.as_ref().map(|row| &*row.content), &message.content).into_owned();
+        keep_channel_poll_state(
+            existing.as_ref().map(|row| &*row.content),
+            &mut content,
+            &message.chat,
+        );
         let mut edited = message.edited;
         let mut mentions = serde_json::to_string(&message.mentions).unwrap_or_default();
         if let Some(existing) = existing
             && let Ok(existing_content) = serde_json::from_str::<Content>(&existing.content)
         {
             let same_raw = existing.same_raw;
-            if same_raw
+            let stale_body = !matches!(&content, Content::Revoked)
                 && (matches!(&existing_content, Content::Revoked)
-                    || existing.edited && !message.edited)
-                && !matches!(&content, Content::Revoked)
-            {
+                    || existing.edited && !message.edited);
+            if stale_body && crate::model::is_channel_id(&message.chat) {
+                // A delayed channel page can carry the original attachment keys too.
+                return Ok(true);
+            }
+            if same_raw && stale_body {
                 content = existing_content;
                 edited = existing.edited;
                 mentions = existing.mentions;
@@ -1265,6 +1320,7 @@ impl Archive {
                 sender: sender.to_owned(),
                 from_me,
                 emoji: emoji.to_owned(),
+                count: None,
             });
         }
         self.connection.execute(

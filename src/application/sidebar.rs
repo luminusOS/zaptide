@@ -26,7 +26,6 @@ pub(super) struct SidebarState {
     pub(super) archived: bool,
     pub(super) status: bool,
     pub(super) status_unseen: usize,
-    pub(super) status_empty: bool,
     pub(super) calls: bool,
     pub(super) calls_unseen: usize,
     pub(super) calls_empty: bool,
@@ -53,7 +52,6 @@ impl Default for SidebarState {
             archived: false,
             status: false,
             status_unseen: 0,
-            status_empty: true,
             calls: false,
             calls_unseen: 0,
             calls_empty: true,
@@ -102,7 +100,6 @@ pub(super) enum SidebarOutput {
     NewList(crate::account::AccountId, gtk::MenuButton),
     ShowCalls(bool),
     ShowStatus(bool),
-    NewStatus,
     /// The back button of the archived chats header.
     HideArchived,
     ActivateChat(crate::account::AccountId, String, u64),
@@ -453,8 +450,8 @@ impl SimpleComponent for Sidebar {
                         },
                         add = adw::Toggle {
                             set_name: Some("status"),
-                            set_label: Some(&gettext("Status")),
-                            set_tooltip: "Status",
+                            set_label: Some(&gettext("Updates")),
+                            set_tooltip: &gettext("Updates"),
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 6,
@@ -541,28 +538,9 @@ impl SimpleComponent for Sidebar {
                     set_vexpand: true,
                     set_hscrollbar_policy: gtk::PolicyType::Never,
                     #[watch]
-                    set_visible: model.state.status && !model.state.status_empty,
+                    set_visible: model.state.status,
                     #[local_ref]
                     status_view -> gtk::ListBox {},
-                },
-                append = &adw::StatusPage {
-                    add_css_class: "compact",
-                    set_vexpand: true,
-                    set_icon_name: Some("user-available-symbolic"),
-                    set_title: &gettext("No Status Yet"),
-                    set_description: Some(&gettext("Status updates from your contacts appear here")),
-                    #[watch]
-                    set_visible: model.state.status && model.state.status_empty,
-                    #[wrap(Some)]
-                    set_child = &gtk::Button {
-                        set_halign: gtk::Align::Center,
-                        set_label: &gettext("New status"),
-                        add_css_class: "suggested-action",
-                        add_css_class: "pill",
-                        connect_clicked[sender] => move |_| {
-                            sender.output(SidebarOutput::NewStatus).unwrap();
-                        },
-                    },
                 },
                 append = &gtk::ScrolledWindow {
                     set_vexpand: true,

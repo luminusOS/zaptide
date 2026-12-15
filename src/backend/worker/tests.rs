@@ -2877,6 +2877,7 @@ fn forwarded_rows_keep_content_but_reset_conversation_state() {
             sender: "two@s.whatsapp.net".into(),
             from_me: false,
             emoji: "👍".into(),
+            count: None,
         }],
         edited: true,
         mentions: Vec::new(),
@@ -4017,6 +4018,7 @@ async fn identity_merge_routes_pending_send_edit_and_read_completions() {
         .handle_command(Command::Completed(Completion {
             generation: worker.session_generation,
             done: Done::Edited {
+                subscription: None,
                 chat: ALIAS.into(),
                 id: "sent".into(),
                 success: true,
@@ -4742,9 +4744,9 @@ pub(super) mod receipt_tests {
             .handle_command(Command::Completed(Completion {
                 generation: 0,
                 done: Done::Edited {
+                    subscription: None,
                     chat: PEER.into(),
                     id: "edit".into(),
-
                     success: false,
                     content: Content::text("new"),
                     mentions: Vec::new(),
@@ -4767,9 +4769,9 @@ pub(super) mod receipt_tests {
             .handle_command(Command::Completed(Completion {
                 generation: 0,
                 done: Done::Edited {
+                    subscription: None,
                     chat: PEER.into(),
                     id: "edit".into(),
-
                     success: true,
                     content: Content::text("new"),
                     mentions: Vec::new(),

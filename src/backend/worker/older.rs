@@ -191,7 +191,7 @@ impl Worker {
                     messages,
                     keep_states: Vec::new(),
                     older: true,
-                    complete: false,
+                    complete: crate::model::is_channel_id(&chat) && !more,
                 })
             }
             Err(error) => log::warn!("could not read older messages: {error}"),
@@ -279,6 +279,10 @@ impl Worker {
         before: Option<super::PageKey>,
     ) {
         if self.archive_cleanup_failed {
+            return;
+        }
+        if crate::model::is_channel_id(&chat) {
+            self.fetch_older_channel_posts(chat, request, before);
             return;
         }
 
@@ -373,7 +377,18 @@ impl Worker {
         if before.is_none() {
             self.emit_pin(&chat);
         }
-        self.send_page(&chat, before.clone(), request);
+        if before.is_none() {
+            self.newsletter_history_end = false;
+            if crate::model::is_channel_id(&chat) {
+                self.newsletter_open_chat = Some(chat.clone());
+            } else {
+                self.newsletter_open_chat = None;
+            }
+        }
+        self.send_page(&chat, before.clone(), Some(request));
+        if before.is_none() && crate::model::is_channel_id(&chat) {
+            self.on_open_channel(&chat);
+        }
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             self.request_group_info(&chat, false);
         }
@@ -397,7 +412,7 @@ impl Worker {
         &mut self,
         chat: &ChatId,
         before: Option<super::PageKey>,
-        request: u64,
+        request: Option<u64>,
     ) {
         if self.withhold(WithheldPage::Page(chat.clone(), before.clone(), request)) {
             return;
@@ -414,20 +429,29 @@ impl Worker {
             PAGE + 1,
         ) {
             Ok(mut messages) => {
-                let complete = messages.len() <= PAGE;
-                if !complete {
+                let local_end = messages.len() <= PAGE;
+                if !local_end {
                     messages.remove(0);
+                }
+                let remote_pending = self.newsletter_open_chat.as_ref() == Some(chat)
+                    && !self.newsletter_history_end;
+                if remote_pending
+                    && messages.is_empty()
+                    && let (Some(key), Some(request)) = (before.as_ref(), request)
+                {
+                    self.fetch_older_channel_posts(chat.clone(), request, Some(key.clone()));
+                    return;
                 }
                 for message in &mut messages {
                     self.polish(message);
                 }
                 self.emit(Event::Messages {
-                    request: Some(request),
+                    request,
                     chat: chat.clone(),
                     messages,
                     keep_states: Vec::new(),
                     older: before.is_some(),
-                    complete,
+                    complete: local_end && !remote_pending,
                 });
             }
             Err(error) => self.emit(Event::Error(format!("Could not read the chat: {error}"))),

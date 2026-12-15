@@ -271,7 +271,7 @@ pub(super) fn handle_backend_ready(
             }
             Event::ChatUpdated(chat) => {
                 app.close_chat_row_menu_for(&chat.id);
-                app.apply_chat_changes(vec![ChatChange::Update(*chat)]);
+                app.apply_chat_changes(vec![ChatChange::Update(chat)]);
                 app.sync_list_name_dialog();
                 app.read_open_chat();
             }
@@ -429,6 +429,22 @@ pub(super) fn handle_backend_ready(
                 copy,
             } => app.hd_copy_known(&chat, message, copy),
             Event::HdArrived { chat, id } => app.hd_arrived(chat, id),
+            Event::ChannelInvitePreview { request, result } => {
+                app.channel_invite_previewed(request, result)
+            }
+            Event::ChannelFollowed { error, .. } => {
+                app.channel_feedback(error, gettext("You now follow this channel"))
+            }
+            Event::ChannelUnfollowed { error, .. } => {
+                app.channel_feedback(error, gettext("You unfollowed the channel"))
+            }
+            Event::ChannelCreated { result } => app.channel_created(result),
+            Event::ChannelUpdated { error, .. } => {
+                app.channel_feedback(error, gettext("Channel saved"))
+            }
+            Event::ChannelDeleted { error, .. } => {
+                app.channel_feedback(error, gettext("Channel deleted"))
+            }
             Event::UploadStarted { row } => app.upload_started(*row),
             Event::UploadProgress { chat, id, percent } => app.upload_progress(&chat, &id, percent),
             Event::UploadEnded { chat, id } => app.upload_ended(&chat, &id),
@@ -614,9 +630,8 @@ pub(super) fn handle_backend_ready(
                 let display_name = name
                     .filter(|name| !name.trim().is_empty())
                     .unwrap_or_else(|| crate::util::phone(&id));
-                app.apply_chat_changes(vec![ChatChange::Update(crate::model::Chat::new(
-                    id.clone(),
-                    display_name,
+                app.apply_chat_changes(vec![ChatChange::Update(Box::new(
+                    crate::model::Chat::new(id.clone(), display_name),
                 ))]);
                 app.status = gettext("Contact is on WhatsApp");
                 sender.input(Input::OpenChatId(id));

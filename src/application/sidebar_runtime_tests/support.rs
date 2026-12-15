@@ -1,5 +1,21 @@
 use super::*;
 
+pub(super) fn widgets_of<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>) -> Vec<T> {
+    fn find_all<T: IsA<gtk::Widget>>(root: &gtk::Widget, found: &mut Vec<T>) {
+        if let Ok(widget) = root.clone().downcast::<T>() {
+            found.push(widget);
+        }
+        let mut child = root.first_child();
+        while let Some(current) = child {
+            find_all(&current, found);
+            child = current.next_sibling();
+        }
+    }
+    let mut found = Vec::new();
+    find_all(root.upcast_ref(), &mut found);
+    found
+}
+
 pub(super) fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
     let context = gtk::glib::MainContext::default();
     let deadline = Instant::now() + Duration::from_secs(10);

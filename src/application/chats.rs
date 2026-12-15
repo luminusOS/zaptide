@@ -228,11 +228,6 @@ fn rebind_chat_row(
 
 impl NativeApplication {
     pub(super) fn select_chat(&mut self, position: u32) {
-        // A pending sidebar restore keeps running: opening a chat does not
-        // scroll the list, and cancelling would leave the rows wherever the
-        // reorder's interim `scroll_to` put them.
-        self.close_media_viewer();
-        self.close_status_viewer();
         let Some(chat) = self
             .chat_ids
             .get(position as usize)
@@ -241,6 +236,21 @@ impl NativeApplication {
         else {
             return;
         };
+        self.open_conversation(chat, Some(position));
+    }
+
+    pub(super) fn open_channel(&mut self, chat: String) {
+        if crate::model::is_channel_id(&chat) {
+            self.open_conversation(chat, None);
+        }
+    }
+
+    pub(super) fn open_conversation(&mut self, chat: String, list_position: Option<u32>) {
+        // A pending sidebar restore keeps running: opening a chat does not
+        // scroll the list, and cancelling would leave the rows wherever the
+        // reorder's interim `scroll_to` put them.
+        self.close_media_viewer();
+        self.close_status_viewer();
         self.calls.showing_live = false;
         if self
             .split_view
@@ -279,8 +289,15 @@ impl NativeApplication {
             }
             self.composer.cancel_context(previous);
         }
-        self.chat_projection.select(chat.clone());
-        self.chats.selection_model.set_selected(position);
+        if let Some(position) = list_position {
+            self.chat_projection.select(chat.clone());
+            self.chats.selection_model.set_selected(position);
+        } else {
+            self.chat_projection.clear_selection();
+            self.chats
+                .selection_model
+                .set_selected(gtk::INVALID_LIST_POSITION);
+        }
         self.open_chat.active_chat = Some(chat.clone());
         self.open_chat.pinned = None;
         self.mark_open_chat();
@@ -327,7 +344,12 @@ impl NativeApplication {
                 request,
             });
         }
-        self.focus_composer();
+        if self
+            .selected_chat()
+            .is_none_or(crate::model::Chat::can_send)
+        {
+            self.focus_composer();
+        }
     }
 
     pub(super) fn reset_chat_filters(&mut self, archived: bool) {
@@ -451,6 +473,7 @@ impl NativeApplication {
         let state = self.selected_chat().map(|chat| {
             (
                 chat.is_group(),
+                chat.is_channel(),
                 chat.pinned,
                 chat.muted(crate::util::now()),
                 chat.archived,
@@ -462,11 +485,13 @@ impl NativeApplication {
         }
         self.chat_menu_state = state;
         self.chat_menu.remove_all();
-        let Some((group, pinned, muted, archived, in_archive)) = state else {
+        let Some((group, channel, pinned, muted, archived, in_archive)) = state else {
             return;
         };
         let section = gtk::gio::Menu::new();
-        let info = if group {
+        let info = if channel {
+            gettext("_Channel Info")
+        } else if group {
             gettext("_Group Info")
         } else {
             gettext("_Contact Info")
@@ -486,6 +511,14 @@ impl NativeApplication {
             gettext("_Mute Notifications")
         };
         section.append(Some(&mute), Some("win.chat-mute"));
+        if channel {
+            // Channels live in the Updates tab: no archive, clearing or deleting.
+            self.chat_menu.append_section(None, &section);
+            let section = gtk::gio::Menu::new();
+            section.append(Some(&gettext("_Close Chat")), Some("win.chat-close"));
+            self.chat_menu.append_section(None, &section);
+            return;
+        }
         let archive = if archived {
             gettext("Un_archive Chat")
         } else {
@@ -573,7 +606,22 @@ impl NativeApplication {
     pub(super) fn archived_unread_count(&self) -> usize {
         self.chat_snapshots
             .iter()
-            .filter(|chat| chat.archived && !chat.locked && chat.unread > 0)
+            .filter(|chat| !chat.is_channel() && chat.archived && !chat.locked && chat.unread > 0)
+            .count()
+    }
+
+    /// Followed unmuted channels with unread posts, counted in the Updates badge.
+    pub(super) fn channel_unread_count(&self) -> usize {
+        let now = crate::util::now();
+        self.chat_snapshots
+            .iter()
+            .filter(|chat| {
+                chat.is_channel()
+                    && chat.is_following_channel()
+                    && !chat.locked
+                    && !chat.muted(now)
+                    && chat.unread > 0
+            })
             .count()
     }
 
@@ -590,7 +638,7 @@ impl NativeApplication {
             && self
                 .chat_snapshots
                 .iter()
-                .any(|chat| chat.archived && !chat.locked)
+                .any(|chat| chat.archived && !chat.locked && !chat.is_channel())
     }
 
     /// An open chat stays open when the list moves to or from the archive;
@@ -608,7 +656,7 @@ impl NativeApplication {
         };
         let Some(now_archived) = self
             .selected_chat()
-            .filter(|chat| !chat.locked)
+            .filter(|chat| !chat.locked && !chat.is_channel())
             .map(|chat| chat.archived)
         else {
             return;
@@ -683,7 +731,7 @@ impl NativeApplication {
                 ChatChange::Snapshot(chats) => self.reset_chats(chats),
                 ChatChange::Update(chat) => {
                     self.request_avatar(&chat.id);
-                    self.update_chat(chat)
+                    self.update_chat(*chat)
                 }
                 ChatChange::Remove(id) => self.remove_chat(&id),
             }
@@ -801,7 +849,7 @@ impl NativeApplication {
 
     /// Moves the open-chat mark without rebuilding the list: rows between
     /// the old and new open chat would be recreated, losing scroll and focus.
-    pub(super) fn mark_open_chat(&self) {
+    pub(super) fn mark_open_chat(&mut self) {
         let open = self.open_chat.active_chat.as_deref();
         for (position, id) in self.chat_ids.iter().enumerate() {
             if let Some(item) = self.chats.get(position as u32) {
@@ -821,6 +869,23 @@ impl NativeApplication {
                 }
             }
             row = current.next_sibling();
+        }
+        self.status_ui.set_open_channel(open);
+    }
+
+    pub(super) fn sync_updates_channels(&mut self) {
+        let mut channels: Vec<_> = self
+            .chat_snapshots
+            .iter()
+            .filter(|chat| chat.is_channel() && chat.is_following_channel() && !chat.locked)
+            .cloned()
+            .collect();
+        channels.sort_by_key(|chat| std::cmp::Reverse((chat.pinned, chat.pinned_at)));
+        let changed = self
+            .status_ui
+            .set_channels(channels, self.open_chat.active_chat.as_deref());
+        if changed && self.status_ui.tab && self.status_viewer.is_none() {
+            self.status_ui.rebuild(&self.avatars);
         }
     }
 
@@ -894,6 +959,7 @@ impl NativeApplication {
             self.close_chat_row_menu();
         }
         update_chat_rows(&mut self.chats, rows, selected.as_deref(), at_top);
+        self.sync_updates_channels();
     }
 }
 

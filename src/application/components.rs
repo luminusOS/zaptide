@@ -62,7 +62,9 @@ impl NativeApplication {
                 .active_chat
                 .as_ref()
                 .is_some_and(|chat| self.send_hd.contains(chat)),
-            active: self.open_chat.active_chat.is_some() && self.message_selection.is_none(),
+            active: self.open_chat.active_chat.is_some()
+                && self.message_selection.is_none()
+                && !self.channel_read_only(),
             recording: self.recording_active(),
             recording_blink: self.recording_blink(),
             recording_time: self.recording_time(),
@@ -83,6 +85,9 @@ impl NativeApplication {
                 .and_then(|chat| self.pending_clipboard_images.get(chat))
                 .map(|image| image.preview.clone()),
             can_attach: self.can_attach(),
+            can_poll: self.open_chat.editing.is_none()
+                && self.pending_send.is_none()
+                && chat.is_some_and(crate::model::Chat::can_send),
             can_mention: chat.is_some_and(|chat| !chat.participants.is_empty()),
             mention_candidates: self.mention_candidates(chat),
             editable: !self.audio.voice_send_pending
@@ -92,7 +97,7 @@ impl NativeApplication {
             can_send_voice: !self.recording_active()
                 && self.pending_send.is_none()
                 && !self.audio.voice_send_pending
-                && chat.is_some_and(crate::model::Chat::can_send),
+                && chat.is_some_and(|chat| chat.can_send() && !chat.is_channel()),
             can_send: chat.is_some_and(crate::model::Chat::can_send),
             link_previews: self.settings.link_previews,
         }
@@ -237,8 +242,7 @@ impl NativeApplication {
             selected_list_empty: self.chat_projection.list_filter_is_empty(),
             archived: self.showing_archived(),
             status: self.status_ui.tab,
-            status_unseen: self.status_ui.unseen(),
-            status_empty: self.status_ui.is_empty(),
+            status_unseen: self.status_ui.unseen() + self.channel_unread_count(),
             calls: self.calls.tab,
             calls_unseen: self.calls.unseen(),
             calls_empty: self.calls.is_empty(),

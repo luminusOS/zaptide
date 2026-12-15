@@ -445,6 +445,7 @@ impl Worker {
                             sender: reactor,
                             from_me: false,
                             emoji,
+                            count: None,
                         });
                     }
                 }
@@ -756,6 +757,7 @@ impl Worker {
                     sender: me,
                     from_me: true,
                     emoji: emoji.clone(),
+                    count: None,
                 });
             }
         }

@@ -8,6 +8,7 @@ mod attachment_helpers;
 mod audio;
 mod bubbles;
 mod calls;
+mod channels;
 mod chat_info;
 mod chat_row_menu;
 mod chats;
@@ -224,7 +225,7 @@ fn avatar_texture_is_referenced(path: &std::path::Path) -> bool {
 
 enum ChatChange {
     Snapshot(Vec<crate::model::Chat>),
-    Update(crate::model::Chat),
+    Update(Box<crate::model::Chat>),
     /// The chat was deleted here or on another device; it reappears, as a
     /// fresh `Update`, on its own next activity.
     Remove(String),
@@ -670,9 +671,9 @@ pub struct NativeApplication {
     chat_menu: gtk::gio::Menu,
     chat_row_menu: gtk::glib::WeakRef<gtk::PopoverMenu>,
     chat_row_menu_target: std::cell::RefCell<Option<ChatTarget>>,
-    /// (group, pinned, muted, archived, in the archived list) the chat menu
+    /// (group, channel, pinned, muted, archived, in the archived list) the chat menu
     /// was last labelled for.
-    chat_menu_state: Option<(bool, bool, bool, bool, bool)>,
+    chat_menu_state: Option<(bool, bool, bool, bool, bool, bool)>,
     tray: Option<crate::native_tray::TrayHandle>,
     tray_state: crate::native_tray::TrayState,
     /// Whether a tray host shows the icon, so closing can hide the window.
@@ -770,6 +771,7 @@ pub struct NativeApplication {
     sidebar: relm4::Controller<Sidebar>,
     calls: calls::CallsUi,
     status_ui: status::StatusUi,
+    channel_ui: channels::ChannelUi,
     status_threads: Vec<crate::model::status::StatusThread>,
     status_privacy: crate::model::status::StatusPrivacy,
     /// Status senders whose picture was already requested, so a contact
@@ -904,6 +906,26 @@ pub enum Input {
     PreviousStatusThread,
     /// Opens the dialog for posting a status update.
     NewStatus,
+    /// Opens a channel from the Updates tab.
+    OpenChannel(String),
+    ShowFollowChannel,
+    /// Looks up a channel from a pasted link or invite code.
+    PreviewChannelInvite(String),
+    ShowCreateChannel,
+    ShowEditChannel(String),
+    /// Creates a channel (`None`) or saves changes to an administered one.
+    SubmitChannel(Option<String>, crate::backend::ChannelEdit),
+    ChannelMenu(String, f64, f64),
+    ShowChannelInfo(String),
+    FollowChannel(String),
+    ConfirmUnfollowChannel(String),
+    UnfollowChannel(String),
+    ConfirmDeleteChannel(String),
+    DeleteChannel(String),
+    SetChannelMuted(String, bool),
+    SetChannelPinned(String, bool),
+    /// Follows the channel previewed from a link.
+    FollowOpenChannel,
     /// Posts a status update from the composer dialog.
     PostStatus(StatusPost),
     /// Picks who new status updates are shared with.
@@ -1403,6 +1425,23 @@ impl SimpleComponent for NativeApplication {
                                              },
                                          },
                                          append = model.composer_view.widget(),
+                                         // Only a previewed channel offers anything here.
+                                         append = &gtk::CenterBox {
+                                             add_css_class: "toolbar",
+                                             set_margin_start: 6,
+                                             set_margin_end: 6,
+                                             set_margin_top: 6,
+                                             set_margin_bottom: 6,
+                                             #[watch]
+                                             set_visible: model.previewing_channel(),
+                                             #[wrap(Some)]
+                                             set_center_widget = &gtk::Button {
+                                                 add_css_class: "pill",
+                                                 add_css_class: "suggested-action",
+                                                 set_label: &gettext("Follow"),
+                                                 connect_clicked => Input::FollowOpenChannel,
+                                             },
+                                         },
                                          // Replaces the composer while messages are picked.
                                          append = &gtk::CenterBox {
                                              add_css_class: "toolbar",
@@ -1752,11 +1791,18 @@ impl SimpleComponent for NativeApplication {
             )
         };
         let status_ui = {
-            let (open, new) = (sender.clone(), sender.clone());
-            status::StatusUi::new(
-                move |sender| open.input(Input::OpenStatus(sender)),
-                move || new.input(Input::NewStatus),
-            )
+            let (open, new, channel) = (sender.clone(), sender.clone(), sender.clone());
+            let (follow, create, menu) = (sender.clone(), sender.clone(), sender.clone());
+            status::StatusUi::new(status::StatusActions {
+                on_open_status: Box::new(move |sender| open.input(Input::OpenStatus(sender))),
+                on_new_status: Box::new(move || new.input(Input::NewStatus)),
+                on_open_channel: Box::new(move |chat| channel.input(Input::OpenChannel(chat))),
+                on_follow_channel: Box::new(move || follow.input(Input::ShowFollowChannel)),
+                on_create_channel: Box::new(move || create.input(Input::ShowCreateChannel)),
+                on_channel_menu: Box::new(move |chat, x, y| {
+                    menu.input(Input::ChannelMenu(chat, x, y))
+                }),
+            })
         };
         let sidebar = Sidebar::builder()
             .launch(SidebarInit {
@@ -1790,7 +1836,6 @@ impl SimpleComponent for NativeApplication {
                 }
                 SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
                 SidebarOutput::ShowStatus(active) => Input::ShowStatus(active),
-                SidebarOutput::NewStatus => Input::NewStatus,
                 SidebarOutput::HideArchived => Input::HideArchivedChats,
                 SidebarOutput::ActivateChat(account, chat, revision) => {
                     Input::ActivateChat(account, chat, revision)
@@ -1991,6 +2036,7 @@ impl SimpleComponent for NativeApplication {
             sidebar,
             calls,
             status_ui,
+            channel_ui: channels::ChannelUi::default(),
             status_threads: Vec::new(),
             status_privacy: Default::default(),
             status_avatar_asked: Default::default(),
@@ -2321,6 +2367,9 @@ impl NativeApplication {
         let Some(chat) = &self.open_chat.active_chat else {
             return String::new();
         };
+        if let Some(channel) = self.selected_chat().filter(|known| known.is_channel()) {
+            return channels::channel_summary(channel);
+        }
         if let Some((name, _)) = self.typing.get(chat) {
             return format!("{name} is typing…");
         }
@@ -2530,11 +2579,18 @@ impl NativeApplication {
         if message_text(message).is_some() {
             respond.append(Some(&gettext("Copy Text")), Some("message.copy"));
         }
-        respond.append(Some(&gettext("Reply")), Some("message.reply"));
+        // Channel posts take no replies, and forwarding their unencrypted
+        // media as ordinary messages is not supported.
+        let channel = crate::model::is_channel_id(&message.chat);
+        if !channel {
+            respond.append(Some(&gettext("Reply")), Some("message.reply"));
+        }
         if self.open_chat.editable_messages.contains_key(&message.id) {
             respond.append(Some(&gettext("Edit")), Some("message.edit"));
         }
-        respond.append(Some(&gettext("Forward…")), Some("message.forward"));
+        if !channel {
+            respond.append(Some(&gettext("Forward…")), Some("message.forward"));
+        }
         let star = if self.starred.contains(&message.id) {
             gettext("Unstar")
         } else {
@@ -2549,7 +2605,7 @@ impl NativeApplication {
             };
             respond.append(Some(&keep), Some("message.keep"));
         }
-        if pins::can_pin(message) {
+        if !channel && pins::can_pin(message) {
             if self.is_pinned(&message.id) {
                 respond.append(Some(&gettext("Unpin")), Some("message.unpin"));
             } else {
@@ -2646,7 +2702,7 @@ impl NativeApplication {
                 .active_chat
                 .as_deref()
                 .and_then(|id| self.chat_snapshots.iter().find(|chat| chat.id == id))
-                .is_some_and(|chat| chat.can_send())
+                .is_some_and(|chat| chat.can_send() && !chat.is_channel())
     }
 
     fn refresh_message_row(&mut self, id: &str) {

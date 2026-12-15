@@ -785,11 +785,13 @@ mod tests {
                 sender: "ana".into(),
                 from_me: false,
                 emoji: "👍".into(),
+                count: None,
             },
             crate::model::Reaction {
                 sender: "me".into(),
                 from_me: true,
                 emoji: "🎉".into(),
+                count: None,
             },
         ];
         assert_eq!(own_reaction(&message), Some("🎉"));

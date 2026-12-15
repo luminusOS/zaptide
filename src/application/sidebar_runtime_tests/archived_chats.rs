@@ -1,4 +1,5 @@
 use super::*;
+use support::widgets_of;
 
 const ANA: &str = "5550000001@s.whatsapp.net";
 const TEAM: &str = "5550000002@s.whatsapp.net";
@@ -45,23 +46,6 @@ fn spin(duration: Duration) {
 
 fn settle() {
     spin(Duration::from_millis(350));
-}
-
-fn find_all<T: IsA<gtk::Widget>>(root: &gtk::Widget, found: &mut Vec<T>) {
-    if let Ok(widget) = root.clone().downcast::<T>() {
-        found.push(widget);
-    }
-    let mut child = root.first_child();
-    while let Some(current) = child {
-        find_all(&current, found);
-        child = current.next_sibling();
-    }
-}
-
-fn widgets_of<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>) -> Vec<T> {
-    let mut found = Vec::new();
-    find_all(root.upcast_ref(), &mut found);
-    found
 }
 
 fn mapped_button(root: &impl IsA<gtk::Widget>, icon: &str) -> Option<gtk::Button> {

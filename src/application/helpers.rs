@@ -224,7 +224,10 @@ pub(super) fn notification_should_show(
     enabled
         && !(window_active && active_chat == Some(chat))
         && known.is_none_or(|known| {
-            !known.muted(crate::util::now()) && !known.archived && !known.locked
+            !known.muted(crate::util::now())
+                && !known.archived
+                && !known.locked
+                && (!known.is_channel() || known.is_following_channel())
         })
 }
 

@@ -26,6 +26,65 @@ fn message(chat: &str, index: i64) -> crate::model::Message {
 
 #[test]
 #[ignore = "requires an isolated graphical process"]
+fn channel_refresh_merges_cached_and_remote_posts_in_order() {
+    let data = tempfile::tempdir().unwrap();
+    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ChannelFixture");
+    relm4::main_application()
+        .register(None::<&gtk::gio::Cancellable>)
+        .unwrap();
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::builder().launch(Init {
+        dirs: AppDirs::under(data.path()),
+    });
+    let notifier = app.model().notifier.clone();
+    let send = |event| {
+        events.send(event).unwrap();
+        crate::backend::Wake::wake(&notifier);
+        settle();
+    };
+    app.widget().present();
+    let id = "123@newsletter";
+    let mut channel = crate::model::Chat::new(id.into(), "Synthetic news".into());
+    channel.channel = Some(crate::model::ChannelInfo::default());
+    channel.unread = 1;
+    send(Event::Link(LinkStatus::Connected));
+    send(Event::Chats(vec![channel]));
+    assert!(app.model().chat_ids.is_empty());
+    assert_eq!(app.model().channel_unread_count(), 1);
+    app.emit(Input::ShowStatus(true));
+    app.emit(Input::OpenChannel(id.into()));
+    settle();
+    assert!(app.model().status_ui.tab);
+    assert!(app.model().channel_read_only());
+    let request = app.model().transcript_requests.initial;
+    assert!(request.is_some());
+    let page = |request, messages| {
+        send(Event::Messages {
+            chat: id.into(),
+            messages,
+            keep_states: vec![],
+            older: false,
+            complete: true,
+            request,
+        });
+    };
+    page(request, vec![message(id, 2)]);
+    let mut edited = message(id, 2);
+    edited.edited = true;
+    edited.content = crate::model::Content::text("Updated".to_owned());
+    page(None, vec![message(id, 1), edited, message(id, 3)]);
+    page(request, vec![message(id, 4)]);
+    let model = app.model();
+    assert_eq!(
+        model.open_chat.message_ids,
+        ["history-1", "history-2", "history-3"]
+    );
+    assert!(model.open_chat.message_snapshots["history-2"].edited);
+}
+
+#[test]
+#[ignore = "requires an isolated graphical process"]
 fn keep_metadata_stays_with_the_current_transcript_request() {
     let data = tempfile::tempdir().expect("private fixture");
     let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.KeepFixture");

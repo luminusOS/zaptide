@@ -93,6 +93,53 @@ pub enum ChatKind {
     Broadcast,
 }
 
+/// Whether `id` names a WhatsApp channel (`@newsletter`).
+pub fn is_channel_id(id: &str) -> bool {
+    id.ends_with("@newsletter") || id == "newsletter"
+}
+
+/// Viewer's role in a WhatsApp channel (`@newsletter`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChannelRole {
+    Owner,
+    Admin,
+    #[default]
+    Subscriber,
+    Guest,
+}
+
+impl ChannelRole {
+    /// Owners and admins can publish, edit and delete channel posts.
+    pub fn can_post(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin)
+    }
+
+    /// Whether this account follows the channel.
+    pub fn is_following(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin | Self::Subscriber)
+    }
+}
+
+/// Metadata for a WhatsApp channel (`@newsletter`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelInfo {
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub subscriber_count: u64,
+    #[serde(default)]
+    pub verified: bool,
+    #[serde(default)]
+    pub invite_code: Option<String>,
+    #[serde(default)]
+    pub role: ChannelRole,
+    #[serde(default)]
+    pub picture_path: Option<String>,
+    #[serde(default)]
+    pub preview_path: Option<String>,
+}
+
 impl ChatKind {
     pub fn from_id(id: &str) -> Self {
         match id.rsplit('@').next() {
@@ -131,6 +178,8 @@ pub struct Chat {
     pub ephemeral_expiration: Option<u32>,
     /// Whether this account administers the group.
     pub admin: bool,
+    /// Channel metadata when this conversation is a `@newsletter`.
+    pub channel: Option<ChannelInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -146,6 +195,7 @@ pub struct LastMessage {
 impl Chat {
     pub fn new(id: ChatId, name: String) -> Self {
         let kind = ChatKind::from_id(&id);
+        let channel = is_channel_id(&id).then(ChannelInfo::default);
         Self {
             id,
             name,
@@ -163,16 +213,42 @@ impl Chat {
             locked: false,
             ephemeral_expiration: None,
             admin: false,
+            channel,
         }
     }
 
-    /// Newsletter publishing permissions are not supported by this client.
+    /// Channels accept posts from owners and admins; broadcast lists are read-only.
     pub fn can_send(&self) -> bool {
-        !self.locked && !self.read_only && self.kind != ChatKind::Broadcast
+        if self.locked || self.read_only {
+            return false;
+        }
+        if self.is_channel() {
+            return self
+                .channel
+                .as_ref()
+                .is_some_and(|channel| channel.role.can_post());
+        }
+        self.kind != ChatKind::Broadcast
     }
 
     pub fn is_group(&self) -> bool {
         self.kind == ChatKind::Group
+    }
+
+    pub fn is_channel(&self) -> bool {
+        is_channel_id(&self.id)
+    }
+
+    pub fn is_channel_owner(&self) -> bool {
+        self.channel
+            .as_ref()
+            .is_some_and(|channel| channel.role == ChannelRole::Owner)
+    }
+
+    pub fn is_following_channel(&self) -> bool {
+        self.channel
+            .as_ref()
+            .is_none_or(|channel| channel.role.is_following())
     }
 
     pub fn muted(&self, now: i64) -> bool {
@@ -284,6 +360,9 @@ pub struct Reaction {
     pub sender: String,
     pub from_me: bool,
     pub emoji: String,
+    /// Aggregated server reaction count on a channel post, when bigger than one row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1219,6 +1298,10 @@ mod tests {
         assert_eq!(ChatKind::from_id("1@lid"), ChatKind::Direct);
         assert_eq!(ChatKind::from_id("1-2@g.us"), ChatKind::Group);
         assert_eq!(ChatKind::from_id("1@newsletter"), ChatKind::Broadcast);
+        assert!(is_channel_id("1@newsletter"));
+        assert!(is_channel_id("newsletter"));
+        assert!(!is_channel_id("status@broadcast"));
+        assert!(!is_channel_id("1@notnewsletter"));
     }
 
     #[test]

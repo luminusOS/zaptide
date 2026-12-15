@@ -190,7 +190,10 @@ impl Worker {
             self.retention.running = false;
         }
         let mut command = match command {
-            Command::Completed(completion) if completion.generation != self.session_generation => {
+            Command::Completed(completion)
+                if completion.generation != self.session_generation
+                    || completion.done.subscription_expired() =>
+            {
                 completion.done.discard();
                 return;
             }
@@ -299,6 +302,7 @@ impl Worker {
                 generation: _,
                 done:
                     Done::PollVoted {
+                        subscription: _,
                         chat,
                         message,
                         choices,
@@ -342,6 +346,9 @@ impl Worker {
                 to_chat,
             } => self.forward_message(from_chat, message, to_chat),
             Command::Composing { chat, composing } => {
+                if crate::model::is_channel_id(&chat) {
+                    return;
+                }
                 let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
                     return;
                 };
@@ -808,6 +815,28 @@ impl Worker {
             Command::DownloadStatus { sender, id } => {
                 self.download_status(sender, id);
             }
+            Command::PreviewChannelInvite { invite, request } => {
+                self.preview_channel_invite(invite, request);
+            }
+            Command::FollowChannel { chat } => {
+                self.follow_channel(chat);
+            }
+            Command::UnfollowChannel { chat } => {
+                self.unfollow_channel(chat);
+            }
+            Command::CreateChannel {
+                name,
+                description,
+                picture,
+            } => {
+                self.create_channel(name, description, picture);
+            }
+            Command::UpdateChannel { chat, edit } => {
+                self.update_channel(chat, edit);
+            }
+            Command::DeleteChannel { chat } => {
+                self.delete_channel(chat);
+            }
             Command::Completed(Completion {
                 generation: _,
                 done:
@@ -873,6 +902,9 @@ impl Worker {
             }
             Command::SetArchived(chat, archived) => {
                 let chat = self.canonical_str(&chat);
+                if crate::model::is_channel_id(&chat) {
+                    return;
+                }
                 if !self.privacy.privacy_ready
                     || self.archive_cleanup_failed
                     || !matches!(
@@ -895,14 +927,16 @@ impl Worker {
             Command::SetPinned(chat, pinned) => {
                 let _ = self.archive.set_pinned(&chat, pinned);
                 self.emit_chat(&chat);
-                self.tell_phone(&chat, move |client, jid| async move {
-                    if pinned {
-                        client.chat_actions().pin_chat(&jid).await
-                    } else {
-                        client.chat_actions().unpin_chat(&jid).await
-                    }
-                    .map_err(|error| error.to_string())
-                });
+                if !crate::model::is_channel_id(&chat) {
+                    self.tell_phone(&chat, move |client, jid| async move {
+                        if pinned {
+                            client.chat_actions().pin_chat(&jid).await
+                        } else {
+                            client.chat_actions().unpin_chat(&jid).await
+                        }
+                        .map_err(|error| error.to_string())
+                    });
+                }
             }
             Command::AddChatToList {
                 chat,
@@ -1105,6 +1139,13 @@ impl Worker {
                 let _ = self.archive.set_muted(&chat, until);
                 self.emit_chat(&chat);
                 self.tell_phone(&chat, move |client, jid| async move {
+                    if jid.is_newsletter() {
+                        return client
+                            .newsletter()
+                            .set_admin_mute(&jid, until.is_some())
+                            .await
+                            .map_err(|error| error.to_string());
+                    }
                     match until {
                         None => client.chat_actions().unmute_chat(&jid).await,
                         Some(0) => client.chat_actions().mute_chat(&jid).await,
@@ -1303,6 +1344,108 @@ impl Worker {
             }
             Command::Completed(Completion {
                 generation: _,
+                done:
+                    Done::NewsletterMetadata {
+                        entries,
+                        requested,
+                        list_succeeded,
+                    },
+            }) => {
+                self.apply_newsletter_metadata(entries, requested, list_succeeded);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::ChannelReacted {
+                        subscription: _,
+                        chat,
+                        message,
+                        emoji,
+                        accepted,
+                    },
+            }) => self.finish_channel_reaction(chat, message, emoji, accepted),
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::ChannelHistoryFetched {
+                        subscription: _,
+                        chat,
+                        posts,
+                        addons,
+                        has_more,
+                        older,
+                    },
+            }) => {
+                self.finish_channel_history(chat, posts, addons, has_more, older);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::ChannelHistoryFailed {
+                        chat, older, error, ..
+                    },
+            }) => {
+                self.fail_channel_history(chat, older, error);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::ChannelInvitePreviewed { request, result },
+            }) => {
+                self.finish_channel_invite_preview(request, result);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::ChannelFollowed { chat, result, .. },
+            }) => {
+                self.finish_channel_followed(chat, result);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::ChannelUnfollowed { chat, result, .. },
+            }) => {
+                self.finish_channel_unfollowed(chat, result);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::ChannelCreated { result },
+            }) => {
+                self.finish_channel_created(result);
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::ChannelUpdated {
+                        subscription: _,
+                        chat,
+                        picture_changed,
+                        result,
+                    },
+            }) => {
+                self.finish_channel_updated(chat, picture_changed, result)
+                    .await;
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::ChannelDeleted { chat, result, .. },
+            }) => {
+                self.finish_channel_deleted(chat, result).await;
+            }
+            Command::Completed(Completion {
+                generation: _,
+                done:
+                    Done::ChannelLiveSubscribed {
+                        subscription: _,
+                        chat,
+                        duration_secs,
+                    },
+            }) => {
+                if let Some(until) = self.newsletter_live_until.get_mut(&chat) {
+                    *until = Instant::now()
+                        + Duration::from_secs(duration_secs.saturating_sub(10).max(30));
+                }
+            }
+            Command::Completed(Completion {
+                generation: _,
                 done: Done::GroupNames { names },
             }) => {
                 self.apply_group_names(names);
@@ -1311,23 +1454,39 @@ impl Worker {
                 generation: _,
                 done:
                     Done::Edited {
+                        subscription,
                         chat,
                         id,
-
                         success,
                         content,
                         mentions,
                     },
             }) => {
-                if success
-                    && let Ok(true) = self
+                if subscription.is_some() {
+                    self.channel_edits_sending
+                        .remove(&(chat.clone(), id.clone()));
+                }
+                let success = success
+                    && (subscription.is_none()
+                        || matches!(
+                            self.archive.message(&chat, &id),
+                            Ok(Some(row)) if !matches!(row.content, Content::Revoked)
+                        ))
+                    && self
                         .archive
                         .set_edited_text(&chat, &id, &content, &mentions)
-                {
+                        .unwrap_or(false);
+                if success {
+                    if subscription.is_some() {
+                        self.record_channel_edit(&chat, &id);
+                    }
                     self.emit_message(&chat, &id);
                     self.emit_chat(&chat);
                 }
                 self.emit(Event::Edited { chat, id, success });
+                if !success {
+                    self.emit(Event::Error("Could not edit the message".to_owned()));
+                }
             }
             Command::Completed(Completion {
                 generation: _,
