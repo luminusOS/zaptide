@@ -1714,15 +1714,15 @@ impl SimpleComponent for NativeApplication {
         let (backend, page_title, status): (Option<Backend>, String, String) = match spawned {
             Ok(backend) => (
                 Some(backend),
-                "Starting ZapTide".into(),
-                "Waiting for first native frame".into(),
+                gettext("Starting ZapTide"),
+                gettext("Waiting for first native frame"),
             ),
             Err(_) => {
                 log::error!("native backend could not start");
                 (
                     None,
-                    "ZapTide needs attention".into(),
-                    "Backend unavailable".into(),
+                    gettext("ZapTide needs attention"),
+                    gettext("Backend unavailable"),
                 )
             }
         };
@@ -2371,11 +2371,13 @@ impl NativeApplication {
             return channels::channel_summary(channel);
         }
         if let Some((name, _)) = self.typing.get(chat) {
-            return format!("{name} is typing…");
+            return gettext("{name} is typing…").replace("{name}", name);
         }
         match self.presence.get(chat) {
-            Some((true, _)) => "Online".into(),
-            Some((false, Some(at))) => format!("Last seen {}", crate::util::moment_stamp(*at)),
+            Some((true, _)) => gettext("Online"),
+            Some((false, Some(at))) => {
+                gettext("Last seen {when}").replace("{when}", &crate::util::moment_stamp(*at))
+            }
             _ => self.status.clone(),
         }
     }
@@ -2385,8 +2387,8 @@ impl NativeApplication {
             .active_chat
             .as_ref()
             .and_then(|chat| self.typing.get(chat))
-            .map(|(name, _)| format!("{name} is typing"))
-            .unwrap_or_else(|| "Participant is typing".into())
+            .map(|(name, _)| gettext("{name} is typing").replace("{name}", name))
+            .unwrap_or_else(|| gettext("Participant is typing"))
     }
 
     fn typing_name(&self) -> String {

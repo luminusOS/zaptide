@@ -354,6 +354,45 @@ fn kept_marker_is_visible_and_announced_without_changing_the_message() {
     assert_eq!(plain.message.summary(), marked.message.summary());
 }
 
+fn reaction_tooltip(emoji: &str, count: usize, from_me: bool) -> String {
+    let others = count - usize::from(from_me);
+    let who = match (from_me, others) {
+        (true, 0) => gettext("You"),
+        (true, 1) => gettext("You and 1 other"),
+        (true, n) => gettext("You and {n} others").replace("{n}", &n.to_string()),
+        (false, 1) => gettext("1 person"),
+        (false, n) => {
+            crate::i18n::ngettext("{n} person", "{n} people", n).replace("{n}", &n.to_string())
+        }
+    };
+    let action = if from_me {
+        gettext("Click to remove")
+    } else {
+        gettext("Click to react")
+    };
+    gettext("{who} reacted with {emoji}\n{action}")
+        .replace("{who}", &who)
+        .replace("{action}", &action)
+        .replace("{emoji}", emoji)
+}
+
+#[test]
+fn reaction_tooltips_distinguish_our_action_and_other_people() {
+    for (count, ours, who) in [
+        (1, true, "You"),
+        (2, true, "You and 1 other"),
+        (4, true, "You and 3 others"),
+        (1, false, "1 person"),
+        (3, false, "3 people"),
+    ] {
+        let action = if ours { "remove" } else { "react" };
+        assert_eq!(
+            reaction_tooltip("👍", count, ours),
+            format!("{who} reacted with 👍\nClick to {action}")
+        );
+    }
+}
+
 /// A pill under the bubble; clicking it adds this reaction, or removes ours.
 pub(super) fn reaction_chip(
     id: &str,
@@ -362,28 +401,13 @@ pub(super) fn reaction_chip(
     from_me: bool,
     sender: &ComponentSender<NativeApplication>,
 ) -> gtk::Button {
-    let others = count - usize::from(from_me);
-    let who = match (from_me, others) {
-        (true, 0) => "You".to_owned(),
-        (true, 1) => "You and 1 other".to_owned(),
-        (true, n) => format!("You and {n} others"),
-        (false, 1) => "1 person".to_owned(),
-        (false, n) => format!("{n} people"),
-    };
     let button = gtk::Button::builder()
         .label(if count > 1 {
             format!("{emoji} {count}")
         } else {
             emoji.to_owned()
         })
-        .tooltip_text(format!(
-            "{who} reacted with {emoji}\n{}",
-            if from_me {
-                "Click to remove"
-            } else {
-                "Click to react"
-            }
-        ))
+        .tooltip_text(reaction_tooltip(emoji, count, from_me))
         .css_classes(["zaptide-reaction-chip"])
         .build();
     if from_me {

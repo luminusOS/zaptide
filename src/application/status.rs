@@ -254,7 +254,10 @@ impl StatusUi {
             .filter(|thread| has_live(thread, now))
             .collect();
 
-        self.list.append(&section_header(&gettext("Status")));
+        self.list.append(&section_header(&crate::i18n::pgettext(
+            "updates section",
+            "Status",
+        )));
         match live.iter().find(|thread| thread.from_me) {
             Some(thread) => {
                 let (row, avatar) = thread_row(thread, now, avatars, &self.on_new_status);

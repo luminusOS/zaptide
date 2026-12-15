@@ -341,7 +341,7 @@ impl SimpleComponent for ComposerView {
                             set_row_spacing: 4,
                             set_column_homogeneous: true,
                             attach[0, 0, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("image-x-generic-symbolic", "Gallery", "gallery")),
+                                set_child: Some(&super::attach_tile("image-x-generic-symbolic", &gettext("Gallery"), "gallery")),
                                 set_tooltip_text: Some(&gettext("Send photos and videos")),
                                 add_css_class: "flat",
                                 add_css_class: "zaptide-attach-tile",
@@ -350,7 +350,7 @@ impl SimpleComponent for ComposerView {
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: true }).unwrap() },
                             },
                             attach[1, 0, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("text-x-generic-symbolic", "Files", "files")),
+                                set_child: Some(&super::attach_tile("text-x-generic-symbolic", &gettext("Files"), "files")),
                                 set_tooltip_text: Some(&gettext("Send any file as a document")),
                                 add_css_class: "flat",
                                 add_css_class: "zaptide-attach-tile",
@@ -359,7 +359,7 @@ impl SimpleComponent for ComposerView {
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: false }).unwrap() },
                             },
                             attach[0, 1, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("view-list-bullet-symbolic", "Poll", "poll")),
+                                set_child: Some(&super::attach_tile("view-list-bullet-symbolic", &gettext("Poll"), "poll")),
                                 set_tooltip_text: Some(&gettext("Create a poll")),
                                 add_css_class: "flat",
                                 add_css_class: "zaptide-attach-tile",
@@ -368,7 +368,7 @@ impl SimpleComponent for ComposerView {
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowPollCreator).unwrap() },
                             },
                             attach[1, 1, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("avatar-default-symbolic", "Mention", "mention")),
+                                set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Mention"), "mention")),
                                 set_tooltip_text: Some(&gettext("Mention a participant")),
                                 add_css_class: "flat",
                                 add_css_class: "zaptide-attach-tile",
@@ -377,7 +377,7 @@ impl SimpleComponent for ComposerView {
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::InsertMention).unwrap() },
                             },
                             attach[0, 2, 2, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("avatar-default-symbolic", "Contact", "contact")),
+                                set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Contact"), "contact")),
                                 set_tooltip_text: Some(&gettext("Share a contact")),
                                 update_property: &[gtk::accessible::Property::Label(&gettext("Share a contact"))],
                                 add_css_class: "flat",
@@ -463,9 +463,17 @@ impl SimpleComponent for ComposerView {
                     add_css_class: "circular",
                     add_css_class: "suggested-action",
                     #[watch]
-                    set_tooltip_text: Some(if model.state.editing { "Save edit" } else { "Send" }),
+                    set_tooltip_text: Some(&(if model.state.editing {
+                            gettext("Save edit")
+                        } else {
+                            gettext("Send")
+                        })),
                     #[watch]
-                    update_property: &[gtk::accessible::Property::Label(if model.state.editing { "Save edit" } else { "Send" })],
+                    update_property: &[gtk::accessible::Property::Label(&(if model.state.editing {
+                                gettext("Save edit")
+                            } else {
+                                gettext("Send")
+                            }))],
                     #[watch]
                     set_sensitive: model.state.can_send,
                     connect_clicked[sender, composer] => move |_| {
@@ -877,7 +885,7 @@ impl ComposerView {
             picture.set_alternative_text(Some(&gettext("Clipboard image")));
             list.append(&attachment_card(
                 &thumbnail(picture),
-                "Clipboard image",
+                &gettext("Clipboard image"),
                 AttachmentRemoval::Clear,
                 sender,
             ));
@@ -974,7 +982,7 @@ fn attachment_card(
         .valign(gtk::Align::Center)
         .css_classes(["card", "zaptide-attachment"])
         .build();
-    let label = format!("Remove {name}");
+    let label = gettext("Remove {name}").replace("{name}", name);
     let remove = gtk::Button::builder()
         .icon_name("window-close-symbolic")
         .tooltip_text(&label)

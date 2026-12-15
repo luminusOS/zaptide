@@ -677,7 +677,7 @@ impl NativeApplication {
                 .message_snapshots
                 .get(id)
                 .map(|m| m.summary());
-            return ("Editing message".into(), preview.unwrap_or_default());
+            return (gettext("Editing message"), preview.unwrap_or_default());
         }
         let Some(message) = self
             .open_chat
@@ -685,10 +685,10 @@ impl NativeApplication {
             .as_ref()
             .and_then(|(_, id)| self.open_chat.message_snapshots.get(id))
         else {
-            return ("Replying to message".into(), String::new());
+            return (gettext("Replying to message"), String::new());
         };
         let who = if message.from_me {
-            "yourself".to_owned()
+            gettext("yourself")
         } else {
             contact_sender_label(
                 message.sender_name.as_deref(),
@@ -696,7 +696,10 @@ impl NativeApplication {
                 &self.contacts,
             )
         };
-        (format!("Replying to {who}"), message.summary())
+        (
+            gettext("Replying to {who}").replace("{who}", &who),
+            message.summary(),
+        )
     }
 
     pub(super) fn can_attach(&self) -> bool {
