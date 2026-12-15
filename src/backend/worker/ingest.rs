@@ -192,6 +192,9 @@ impl Worker {
                             new.view_once = old.view_once;
                         }
                         if let Ok(true) = self.archive.set_content(&chat, &target, &content, true) {
+                            if is_channel {
+                                self.record_channel_edit(&chat, &target);
+                            }
                             self.emit_message(&chat, &target);
                             self.emit_chat(&chat);
                         }
@@ -383,6 +386,9 @@ impl Worker {
                 log::warn!("could not store a message: {error}");
                 return;
             }
+        }
+        if message.edited && crate::model::is_channel_id(&chat) {
+            self.record_channel_edit(&chat, &message.id);
         }
         // The standard photo keeps its place; its HD copy only adds to it.
         if let Ok(Some(parent)) = self.archive.hd_image_parent_of(&message) {

@@ -13,6 +13,7 @@ const CHANNEL_STORAGE_ERROR: &str = "Channel storage operation failed.";
 
 #[derive(Default)]
 pub(super) struct ChannelRefresh {
+    edits: HashSet<String>,
     pub(super) reactions: HashSet<String>,
     pub(super) votes: HashSet<String>,
     live_reactions: HashSet<u64>,
@@ -646,6 +647,12 @@ impl Worker {
             .filter_map(move |((id, _), refresh)| (id == chat).then_some(refresh))
     }
 
+    pub(super) fn record_channel_edit(&mut self, chat: &str, id: &str) {
+        for refresh in self.channel_refreshes(chat) {
+            refresh.edits.insert(id.to_owned());
+        }
+    }
+
     pub(super) fn refresh_channel_messages(&mut self, chat: &str) {
         if !matches!(self.status, LinkStatus::Connected) {
             return;
@@ -845,8 +852,10 @@ impl Worker {
                         forwarded: post.forwarded,
                         thumbnail: post.thumbnail.clone(),
                     };
-                    self.archive
-                        .insert_message_with_expiry(&row, post.raw.as_deref(), None)?;
+                    if !refresh.edits.contains(&id) || matches!(post.content, Content::Revoked) {
+                        self.archive
+                            .insert_message_with_expiry(&row, post.raw.as_deref(), None)?;
+                    }
                     self.archive
                         .set_message_server_id(&chat, &id, post.server_id)?;
                     if matches!(post.content, Content::Revoked) {

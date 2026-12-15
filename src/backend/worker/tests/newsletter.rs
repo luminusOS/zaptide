@@ -283,6 +283,83 @@ async fn channel_edits_and_revokes_cannot_share_a_post_ack() {
 }
 
 #[tokio::test]
+async fn delayed_channel_history_preserves_a_second_edit_and_merges_counts() {
+    let (mut worker, _, _, _) = worker();
+    let chat = "123@newsletter";
+    worker.finish_channel_created(Ok(subscription(chat)));
+    let mut post = crate::backend::FetchedChannelPost {
+        edited: true,
+        from_me: true,
+        ..channel_post()
+    };
+    worker.finish_channel_history(chat.into(), vec![post.clone()], vec![], true, None);
+    post.id = "srv-1".into();
+    post.reactions.push(("👍".into(), 3));
+    worker
+        .newsletter_fetching
+        .entry((chat.into(), None))
+        .or_default();
+    let edit = Done::Edited {
+        subscription: Some(worker.channel_subscription(chat)),
+        chat: chat.into(),
+        id: "post".into(),
+        success: true,
+        content: Content::text("Confirmed edit"),
+        mentions: vec![],
+    };
+    worker
+        .handle_command(Command::Completed(Completion {
+            generation: worker.session_generation,
+            done: edit,
+        }))
+        .await;
+    worker.finish_channel_history(chat.into(), vec![post.clone()], vec![], true, None);
+    let row = stored(&worker, chat, "post");
+    assert_eq!(row.content, Content::text("Confirmed edit"));
+    assert_eq!(row.reactions[0].count, Some(3));
+
+    worker
+        .newsletter_fetching
+        .entry((chat.into(), Some(42)))
+        .or_default();
+    let info = MessageInfo {
+        id: "post".into(),
+        newsletter_server_id: Some(1),
+        source: MessageSource {
+            chat: chat.parse().unwrap(),
+            sender: chat.parse().unwrap(),
+            is_from_me: true,
+            ..Default::default()
+        },
+        edit: whatsapp_rust::wacore::types::message::EditAttribute::AdminEdit,
+        ..Default::default()
+    };
+    worker.ingest(&Arc::new(wa_text("Live edit")), &info);
+    assert_eq!(
+        stored(&worker, chat, "post").content,
+        Content::text("Live edit")
+    );
+    worker.finish_channel_history(
+        chat.into(),
+        vec![post.clone()],
+        vec![],
+        false,
+        Some((42, (124, "next".into()))),
+    );
+    assert_eq!(
+        stored(&worker, chat, "post").content,
+        Content::text("Live edit")
+    );
+
+    post.content = Content::text("Later revision");
+    worker.finish_channel_history(chat.into(), vec![post], vec![], false, None);
+    assert_eq!(
+        stored(&worker, chat, "post").content,
+        Content::text("Later revision")
+    );
+}
+
+#[tokio::test]
 async fn channel_edit_completion_cannot_restore_a_revoked_post() {
     let (mut worker, events, _, _) = worker();
     let chat = "123@newsletter";

@@ -1477,6 +1477,9 @@ impl Worker {
                         .set_edited_text(&chat, &id, &content, &mentions)
                         .unwrap_or(false);
                 if success {
+                    if subscription.is_some() {
+                        self.record_channel_edit(&chat, &id);
+                    }
                     self.emit_message(&chat, &id);
                     self.emit_chat(&chat);
                 }
