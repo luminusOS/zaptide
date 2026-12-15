@@ -156,7 +156,7 @@ fn warn_oversized_videos(
         };
         if size > crate::model::status::CHAT_VIDEO_WARNING_BYTES {
             application.toast(
-                &gettext("This video is {size}, over the usual {limit} limit")
+                &gettext("This video is {size}. Videos over {limit} may fail to send.")
                     .replace("{size}", &crate::util::bytes(size))
                     .replace(
                         "{limit}",

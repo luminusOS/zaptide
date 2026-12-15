@@ -620,23 +620,24 @@ impl SimpleComponent for ComposerView {
         });
         let composer_keys = gtk::EventControllerKey::new();
         composer_keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        composer_keys.connect_key_pressed(move |_, key, _, modifiers| {
+        composer_keys.connect_key_pressed(move |controller, key, _, modifiers| {
+            if !controller
+                .widget()
+                .and_downcast::<gtk::TextView>()
+                .is_some_and(|view| view.is_editable())
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
             // Typing a space just before a closing marker leaves the
             // formatted word instead of trapping the cursor between the
             // markers; the space is then inserted after the marker.
-            if key == gtk::gdk::Key::space
-                && !modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
-            {
+            let modifiers = modifiers.difference(gtk::gdk::ModifierType::LOCK_MASK);
+            if key == gtk::gdk::Key::space && modifiers.is_empty() {
                 skip_closing_marker(&enter_buffer);
             }
             // WhatsApp formatting shortcuts. The raw markers stay in the
             // buffer; the formatting tags only preview them.
-            let held = gtk::gdk::ModifierType::ALT_MASK
-                | gtk::gdk::ModifierType::SUPER_MASK
-                | gtk::gdk::ModifierType::META_MASK;
-            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
-                && !modifiers.intersects(held)
-            {
+            if modifiers == gtk::gdk::ModifierType::CONTROL_MASK {
                 let marker = match key {
                     gtk::gdk::Key::b | gtk::gdk::Key::B => Some("*"),
                     gtk::gdk::Key::i | gtk::gdk::Key::I => Some("_"),
@@ -928,13 +929,6 @@ impl ComposerView {
                 let description = gtk::gio::content_type_get_description(&content_type);
                 let detail = if content_type.starts_with("video/") {
                     match std::fs::metadata(path).map(|metadata| metadata.len()) {
-                        Ok(size) if size > crate::model::status::CHAT_VIDEO_WARNING_BYTES => {
-                            format!(
-                                "{} · >{}",
-                                crate::util::bytes(size),
-                                crate::util::bytes(crate::model::status::CHAT_VIDEO_WARNING_BYTES)
-                            )
-                        }
                         Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
                         Err(_) => description.to_string(),
                     }
@@ -1052,13 +1046,11 @@ fn attachment_card(
 /// inserts an empty pair and leaves the cursor between the markers.
 fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
     let marker_len = marker.chars().count() as i32;
-    if let Some((mut start, mut end)) = buffer.selection_bounds() {
+    buffer.begin_user_action();
+    if let Some((start, mut end)) = buffer.selection_bounds() {
         let start_offset = start.offset();
         let end_offset = end.offset();
-        let text = buffer.text(&start, &end, false).to_string();
-        if text.is_empty() {
-            return false;
-        }
+        let forward = buffer.cursor_position() == end_offset;
         // The selection sits inside its markers after wrapping, so a second
         // shortcut unwraps by checking the neighbours, not the selection.
         let wrapped = start_offset >= marker_len
@@ -1069,33 +1061,34 @@ fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
                 false,
             ) == marker
             && buffer.text(&end, &buffer.iter_at_offset(end_offset + marker_len), false) == marker;
-        if wrapped {
-            let mut from = buffer.iter_at_offset(start_offset - marker_len);
-            let mut to = buffer.iter_at_offset(end_offset + marker_len);
-            buffer.delete(&mut from, &mut to);
-            let mut at = buffer.iter_at_offset(start_offset - marker_len);
-            buffer.insert(&mut at, &text);
-            buffer.select_range(
-                &buffer.iter_at_offset(start_offset - marker_len),
-                &buffer.iter_at_offset(start_offset - marker_len + text.chars().count() as i32),
+        let shift = if wrapped {
+            buffer.delete(
+                &mut end,
+                &mut buffer.iter_at_offset(end_offset + marker_len),
             );
-            return true;
+            buffer.delete(
+                &mut buffer.iter_at_offset(start_offset - marker_len),
+                &mut buffer.iter_at_offset(start_offset),
+            );
+            -marker_len
+        } else {
+            buffer.insert(&mut end, marker);
+            buffer.insert(&mut buffer.iter_at_offset(start_offset), marker);
+            marker_len
+        };
+        let first = buffer.iter_at_offset(start_offset + shift);
+        let last = buffer.iter_at_offset(end_offset + shift);
+        if forward {
+            buffer.select_range(&last, &first);
+        } else {
+            buffer.select_range(&first, &last);
         }
-        buffer.delete(&mut start, &mut end);
-        let inner = format!("{marker}{text}{marker}");
-        let inner_offset = start_offset + marker_len;
-        let mut at = buffer.iter_at_offset(start_offset);
-        buffer.insert(&mut at, &inner);
-        buffer.select_range(
-            &buffer.iter_at_offset(inner_offset),
-            &buffer.iter_at_offset(inner_offset + text.chars().count() as i32),
-        );
-        return true;
+    } else {
+        let cursor = buffer.cursor_position();
+        buffer.insert_at_cursor(&format!("{marker}{marker}"));
+        buffer.place_cursor(&buffer.iter_at_offset(cursor + marker_len));
     }
-    let cursor = buffer.iter_at_mark(&buffer.get_insert()).offset();
-    let mut at = buffer.iter_at_offset(cursor);
-    buffer.insert(&mut at, &format!("{marker}{marker}"));
-    buffer.place_cursor(&buffer.iter_at_offset(cursor + marker_len));
+    buffer.end_user_action();
     true
 }
 
@@ -1103,24 +1096,21 @@ fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
 /// it opened with the same marker, as typed by `wrap_selection`.
 fn skip_closing_marker(buffer: &gtk::TextBuffer) -> bool {
     let cursor = buffer.iter_at_mark(&buffer.get_insert());
-    let mut next = cursor.clone();
-    if !next.forward_char() {
+    if buffer.has_selection() || !matches!(cursor.char(), '*' | '_' | '~' | '`') {
         return false;
     }
-    let marker = buffer.text(&cursor, &next, false).to_string();
-    if !matches!(marker.as_str(), "*" | "_" | "~" | "`") {
+    let mut start = cursor;
+    while start.backward_char() {
+        if start.char().is_whitespace() {
+            start.forward_char();
+            break;
+        }
+    }
+    if start.char() != cursor.char() || start.offset() + 1 >= cursor.offset() {
         return false;
     }
-    let prefix = buffer
-        .text(&buffer.start_iter(), &cursor, false)
-        .to_string();
-    let segment_start = prefix
-        .rfind(|character: char| character.is_whitespace())
-        .map(|index| index + prefix[index..].chars().next().unwrap().len_utf8())
-        .unwrap_or(0);
-    if !prefix[segment_start..].starts_with(&marker) {
-        return false;
-    }
+    let mut next = cursor;
+    next.forward_char();
     buffer.place_cursor(&next);
     true
 }

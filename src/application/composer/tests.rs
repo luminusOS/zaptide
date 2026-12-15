@@ -532,6 +532,16 @@ fn wrap_selection_toggles_markers_and_inserts_pairs() {
         "say ~~hello there"
     );
     assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 5);
+
+    buffer.set_text("olá 🐱");
+    buffer.select_range(&buffer.end_iter(), &buffer.start_iter());
+    assert!(wrap_selection(&buffer, "_"));
+    assert_eq!(buffer.cursor_position(), 6);
+    buffer.undo();
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "olá 🐱"
+    );
 }
 
 #[test]
@@ -553,4 +563,13 @@ fn space_skips_over_a_closing_marker_after_its_word() {
     buffer.place_cursor(&buffer.iter_at_offset(13));
     assert!(!skip_closing_marker(&buffer));
     assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 13);
+
+    buffer.set_text("*hola*");
+    buffer.place_cursor(&buffer.iter_at_offset(5));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.cursor_position(), 6);
+    buffer.set_text("*hola*!");
+    buffer.select_range(&buffer.iter_at_offset(5), &buffer.iter_at_offset(1));
+    assert!(!skip_closing_marker(&buffer));
+    assert!(buffer.has_selection());
 }
