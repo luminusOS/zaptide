@@ -223,6 +223,10 @@ every asset digest and target commit, promotes the prerelease without
 changing `Latest`, verifies the created tag and removes only the previous
 nightly release and tag. It does not update a Flatpak repository.
 
+Each nightly lists all changes since the stable release marked `Latest`
+on GitHub. The release notes, commit list and `build.json` use that tag
+even when a previous nightly exists.
+
 Repositories with a tag ruleset protecting `refs/tags/v*` need an
 exclusion for the nightly tag pattern
 (`refs/tags/v*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*`, which

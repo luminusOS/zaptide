@@ -11,7 +11,8 @@ import sys
 import urllib.parse
 
 
-TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-[0-9]{8}\.[1-9][0-9]*\Z")
+VERSION = r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+TAG = re.compile(VERSION + r"-[0-9]{8}\.[1-9][0-9]*\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 MARKER = re.compile(r"<!-- zaptide-nightly-commit: ([0-9a-f]{40}) -->")
 ARCHITECTURES = ("x86_64", "aarch64")
@@ -180,17 +181,19 @@ def checked_base(releases, latest, revision):
     if len(nightlies) > 1:
         raise ValueError("multiple published nightlies require manual reconciliation")
     previous = nightlies[0] if nightlies else None
-    base = previous or latest
-    if not base or base.get("draft") or (not previous and base.get("prerelease")):
+    if not latest or latest.get("draft") is not False or latest.get("prerelease") is not False:
         raise ValueError("no published stable Latest release is available")
-    base_tag = base.get("tag_name") or ""
-    if not re.fullmatch(r"v[0-9A-Za-z.+-]+", base_tag):
+    base_tag = latest.get("tag_name") or ""
+    if not re.fullmatch(VERSION, base_tag):
         raise ValueError("invalid comparison tag")
-    base_commit = commit_for_tag(base_tag)
-    if previous and MARKER.search(previous["body"]).group(1) != base_commit:
-        raise ValueError("nightly tag and recorded commit differ")
-    if not is_ancestor(base_commit, revision):
-        raise ValueError("previous release is not an ancestor of the candidate")
+    if not is_ancestor(commit_for_tag(base_tag), revision):
+        raise ValueError("stable Latest is not an ancestor of the candidate")
+    if previous:
+        previous_commit = commit_for_tag(previous["tag_name"])
+        if MARKER.search(previous["body"]).group(1) != previous_commit:
+            raise ValueError("nightly tag and recorded commit differ")
+        if not is_ancestor(previous_commit, revision):
+            raise ValueError("previous nightly is not an ancestor of the candidate")
     return base_tag, previous
 
 
