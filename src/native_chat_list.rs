@@ -77,14 +77,19 @@ impl ChatListProjection {
         self.replace_shared_snapshot(chats.into_iter().map(Rc::new));
     }
 
-    /// Replaces the snapshot using chats shared with the caller.
+    /// Replaces the snapshot using chats shared with the caller. Channels
+    /// belong to Updates and are never selectable in the chat list.
     pub fn replace_shared_snapshot(&mut self, chats: impl IntoIterator<Item = Rc<Chat>>) {
         self.chats.clear();
+        let chats = chats.into_iter();
         // Scanning the growing list per chat would make a 10k snapshot
         // replacement quadratic.
         let mut positions: std::collections::HashMap<ChatId, usize> =
-            std::collections::HashMap::new();
+            std::collections::HashMap::with_capacity(chats.size_hint().0);
         for chat in chats {
+            if chat.is_channel() {
+                continue;
+            }
             match positions.get(&chat.id) {
                 Some(&index) => self.chats[index] = chat,
                 None => {
@@ -139,7 +144,6 @@ impl ChatListProjection {
         let now = crate::util::now();
         self.chats.iter().map(Rc::as_ref).filter(move |chat| {
             !chat.locked
-                && !chat.is_channel()
                 && self
                     .list_members
                     .as_ref()
@@ -550,11 +554,15 @@ mod tests {
             archived_channel,
         ]);
         assert_eq!(ids(&projection), ["one@s.whatsapp.net"]);
+        assert!(projection.select("one@s.whatsapp.net"));
+        assert!(!projection.select("42@newsletter"));
+        assert_eq!(projection.selected_id(), Some("one@s.whatsapp.net"));
 
         projection.set_filters(ChatListFilters {
             archive: ArchiveFilter::Only,
             ..Default::default()
         });
         assert!(ids(&projection).is_empty());
+        assert!(!projection.select("99@newsletter"));
     }
 }
