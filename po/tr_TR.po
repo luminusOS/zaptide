@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:06-0300\n"
+"POT-Creation-Date: 2026-12-14 22:36-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -425,54 +425,54 @@ msgstr "Yıldızlı"
 msgid "Kept"
 msgstr "Saklandı"
 
-#: src/application/bubbles.rs:367 src/application/calls/window.rs:498
+#: src/application/bubbles.rs:360 src/application/calls/window.rs:498
 #: src/application/pins.rs:69 src/application/stars.rs:172
 #: src/backend/worker/status.rs:529
 #: src/native_media_widgets/viewer/details.rs:19
 msgid "You"
 msgstr "Siz"
 
-#: src/application/bubbles.rs:368
+#: src/application/bubbles.rs:361
 msgid "You and 1 other"
 msgstr ""
 
-#: src/application/bubbles.rs:369
+#: src/application/bubbles.rs:362
 #, rust-format
 msgid "You and {n} others"
 msgstr ""
 
-#: src/application/bubbles.rs:370
+#: src/application/bubbles.rs:363
 msgid "1 person"
 msgstr ""
 
-#: src/application/bubbles.rs:372
+#: src/application/bubbles.rs:365
 #, rust-format
 msgid "{n} person"
 msgid_plural "{n} people"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/application/bubbles.rs:376
+#: src/application/bubbles.rs:369
 msgid "Click to remove"
 msgstr ""
 
-#: src/application/bubbles.rs:378
+#: src/application/bubbles.rs:371
 #, fuzzy
 msgid "Click to react"
 msgstr "Sohbete dön"
 
-#: src/application/bubbles.rs:387
+#: src/application/bubbles.rs:373
 #, fuzzy, rust-format
 msgid ""
 "{who} reacted with {emoji}\n"
 "{action}"
 msgstr "{emoji} ile tepki ver"
 
-#: src/application/bubbles.rs:446 src/application/reaction_drawer.rs:469
+#: src/application/bubbles.rs:465 src/application/reaction_drawer.rs:469
 msgid "Remove reaction"
 msgstr "Tepkiyi kaldır"
 
-#: src/application/bubbles.rs:465 src/application/reaction_drawer.rs:303
+#: src/application/bubbles.rs:484 src/application/reaction_drawer.rs:303
 msgid "More Reactions"
 msgstr "Daha fazla tepki"
 
@@ -834,7 +834,7 @@ msgstr "Profil fotoğrafı"
 
 #: src/application/chat_info.rs:242 src/application/list_manager.rs:901
 #: src/application/list_manager.rs:981
-#: src/application/sidebar_runtime_tests.rs:463
+#: src/application/sidebar_runtime_tests.rs:466
 #: src/application/whatsapp_link.rs:152
 msgid "Close"
 msgstr "Kapat"
@@ -1724,7 +1724,7 @@ msgid "Acknowledge"
 msgstr "Anladım"
 
 #: src/application/dispatch.rs:1920
-#: src/application/sidebar_runtime_tests.rs:273
+#: src/application/sidebar_runtime_tests.rs:276
 msgid "Shutdown complete"
 msgstr "Kapatma tamamlandı"
 
@@ -1986,7 +1986,7 @@ msgstr ""
 "kontrol edin."
 
 #: src/application/list_batch_flow.rs:244
-#: src/application/sidebar_runtime_tests.rs:10264
+#: src/application/sidebar_runtime_tests.rs:10267
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -2114,7 +2114,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr "Değişiklik reddedildi. Adı ve rengi kontrol edip tekrar deneyin."
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8551
+#: src/application/sidebar_runtime_tests.rs:8554
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -2122,7 +2122,7 @@ msgstr[0] "{count} doğrulandı"
 msgstr[1] "{count} doğrulandı"
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8553
+#: src/application/sidebar_runtime_tests.rs:8556
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -2130,7 +2130,7 @@ msgstr[0] "{count} başarısız"
 msgstr[1] "{count} başarısız"
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8557
+#: src/application/sidebar_runtime_tests.rs:8560
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -2138,7 +2138,7 @@ msgstr[0] "{count} denenmedi"
 msgstr[1] "{count} denenmedi"
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8564
+#: src/application/sidebar_runtime_tests.rs:8567
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -2376,10 +2376,10 @@ msgstr "“{list}” silinemedi: liste kullanılamıyor"
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8893
-#: src/application/sidebar_runtime_tests.rs:11042
-#: src/application/sidebar_runtime_tests.rs:11049
-#: src/application/sidebar_runtime_tests.rs:11050
+#: src/application/sidebar_runtime_tests.rs:8896
+#: src/application/sidebar_runtime_tests.rs:11045
+#: src/application/sidebar_runtime_tests.rs:11052
+#: src/application/sidebar_runtime_tests.rs:11053
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -2446,7 +2446,7 @@ msgstr ""
 "ZapTide, listeyi oluşturduktan sonra “{chat}” sohbetini eklemeyi deneyecek."
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8885
+#: src/application/sidebar_runtime_tests.rs:8888
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -2619,8 +2619,8 @@ msgid "Preferences saved"
 msgstr "Tercihler kaydedildi"
 
 #: src/application/profile_dialog.rs:27
-#: src/application/sidebar_runtime_tests.rs:2010
-#: src/application/sidebar_runtime_tests.rs:2131
+#: src/application/sidebar_runtime_tests.rs:2013
+#: src/application/sidebar_runtime_tests.rs:2134
 #, rust-format
 msgid "{count} list"
 msgid_plural "{count} lists"
@@ -2801,7 +2801,7 @@ msgstr "Henüz arama yok"
 msgid "Voice and video calls appear here"
 msgstr "Sesli ve görüntülü aramalar burada görünür"
 
-#: src/application/sidebar.rs:814 src/application/sidebar_runtime_tests.rs:5004
+#: src/application/sidebar.rs:814 src/application/sidebar_runtime_tests.rs:5007
 #: src/model/mod.rs:718
 #, rust-format
 msgid "List: {title}"
