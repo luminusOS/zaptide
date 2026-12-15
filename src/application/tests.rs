@@ -295,9 +295,19 @@ fn attachment_summary_names_staged_files() {
     let names = ["a.jpg".to_owned(), "b.pdf".to_owned()];
     assert_eq!(attachment_summary(&names[..1], 1), "a.jpg");
     assert_eq!(attachment_summary(&names, 2), "a.jpg and 1 more");
+    assert_eq!(
+        attachment_summary(&["{more}.png".into()], 2),
+        "{more}.png and 1 more"
+    );
     // A clipboard image counts but has no file name.
     assert_eq!(attachment_summary(&names[..1], 2), "a.jpg and 1 more");
     assert_eq!(attachment_summary(&[], 1), "1 attachment ready");
+}
+
+#[test]
+fn group_details_count_participants() {
+    assert_eq!(group_detail(1), "Group · 1 participant");
+    assert_eq!(group_detail(2), "Group · 2 participants");
 }
 
 pub(super) fn grouping_message(
