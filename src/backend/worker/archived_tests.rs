@@ -761,6 +761,7 @@ async fn archived_state_is_removed_on_logout_and_old_completions_are_ignored() {
     worker.dirs = AppDirs::under(dir.path());
     worker.dirs.ensure().unwrap();
     worker.offline_fixture = true;
+    worker.learn_lid("900001", "15550001001");
     worker.archive.ensure_chat(CHAT, "Phone").unwrap();
     worker.test_archived_requests = Some(Vec::new());
     worker
@@ -768,6 +769,8 @@ async fn archived_state_is_removed_on_logout_and_old_completions_are_ignored() {
         .await;
     let old_generation = worker.session_generation;
     worker.on_logged_out().await;
+    assert!(worker.identity.pn_to_lid.is_empty());
+    assert!(worker.identity.lid_to_pn.is_empty());
     assert!(worker.archive.archive_intent(CHAT).unwrap().is_none());
     worker.archive.ensure_chat(CHAT, "New").unwrap();
     worker.privacy.privacy_ready = true;

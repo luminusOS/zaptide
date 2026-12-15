@@ -3042,25 +3042,17 @@ fn deferred_batch_holds_chat_and_status_snapshots_until_flushed() {
     let (mut worker, events, _, _) = worker();
     worker.ensure_chat("15550001001@s.whatsapp.net", Some("Ana"));
 
-    worker.deferred_chats = Some(HashSet::new());
+    worker.deferred_snapshots = Some(DeferredSnapshots::default());
+    worker.emit_chat("900001@lid");
+    worker.learn_lid("900001", "15550001001");
+    assert!(matches!(events.try_recv(), Ok(Event::ChatIdentity { .. })));
     worker.emit_chat("15550001001@s.whatsapp.net");
     assert!(events.try_recv().is_err());
 
-    worker.defer_status_snapshots = true;
+    worker.emit_statuses();
     worker.emit_statuses();
     assert!(events.try_recv().is_err());
-    assert!(worker.status_snapshot_pending);
-
-    worker.defer_status_snapshots = false;
-    if worker.status_snapshot_pending {
-        worker.status_snapshot_pending = false;
-        worker.emit_statuses();
-    }
-    let chats = worker.deferred_chats.take().unwrap();
-    assert_eq!(chats.len(), 1);
-    for chat in &chats {
-        worker.emit_chat(chat);
-    }
+    worker.flush_snapshots();
     let mut kinds = Vec::new();
     while let Ok(event) = events.try_recv() {
         kinds.push(match event {
@@ -3722,8 +3714,10 @@ fn identity_merge_rollback_restores_pending_revoke_ownership() {
         batch.protect_state(false);
         batch.learn_lid("900001", "15550001001");
         assert!(batch.pending_revokes.is_empty());
+        assert!(batch.identity.pn_to_lid.contains_key("15550001001"));
     }
     assert_eq!(worker.canonical_str(alias), alias);
+    assert!(!worker.identity.pn_to_lid.contains_key("15550001001"));
     assert_eq!(
         worker
             .pending_revokes

@@ -716,6 +716,12 @@ struct Relocation {
     started: Option<Instant>,
 }
 
+#[derive(Default)]
+struct DeferredSnapshots {
+    chats: HashSet<String>,
+    statuses: bool,
+}
+
 enum RuntimeEvent {
     WhatsApp(Arc<wa_events::Event>),
     PreferencesRecovered {
@@ -913,12 +919,7 @@ struct Worker {
     qr: Option<String>,
     syncing: bool,
     sync_deadline: Option<Instant>,
-    /// Chats whose updates are held during an offline message batch and
-    /// emitted once per chat when it ends.
-    deferred_chats: Option<HashSet<String>>,
-    /// Status snapshots held during an offline message batch.
-    defer_status_snapshots: bool,
-    status_snapshot_pending: bool,
+    deferred_snapshots: Option<DeferredSnapshots>,
     group_info: GroupInfoQueue,
     newsletter_names: HashMap<String, String>,
     newsletter_requested: HashSet<String>,
@@ -1186,9 +1187,7 @@ impl Worker {
             archive_cleanup_failed: false,
             qr: None,
             syncing: false,
-            deferred_chats: None,
-            defer_status_snapshots: false,
-            status_snapshot_pending: false,
+            deferred_snapshots: None,
             sync_deadline: None,
             presence_subscribed: HashSet::new(),
             pending_avatars: HashMap::new(),
@@ -1492,13 +1491,34 @@ impl Worker {
         }
     }
 
+    fn flush_snapshots(&mut self) {
+        let Some(pending) = self.deferred_snapshots.take() else {
+            return;
+        };
+        if pending.statuses {
+            self.emit_statuses();
+        }
+        // A later message in this batch can join two previously distinct chats.
+        let mut emitted = HashSet::new();
+        for id in pending.chats {
+            let canonical = self.canonical_str(&id);
+            if !emitted.contains(&canonical) {
+                self.emit_chat_snapshot(&canonical);
+                emitted.insert(canonical);
+            }
+        }
+    }
+
     fn emit_chat(&mut self, id: &str) {
-        let id = self.canonical_str(id);
-        if let Some(deferred) = &mut self.deferred_chats {
-            deferred.insert(id);
+        if let Some(deferred) = &mut self.deferred_snapshots {
+            deferred.chats.insert(id.to_owned());
             return;
         }
-        if let Ok(Some(mut chat)) = self.archive.chat(&id) {
+        self.emit_chat_snapshot(&self.canonical_str(id));
+    }
+
+    fn emit_chat_snapshot(&self, id: &str) {
+        if let Ok(Some(mut chat)) = self.archive.chat(id) {
             self.polish_chat(&mut chat);
             self.emit(Event::ChatUpdated(Box::new(chat)));
         }

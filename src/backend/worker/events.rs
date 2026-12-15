@@ -189,8 +189,7 @@ impl Worker {
                 // Offline batches used to emit a full chat query and a full
                 // status snapshot per message. Hold both until the batch
                 // is filed, then emit once per chat and once overall.
-                self.deferred_chats = Some(HashSet::new());
-                self.defer_status_snapshots = true;
+                self.deferred_snapshots = Some(DeferredSnapshots::default());
                 for inbound in batch.messages.iter() {
                     let _ = self.learn_cached_identity(&inbound.info.source.chat).await;
                     if self.apply_status_revoke(&inbound.message, &inbound.info) {
@@ -204,16 +203,7 @@ impl Worker {
                     }
                     self.ingest(&inbound.message, &inbound.info);
                 }
-                self.defer_status_snapshots = false;
-                if self.status_snapshot_pending {
-                    self.status_snapshot_pending = false;
-                    self.emit_statuses();
-                }
-                if let Some(chats) = self.deferred_chats.take() {
-                    for chat in chats {
-                        self.emit_chat(&chat);
-                    }
-                }
+                self.flush_snapshots();
             }
             E::UndecryptableMessage(undecryptable) => {
                 // A view-once body is never delivered to a linked device, so
