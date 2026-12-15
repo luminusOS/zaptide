@@ -283,9 +283,18 @@ pub(super) fn attachment_summary(names: &[String], count: usize) -> String {
         .replace("{count}", &count.to_string()),
         [name] if count == 1 => name.clone(),
         [name, ..] => gettext("{name} and {more} more")
-            .replace("{name}", name)
-            .replace("{more}", &(count - 1).to_string()),
+            .replace("{more}", &(count - 1).to_string())
+            .replace("{name}", name),
     }
+}
+
+pub(super) fn group_detail(count: usize) -> String {
+    crate::i18n::ngettext(
+        "Group · {count} participant",
+        "Group · {count} participants",
+        count,
+    )
+    .replace("{count}", &count.to_string())
 }
 
 pub(super) fn caption(text: &str) -> Option<String> {

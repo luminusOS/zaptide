@@ -958,8 +958,7 @@ pub(super) fn forward_search_key(chat: &crate::model::Chat) -> String {
 
 pub(super) fn forward_chat_detail(chat: &crate::model::Chat) -> String {
     if chat.is_group() {
-        gettext("Group · {count} participants")
-            .replace("{count}", &chat.participants.len().to_string())
+        group_detail(chat.participants.len())
     } else {
         chat.phone()
             .map(crate::util::phone)

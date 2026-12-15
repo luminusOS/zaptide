@@ -347,8 +347,7 @@ pub(super) fn show_chat_info_dialog(
             .build(),
     );
     let detail = if chat.is_group() {
-        gettext("Group · {count} participants")
-            .replace("{count}", &chat.participants.len().to_string())
+        group_detail(chat.participants.len())
     } else {
         chat.phone()
             .map(crate::util::phone)

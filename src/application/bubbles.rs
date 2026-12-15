@@ -386,8 +386,8 @@ pub(super) fn reaction_chip(
         .tooltip_text(
             gettext("{who} reacted with {emoji}\n{action}")
                 .replace("{who}", &who)
-                .replace("{emoji}", emoji)
-                .replace("{action}", &action),
+                .replace("{action}", &action)
+                .replace("{emoji}", emoji),
         )
         .css_classes(["zaptide-reaction-chip"])
         .build();
