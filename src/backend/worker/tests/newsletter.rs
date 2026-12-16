@@ -1079,6 +1079,7 @@ fn synthetic_newsletter_history_does_not_replace_metadata_with_fallback() {
         push_names: vec![],
         lids: vec![],
         stickers: vec![],
+        favorite_stickers: Vec::new(),
     };
     assert!(worker.apply_history(history, true).1);
     assert_eq!(

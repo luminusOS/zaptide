@@ -212,6 +212,8 @@ impl Archive {
     }
 
     pub fn recent_stickers(&self, limit: usize) -> Result<Vec<ArchivedSticker>> {
+        // No SQL LIMIT: missing files are filtered out below, and the limit
+        // applies to stickers that can actually be shown.
         let mut statement = self.connection.prepare(
             "SELECT media_path, MAX(timestamp)
              FROM messages
@@ -221,10 +223,9 @@ impl Archive {
                AND raw IS NOT NULL
                AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
-             ORDER BY 2 DESC
-             LIMIT ?1",
+             ORDER BY 2 DESC",
         )?;
-        let rows = statement.query_map(params![limit as i64], |row| {
+        let rows = statement.query_map([], |row| {
             Ok(ArchivedSticker {
                 last_used: row.get(1)?,
                 path: std::path::PathBuf::from(row.get::<_, String>(0)?),
@@ -232,7 +233,8 @@ impl Archive {
         })?;
         Ok(rows
             .flatten()
-            .filter(|sticker| sticker.path.exists())
+            .filter(|sticker| sticker.path.is_file())
+            .take(limit)
             .collect())
     }
 
@@ -275,6 +277,7 @@ impl Archive {
     /// Downloaded stickers the person starred, whoever sent them, newest
     /// first. Locked chats contribute none, as they show nothing elsewhere.
     pub fn starred_stickers(&self, limit: usize) -> Result<Vec<ArchivedSticker>> {
+        // As recent_stickers: filter missing files before applying the limit.
         let mut statement = self.connection.prepare(
             "SELECT media_path, MAX(timestamp)
              FROM messages
@@ -284,10 +287,9 @@ impl Archive {
                              AND stars.starred = 1)
                AND NOT COALESCE((SELECT locked FROM chats WHERE chats.id = messages.chat), 0)
              GROUP BY media_path
-             ORDER BY 2 DESC
-             LIMIT ?1",
+             ORDER BY 2 DESC",
         )?;
-        let rows = statement.query_map(params![limit as i64], |row| {
+        let rows = statement.query_map([], |row| {
             Ok(ArchivedSticker {
                 last_used: row.get(1)?,
                 path: std::path::PathBuf::from(row.get::<_, String>(0)?),
@@ -295,7 +297,8 @@ impl Archive {
         })?;
         Ok(rows
             .flatten()
-            .filter(|sticker| sticker.path.exists())
+            .filter(|sticker| sticker.path.is_file())
+            .take(limit)
             .collect())
     }
 
@@ -380,7 +383,8 @@ impl Archive {
         Ok(selected)
     }
 
-    /// Upserts a recent phone sticker, preserving the latest use time.
+    /// Upserts a recent phone sticker, preserving the latest use time and
+    /// any favorite mark it already carries.
     pub fn upsert_phone_sticker(
         &self,
         hash: &str,
@@ -389,33 +393,109 @@ impl Archive {
         weight: f32,
     ) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO stickers (hash, raw, last_used, weight) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite)
+             VALUES (?1, ?2, ?3, ?4, 1, 0)
              ON CONFLICT(hash) DO UPDATE SET
-                 raw = excluded.raw,
+                 raw = CASE WHEN length(excluded.raw) > 0 THEN excluded.raw ELSE stickers.raw END,
                  last_used = MAX(stickers.last_used, excluded.last_used),
-                 weight = excluded.weight",
+                 weight = excluded.weight,
+                 recent = 1",
             params![hash, raw, last_used, weight as f64],
         )?;
         Ok(())
     }
 
-    pub fn phone_stickers(&self) -> Result<Vec<PhoneSticker>> {
+    /// Marks a phone sticker as favorite or not, storing its metadata so it
+    /// can be downloaded like a recent one. Favorite state does not touch
+    /// recency: a sticker can be either, both, or neither.
+    pub fn set_phone_sticker_favorite(
+        &self,
+        hash: &str,
+        raw: &[u8],
+        favorite_at: i64,
+        favorite: bool,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO stickers (hash, raw, last_used, weight, recent, favorite, favorite_at)
+             VALUES (?1, ?2, 0, 0, 0, ?4, ?3)
+             ON CONFLICT(hash) DO UPDATE SET
+                 raw = CASE WHEN excluded.favorite AND length(excluded.raw) > 0
+                            THEN excluded.raw ELSE stickers.raw END,
+                 favorite_at = excluded.favorite_at,
+                 favorite = excluded.favorite",
+            params![hash, raw, favorite_at, favorite],
+        )?;
+        Ok(())
+    }
+
+    /// Drops a sticker from the phone recents. With a timestamp, a newer
+    /// local entry survives, matching the phone's own rule; a favorite
+    /// sticker stays listed through its favorite mark.
+    pub fn remove_recent_phone_sticker(&self, hash: &str, before: Option<i64>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE stickers SET recent = 0
+             WHERE hash = ?1 AND (?2 IS NULL OR last_used <= ?2)",
+            params![hash, before],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn cached_phone_stickers(
+        &self,
+        favorites: bool,
+        limit: usize,
+    ) -> Result<Vec<ArchivedSticker>> {
+        let mut statement = self.connection.prepare(if favorites {
+            "SELECT path, favorite_at FROM stickers WHERE favorite = 1 AND path IS NOT NULL
+             ORDER BY favorite_at DESC, hash"
+        } else {
+            "SELECT path, last_used FROM stickers WHERE recent = 1 AND path IS NOT NULL
+             ORDER BY last_used DESC, weight DESC, hash"
+        })?;
+        let rows = statement.query_map([], |row| {
+            Ok(ArchivedSticker {
+                path: row.get::<_, String>(0)?.into(),
+                last_used: row.get(1)?,
+            })
+        })?;
+        rows.filter(|row| row.as_ref().is_ok_and(|s| s.path.is_file()) || row.is_err())
+            .take(limit)
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn phone_stickers(&self, limit: usize) -> Result<Vec<PhoneSticker>> {
+        self.matching_phone_stickers(limit, |_| true)
+    }
+
+    pub(crate) fn matching_phone_stickers(
+        &self,
+        limit: usize,
+        accept: impl Fn(&PhoneSticker) -> bool,
+    ) -> Result<Vec<PhoneSticker>> {
         let mut statement = self.connection.prepare(
-            "SELECT hash, raw, last_used, path FROM stickers
-             ORDER BY last_used DESC, weight DESC
-             LIMIT 120",
+            "SELECT hash, raw, last_used, path, favorite, recent FROM stickers
+             WHERE recent = 1 OR favorite = 1
+             ORDER BY MAX(last_used, CASE WHEN favorite THEN favorite_at ELSE 0 END) DESC, weight DESC, hash",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(PhoneSticker {
                 hash: row.get(0)?,
                 raw: row.get(1)?,
+                #[cfg(test)]
                 last_used: row.get(2)?,
                 path: row
                     .get::<_, Option<String>>(3)?
                     .map(std::path::PathBuf::from),
+                #[cfg(test)]
+                favorite: row.get(4)?,
+                #[cfg(test)]
+                recent: row.get(5)?,
             })
         })?;
-        rows.collect()
+        rows.filter(|row| row.as_ref().is_ok_and(&accept) || row.is_err())
+            .take(limit)
+            .collect()
     }
 
     pub fn set_sticker_path(&self, hash: &str, path: &Path) -> Result<()> {

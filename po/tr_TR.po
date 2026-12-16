@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 22:36-0300\n"
+"POT-Creation-Date: 2026-12-14 23:20-0300\n"
 "PO-Revision-Date: 2026-11-29 15:17+0300\n"
 "Last-Translator: f4646\n"
 "Language-Team: f4646\n"
@@ -17,45 +17,45 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.10\n"
 
-#: src/application.rs:1288 src/application/chat_info.rs:485
+#: src/application.rs:1290 src/application/chat_info.rs:485
 msgid "Chat"
 msgstr "Sohbet"
 
-#: src/application.rs:1302
+#: src/application.rs:1304
 msgid "Chat details"
 msgstr "Sohbet bilgisi"
 
-#: src/application.rs:1319
+#: src/application.rs:1321
 msgid "Chat menu"
 msgstr "Sohbet menüsü"
 
-#: src/application.rs:1326 src/application.rs:1327
+#: src/application.rs:1328 src/application.rs:1329
 msgid "Start video call"
 msgstr "Görüntülü arama başlat"
 
-#: src/application.rs:1336 src/application.rs:1337
+#: src/application.rs:1338 src/application.rs:1339
 msgid "Start voice call"
 msgstr "Sesli arama başlat"
 
-#: src/application.rs:1346
+#: src/application.rs:1348
 msgid "Connection lost"
 msgstr "Bağlantı kesildi"
 
-#: src/application.rs:1366
+#: src/application.rs:1368
 msgid "Go to pinned message"
 msgstr "Sabitlenmiş mesaja git"
 
-#: src/application.rs:1441 src/application/channels.rs:527
+#: src/application.rs:1443 src/application/channels.rs:527
 msgid "Follow"
 msgstr "Takip et"
 
-#: src/application.rs:1456 src/application.rs:3027
+#: src/application.rs:1458 src/application.rs:3032
 #: src/application/channels.rs:89 src/application/channels.rs:182
 #: src/application/channels.rs:213 src/application/composer.rs:244
 #: src/application/contact_sharing.rs:442 src/application/dialogs.rs:57
 #: src/application/dialogs.rs:98 src/application/dialogs.rs:117
 #: src/application/dialogs.rs:142 src/application/dialogs.rs:340
-#: src/application/dispatch.rs:683 src/application/dispatch.rs:1761
+#: src/application/dispatch.rs:685 src/application/dispatch.rs:1763
 #: src/application/document_safety.rs:196 src/application/link_page.rs:115
 #: src/application/list_manager.rs:778
 #: src/application/list_members_picker.rs:192
@@ -64,222 +64,222 @@ msgstr "Takip et"
 msgid "Cancel"
 msgstr "İptal"
 
-#: src/application.rs:1469
+#: src/application.rs:1471
 msgid "Forward selected messages"
 msgstr "Seçili mesajları ilet"
 
-#: src/application.rs:1473 src/application/dialogs.rs:847
+#: src/application.rs:1475 src/application/dialogs.rs:847
 #: src/application/dialogs.rs:886
 msgid "Forward"
 msgstr "İlet"
 
-#: src/application.rs:1499
+#: src/application.rs:1501
 msgid "Drop Files to Attach"
 msgstr "Eklemek için dosyaları buraya bırakın"
 
-#: src/application.rs:1717 src/application/linking.rs:9
+#: src/application.rs:1719 src/application/linking.rs:9
 msgid "Starting ZapTide"
 msgstr "ZapTide başlatılıyor"
 
-#: src/application.rs:1718
+#: src/application.rs:1720
 #, fuzzy
 msgid "Waiting for first native frame"
 msgstr "Önceki mesaj bekleniyor."
 
-#: src/application.rs:1724 src/application/linking.rs:47
+#: src/application.rs:1726 src/application/linking.rs:47
 msgid "ZapTide needs attention"
 msgstr "ZapTide ilgi bekliyor"
 
-#: src/application.rs:1725 src/application/contact_sharing.rs:78
+#: src/application.rs:1727 src/application/contact_sharing.rs:78
 #: src/application/dispatch.rs:359 src/application/dispatch.rs:492
-#: src/application/dispatch.rs:882 src/application/dispatch.rs:897
-#: src/application/dispatch.rs:912 src/application/dispatch.rs:919
-#: src/application/dispatch.rs:1432 src/application/dispatch.rs:1502
+#: src/application/dispatch.rs:884 src/application/dispatch.rs:899
+#: src/application/dispatch.rs:914 src/application/dispatch.rs:921
+#: src/application/dispatch.rs:1434 src/application/dispatch.rs:1504
 msgid "Backend unavailable"
 msgstr "Arka uç kullanılamıyor"
 
-#: src/application.rs:1730 src/application.rs:1770
+#: src/application.rs:1732 src/application.rs:1772
 msgid "_Remove Account…"
 msgstr "Hesabı _Kaldır…"
 
-#: src/application.rs:1731 src/application.rs:1773
+#: src/application.rs:1733 src/application.rs:1775
 msgid "_Preferences"
 msgstr "_Tercihler"
 
-#: src/application.rs:1732 src/application.rs:1775
+#: src/application.rs:1734 src/application.rs:1777
 msgid "_About ZapTide"
 msgstr "ZapTide _Hakkında"
 
-#: src/application.rs:1733 src/application.rs:1776
+#: src/application.rs:1735 src/application.rs:1778
 msgid "_Quit"
 msgstr "_Çıkış"
 
-#: src/application.rs:1765
+#: src/application.rs:1767
 msgid "_New Chat"
 msgstr "_Yeni Sohbet"
 
-#: src/application.rs:1767 src/application/whatsapp_link.rs:319
+#: src/application.rs:1769 src/application/whatsapp_link.rs:319
 msgid "Saved Shared Texts"
 msgstr "Kaydedilen paylaşılan metinler"
 
-#: src/application.rs:1774
+#: src/application.rs:1776
 msgid "_Keyboard Shortcuts"
 msgstr "_Klavye Kısayolları"
 
-#: src/application.rs:2272 src/application.rs:2297
+#: src/application.rs:2275 src/application.rs:2300
 msgid "Load older messages"
 msgstr "Daha eski mesajları yükle"
 
-#: src/application.rs:2295 src/application/transcript_view.rs:825
+#: src/application.rs:2298 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr "Daha eski mesajlar yükleniyor…"
 
-#: src/application.rs:2374
+#: src/application.rs:2377
 #, fuzzy, rust-format
 msgid "{name} is typing…"
 msgstr "Yeniden adlandırılıyor…"
 
-#: src/application.rs:2377 src/application/chat_info.rs:419
+#: src/application.rs:2380 src/application/chat_info.rs:419
 #, fuzzy
 msgid "Online"
 msgstr "Çevrimiçi durumu"
 
-#: src/application.rs:2379
+#: src/application.rs:2382
 #, rust-format
 msgid "Last seen {when}"
 msgstr ""
 
-#: src/application.rs:2390
+#: src/application.rs:2393
 #, rust-format
 msgid "{name} is typing"
 msgstr ""
 
-#: src/application.rs:2391
+#: src/application.rs:2394
 #, fuzzy
 msgid "Participant is typing"
 msgstr "Katılımcılar"
 
-#: src/application.rs:2535 src/application.rs:2648
+#: src/application.rs:2538 src/application.rs:2651
 msgid "Delete for Me"
 msgstr "Benden sil"
 
-#: src/application.rs:2547
+#: src/application.rs:2550
 msgid "Open Attachment"
 msgstr "Eki aç"
 
-#: src/application.rs:2549
+#: src/application.rs:2552
 msgid "Download Attachment"
 msgstr "Eki indir"
 
-#: src/application.rs:2554 src/native_media_widgets/photo.rs:460
+#: src/application.rs:2557 src/native_media_widgets/photo.rs:460
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr "Klasörde göster"
 
-#: src/application.rs:2555
+#: src/application.rs:2558
 msgid "Save Attachment…"
 msgstr "Eki kaydet…"
 
-#: src/application.rs:2565
+#: src/application.rs:2568
 msgid "Open Link"
 msgstr "Bağlantıyı aç"
 
-#: src/application.rs:2569
+#: src/application.rs:2572
 msgid "Go to Quoted Message"
 msgstr "Alıntılanan mesaja git"
 
-#: src/application.rs:2579 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2582 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr "Görseli kopyala"
 
-#: src/application.rs:2582
+#: src/application.rs:2585
 msgid "Copy Text"
 msgstr "Metni kopyala"
 
-#: src/application.rs:2588 src/application/rows.rs:627
+#: src/application.rs:2591 src/application/rows.rs:627
 msgid "Reply"
 msgstr "Yanıtla"
 
-#: src/application.rs:2591
+#: src/application.rs:2594
 msgid "Edit"
 msgstr "Düzenle"
 
-#: src/application.rs:2594
+#: src/application.rs:2597
 msgid "Forward…"
 msgstr "İlet…"
 
-#: src/application.rs:2597 src/application/sticker_picker.rs:380
+#: src/application.rs:2600 src/application/sticker_picker.rs:378
 msgid "Unstar"
 msgstr "Yıldızı kaldır"
 
-#: src/application.rs:2599
+#: src/application.rs:2602
 msgid "Star"
 msgstr "Yıldız ekle"
 
-#: src/application.rs:2604
+#: src/application.rs:2607
 msgid "Unkeep"
 msgstr "Saklamayı bırak"
 
-#: src/application.rs:2606
+#: src/application.rs:2609
 msgid "Keep"
 msgstr "Sakla"
 
-#: src/application.rs:2612
+#: src/application.rs:2615
 msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
-#: src/application.rs:2624
+#: src/application.rs:2627
 msgid "Pin"
 msgstr "Sabitle"
 
-#: src/application.rs:2627
+#: src/application.rs:2630
 msgid "Select"
 msgstr "Seç"
 
-#: src/application.rs:2637
+#: src/application.rs:2640
 #, rust-format
 msgid "Vote: {option}"
 msgstr "Oy ver: {option}"
 
-#: src/application.rs:2651
+#: src/application.rs:2654
 msgid "Delete for Everyone"
 msgstr "Herkesten sil"
 
-#: src/application.rs:2721
+#: src/application.rs:2724
 msgid "Enter a question and two different poll options"
 msgstr "Bir soru ve birbirinden farklı iki anket seçeneği girin"
 
-#: src/application.rs:2729
+#: src/application.rs:2732
 msgid "Creating poll"
 msgstr "Anket oluşturuluyor"
 
-#: src/application.rs:2922
+#: src/application.rs:2927
 msgid "Message deleted"
 msgstr "Mesaj silindi"
 
-#: src/application.rs:2929 src/application/list_name_dialog.rs:507
+#: src/application.rs:2934 src/application/list_name_dialog.rs:507
 msgid "This chat is no longer available."
 msgstr "Bu sohbet artık kullanılamıyor."
 
-#: src/application.rs:2969
+#: src/application.rs:2974
 #, fuzzy
 msgid "Saving shared text"
 msgstr "Düzenleme kaydediliyor"
 
-#: src/application.rs:2987 src/application/dispatch.rs:326
+#: src/application.rs:2992 src/application/dispatch.rs:326
 #: src/application/dispatch.rs:327 src/application/dispatch.rs:449
-#: src/application/dispatch/backend_events.rs:612
+#: src/application/dispatch/backend_events.rs:619
 #: src/application/preferences.rs:31 src/application/preferences.rs:32
 #: src/application/tests.rs:810 src/application/tests.rs:817
 msgid "Could not save preferences"
 msgstr "Tercihler kaydedilemedi"
 
-#: src/application.rs:2989
+#: src/application.rs:2994
 msgid "Shutdown requested"
 msgstr "Kapatma isteği alındı"
 
-#: src/application.rs:3028 src/application/dispatch.rs:267
+#: src/application.rs:3033 src/application/dispatch.rs:267
 msgid "Quit"
 msgstr "Çıkış"
 
@@ -417,7 +417,7 @@ msgid "View once"
 msgstr "Bir kez görüntüle"
 
 #: src/application/bubbles.rs:119 src/application/bubbles.rs:122
-#: src/application/bubbles.rs:254 src/application/sticker_picker.rs:467
+#: src/application/bubbles.rs:254
 msgid "Starred"
 msgstr "Yıldızlı"
 
@@ -647,7 +647,7 @@ msgstr "Kanalı aç"
 msgid "Looking up the channel"
 msgstr "Kanal aranıyor"
 
-#: src/application/channels.rs:142 src/application/dispatch.rs:968
+#: src/application/channels.rs:142 src/application/dispatch.rs:970
 msgid "Not connected to WhatsApp"
 msgstr "WhatsApp'a bağlı değil"
 
@@ -777,7 +777,7 @@ msgstr "Fotoğrafı değiştir…"
 
 #: src/application/channels.rs:598 src/application/dialogs.rs:118
 #: src/application/profile_dialog.rs:139 src/application/status_editor.rs:377
-#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:372
+#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:370
 msgid "Remove"
 msgstr "Kaldır"
 
@@ -1073,7 +1073,7 @@ msgid "Clear"
 msgstr "Temizle"
 
 #: src/application/chats.rs:1875 src/application/dialogs.rs:82
-#: src/application/dialogs.rs:143 src/application/dispatch.rs:684
+#: src/application/dialogs.rs:143 src/application/dispatch.rs:686
 msgid "Delete"
 msgstr "Sil"
 
@@ -1646,7 +1646,7 @@ msgid "Refreshing messages"
 msgstr "Mesajlar yenileniyor"
 
 #: src/application/dispatch.rs:472 src/application/dispatch.rs:473
-#: src/application/dispatch.rs:1494 src/application/dispatch.rs:1495
+#: src/application/dispatch.rs:1496 src/application/dispatch.rs:1497
 msgid "Enter valid phone number with country code"
 msgstr "Ülke koduyla birlikte geçerli bir telefon numarası girin"
 
@@ -1654,64 +1654,64 @@ msgstr "Ülke koduyla birlikte geçerli bir telefon numarası girin"
 msgid "Checking contact on WhatsApp"
 msgstr "Kişi WhatsApp'ta kontrol ediliyor"
 
-#: src/application/dispatch.rs:676
+#: src/application/dispatch.rs:678
 msgid "Delete message?"
 msgstr "Mesaj silinsin mi?"
 
-#: src/application/dispatch.rs:834
+#: src/application/dispatch.rs:836
 msgid "Phone number copied"
 msgstr "Telefon numarası kopyalandı"
 
-#: src/application/dispatch.rs:976 src/application/dispatch.rs:977
-#: src/application/dispatch.rs:987 src/application/themes.rs:105
+#: src/application/dispatch.rs:978 src/application/dispatch.rs:979
+#: src/application/dispatch.rs:989 src/application/themes.rs:105
 #: src/application/themes.rs:106 src/application/themes.rs:120
 #: src/application/themes.rs:121 src/application/themes.rs:145
 #: src/application/themes.rs:146
 msgid "Could not open themes folder"
 msgstr "Temalar klasörü açılamadı"
 
-#: src/application/dispatch.rs:1194
+#: src/application/dispatch.rs:1196
 #: src/application/dispatch/backend_events.rs:70
 msgid "The link is saved until you connect"
 msgstr "Bağlantı, bağlanana kadar kaydedildi"
 
-#: src/application/dispatch.rs:1414
+#: src/application/dispatch.rs:1416
 msgid "Reconnecting to WhatsApp"
 msgstr "WhatsApp'a yeniden bağlanılıyor"
 
-#: src/application/dispatch.rs:1430
+#: src/application/dispatch.rs:1432
 msgid "Unlinking this computer"
 msgstr "Bu bilgisayarın bağlantısı kaldırılıyor"
 
-#: src/application/dispatch.rs:1478 src/application/dispatch.rs:1486
+#: src/application/dispatch.rs:1480 src/application/dispatch.rs:1488
 msgid "Code copied"
 msgstr "Kod kopyalandı"
 
-#: src/application/dispatch.rs:1500
+#: src/application/dispatch.rs:1502
 msgid "Requesting a pairing code from WhatsApp"
 msgstr "WhatsApp'tan eşleştirme kodu isteniyor"
 
-#: src/application/dispatch.rs:1571
+#: src/application/dispatch.rs:1573
 msgid "Contact opened"
 msgstr "Kişi açıldı"
 
-#: src/application/dispatch.rs:1639
+#: src/application/dispatch.rs:1641
 msgid "Could not save attachment"
 msgstr "Ek kaydedilemedi"
 
-#: src/application/dispatch.rs:1644
+#: src/application/dispatch.rs:1646
 msgid "Clipboard or portal action failed"
 msgstr "Pano veya portal işlemi başarısız oldu"
 
-#: src/application/dispatch.rs:1676
+#: src/application/dispatch.rs:1678
 msgid "Copied"
 msgstr "Kopyalandı"
 
-#: src/application/dispatch.rs:1757
+#: src/application/dispatch.rs:1759
 msgid "Archive Status Uncertain"
 msgstr "Arşiv Durumu Belirsiz"
 
-#: src/application/dispatch.rs:1758
+#: src/application/dispatch.rs:1760
 msgid ""
 "The archive status of this chat may differ on your other devices. "
 "Acknowledging this warning does not synchronize the chat."
@@ -1719,11 +1719,11 @@ msgstr ""
 "Bu sohbetin arşiv durumu diğer cihazlarınızda farklı olabilir. Bu uyarıyı "
 "kabul etmek sohbeti eşitlemez."
 
-#: src/application/dispatch.rs:1762
+#: src/application/dispatch.rs:1764
 msgid "Acknowledge"
 msgstr "Anladım"
 
-#: src/application/dispatch.rs:1920
+#: src/application/dispatch.rs:1922
 #: src/application/sidebar_runtime_tests.rs:276
 msgid "Shutdown complete"
 msgstr "Kapatma tamamlandı"
@@ -1753,7 +1753,7 @@ msgid "The poll was sent, but its voting key could not be saved."
 msgstr "Anket gönderildi ancak oylama anahtarı kaydedilemedi."
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:689
+#: src/application/dispatch/backend_events.rs:696
 msgid "Poll creation could not be completed."
 msgstr "Anket oluşturma işlemi tamamlanamadı."
 
@@ -1762,36 +1762,36 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr "Oyunuz gönderildi ancak yerel olarak kaydedilemedi."
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:693
+#: src/application/dispatch/backend_events.rs:700
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr "Oyunuz gönderilemedi."
 
-#: src/application/dispatch/backend_events.rs:345
+#: src/application/dispatch/backend_events.rs:349
 msgid "No older messages available"
 msgstr "Daha eski mesaj bulunamadı"
 
-#: src/application/dispatch/backend_events.rs:436
+#: src/application/dispatch/backend_events.rs:443
 msgid "You now follow this channel"
 msgstr "Artık bu kanalı takip ediyorsunuz"
 
-#: src/application/dispatch/backend_events.rs:439
+#: src/application/dispatch/backend_events.rs:446
 msgid "You unfollowed the channel"
 msgstr "Kanalın takibini bıraktınız"
 
-#: src/application/dispatch/backend_events.rs:443
+#: src/application/dispatch/backend_events.rs:450
 msgid "Channel saved"
 msgstr "Kanal kaydedildi"
 
-#: src/application/dispatch/backend_events.rs:446
+#: src/application/dispatch/backend_events.rs:453
 msgid "Channel deleted"
 msgstr "Kanal silindi"
 
-#: src/application/dispatch/backend_events.rs:606
+#: src/application/dispatch/backend_events.rs:613
 msgid "Profile saved"
 msgstr "Profil kaydedildi"
 
-#: src/application/dispatch/backend_events.rs:636
+#: src/application/dispatch/backend_events.rs:643
 msgid "Contact is on WhatsApp"
 msgstr "Kişi WhatsApp kullanıyor"
 
@@ -1986,7 +1986,7 @@ msgstr ""
 "kontrol edin."
 
 #: src/application/list_batch_flow.rs:244
-#: src/application/sidebar_runtime_tests.rs:10267
+#: src/application/sidebar_runtime_tests.rs:10294
 #, rust-format
 msgid "{count} more result. Select View Results to see all results."
 msgid_plural "{count} more results. Select View Results to see all results."
@@ -2114,7 +2114,7 @@ msgid "The change was rejected. Check the name and color, then try again."
 msgstr "Değişiklik reddedildi. Adı ve rengi kontrol edip tekrar deneyin."
 
 #: src/application/list_batch_flow.rs:395
-#: src/application/sidebar_runtime_tests.rs:8554
+#: src/application/sidebar_runtime_tests.rs:8581
 #, rust-format
 msgid "{count} confirmed"
 msgid_plural "{count} confirmed"
@@ -2122,7 +2122,7 @@ msgstr[0] "{count} doğrulandı"
 msgstr[1] "{count} doğrulandı"
 
 #: src/application/list_batch_flow.rs:397
-#: src/application/sidebar_runtime_tests.rs:8556
+#: src/application/sidebar_runtime_tests.rs:8583
 #, rust-format
 msgid "{count} failed"
 msgid_plural "{count} failed"
@@ -2130,7 +2130,7 @@ msgstr[0] "{count} başarısız"
 msgstr[1] "{count} başarısız"
 
 #: src/application/list_batch_flow.rs:401
-#: src/application/sidebar_runtime_tests.rs:8560
+#: src/application/sidebar_runtime_tests.rs:8587
 #, rust-format
 msgid "{count} not attempted"
 msgid_plural "{count} not attempted"
@@ -2138,7 +2138,7 @@ msgstr[0] "{count} denenmedi"
 msgstr[1] "{count} denenmedi"
 
 #: src/application/list_batch_flow.rs:408
-#: src/application/sidebar_runtime_tests.rs:8567
+#: src/application/sidebar_runtime_tests.rs:8594
 #, rust-format
 msgid "{count} unconfirmed"
 msgid_plural "{count} unconfirmed"
@@ -2376,10 +2376,10 @@ msgstr "“{list}” silinemedi: liste kullanılamıyor"
 
 #: src/application/list_members_picker.rs:55
 #: src/application/list_name_dialog.rs:109
-#: src/application/sidebar_runtime_tests.rs:8896
-#: src/application/sidebar_runtime_tests.rs:11045
-#: src/application/sidebar_runtime_tests.rs:11052
-#: src/application/sidebar_runtime_tests.rs:11053
+#: src/application/sidebar_runtime_tests.rs:8923
+#: src/application/sidebar_runtime_tests.rs:11072
+#: src/application/sidebar_runtime_tests.rs:11079
+#: src/application/sidebar_runtime_tests.rs:11080
 #, rust-format
 msgid "{count} chat selected"
 msgid_plural "{count} chats selected"
@@ -2446,7 +2446,7 @@ msgstr ""
 "ZapTide, listeyi oluşturduktan sonra “{chat}” sohbetini eklemeyi deneyecek."
 
 #: src/application/list_name_dialog.rs:129
-#: src/application/sidebar_runtime_tests.rs:8888
+#: src/application/sidebar_runtime_tests.rs:8915
 #, rust-format
 msgid "ZapTide will try to add {count} chat after creating the list."
 msgid_plural "ZapTide will try to add {count} chats after creating the list."
@@ -2760,7 +2760,7 @@ msgid "Chat Type"
 msgstr "Sohbet türü"
 
 #: src/application/sidebar.rs:302 src/application/sidebar.rs:304
-#: src/application/sticker_picker.rs:458
+#: src/application/sticker_picker.rs:459
 msgid "All"
 msgstr "Tümü"
 
@@ -3112,14 +3112,14 @@ msgstr "Fotoğrafı sağa döndür"
 msgid "Undo"
 msgstr "Geri al"
 
-#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:451
+#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:450
 msgid "Your recently used stickers appear here."
 msgstr "Son kullandığınız çıkartmalar burada görünür."
 
-#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:361
-#, fuzzy, rust-format
+#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:359
+#, rust-format
 msgid "Sticker {number}"
-msgstr "Sohbet {number}"
+msgstr "Çıkartma {number}"
 
 #: src/application/status_editor.rs:571
 msgid "Type your text"
@@ -3275,27 +3275,48 @@ msgstr "Bu durum gösterilemedi"
 msgid "Seen by {count}"
 msgstr "{count} kişi gördü"
 
-#: src/application/sticker_picker.rs:400 src/application/sticker_picker.rs:404
+#: src/application/sticker_picker.rs:398 src/application/sticker_picker.rs:402
 #: src/native_media_widgets/sticker.rs:94
 msgid "Play sticker sound"
-msgstr ""
+msgstr "Çıkartma sesini çal"
 
-#: src/application/sticker_picker.rs:452
+#: src/application/sticker_picker.rs:451
 msgid "To add your own, copy .webp files into:"
 msgstr ""
 "Kendi çıkartmalarınızı eklemek için .webp dosyalarını şu konuma kopyalayın:"
 
-#: src/application/sticker_picker.rs:456
+#: src/application/sticker_picker.rs:453
+msgid "Put pack folders in:"
+msgstr "Paket klasörlerini şu konuma yerleştirin:"
+
+#: src/application/sticker_picker.rs:457
 msgid "No Stickers Yet"
 msgstr "Henüz çıkartma yok"
 
-#: src/application/sticker_picker.rs:463
+#: src/application/sticker_picker.rs:464
 msgid "No Starred Stickers"
 msgstr "Yıldızlı çıkartma yok"
 
-#: src/application/sticker_picker.rs:464
+#: src/application/sticker_picker.rs:465
 msgid "Star a sticker in a chat to keep it here."
 msgstr "Burada saklamak için bir sohbette çıkartmaya yıldız ekleyin."
+
+#: src/application/sticker_picker.rs:468
+msgctxt "sticker collection"
+msgid "Starred"
+msgstr "Yıldızlılar"
+
+#: src/application/sticker_picker.rs:473
+msgid "No Favorite Stickers"
+msgstr "Favori çıkartma yok"
+
+#: src/application/sticker_picker.rs:474
+msgid "Stickers you favorite on WhatsApp appear here."
+msgstr "WhatsApp’ta favorilerinize eklediğiniz çıkartmalar burada görünür."
+
+#: src/application/sticker_picker.rs:477
+msgid "Favorites"
+msgstr "Favoriler"
 
 #: src/application/storage_preferences.rs:16
 msgid "Choose a Download Folder"

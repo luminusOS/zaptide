@@ -452,6 +452,7 @@ fn snapshot_history(update_id: &str, sender: &str, alias: (&str, &str)) -> Parse
         push_names: Vec::new(),
         lids: vec![(alias.0.into(), alias.1.into())],
         stickers: Vec::new(),
+        favorite_stickers: Vec::new(),
     }
 }
 
@@ -723,6 +724,7 @@ fn group_message_id_history_mapping_cannot_authorize_same_chunk_collision() {
             push_names: Vec::new(),
             lids: vec![("222@lid".into(), "111@s.whatsapp.net".into())],
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         false,
     );
@@ -854,6 +856,7 @@ fn group_message_id_collision_blocks_history_reaction_poll_and_revoke() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         false,
     );
@@ -942,6 +945,7 @@ fn group_message_id_lookup_error_rolls_back_history_and_keeps_request_retryable(
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         false,
     );
@@ -3006,6 +3010,7 @@ async fn sticker_updates_coalesce_until_flush_and_explicit_refresh_is_immediate(
                 push_names: vec![],
                 lids: vec![],
                 stickers: vec![wa::StickerMetadata::default()],
+                favorite_stickers: Vec::new(),
             },
             false,
         );
@@ -3277,6 +3282,7 @@ fn failed_history_commit_keeps_older_request_retryable() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         false,
     );
@@ -3317,6 +3323,7 @@ fn history_commit_failure_restores_identity_contacts_and_defers_requests() {
         push_names: vec![(LID.into(), "Synthetic Push".into())],
         lids: vec![(LID.into(), PN.into())],
         stickers: vec![wa::StickerMetadata::default()],
+        favorite_stickers: Vec::new(),
     };
     let (filed, committed) = worker.apply_history(history(), true);
     assert!(!committed);
@@ -3414,6 +3421,7 @@ fn history_unwind_restores_identity_contacts_archive_and_events() {
         push_names: vec![(LID.into(), "Synthetic Push".into())],
         lids: vec![(LID.into(), PN.into())],
         stickers: Vec::new(),
+        favorite_stickers: Vec::new(),
     };
     history::PANIC_AFTER_HISTORY_IDENTITIES.with(|flag| flag.set(true));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3694,6 +3702,7 @@ fn history_commit_failure_keeps_pending_revoke_retryable() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         }
     };
     assert!(!worker.apply_history(history(), true).1);
@@ -3772,6 +3781,7 @@ async fn confirmed_revoke_cannot_be_undone_by_failed_request() {
                     push_names: Vec::new(),
                     lids: Vec::new(),
                     stickers: Vec::new(),
+                    favorite_stickers: Vec::new(),
                 },
                 false,
             );
@@ -5044,6 +5054,7 @@ pub(super) mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                favorite_stickers: Vec::new(),
             },
             true,
         );
@@ -5089,6 +5100,7 @@ pub(super) mod receipt_tests {
                 push_names: vec![(PEER.into(), "Peer".into())],
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                favorite_stickers: Vec::new(),
             },
             true,
         );
@@ -5475,6 +5487,7 @@ pub(super) mod receipt_tests {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         }
     }
 

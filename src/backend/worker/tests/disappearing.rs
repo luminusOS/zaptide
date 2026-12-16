@@ -166,6 +166,7 @@ fn keep_in_history_retains_its_target_without_adding_an_action_row() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         true,
     );
@@ -197,6 +198,7 @@ fn keep_snapshot_with_message_duration_is_restored_from_history() {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            favorite_stickers: Vec::new(),
         },
         true,
     );

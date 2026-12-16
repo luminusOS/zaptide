@@ -6840,6 +6840,29 @@ fn logout_and_account_switch_cancel_pending_restore() {
     window.set_default_size(1100, 760);
     window.present();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let sticker = data.path().join("test.webp");
+    send_event(
+        &events,
+        &notifier,
+        Event::Stickers {
+            saved: vec![sticker.clone()],
+            recent: vec![sticker.clone()],
+            favorites: vec![sticker.clone()],
+            packs: vec![crate::model::StickerPack {
+                name: "Fixture".into(),
+                dir: data.path().to_owned(),
+                stickers: vec![sticker],
+                local: true,
+            }],
+        },
+    );
+    wait_until("stickers before logout", || {
+        let model = app.model();
+        !model.favorite_stickers.is_empty()
+            && !model.recent_stickers.is_empty()
+            && !model.phone_favorite_stickers.is_empty()
+            && !model.sticker_packs.is_empty()
+    });
     let mut chats = fixture_chats();
     send_event(&events, &notifier, Event::Chats(chats.clone()));
     wait_until("initial chats", || app.model().chats.len() == 300);
@@ -6875,6 +6898,10 @@ fn logout_and_account_switch_cancel_pending_restore() {
     wait_until("logout applied", || {
         matches!(app.model().link, LinkStatus::LoggedOut)
     });
+    assert!(app.model().favorite_stickers.is_empty());
+    assert!(app.model().phone_favorite_stickers.is_empty());
+    assert!(app.model().recent_stickers.is_empty());
+    assert!(app.model().sticker_packs.is_empty());
     assert!(app.model().chats.is_empty());
     assert!(app.model().open_chat.active_chat.is_none());
     assert!(!bridge.restore_pending());

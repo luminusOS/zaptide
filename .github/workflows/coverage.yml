@@ -58,6 +58,10 @@ jobs:
             application::tests::preference_coordination_propagates_and_persists_changes \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::sidebar_runtime_tests::channel_actions::channel_invites_and_management_respect_membership \
+            application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_has_one_interactive_target_per_tile \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \

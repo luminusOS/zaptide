@@ -327,9 +327,14 @@ impl Worker {
                         local: false,
                     });
                     // The star may be on a sticker, which the picker lists.
-                    self.fetch_missing_stickers();
                     self.stickers_dirty = true;
                 }
+            }
+            E::FavoriteStickerUpdate(update) => {
+                self.apply_favorite_sticker(update);
+            }
+            E::RemoveRecentStickerUpdate(update) => {
+                self.apply_remove_recent_sticker(update);
             }
             E::PinUpdate(update) => {
                 let chat = self.canonical(&update.jid);

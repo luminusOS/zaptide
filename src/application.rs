@@ -718,6 +718,8 @@ pub struct NativeApplication {
     sticker_packs: Vec<crate::model::StickerPack>,
     recent_stickers: Vec<std::path::PathBuf>,
     favorite_stickers: Vec<std::path::PathBuf>,
+    /// Stickers the phone marked as favorites, synced over app state.
+    phone_favorite_stickers: Vec<std::path::PathBuf>,
     draft: String,
     drafts: std::collections::HashMap<String, String>,
     pending_link_texts: std::collections::VecDeque<(crate::account::AccountId, String, String)>,
@@ -1992,6 +1994,7 @@ impl SimpleComponent for NativeApplication {
             sticker_packs: Vec::new(),
             recent_stickers: Vec::new(),
             favorite_stickers: Vec::new(),
+            phone_favorite_stickers: Vec::new(),
             draft: String::new(),
             drafts: std::collections::HashMap::new(),
             pending_link_texts: std::collections::VecDeque::new(),
@@ -2764,6 +2767,8 @@ impl NativeApplication {
         let (content, new_stack) = sticker_picker_content(
             &self.recent_stickers,
             &self.favorite_stickers,
+            &self.phone_favorite_stickers,
+            &self.sticker_packs,
             &self.active_dirs.saved_sticker_dir(),
             &page,
             &dialog_action_callback(sender),

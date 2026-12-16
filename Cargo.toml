@@ -50,6 +50,7 @@ path = "src/main.rs"
 gettext = "0.4.0"
 gettext-rs = { version = "0.9", features = ["gettext-system"] }
 anyhow = "1"
+base64 = "0.22"
 hex = "0.4"
 sha2 = "0.11"
 ring = "0.17"
