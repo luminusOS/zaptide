@@ -1070,6 +1070,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -1092,9 +1093,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.4"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12218662ccac37d9714f2191252553d67585b97df8c839cbe49e0bde278dc865"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -2702,7 +2703,9 @@ version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "707114b52a152fa7bdb290cd7cd5912d9467273b6d74e21b8d81aca1f8533f6b"
 dependencies = [
+ "ctutils",
  "typenum",
+ "zeroize",
 ]
 
 [[package]]
@@ -2999,6 +3002,26 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "keccak"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
+name = "kem"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01737161ba802849cfd486b5bd209d38ba4943494c249a8126005170c7621edd"
+dependencies = [
+ "crypto-common 0.2.2",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -3352,6 +3375,33 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ml-kem"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db23cb70644d33429056b818d723b97a1c4f830086d8240a6650c6e87331f7f1"
+dependencies = [
+ "hybrid-array",
+ "kem",
+ "module-lattice",
+ "rand_core 0.10.1",
+ "sha3",
+ "shake",
+ "zeroize",
+]
+
+[[package]]
+name = "module-lattice"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c396ab437b035a3a853cb605424c527a62400ce0388cdd6391c2167b3e1e54b4"
+dependencies = [
+ "ctutils",
+ "hybrid-array",
+ "num-traits",
+ "zeroize",
 ]
 
 [[package]]
@@ -4848,6 +4898,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha3"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
+dependencies = [
+ "digest 0.11.3",
+ "keccak",
+ "sponge-cursor",
+]
+
+[[package]]
+name = "shake"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
+dependencies = [
+ "digest 0.11.3",
+ "keccak",
+ "sponge-cursor",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4920,6 +4992,12 @@ checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
  "lock_api 0.4.14",
 ]
+
+[[package]]
+name = "sponge-cursor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "sqlcipher-src"
@@ -5092,7 +5170,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -5553,7 +5631,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "wacore"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "aes 0.9.3",
  "aes-gcm",
@@ -5599,7 +5677,7 @@ dependencies = [
 [[package]]
 name = "wacore-appstate"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "hex",
  "hkdf",
@@ -5619,7 +5697,7 @@ dependencies = [
 [[package]]
 name = "wacore-binary"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "bytes",
  "compact_str",
@@ -5638,7 +5716,7 @@ dependencies = [
 [[package]]
 name = "wacore-derive"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5649,7 +5727,7 @@ dependencies = [
 [[package]]
 name = "wacore-libsignal"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "aes 0.9.3",
  "aes-gcm",
@@ -5665,6 +5743,7 @@ dependencies = [
  "itoa",
  "libcrux-ml-kem",
  "log",
+ "ml-kem",
  "portable-atomic",
  "rand 0.10.3",
  "serde",
@@ -5679,7 +5758,7 @@ dependencies = [
 [[package]]
 name = "wacore-noise"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "bytes",
  "hkdf",
@@ -5707,7 +5786,7 @@ dependencies = [
 [[package]]
 name = "waproto"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "bytes",
  "hashbrown",
@@ -5805,7 +5884,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "whatsapp-rust"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "async-channel",
  "async-lock",
@@ -5850,7 +5929,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-sqlite-storage"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5870,7 +5949,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-tokio-transport"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -5890,7 +5969,7 @@ dependencies = [
 [[package]]
 name = "whatsapp-rust-ureq-http-client"
 version = "0.8.0"
-source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=cb80dfcd8b8c7694850c0b2e4998b89697a47378#cb80dfcd8b8c7694850c0b2e4998b89697a47378"
+source = "git+https://github.com/oxidezap/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
 dependencies = [
  "async-trait",
  "rustls",

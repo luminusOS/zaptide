@@ -242,9 +242,9 @@ The SDK serializes app-state writes through its send lock, including their
 responses and reconciliation. A slow or lost response can therefore delay
 other writes, even when the worker schedules their futures concurrently.
 
-ZapTide pins `whatsapp-rust` at `c52e89c49348b55461ffedc76ef20ea3a272ecdd`,
-the merge of [the guarded recovery of uninitialized projections](https://github.com/oxidezap/whatsapp-rust/pull/2195)
-on top of [the guarded label definition write](https://github.com/oxidezap/whatsapp-rust/pull/2176)
+ZapTide pins `whatsapp-rust` at `56b20548259f2fab336254ceed072e225e9fbbb3`,
+which contains [the guarded recovery of uninitialized projections](https://github.com/oxidezap/whatsapp-rust/pull/2195),
+[the guarded label definition write](https://github.com/oxidezap/whatsapp-rust/pull/2176)
 and [the guarded label API](https://github.com/oxidezap/whatsapp-rust/pull/2168).
 The worker captures the guard before reading the destination view and
 hands the validated request back to the task that owns that guard. The
