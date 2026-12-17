@@ -903,6 +903,8 @@ pub enum Command {
         documents: std::collections::HashSet<PathBuf>,
         /// Send photos and videos at the larger size.
         hd: bool,
+        /// Paths sent at the larger size even when `hd` is off.
+        hd_paths: std::collections::HashSet<PathBuf>,
         caption: Option<String>,
         quoting: Option<String>,
         mentions: Vec<String>,

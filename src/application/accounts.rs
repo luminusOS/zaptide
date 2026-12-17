@@ -706,6 +706,10 @@ impl NativeApplication {
         self.pending_attachments.clear();
         self.document_attachments.clear();
         self.send_hd.clear();
+        for path in std::mem::take(&mut self.edited_temps) {
+            let _ = std::fs::remove_file(path);
+        }
+        self.hd_attachments.clear();
         self.uploads.clear();
         self.pending_clipboard_images.clear();
         self.audio.selected_voice = None;

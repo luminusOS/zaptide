@@ -251,6 +251,16 @@ pub(super) fn handle_backend_ready(
                     app.document_attachments
                         .insert((canonical.clone(), document.1));
                 }
+                let hd_flags: Vec<_> = app
+                    .hd_attachments
+                    .iter()
+                    .filter(|(owner, _)| owner == &alias)
+                    .cloned()
+                    .collect();
+                for flag in hd_flags {
+                    app.hd_attachments.remove(&flag);
+                    app.hd_attachments.insert((canonical.clone(), flag.1));
+                }
                 if let Some(draft) = app.drafts.remove(&alias) {
                     let stored = app.drafts.entry(canonical.clone()).or_default();
                     if stored.is_empty() {

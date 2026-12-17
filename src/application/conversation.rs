@@ -291,8 +291,16 @@ impl NativeApplication {
                 attachments.is_empty() && self.pending_clipboard_images.contains_key(&chat);
             let remaining = attachments.len().max(1);
             let hd = self.send_hd.remove(&chat);
+            let hd_paths: std::collections::HashSet<std::path::PathBuf> = self
+                .hd_attachments
+                .iter()
+                .filter(|(owner, _)| owner == &chat)
+                .map(|(_, path)| path.clone())
+                .collect();
+            self.hd_attachments.retain(|(owner, _)| owner != &chat);
             self.pending_send = Some(PendingSend {
                 hd,
+                hd_paths: hd_paths.clone(),
                 chat: chat.clone(),
                 text: self.draft.clone(),
                 reply: quote.clone(),
@@ -319,6 +327,7 @@ impl NativeApplication {
                     paths: pending.attachments.clone(),
                     documents,
                     hd,
+                    hd_paths,
                     caption: caption(&wire),
                     quoting: quote,
                     mentions: mentions.clone(),
@@ -613,6 +622,9 @@ impl NativeApplication {
             }
         }
         if !pending.failed {
+            for path in &pending.attachments {
+                self.delete_edited_temp(path);
+            }
             if pending.clipboard_image {
                 self.pending_clipboard_images.remove(&chat);
             }
@@ -658,6 +670,11 @@ impl NativeApplication {
             if !pending.failed_attachments.is_empty() {
                 if pending.hd {
                     self.send_hd.insert(chat.clone());
+                }
+                for path in &pending.failed_attachments {
+                    if pending.hd_paths.contains(path) {
+                        self.hd_attachments.insert((chat.clone(), path.clone()));
+                    }
                 }
                 self.pending_attachments
                     .entry(chat.clone())

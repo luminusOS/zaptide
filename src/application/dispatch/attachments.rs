@@ -168,10 +168,17 @@ fn warn_oversized_videos(
 }
 
 pub(super) fn clear_attachments(application: &mut NativeApplication) {
-    if let Some(chat) = &application.open_chat.active_chat {
-        application.send_hd.remove(chat);
-        application.pending_attachments.remove(chat);
-        application.pending_clipboard_images.remove(chat);
+    if let Some(chat) = application.open_chat.active_chat.clone() {
+        application.send_hd.remove(&chat);
+        if let Some(paths) = application.pending_attachments.remove(&chat) {
+            for path in &paths {
+                application.delete_edited_temp(path);
+            }
+        }
+        application
+            .hd_attachments
+            .retain(|(owner, _)| owner != &chat);
+        application.pending_clipboard_images.remove(&chat);
     }
 }
 
@@ -185,6 +192,10 @@ pub(super) fn remove_attachment(application: &mut NativeApplication, path: &std:
             application.pending_attachments.remove(&chat);
         }
     }
+    application
+        .hd_attachments
+        .remove(&(chat.clone(), path.to_path_buf()));
+    application.delete_edited_temp(path);
     application
         .document_attachments
         .remove(&(chat, path.to_path_buf()));

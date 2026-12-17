@@ -17,6 +17,7 @@ pub(super) struct FileSendRequest {
     pub(super) quoting: Option<String>,
     pub(super) mentions: Vec<String>,
     pub(super) hd: bool,
+    pub(super) hd_paths: HashSet<PathBuf>,
 }
 
 pub(super) struct PastedImageRequest {
@@ -1069,6 +1070,7 @@ impl Worker {
             quoting,
             mentions,
             hd,
+            hd_paths,
         } = request;
         if paths.is_empty() {
             return;
@@ -1172,6 +1174,7 @@ impl Worker {
                         &session_cache_lock,
                     )
                     .await?;
+                    let hd = hd || hd_paths.contains(&path);
                     let prepared = if picture && !document {
                         let side = if hd {
                             PHOTO_HD_MAX_SIDE

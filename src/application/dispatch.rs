@@ -1655,6 +1655,18 @@ impl NativeApplication {
             } => attachments::attachments_picked(self, chat, paths, documents),
             Input::ClearAttachments => attachments::clear_attachments(self),
             Input::RemoveAttachment(path) => attachments::remove_attachment(self, &path),
+            Input::EditAttachment(path) => {
+                self.edit_attachment(&sender, media_editor::EditSource::File(path))
+            }
+            Input::EditClipboardImage => {
+                self.edit_attachment(&sender, media_editor::EditSource::Clipboard)
+            }
+            Input::AttachmentEdited {
+                chat,
+                source,
+                path,
+                hd,
+            } => self.apply_attachment_edit(chat, source, path, hd),
             Input::SetSendHd(hd) => {
                 if let Some(chat) = self.open_chat.active_chat.clone() {
                     if hd {

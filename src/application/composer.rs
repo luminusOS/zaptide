@@ -112,6 +112,8 @@ pub(super) enum ComposerViewOutput {
     },
     ClearAttachments,
     RemoveAttachment(std::path::PathBuf),
+    EditAttachment(std::path::PathBuf),
+    EditClipboardImage,
     SetHd(bool),
     CancelReply,
     CancelEdit,
@@ -916,12 +918,14 @@ impl ComposerView {
         if let Some(texture) = &self.state.clipboard_preview {
             let picture = gtk::Picture::for_paintable(texture);
             picture.set_alternative_text(Some(&gettext("Clipboard image")));
-            list.append(&attachment_card(
+            let card = attachment_card(
                 &thumbnail(picture),
                 &gettext("Clipboard image"),
                 AttachmentRemoval::Clear,
                 sender,
-            ));
+            );
+            card.add_overlay(&edit_button(sender, None));
+            list.append(&card);
         }
         for path in &self.state.attachment_paths {
             let name = path.file_name().map_or_else(
@@ -945,12 +949,16 @@ impl ComposerView {
                 };
                 file_tile(&name, &content_type, &detail)
             };
-            list.append(&attachment_card(
+            let card = attachment_card(
                 &content,
                 &name,
                 AttachmentRemoval::File(path.clone()),
                 sender,
-            ));
+            );
+            if content_type.starts_with("image/") {
+                card.add_overlay(&edit_button(sender, Some(path.clone())));
+            }
+            list.append(&card);
         }
     }
 }
@@ -1009,6 +1017,35 @@ fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
     );
     tile.append(&text);
     tile.upcast()
+}
+
+/// The edit button overlaid on a staged photo card. `None` edits the
+/// clipboard image instead of a file.
+fn edit_button(
+    sender: &ComponentSender<ComposerView>,
+    path: Option<std::path::PathBuf>,
+) -> gtk::Button {
+    let label = gettext("Edit photo");
+    let button = gtk::Button::builder()
+        .icon_name("document-edit-symbolic")
+        .tooltip_text(&label)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::End)
+        .margin_start(4)
+        .margin_bottom(4)
+        .css_classes(["circular", "osd", "zaptide-attachment-remove"])
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    let sender = sender.clone();
+    button.connect_clicked(move |_| {
+        sender
+            .output(match &path {
+                Some(path) => ComposerViewOutput::EditAttachment(path.clone()),
+                None => ComposerViewOutput::EditClipboardImage,
+            })
+            .unwrap();
+    });
+    button
 }
 
 fn attachment_card(

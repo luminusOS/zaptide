@@ -4810,6 +4810,7 @@ pub(super) mod receipt_tests {
                 quoting: None,
                 mentions: Vec::new(),
                 hd: false,
+                hd_paths: Default::default(),
             },
         );
 
@@ -7362,6 +7363,7 @@ async fn files_sent_without_a_connection_are_reported_as_failed() {
             quoting: None,
             mentions: Vec::new(),
             hd: true,
+            hd_paths: Default::default(),
         })
         .await;
     let seen: Vec<_> = events.try_iter().collect();
