@@ -9,6 +9,7 @@ src/application/channels.rs
 src/application/chat_info.rs
 src/application/chat_row_menu.rs
 src/application/chats.rs
+src/application/components.rs
 src/application/composer/link_preview.rs
 src/application/composer.rs
 src/application/contact_sharing.rs
@@ -28,6 +29,7 @@ src/application/list_manager.rs
 src/application/list_members_picker.rs
 src/application/list_name_dialog.rs
 src/application/lists.rs
+src/application/media_editor.rs
 src/application/pins.rs
 src/application/poll_runtime_tests.rs
 src/application/preferences.rs

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-17 00:53-0500\n"
+"POT-Creation-Date: 2026-12-17 01:58-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -66,7 +66,7 @@ msgid "Could not open attachment"
 msgstr ""
 
 #: src/application/attachment_helpers.rs:98
-#: src/application/dispatch/attachments.rs:56
+#: src/application/dispatch/attachments.rs:73
 msgid "Finish the active portal action first"
 msgstr ""
 
@@ -373,17 +373,18 @@ msgid "Paste the link someone shared with you."
 msgstr ""
 
 #: src/application/channels.rs:89 src/application/channels.rs:182
-#: src/application/channels.rs:213 src/application/composer.rs:244
+#: src/application/channels.rs:213 src/application/composer.rs:250
 #: src/application/contact_sharing.rs:442 src/application/dialogs.rs:57
 #: src/application/dialogs.rs:98 src/application/dialogs.rs:117
 #: src/application/dialogs.rs:142 src/application/dialogs.rs:340
-#: src/application/dispatch.rs:685 src/application/dispatch.rs:1763
+#: src/application/dispatch.rs:685 src/application/dispatch.rs:1782
 #: src/application/document_safety.rs:196 src/application/link_page.rs:115
 #: src/application/list_manager.rs:778
 #: src/application/list_members_picker.rs:192
-#: src/application/list_name_dialog.rs:233 src/application.rs:1458
-#: src/application.rs:3032 src/application/status_composer.rs:607
-#: src/application/status_editor.rs:574
+#: src/application/list_name_dialog.rs:233 src/application/media_editor.rs:46
+#: src/application/media_editor.rs:536 src/application.rs:1491
+#: src/application.rs:3071 src/application/status_composer.rs:607
+#: src/application/status_editor.rs:743
 msgid "Cancel"
 msgstr ""
 
@@ -503,7 +504,7 @@ msgstr ""
 msgid "Mute notifications"
 msgstr ""
 
-#: src/application/channels.rs:527 src/application.rs:1443
+#: src/application/channels.rs:527 src/application.rs:1476
 msgid "Follow"
 msgstr ""
 
@@ -524,8 +525,8 @@ msgid "Change Photo…"
 msgstr ""
 
 #: src/application/channels.rs:598 src/application/dialogs.rs:118
-#: src/application/profile_dialog.rs:139 src/application/status_editor.rs:377
-#: src/application/status_editor.rs:380 src/application/sticker_picker.rs:370
+#: src/application/profile_dialog.rs:139 src/application/status_editor.rs:536
+#: src/application/status_editor.rs:539 src/application/sticker_picker.rs:370
 msgid "Remove"
 msgstr ""
 
@@ -619,7 +620,7 @@ msgstr ""
 msgid "Status"
 msgstr ""
 
-#: src/application/chat_info.rs:419 src/application.rs:2380
+#: src/application/chat_info.rs:419 src/application.rs:2419
 msgid "Online"
 msgstr ""
 
@@ -664,7 +665,7 @@ msgstr ""
 msgid "Archived"
 msgstr ""
 
-#: src/application/chat_info.rs:485 src/application.rs:1290
+#: src/application/chat_info.rs:485 src/application.rs:1323
 msgid "Chat"
 msgstr ""
 
@@ -827,84 +828,90 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-#: src/application/chats.rs:1925 src/application/conversation.rs:929
+#: src/application/chats.rs:1925 src/application/conversation.rs:973
 msgid "Transcript copied"
 msgstr ""
 
+#: src/application/components.rs:80
+msgid "muted"
+msgstr ""
+
 #: src/application/composer/link_preview.rs:65
-#: src/application/composer/link_preview.rs:81 src/application/composer.rs:904
+#: src/application/composer/link_preview.rs:81 src/application/composer.rs:910
 msgid "Loading link preview"
 msgstr ""
 
-#: src/application/composer.rs:181
+#: src/application/composer.rs:187
 msgid "Discard recording"
 msgstr ""
 
-#: src/application/composer.rs:188
+#: src/application/composer.rs:194
 msgid "Recording"
 msgstr ""
 
-#: src/application/composer.rs:203 src/application/composer.rs:204
+#: src/application/composer.rs:209 src/application/composer.rs:210
 msgid "Send voice message"
 msgstr ""
 
-#: src/application/composer.rs:280
+#: src/application/composer.rs:286 src/application/media_editor.rs:137
+#: src/application/media_editor.rs:142 src/application/media_editor.rs:411
+#: src/application/media_editor.rs:416
 msgid "Send photos and videos in HD"
 msgstr ""
 
-#: src/application/composer.rs:296
+#: src/application/composer.rs:302
 msgid "Remove All"
 msgstr ""
 
-#: src/application/composer.rs:329
+#: src/application/composer.rs:335
 msgid "Attach"
 msgstr ""
 
-#: src/application/composer.rs:344 src/application/dispatch/attachments.rs:72
+#: src/application/composer.rs:350 src/application/dispatch/attachments.rs:89
 msgid "Gallery"
 msgstr ""
 
-#: src/application/composer.rs:345
+#: src/application/composer.rs:351
 msgid "Send photos and videos"
 msgstr ""
 
-#: src/application/composer.rs:353
+#: src/application/composer.rs:359
 msgid "Files"
 msgstr ""
 
-#: src/application/composer.rs:354
+#: src/application/composer.rs:360
 msgid "Send any file as a document"
 msgstr ""
 
-#: src/application/composer.rs:362 src/native_media_widgets/poll.rs:45
+#: src/application/composer.rs:368 src/native_media_widgets/poll.rs:45
 msgid "Poll"
 msgstr ""
 
-#: src/application/composer.rs:363
+#: src/application/composer.rs:369
 msgid "Create a poll"
 msgstr ""
 
-#: src/application/composer.rs:371 src/application/dialogs.rs:628
+#: src/application/composer.rs:377 src/application/dialogs.rs:628
 msgid "Mention"
 msgstr ""
 
-#: src/application/composer.rs:372
+#: src/application/composer.rs:378
 msgid "Mention a participant"
 msgstr ""
 
-#: src/application/composer.rs:380
+#: src/application/composer.rs:386
 msgid "Contact"
 msgstr ""
 
-#: src/application/composer.rs:381 src/application/composer.rs:382
+#: src/application/composer.rs:387 src/application/composer.rs:388
 msgid "Share a contact"
 msgstr ""
 
-#: src/application/composer.rs:395
+#: src/application/composer.rs:401
 msgid "Emoji"
 msgstr ""
 
-#: src/application/composer.rs:410 src/model/mod.rs:701
+#: src/application/composer.rs:416 src/model/mod.rs:701
 #: src/native_media_widgets/sticker.rs:138
 #: src/native_media_widgets/sticker.rs:154
 #: src/native_media_widgets/sticker.rs:156
@@ -913,46 +920,55 @@ msgstr ""
 msgid "Sticker"
 msgstr ""
 
-#: src/application/composer.rs:437
+#: src/application/composer.rs:443
 msgid "Message composer"
 msgstr ""
 
-#: src/application/composer.rs:438
+#: src/application/composer.rs:444
 msgid ""
 "Write a message. Return inserts a line; use Send to submit when using IME. "
 "Ctrl+B, Ctrl+I and Ctrl+U format the selection."
 msgstr ""
 
-#: src/application/composer.rs:443
+#: src/application/composer.rs:449
 msgid "Edit message"
 msgstr ""
 
-#: src/application/composer.rs:445
+#: src/application/composer.rs:451
 msgid "Write a message"
 msgstr ""
 
-#: src/application/composer.rs:452
+#: src/application/composer.rs:458
 msgid "Record voice message"
 msgstr ""
 
-#: src/application/composer.rs:471 src/application/composer.rs:477
+#: src/application/composer.rs:477 src/application/composer.rs:483
 msgid "Save edit"
 msgstr ""
 
-#: src/application/composer.rs:473 src/application/composer.rs:479
+#: src/application/composer.rs:479 src/application/composer.rs:485
 #: src/application/contact_sharing.rs:443
 msgid "Send"
 msgstr ""
 
-#: src/application/composer.rs:510
+#: src/application/composer.rs:516
 msgid "Mention suggestions"
 msgstr ""
 
-#: src/application/composer.rs:918 src/application/composer.rs:921
+#: src/application/composer.rs:924 src/application/composer.rs:927
 msgid "Clipboard image"
 msgstr ""
 
-#: src/application/composer.rs:1027
+#: src/application/composer.rs:931 src/application/composer.rs:975
+#: src/application/media_editor.rs:130
+msgid "Edit photo"
+msgstr ""
+
+#: src/application/composer.rs:981 src/application/media_editor.rs:606
+msgid "Edit video"
+msgstr ""
+
+#: src/application/composer.rs:1088
 #, rust-format
 msgid "Remove {name}"
 msgstr ""
@@ -973,7 +989,7 @@ msgstr ""
 #: src/application/dispatch.rs:492 src/application/dispatch.rs:884
 #: src/application/dispatch.rs:899 src/application/dispatch.rs:914
 #: src/application/dispatch.rs:921 src/application/dispatch.rs:1434
-#: src/application/dispatch.rs:1504 src/application.rs:1727
+#: src/application/dispatch.rs:1504 src/application.rs:1760
 msgid "Backend unavailable"
 msgstr ""
 
@@ -1062,55 +1078,55 @@ msgstr ""
 msgid "Finish editing before sending attachments."
 msgstr ""
 
-#: src/application/conversation.rs:326
+#: src/application/conversation.rs:346
 msgid "Sending attachments"
 msgstr ""
 
-#: src/application/conversation.rs:337
+#: src/application/conversation.rs:357
 msgid "Sending clipboard image"
 msgstr ""
 
-#: src/application/conversation.rs:350
+#: src/application/conversation.rs:370
 msgid "Sending message"
 msgstr ""
 
-#: src/application/conversation.rs:356
+#: src/application/conversation.rs:376
 msgid "Backend unavailable. Draft kept."
 msgstr ""
 
-#: src/application/conversation.rs:448
+#: src/application/conversation.rs:468
 msgid "Conversation loaded"
 msgstr ""
 
-#: src/application/conversation.rs:550
+#: src/application/conversation.rs:570
 msgid "Message updated"
 msgstr ""
 
-#: src/application/conversation.rs:558
+#: src/application/conversation.rs:578
 msgid "Edit could not be saved. Draft kept."
 msgstr ""
 
-#: src/application/conversation.rs:638
+#: src/application/conversation.rs:671
 msgid "Message sent"
 msgstr ""
 
-#: src/application/conversation.rs:667
+#: src/application/conversation.rs:711
 msgid "Message could not be sent. Draft kept."
 msgstr ""
 
-#: src/application/conversation.rs:680
+#: src/application/conversation.rs:724
 msgid "Editing message"
 msgstr ""
 
-#: src/application/conversation.rs:688
+#: src/application/conversation.rs:732
 msgid "Replying to message"
 msgstr ""
 
-#: src/application/conversation.rs:691
+#: src/application/conversation.rs:735
 msgid "yourself"
 msgstr ""
 
-#: src/application/conversation.rs:700
+#: src/application/conversation.rs:744
 #, rust-format
 msgid "Replying to {who}"
 msgstr ""
@@ -1287,7 +1303,7 @@ msgid "No chats match this search."
 msgstr ""
 
 #: src/application/dialogs.rs:847 src/application/dialogs.rs:886
-#: src/application.rs:1475
+#: src/application.rs:1508
 msgid "Forward"
 msgstr ""
 
@@ -1315,26 +1331,26 @@ msgstr ""
 msgid "Star a message from its menu to find it here."
 msgstr ""
 
-#: src/application/dispatch/attachments.rs:11
+#: src/application/dispatch/attachments.rs:15
 msgid "Choose a writable chat before attaching files"
 msgstr ""
 
-#: src/application/dispatch/attachments.rs:18
-#: src/application/dispatch/attachments.rs:60
-#: src/application/dispatch/attachments.rs:113
+#: src/application/dispatch/attachments.rs:22
+#: src/application/dispatch/attachments.rs:77
+#: src/application/dispatch/attachments.rs:131
 msgid "Clear the staged clipboard image before adding files"
 msgstr ""
 
-#: src/application/dispatch/attachments.rs:69
+#: src/application/dispatch/attachments.rs:86
 #: src/application/status_composer.rs:884
 msgid "Photos and videos"
 msgstr ""
 
-#: src/application/dispatch/attachments.rs:74
+#: src/application/dispatch/attachments.rs:91
 msgid "Send files as documents"
 msgstr ""
 
-#: src/application/dispatch/attachments.rs:159
+#: src/application/dispatch/attachments.rs:192
 #, rust-format
 msgid "This video is {size}. Videos over {limit} may fail to send."
 msgstr ""
@@ -1344,7 +1360,7 @@ msgid "The poll was sent, but its voting key could not be saved."
 msgstr ""
 
 #: src/application/dispatch/backend_events.rs:13
-#: src/application/dispatch/backend_events.rs:696
+#: src/application/dispatch/backend_events.rs:727
 msgid "Poll creation could not be completed."
 msgstr ""
 
@@ -1353,7 +1369,7 @@ msgid "Your vote was sent, but could not be saved locally."
 msgstr ""
 
 #: src/application/dispatch/backend_events.rs:20
-#: src/application/dispatch/backend_events.rs:700
+#: src/application/dispatch/backend_events.rs:731
 #: src/application/poll_runtime_tests.rs:131
 msgid "Could not send your vote."
 msgstr ""
@@ -1363,39 +1379,39 @@ msgstr ""
 msgid "The link is saved until you connect"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:349
+#: src/application/dispatch/backend_events.rs:380
 msgid "No older messages available"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:443
+#: src/application/dispatch/backend_events.rs:474
 msgid "You now follow this channel"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:446
+#: src/application/dispatch/backend_events.rs:477
 msgid "You unfollowed the channel"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:450
+#: src/application/dispatch/backend_events.rs:481
 msgid "Channel saved"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:453
+#: src/application/dispatch/backend_events.rs:484
 msgid "Channel deleted"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:613
+#: src/application/dispatch/backend_events.rs:644
 msgid "Profile saved"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:619
+#: src/application/dispatch/backend_events.rs:650
 #: src/application/dispatch.rs:326 src/application/dispatch.rs:327
 #: src/application/dispatch.rs:449 src/application/preferences.rs:31
-#: src/application/preferences.rs:32 src/application.rs:2992
+#: src/application/preferences.rs:32 src/application.rs:3031
 #: src/application/tests.rs:810 src/application/tests.rs:817
 msgid "Could not save preferences"
 msgstr ""
 
-#: src/application/dispatch/backend_events.rs:643
+#: src/application/dispatch/backend_events.rs:674
 msgid "Contact is on WhatsApp"
 msgstr ""
 
@@ -1407,7 +1423,7 @@ msgstr ""
 msgid "Close window"
 msgstr ""
 
-#: src/application/dispatch.rs:267 src/application.rs:3033
+#: src/application/dispatch.rs:267 src/application.rs:3072
 msgid "Quit"
 msgstr ""
 
@@ -1542,25 +1558,25 @@ msgstr ""
 msgid "Clipboard or portal action failed"
 msgstr ""
 
-#: src/application/dispatch.rs:1678
+#: src/application/dispatch.rs:1697
 msgid "Copied"
 msgstr ""
 
-#: src/application/dispatch.rs:1759
+#: src/application/dispatch.rs:1778
 msgid "Archive Status Uncertain"
 msgstr ""
 
-#: src/application/dispatch.rs:1760
+#: src/application/dispatch.rs:1779
 msgid ""
 "The archive status of this chat may differ on your other devices. "
 "Acknowledging this warning does not synchronize the chat."
 msgstr ""
 
-#: src/application/dispatch.rs:1764
+#: src/application/dispatch.rs:1783
 msgid "Acknowledge"
 msgstr ""
 
-#: src/application/dispatch.rs:1922
+#: src/application/dispatch.rs:1941
 #: src/application/sidebar_runtime_tests.rs:276
 msgid "Shutdown complete"
 msgstr ""
@@ -1639,7 +1655,7 @@ msgstr ""
 msgid "Action failed. Check connection and try again."
 msgstr ""
 
-#: src/application/linking.rs:9 src/application.rs:1719
+#: src/application/linking.rs:9 src/application.rs:1752
 msgid "Starting ZapTide"
 msgstr ""
 
@@ -1705,7 +1721,7 @@ msgstr ""
 msgid "Requesting a new WhatsApp link code."
 msgstr ""
 
-#: src/application/linking.rs:47 src/application.rs:1726
+#: src/application/linking.rs:47 src/application.rs:1759
 msgid "ZapTide needs attention"
 msgstr ""
 
@@ -2223,7 +2239,7 @@ msgstr ""
 msgid "Wait for the current list to finish creating."
 msgstr ""
 
-#: src/application/list_name_dialog.rs:507 src/application.rs:2934
+#: src/application/list_name_dialog.rs:507 src/application.rs:2973
 msgid "This chat is no longer available."
 msgstr ""
 
@@ -2333,6 +2349,79 @@ msgstr ""
 msgid "Could not remove “{chat}”: “{list}” is unavailable"
 msgstr ""
 
+#: src/application/media_editor.rs:132
+msgid "Use photo"
+msgstr ""
+
+#: src/application/media_editor.rs:136 src/application/media_editor.rs:410
+msgid "HD"
+msgstr ""
+
+#: src/application/media_editor.rs:161 src/application/media_editor.rs:174
+#: src/application/media_editor.rs:211 src/application/media_editor.rs:223
+#: src/application/status_composer.rs:1143
+#: src/application/status_composer.rs:1156
+#: src/application/status_composer.rs:1190
+msgid "The photo could not be prepared"
+msgstr ""
+
+#: src/application/media_editor.rs:200
+msgid "Edit overlay"
+msgstr ""
+
+#: src/application/media_editor.rs:202
+msgid "Use overlay"
+msgstr ""
+
+#: src/application/media_editor.rs:245 src/application/media_editor.rs:780
+#: src/application/status_composer.rs:828
+#: src/application/status_composer.rs:842
+msgid "The video could not be read"
+msgstr ""
+
+#: src/application/media_editor.rs:261 src/application/media_editor.rs:264
+msgid "Remove overlay"
+msgstr ""
+
+#: src/application/media_editor.rs:267
+msgid "Overlay"
+msgstr ""
+
+#: src/application/media_editor.rs:323 src/application/status_composer.rs:347
+msgid "Video timeline"
+msgstr ""
+
+#: src/application/media_editor.rs:398 src/application/media_editor.rs:601
+#: src/application/status_composer.rs:428
+#: src/application/status_composer.rs:444
+msgid "Start"
+msgstr ""
+
+#: src/application/media_editor.rs:399 src/application/media_editor.rs:602
+#: src/application/status_composer.rs:429
+#: src/application/status_composer.rs:445
+msgid "End"
+msgstr ""
+
+#: src/application/media_editor.rs:424 src/application/media_editor.rs:429
+#: src/application/status_composer.rs:401
+#: src/application/status_composer.rs:406
+msgid "Send without sound"
+msgstr ""
+
+#: src/application/media_editor.rs:540
+msgid "Use trim"
+msgstr ""
+
+#: src/application/media_editor.rs:544
+msgid "Add overlay"
+msgstr ""
+
+#: src/application/media_editor.rs:913
+#, rust-format
+msgid "approx. {size}"
+msgstr ""
+
 #: src/application/pins.rs:18 src/model/mod.rs:496
 msgid "24 hours"
 msgstr ""
@@ -2437,7 +2526,7 @@ msgstr[1] ""
 msgid "Unread messages"
 msgstr ""
 
-#: src/application/rows.rs:627 src/application.rs:2591
+#: src/application/rows.rs:627 src/application.rs:2630
 msgid "Reply"
 msgstr ""
 
@@ -2459,197 +2548,197 @@ msgstr ""
 msgid "Download in HD"
 msgstr ""
 
-#: src/application.rs:1304
+#: src/application.rs:1337
 msgid "Chat details"
 msgstr ""
 
-#: src/application.rs:1321
+#: src/application.rs:1354
 msgid "Chat menu"
 msgstr ""
 
-#: src/application.rs:1328 src/application.rs:1329
+#: src/application.rs:1361 src/application.rs:1362
 msgid "Start video call"
 msgstr ""
 
-#: src/application.rs:1338 src/application.rs:1339
+#: src/application.rs:1371 src/application.rs:1372
 msgid "Start voice call"
 msgstr ""
 
-#: src/application.rs:1348
+#: src/application.rs:1381
 msgid "Connection lost"
 msgstr ""
 
-#: src/application.rs:1368
+#: src/application.rs:1401
 msgid "Go to pinned message"
 msgstr ""
 
-#: src/application.rs:1471
+#: src/application.rs:1504
 msgid "Forward selected messages"
 msgstr ""
 
-#: src/application.rs:1501
+#: src/application.rs:1534
 msgid "Drop Files to Attach"
 msgstr ""
 
-#: src/application.rs:1720
+#: src/application.rs:1753
 msgid "Waiting for first native frame"
 msgstr ""
 
-#: src/application.rs:1732 src/application.rs:1772
+#: src/application.rs:1765 src/application.rs:1805
 msgid "_Remove Account…"
 msgstr ""
 
-#: src/application.rs:1733 src/application.rs:1775
+#: src/application.rs:1766 src/application.rs:1808
 msgid "_Preferences"
 msgstr ""
 
-#: src/application.rs:1734 src/application.rs:1777
+#: src/application.rs:1767 src/application.rs:1810
 msgid "_About ZapTide"
 msgstr ""
 
-#: src/application.rs:1735 src/application.rs:1778
+#: src/application.rs:1768 src/application.rs:1811
 msgid "_Quit"
 msgstr ""
 
-#: src/application.rs:1767
+#: src/application.rs:1800
 msgid "_New Chat"
 msgstr ""
 
-#: src/application.rs:1769 src/application/whatsapp_link.rs:319
+#: src/application.rs:1802 src/application/whatsapp_link.rs:319
 msgid "Saved Shared Texts"
 msgstr ""
 
-#: src/application.rs:1776
+#: src/application.rs:1809
 msgid "_Keyboard Shortcuts"
 msgstr ""
 
-#: src/application.rs:2275 src/application.rs:2300
+#: src/application.rs:2314 src/application.rs:2339
 msgid "Load older messages"
 msgstr ""
 
-#: src/application.rs:2298 src/application/transcript_view.rs:825
+#: src/application.rs:2337 src/application/transcript_view.rs:825
 msgid "Loading older messages…"
 msgstr ""
 
-#: src/application.rs:2377
+#: src/application.rs:2416
 #, rust-format
 msgid "{name} is typing…"
 msgstr ""
 
-#: src/application.rs:2382
+#: src/application.rs:2421
 #, rust-format
 msgid "Last seen {when}"
 msgstr ""
 
-#: src/application.rs:2393
+#: src/application.rs:2432
 #, rust-format
 msgid "{name} is typing"
 msgstr ""
 
-#: src/application.rs:2394
+#: src/application.rs:2433
 msgid "Participant is typing"
 msgstr ""
 
-#: src/application.rs:2538 src/application.rs:2651
+#: src/application.rs:2577 src/application.rs:2690
 msgid "Delete for Me"
 msgstr ""
 
-#: src/application.rs:2550
+#: src/application.rs:2589
 msgid "Open Attachment"
 msgstr ""
 
-#: src/application.rs:2552
+#: src/application.rs:2591
 msgid "Download Attachment"
 msgstr ""
 
-#: src/application.rs:2557 src/native_media_widgets/photo.rs:460
+#: src/application.rs:2596 src/native_media_widgets/photo.rs:460
 #: src/native_media_widgets/viewer/photo.rs:404
 #: src/native_media_widgets/viewer/video.rs:334
 msgid "Show in Folder"
 msgstr ""
 
-#: src/application.rs:2558
+#: src/application.rs:2597
 msgid "Save Attachment…"
 msgstr ""
 
-#: src/application.rs:2568
+#: src/application.rs:2607
 msgid "Open Link"
 msgstr ""
 
-#: src/application.rs:2572
+#: src/application.rs:2611
 msgid "Go to Quoted Message"
 msgstr ""
 
-#: src/application.rs:2582 src/native_media_widgets/viewer/photo.rs:402
+#: src/application.rs:2621 src/native_media_widgets/viewer/photo.rs:402
 msgid "Copy Image"
 msgstr ""
 
-#: src/application.rs:2585
+#: src/application.rs:2624
 msgid "Copy Text"
 msgstr ""
 
-#: src/application.rs:2594
+#: src/application.rs:2633
 msgid "Edit"
 msgstr ""
 
-#: src/application.rs:2597
+#: src/application.rs:2636
 msgid "Forward…"
 msgstr ""
 
-#: src/application.rs:2600 src/application/sticker_picker.rs:378
+#: src/application.rs:2639 src/application/sticker_picker.rs:378
 msgid "Unstar"
 msgstr ""
 
-#: src/application.rs:2602
+#: src/application.rs:2641
 msgid "Star"
 msgstr ""
 
-#: src/application.rs:2607
+#: src/application.rs:2646
 msgid "Unkeep"
 msgstr ""
 
-#: src/application.rs:2609
+#: src/application.rs:2648
 msgid "Keep"
 msgstr ""
 
-#: src/application.rs:2615
+#: src/application.rs:2654
 msgid "Unpin"
 msgstr ""
 
-#: src/application.rs:2627
+#: src/application.rs:2666
 msgid "Pin"
 msgstr ""
 
-#: src/application.rs:2630
+#: src/application.rs:2669
 msgid "Select"
 msgstr ""
 
-#: src/application.rs:2640
+#: src/application.rs:2679
 #, rust-format
 msgid "Vote: {option}"
 msgstr ""
 
-#: src/application.rs:2654
+#: src/application.rs:2693
 msgid "Delete for Everyone"
 msgstr ""
 
-#: src/application.rs:2724
+#: src/application.rs:2763
 msgid "Enter a question and two different poll options"
 msgstr ""
 
-#: src/application.rs:2732
+#: src/application.rs:2771
 msgid "Creating poll"
 msgstr ""
 
-#: src/application.rs:2927
+#: src/application.rs:2966
 msgid "Message deleted"
 msgstr ""
 
-#: src/application.rs:2974
+#: src/application.rs:3013
 msgid "Saving shared text"
 msgstr ""
 
-#: src/application.rs:2994
+#: src/application.rs:3033
 msgid "Shutdown requested"
 msgstr ""
 
@@ -2766,7 +2855,7 @@ msgstr ""
 msgid "Teal"
 msgstr ""
 
-#: src/application/status_composer.rs:43 src/application/status_editor.rs:281
+#: src/application/status_composer.rs:43 src/application/status_editor.rs:419
 msgid "Blue"
 msgstr ""
 
@@ -2774,7 +2863,7 @@ msgstr ""
 msgid "Indigo"
 msgstr ""
 
-#: src/application/status_composer.rs:45 src/application/status_editor.rs:282
+#: src/application/status_composer.rs:45 src/application/status_editor.rs:420
 msgid "Purple"
 msgstr ""
 
@@ -2782,11 +2871,11 @@ msgstr ""
 msgid "Pink"
 msgstr ""
 
-#: src/application/status_composer.rs:47 src/application/status_editor.rs:277
+#: src/application/status_composer.rs:47 src/application/status_editor.rs:415
 msgid "Red"
 msgstr ""
 
-#: src/application/status_composer.rs:48 src/application/status_editor.rs:278
+#: src/application/status_composer.rs:48 src/application/status_editor.rs:416
 msgid "Orange"
 msgstr ""
 
@@ -2794,7 +2883,7 @@ msgstr ""
 msgid "Amber"
 msgstr ""
 
-#: src/application/status_composer.rs:50 src/application/status_editor.rs:280
+#: src/application/status_composer.rs:50 src/application/status_editor.rs:418
 msgid "Green"
 msgstr ""
 
@@ -2829,25 +2918,6 @@ msgstr ""
 
 #: src/application/status_composer.rs:324
 msgid "Choose photo or video"
-msgstr ""
-
-#: src/application/status_composer.rs:347
-msgid "Video timeline"
-msgstr ""
-
-#: src/application/status_composer.rs:401
-#: src/application/status_composer.rs:406
-msgid "Send without sound"
-msgstr ""
-
-#: src/application/status_composer.rs:428
-#: src/application/status_composer.rs:444
-msgid "Start"
-msgstr ""
-
-#: src/application/status_composer.rs:429
-#: src/application/status_composer.rs:445
-msgid "End"
 msgstr ""
 
 #: src/application/status_composer.rs:486
@@ -2886,14 +2956,9 @@ msgid "The file could not be read"
 msgstr ""
 
 #: src/application/status_composer.rs:814
-#: src/application/status_composer.rs:1121
+#: src/application/status_composer.rs:1122
 #, rust-format
 msgid "The video is larger than {size} MB"
-msgstr ""
-
-#: src/application/status_composer.rs:828
-#: src/application/status_composer.rs:842
-msgid "The video could not be read"
 msgstr ""
 
 #: src/application/status_composer.rs:849
@@ -2909,86 +2974,92 @@ msgstr ""
 msgid "Choose a JPEG, PNG or WebP photo, or a video"
 msgstr ""
 
-#: src/application/status_composer.rs:1024
-#: src/application/status_composer.rs:1060
-#: src/application/status_composer.rs:1123
+#: src/application/status_composer.rs:1025
+#: src/application/status_composer.rs:1061
+#: src/application/status_composer.rs:1124
 msgid "The video could not be converted"
 msgstr ""
 
-#: src/application/status_composer.rs:1142
-#: src/application/status_composer.rs:1155
-#: src/application/status_composer.rs:1189
-msgid "The photo could not be prepared"
-msgstr ""
-
-#: src/application/status_editor.rs:154 src/application/status_editor.rs:155
+#: src/application/status_editor.rs:233 src/application/status_editor.rs:234
 msgid "Size"
 msgstr ""
 
-#: src/application/status_editor.rs:275
+#: src/application/status_editor.rs:241 src/application/status_editor.rs:244
+msgid "Crop"
+msgstr ""
+
+#: src/application/status_editor.rs:247 src/application/status_editor.rs:250
+msgid "Strikethrough"
+msgstr ""
+
+#: src/application/status_editor.rs:413
 msgid "White"
 msgstr ""
 
-#: src/application/status_editor.rs:276
+#: src/application/status_editor.rs:414
 msgid "Black"
 msgstr ""
 
-#: src/application/status_editor.rs:279
+#: src/application/status_editor.rs:417
 msgid "Yellow"
 msgstr ""
 
-#: src/application/status_editor.rs:367
+#: src/application/status_editor.rs:526
 msgid "Turn left"
 msgstr ""
 
-#: src/application/status_editor.rs:372
+#: src/application/status_editor.rs:531
 msgid "Turn right"
 msgstr ""
 
-#: src/application/status_editor.rs:404 src/application/status_editor.rs:407
+#: src/application/status_editor.rs:564 src/application/status_editor.rs:567
 msgid "Draw"
 msgstr ""
 
-#: src/application/status_editor.rs:424 src/application/status_editor.rs:427
-#: src/application/status_editor.rs:572
+#: src/application/status_editor.rs:584 src/application/status_editor.rs:587
+#: src/application/status_editor.rs:741
 msgid "Add text"
 msgstr ""
 
-#: src/application/status_editor.rs:437 src/application/status_editor.rs:440
+#: src/application/status_editor.rs:597 src/application/status_editor.rs:600
 msgid "Add emoji"
 msgstr ""
 
-#: src/application/status_editor.rs:450 src/application/status_editor.rs:453
+#: src/application/status_editor.rs:610 src/application/status_editor.rs:613
 msgid "Add sticker"
 msgstr ""
 
-#: src/application/status_editor.rs:458
+#: src/application/status_editor.rs:625
 msgid "Rotate photo left"
 msgstr ""
 
-#: src/application/status_editor.rs:463
+#: src/application/status_editor.rs:630
 msgid "Rotate photo right"
 msgstr ""
 
-#: src/application/status_editor.rs:469 src/application/status_editor.rs:472
+#: src/application/status_editor.rs:636 src/application/status_editor.rs:639
 msgid "Undo"
 msgstr ""
 
-#: src/application/status_editor.rs:516 src/application/sticker_picker.rs:450
+#: src/application/status_editor.rs:685 src/application/sticker_picker.rs:450
 msgid "Your recently used stickers appear here."
 msgstr ""
 
-#: src/application/status_editor.rs:541 src/application/sticker_picker.rs:359
+#: src/application/status_editor.rs:710 src/application/sticker_picker.rs:359
 #, rust-format
 msgid "Sticker {number}"
 msgstr ""
 
-#: src/application/status_editor.rs:571
+#: src/application/status_editor.rs:740
 msgid "Type your text"
 msgstr ""
 
-#: src/application/status_editor.rs:574
+#: src/application/status_editor.rs:743
 msgid "Add"
+msgstr ""
+
+#: src/application/status_editor.rs:1102
+msgid "Free"
 msgstr ""
 
 #: src/application/status_privacy.rs:16 src/application/status_privacy.rs:106
