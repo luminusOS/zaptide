@@ -371,17 +371,38 @@ fn add_branch(
         let flip = make("videoflip")?;
         flip.set_property_from_str("video-direction", "auto");
         let (encoder, profile) = video_encoder(cut.quality.kbits)?;
-        let elements = vec![
+        let mut elements = vec![
             queue,
             make("videoconvertscale")?,
             filter(&format!(
                 "video/x-raw,format=I420,width={width},height={height}"
             ))?,
             flip,
-            encoder,
-            filter(profile)?,
-            make("h264parse")?,
         ];
+        if let Some(overlay_path) = &cut.overlay {
+            // Sized from the still itself: the editor previews the upright
+            // frame, so its pixels already carry the turn flip applied.
+            let (image_width, image_height) = image::ImageReader::open(overlay_path)
+                .map_err(|error| error.to_string())?
+                .into_dimensions()
+                .map_err(|error| error.to_string())?;
+            let (overlay_width, overlay_height) = encoded_size(
+                image_width as i32,
+                image_height as i32,
+                cut.quality.max_side,
+            );
+            let overlay = make("gdkpixbufoverlay")?;
+            overlay.set_property("location", overlay_path.to_string_lossy().to_string());
+            overlay.set_property("overlay-width", overlay_width);
+            overlay.set_property("overlay-height", overlay_height);
+            overlay.set_property("offset-x", 0i32);
+            overlay.set_property("offset-y", 0i32);
+            overlay.set_property("alpha", 1.0f64);
+            elements.push(overlay);
+        }
+        elements.push(encoder);
+        elements.push(filter(profile)?);
+        elements.push(make("h264parse")?);
         (elements, "video_%u")
     } else if is_audio {
         progress.has_audio.store(true, Ordering::Release);

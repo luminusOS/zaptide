@@ -33,6 +33,83 @@ fn edited_png_path(directory: &std::path::Path) -> Option<std::path::PathBuf> {
     Some(directory.join(format!("edited-{stamp}-{counter}.png")))
 }
 
+/// Builds the shared editor dialog chrome: the editor on top, a footer
+/// with a spacer, Cancel and the confirm button. The caller wires the
+/// confirm button and prepends any extra footer controls.
+fn editor_dialog(
+    parent: &adw::ApplicationWindow,
+    title: &str,
+    editor: &Rc<PhotoEditor>,
+    confirm_label: &str,
+) -> (adw::Dialog, gtk::Button, gtk::Button, gtk::Box) {
+    let cancel = gtk::Button::builder()
+        .label(gettext("Cancel"))
+        .css_classes(["pill"])
+        .build();
+    let confirm = gtk::Button::builder()
+        .label(confirm_label)
+        .css_classes(["pill", "suggested-action"])
+        .build();
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    footer.append(&spacer);
+    footer.append(&cancel);
+    footer.append(&confirm);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.append(editor.widget());
+    content.append(&footer);
+
+    let dialog = adw::Dialog::builder()
+        .title(title)
+        .content_width(560)
+        .content_height(640)
+        .child(&content)
+        .build();
+    cancel.connect_clicked({
+        let dialog = dialog.clone();
+        move |_| {
+            dialog.close();
+        }
+    });
+    let _ = parent;
+    (dialog, cancel, confirm, footer)
+}
+
+/// Writes a texture as PNG off the UI thread and reports its path.
+fn save_texture_png_async(
+    texture: gtk::gdk::Texture,
+    drafts_dir: &std::path::Path,
+    on_done: Rc<dyn Fn(Option<std::path::PathBuf>)>,
+) {
+    let Some(dest) = edited_png_path(drafts_dir) else {
+        on_done(None);
+        return;
+    };
+    let (sender, receiver) = async_channel::bounded(1);
+    let target = dest.clone();
+    let spawned = std::thread::Builder::new()
+        .name("zaptide-photo-export".into())
+        .spawn(move || {
+            let _ = sender.send_blocking(texture.save_to_png(&target).is_ok());
+        });
+    if spawned.is_err() {
+        let _ = std::fs::remove_file(&dest);
+        on_done(None);
+        return;
+    }
+    glib::spawn_future_local(async move {
+        let saved = receiver.recv().await.unwrap_or(false);
+        if saved {
+            on_done(Some(dest));
+        } else {
+            let _ = std::fs::remove_file(&dest);
+            on_done(None);
+        }
+    });
+}
+
 /// Shows the photo editor over `texture`. Confirming renders the stack to
 /// a PNG in `drafts_dir` off the UI thread and reports its path with the
 /// HD choice; cancelling reports nothing and writes no file.
@@ -47,6 +124,13 @@ pub(super) fn show_photo_editor(
     let editor = PhotoEditor::new(stickers);
     editor.set_max_edge(if hd { CHAT_HD_MAX_EDGE } else { 1920.0 });
     editor.load(texture);
+
+    let (dialog, _cancel, confirm, footer) = editor_dialog(
+        parent,
+        &gettext("Edit photo"),
+        &editor,
+        &gettext("Use photo"),
+    );
 
     let hd_toggle = gtk::ToggleButton::builder()
         .label(gettext("HD"))
@@ -65,39 +149,8 @@ pub(super) fn show_photo_editor(
             1920.0
         });
     });
+    footer.prepend(&hd_toggle);
 
-    let cancel = gtk::Button::builder()
-        .label(gettext("Cancel"))
-        .css_classes(["pill"])
-        .build();
-    let confirm = gtk::Button::builder()
-        .label(gettext("Use photo"))
-        .css_classes(["pill", "suggested-action"])
-        .build();
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    footer.append(&hd_toggle);
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    footer.append(&spacer);
-    footer.append(&cancel);
-    footer.append(&confirm);
-
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.append(editor.widget());
-    content.append(&footer);
-
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Edit photo"))
-        .content_width(560)
-        .content_height(640)
-        .child(&content)
-        .build();
-    cancel.connect_clicked({
-        let dialog = dialog.clone();
-        move |_| {
-            dialog.close();
-        }
-    });
     confirm.connect_clicked({
         let (editor, dialog, parent) = (Rc::clone(&editor), dialog.clone(), parent.clone());
         let hd_toggle = hd_toggle.clone();
@@ -108,35 +161,69 @@ pub(super) fn show_photo_editor(
                 show_toast(&parent, &gettext("The photo could not be prepared"));
                 return;
             };
-            let Some(dest) = edited_png_path(&drafts_dir) else {
+            let hd = hd_toggle.is_active();
+            let (on_done, dialog, parent) = (Rc::clone(&on_done), dialog.clone(), parent.clone());
+            save_texture_png_async(
+                rendered,
+                &drafts_dir,
+                Rc::new(move |saved| {
+                    if let Some(dest) = saved {
+                        on_done(Some(dest), hd);
+                        dialog.close();
+                    } else {
+                        show_toast(&parent, &gettext("The photo could not be prepared"));
+                    }
+                }),
+            );
+        }
+    });
+    dialog.present(Some(parent));
+}
+
+/// Shows the photo editor over a video's first frame to draw the still
+/// image that will be laid over every sent frame. Confirming exports
+/// only the placed items, without the frame underneath.
+pub(super) fn show_overlay_editor(
+    parent: &adw::ApplicationWindow,
+    texture: gtk::gdk::Texture,
+    stickers: Vec<std::path::PathBuf>,
+    drafts_dir: std::path::PathBuf,
+    on_done: Rc<dyn Fn(Option<std::path::PathBuf>)>,
+) {
+    let editor = PhotoEditor::new(stickers);
+    editor.set_crop_available(false);
+    editor.set_max_edge(1920.0);
+    editor.load(texture);
+
+    let (dialog, _cancel, confirm, _footer) = editor_dialog(
+        parent,
+        &gettext("Edit overlay"),
+        &editor,
+        &gettext("Use overlay"),
+    );
+
+    confirm.connect_clicked({
+        let (editor, dialog, parent) = (Rc::clone(&editor), dialog.clone(), parent.clone());
+        let drafts_dir = drafts_dir.clone();
+        let on_done = Rc::clone(&on_done);
+        move |_| {
+            let Some(rendered) = editor.render_overlay() else {
                 show_toast(&parent, &gettext("The photo could not be prepared"));
                 return;
             };
-            let hd = hd_toggle.is_active();
-            let (sender, receiver) = async_channel::bounded(1);
-            let target = dest.clone();
-            let spawned = std::thread::Builder::new()
-                .name("zaptide-photo-export".into())
-                .spawn(move || {
-                    let _ = sender.send_blocking(rendered.save_to_png(&target).is_ok());
-                });
-            if spawned.is_err() {
-                let _ = std::fs::remove_file(&dest);
-                show_toast(&parent, &gettext("The photo could not be prepared"));
-                return;
-            }
-            let (dialog, parent) = (dialog.clone(), parent.clone());
-            let on_done = Rc::clone(&on_done);
-            glib::spawn_future_local(async move {
-                let saved = receiver.recv().await.unwrap_or(false);
-                if saved {
-                    on_done(Some(dest), hd);
-                    dialog.close();
-                } else {
-                    let _ = std::fs::remove_file(&dest);
-                    show_toast(&parent, &gettext("The photo could not be prepared"));
-                }
-            });
+            let (on_done, dialog, parent) = (Rc::clone(&on_done), dialog.clone(), parent.clone());
+            save_texture_png_async(
+                rendered,
+                &drafts_dir,
+                Rc::new(move |saved| {
+                    if let Some(dest) = saved {
+                        on_done(Some(dest));
+                        dialog.close();
+                    } else {
+                        show_toast(&parent, &gettext("The photo could not be prepared"));
+                    }
+                }),
+            );
         }
     });
     dialog.present(Some(parent));
@@ -150,6 +237,8 @@ pub(super) fn show_video_trim(
     info: StagedVideoInfo,
     current: Option<crate::backend::VideoTrim>,
     hd: bool,
+    stickers: Vec<std::path::PathBuf>,
+    drafts_dir: std::path::PathBuf,
     on_done: Rc<dyn Fn(Option<crate::backend::VideoTrim>, bool)>,
 ) {
     let Some(duration) = info.duration.filter(|duration| *duration > 0.0) else {
@@ -161,6 +250,59 @@ pub(super) fn show_video_trim(
         None => (0.0, duration),
     };
     let initial_mute = current.as_ref().is_some_and(|trim| trim.mute);
+    let overlay_path: Rc<std::cell::RefCell<Option<std::path::PathBuf>>> = Rc::new(
+        std::cell::RefCell::new(current.as_ref().and_then(|trim| trim.overlay.clone())),
+    );
+    let overlay_preview = gtk::Image::new();
+    overlay_preview.set_pixel_size(64);
+    overlay_preview.set_visible(false);
+    let overlay_remove = gtk::Button::builder()
+        .icon_name("user-trash-symbolic")
+        .tooltip_text(gettext("Remove overlay"))
+        .css_classes(["flat", "circular"])
+        .build();
+    overlay_remove.update_property(&[gtk::accessible::Property::Label(&gettext("Remove overlay"))]);
+    overlay_remove.set_visible(false);
+    let overlay_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let overlay_label = gtk::Label::new(Some(&gettext("Overlay")));
+    overlay_label.add_css_class("dim-label");
+    overlay_label.set_xalign(0.0);
+    overlay_row.append(&overlay_preview);
+    overlay_row.append(&overlay_label);
+    overlay_row.append(&overlay_remove);
+    overlay_row.set_visible(false);
+    let refresh_overlay: Rc<dyn Fn()> = {
+        let (overlay_path, overlay_preview, overlay_remove, overlay_row) = (
+            Rc::clone(&overlay_path),
+            overlay_preview.clone(),
+            overlay_remove.clone(),
+            overlay_row.clone(),
+        );
+        Rc::new(move || match overlay_path.borrow().as_deref() {
+            Some(path) => {
+                overlay_preview.set_from_file(Some(path));
+                overlay_preview.set_visible(true);
+                overlay_remove.set_visible(true);
+                overlay_row.set_visible(true);
+            }
+            None => {
+                overlay_preview.set_visible(false);
+                overlay_remove.set_visible(false);
+                overlay_row.set_visible(false);
+            }
+        })
+    };
+    overlay_remove.connect_clicked({
+        let (overlay_path, refresh_overlay) =
+            (Rc::clone(&overlay_path), Rc::clone(&refresh_overlay));
+        move |_| {
+            if let Some(old) = overlay_path.borrow_mut().take() {
+                let _ = std::fs::remove_file(old);
+            }
+            refresh_overlay();
+        }
+    });
+    refresh_overlay();
 
     let video = gtk::Video::new();
     video.set_autoplay(true);
@@ -398,8 +540,53 @@ pub(super) fn show_video_trim(
         .label(gettext("Use trim"))
         .css_classes(["pill", "suggested-action"])
         .build();
+    let add_overlay = gtk::Button::builder()
+        .label(gettext("Add overlay"))
+        .css_classes(["pill"])
+        .build();
+    {
+        let (parent, path, stickers, drafts_dir, overlay_path, refresh_overlay) = (
+            parent.clone(),
+            path.clone(),
+            stickers.clone(),
+            drafts_dir.clone(),
+            Rc::clone(&overlay_path),
+            Rc::clone(&refresh_overlay),
+        );
+        add_overlay.connect_clicked(move |_| {
+            let token = crate::native_media::DecodeToken::default();
+            let (parent, stickers, drafts_dir) =
+                (parent.clone(), stickers.clone(), drafts_dir.clone());
+            let (overlay_path, refresh_overlay) =
+                (Rc::clone(&overlay_path), Rc::clone(&refresh_overlay));
+            crate::native_media_widgets::decode_viewer_photo(
+                path.clone(),
+                1280,
+                1280,
+                &token,
+                move |texture| {
+                    show_overlay_editor(
+                        &parent,
+                        texture,
+                        stickers,
+                        drafts_dir,
+                        Rc::new(move |saved| {
+                            if let Some(new_path) = saved {
+                                let old = overlay_path.borrow_mut().replace(new_path);
+                                if let Some(old) = old {
+                                    let _ = std::fs::remove_file(old);
+                                }
+                                refresh_overlay();
+                            }
+                        }),
+                    );
+                },
+            );
+        });
+    }
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     footer.append(&hd_toggle);
+    footer.append(&add_overlay);
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     footer.append(&spacer);
@@ -409,6 +596,7 @@ pub(super) fn show_video_trim(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.append(&video);
     content.append(&info_row);
+    content.append(&overlay_row);
     content.append(&timeline);
     content.append(&trim_row(gettext("Start"), &start_scale, &start_value));
     content.append(&trim_row(gettext("End"), &end_scale, &end_value));
@@ -427,23 +615,25 @@ pub(super) fn show_video_trim(
         }
     });
     confirm.connect_clicked({
-        let (range, mute_button, hd_toggle, dialog) = (
+        let (range, mute_button, hd_toggle, dialog, overlay_path) = (
             Rc::clone(&range),
             mute_button.clone(),
             hd_toggle.clone(),
             dialog.clone(),
+            Rc::clone(&overlay_path),
         );
         move |_| {
             let (start, end) = range.get();
             let mute = mute_button.is_active();
-            let cut = if start <= 0.01 && !mute && end >= duration - 0.01 {
+            let overlay = overlay_path.borrow().clone();
+            let cut = if start <= 0.01 && !mute && end >= duration - 0.01 && overlay.is_none() {
                 None
             } else {
                 Some(crate::backend::VideoTrim {
                     start,
                     end,
                     mute,
-                    overlay: None,
+                    overlay,
                 })
             };
             on_done(cut, hd_toggle.is_active());
@@ -577,11 +767,14 @@ impl NativeApplication {
         let hd = self.send_hd.contains(&chat)
             || self.hd_attachments.contains(&(chat.clone(), path.clone()));
         let current = self.video_cuts.get(&(chat.clone(), path.clone())).cloned();
+        let stickers = self.editor_stickers();
         let open: Rc<dyn Fn(Option<StagedVideoInfo>)> = {
             let sender = sender.clone();
             let parent = parent.clone();
             let open_chat = chat.clone();
             let open_path = path.clone();
+            let open_stickers = stickers.clone();
+            let open_drafts = drafts_dir.clone();
             Rc::new(move |info| {
                 let Some(info) = info else {
                     show_toast(&parent, &gettext("The video could not be read"));
@@ -605,7 +798,16 @@ impl NativeApplication {
                         });
                     })
                 };
-                show_video_trim(&parent, open_path.clone(), info, current.clone(), hd, done);
+                show_video_trim(
+                    &parent,
+                    open_path.clone(),
+                    info,
+                    current.clone(),
+                    hd,
+                    open_stickers.clone(),
+                    open_drafts.clone(),
+                    done,
+                );
             })
         };
         if let Some(info) = self
@@ -708,7 +910,7 @@ fn clamp_trim(start: f64, end: f64, duration: f64) -> (f64, f64) {
 fn estimate_bytes(seconds: f64, hd: bool) -> String {
     let kbits = if hd { 4000.0 } else { 1500.0 };
     let bytes = (seconds * (kbits * 1000.0 / 8.0 + 16_000.0)) as u64;
-    format!("approx. {}", crate::util::bytes(bytes))
+    gettext("approx. {size}").replace("{size}", &crate::util::bytes(bytes))
 }
 
 /// Probes a video's size, duration and first frame off the UI thread and

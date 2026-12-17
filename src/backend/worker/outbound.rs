@@ -2378,6 +2378,33 @@ mod tests {
         assert!(trimmed.size.is_some());
         assert_eq!(trimmed.seconds, Some(1));
 
+        // A still overlay lands on the converted frames.
+        let overlay_path = dir.path().join("overlay.png");
+        image::RgbaImage::from_pixel(320, 240, image::Rgba([255, 0, 0, 255]))
+            .save(&overlay_path)
+            .unwrap();
+        let overlaid = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&small).unwrap()),
+            small.clone(),
+            "video/mp4".into(),
+            false,
+            Some(crate::backend::VideoTrim {
+                start: 0.0,
+                end: 0.5,
+                mute: false,
+                overlay: Some(overlay_path),
+            }),
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        let frame = crate::video_probe::poster(overlaid.snapshot.path()).expect("poster");
+        let center = frame.get_pixel(160, 120);
+        assert!(
+            center[0] > 180 && center[1] < 90 && center[2] < 90,
+            "center={center:?}"
+        );
+
         let poster = video_poster(small).await.unwrap();
         assert_eq!(poster.size, (320, 240));
         assert!(poster.wire.is_some() && poster.local.is_some());
