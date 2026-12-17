@@ -69,13 +69,13 @@ pub(super) fn pick_attachments(
         filter.set_name(Some(&gettext("Photos and videos")));
         filter.add_mime_type("image/*");
         filter.add_mime_type("video/*");
-        ("Gallery", Some(filter))
+        (gettext("Gallery"), Some(filter))
     } else {
-        ("Send files as documents", None)
+        (gettext("Send files as documents"), None)
     };
     let request = application.portals.open_files(
         Some(&application.window),
-        title,
+        &title,
         filter.as_ref(),
         move |result| {
             if let Some(id) = callback_request_id.get() {

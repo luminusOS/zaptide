@@ -141,6 +141,13 @@ const ON_DEMAND: i32 = 6;
 const MAX_EARLY_HISTORY_IDS: usize = 16;
 /// Sticker download batch size for the picker.
 const STICKER_FETCH_LIMIT: usize = 40;
+/// Phone stickers listed for the picker. Recent and starred listings below
+/// are separate workloads with their own limits.
+const PHONE_STICKER_LIMIT: usize = 500;
+/// Own stickers listed as recent in the picker.
+const RECENT_STICKER_LIMIT: usize = 500;
+/// Starred stickers listed in the picker.
+const STARRED_STICKER_LIMIT: usize = 500;
 /// Bump to re-derive stored rows after `classify` or `thumbnail_of` change.
 const DERIVED_VERSION: &str = "11";
 /// Rows visited per maintenance step; bounds how long a queued event waits.

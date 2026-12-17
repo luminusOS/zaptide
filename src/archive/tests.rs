@@ -912,7 +912,12 @@ fn clear_removes_phone_sticker_metadata() {
 
     archive.clear().expect("clears account archive");
 
-    assert!(archive.phone_stickers().expect("lists stickers").is_empty());
+    assert!(
+        archive
+            .phone_stickers(10)
+            .expect("lists stickers")
+            .is_empty()
+    );
     assert!(archive.logout_cleanup_required().expect("reads marker"));
     archive
         .finish_logout_cleanup()
@@ -937,7 +942,7 @@ fn clear_rolls_back_all_rows_when_a_delete_fails() {
 
     assert!(archive.clear().is_err());
     assert_eq!(archive.chats().expect("lists chats").len(), 1);
-    assert_eq!(archive.phone_stickers().expect("lists stickers").len(), 1);
+    assert_eq!(archive.phone_stickers(10).expect("lists stickers").len(), 1);
 }
 
 #[test]

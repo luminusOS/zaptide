@@ -49,10 +49,10 @@ pub(super) fn show_archive_confirmation(
 ) {
     let dialog = adw::AlertDialog::builder()
         .heading(gettext("Archive Chat?"))
-        .body(format!(
-            "{} moves to your archived chats. You can unarchive it at any time.",
-            chat.name
-        ))
+        .body(
+            gettext("{name} moves to your archived chats. You can unarchive it at any time.")
+                .replace("{name}", &chat.name),
+        )
         .build();
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response("archive", &gettext("Archive"));
@@ -109,10 +109,10 @@ pub(super) fn show_remove_account_confirmation(
     on_action: &DialogActionCallback,
 ) {
     let dialog = adw::AlertDialog::builder()
-        .heading(format!("Remove {name}?"))
-        .body(
+        .heading(gettext("Remove {name}?").replace("{name}", name))
+        .body(gettext(
             "Messages saved on this computer will be deleted. Your phone keeps them, and you can link this account again later.",
-        )
+        ))
         .build();
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response("unlink", &gettext("Remove"));
@@ -425,10 +425,10 @@ pub(super) fn show_new_chat_dialog(
         .css_classes(["boxed-list"])
         .build();
     let placeholder = gtk::Label::builder()
-        .label(if contacts.is_empty() {
-            "Contacts from your phone appear here once they sync."
+        .label(&if contacts.is_empty() {
+            gettext("Contacts from your phone appear here once they sync.")
         } else {
-            "No contacts match this search."
+            gettext("No contacts match this search.")
         })
         .wrap(true)
         .margin_top(18)
@@ -831,10 +831,10 @@ pub(super) fn show_forward_dialog(
         .build();
     list.set_placeholder(Some(
         &gtk::Label::builder()
-            .label(if chats.is_empty() {
-                "No chats to forward to."
+            .label(&if chats.is_empty() {
+                gettext("No chats to forward to.")
             } else {
-                "No chats match this search."
+                gettext("No chats match this search.")
             })
             .wrap(true)
             .margin_top(18)
@@ -883,9 +883,13 @@ pub(super) fn show_forward_dialog(
                 picked.retain(|id| id != &chat.id);
             }
             send.set_label(&match picked.len() {
-                0 => "Forward".to_owned(),
-                1 => "Forward to 1 Chat".to_owned(),
-                count => format!("Forward to {count} Chats"),
+                0 => gettext("Forward"),
+                count => crate::i18n::ngettext(
+                    "Forward to {count} Chat",
+                    "Forward to {count} Chats",
+                    count,
+                )
+                .replace("{count}", &count.to_string()),
             });
             send.set_sensitive(!picked.is_empty());
         });
@@ -920,8 +924,8 @@ pub(super) fn show_forward_dialog(
 
     let header = adw::HeaderBar::builder()
         .title_widget(&adw::WindowTitle::new(
-            "Forward To",
-            &format!("Choose up to {FORWARD_LIMIT} chats"),
+            &gettext("Forward To"),
+            &gettext("Choose up to {limit} chats").replace("{limit}", &FORWARD_LIMIT.to_string()),
         ))
         .build();
     let actions = gtk::Box::builder()
@@ -954,11 +958,11 @@ pub(super) fn forward_search_key(chat: &crate::model::Chat) -> String {
 
 pub(super) fn forward_chat_detail(chat: &crate::model::Chat) -> String {
     if chat.is_group() {
-        format!("Group · {} participants", chat.participants.len())
+        group_detail(chat.participants.len())
     } else {
         chat.phone()
             .map(crate::util::phone)
-            .unwrap_or_else(|| "Direct chat".into())
+            .unwrap_or_else(|| gettext("Direct chat"))
     }
 }
 

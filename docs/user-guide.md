@@ -140,6 +140,9 @@ showing them again restarts playback. Lottie stickers play only when they use
 the supported animation subset, including positions animated on separate axes.
 Unsupported animations show a placeholder.
 
+Copy `.webp` files into subfolders of the account's stickers folder under
+`packs/` to get one picker page per pack, named after its folder.
+
 In the sticker picker, **Unstar** removes matching message stars from unlocked
 chats without deleting saved files. **Remove** deletes matching copies from the
 account's stickers folder without changing message stars.

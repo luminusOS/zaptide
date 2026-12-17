@@ -234,6 +234,7 @@ fn history() -> ParsedHistory {
         push_names,
         lids: Vec::new(),
         stickers: Vec::new(),
+        favorite_stickers: Vec::new(),
     }
 }
 
@@ -266,6 +267,7 @@ fn replayed_group() -> ParsedHistory {
         push_names: Vec::new(),
         lids: Vec::new(),
         stickers: Vec::new(),
+        favorite_stickers: Vec::new(),
     }
 }
 

@@ -1,5 +1,6 @@
 //! Small formatting helpers shared by the views.
 
+use crate::i18n::gettext;
 use jiff::civil::{Date, DateTime};
 use jiff::{Timestamp, ZonedDateTime};
 
@@ -46,9 +47,13 @@ pub fn moment_stamp(unix_seconds: i64) -> String {
         .unwrap_or(i32::MAX);
     match days {
         0 => time,
-        1 => format!("Yesterday at {time}"),
-        2..=6 => format!("{} at {time}", weekday_name(when.date())),
-        _ => format!("{} at {time}", short_date(when.date())),
+        1 => gettext("Yesterday at {time}").replace("{time}", &time),
+        2..=6 => gettext("{day} at {time}")
+            .replace("{day}", &weekday_name(when.date()))
+            .replace("{time}", &time),
+        _ => gettext("{day} at {time}")
+            .replace("{day}", &short_date(when.date()))
+            .replace("{time}", &time),
     }
 }
 
@@ -64,8 +69,8 @@ pub fn day_label(unix_seconds: i64) -> String {
         .map(|span| span.get_days())
         .unwrap_or(i32::MAX);
     match days {
-        0 => "Today".to_owned(),
-        1 => "Yesterday".to_owned(),
+        0 => gettext("Today"),
+        1 => gettext("Yesterday"),
         2..=6 => weekday_name(date),
         _ => long_date(date),
     }

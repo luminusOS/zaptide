@@ -23,7 +23,6 @@ impl Worker {
                 local: true,
             });
             if matches!(message.content, Content::Sticker { .. }) {
-                self.fetch_missing_stickers();
                 self.stickers_dirty = true;
             }
         }

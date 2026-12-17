@@ -86,6 +86,10 @@ pub(super) fn handle_backend_ready(
                     app.link_ready_accounts.remove(&account);
                     app.account_known = false;
                     app.leave_screen();
+                    app.recent_stickers.clear();
+                    app.favorite_stickers.clear();
+                    app.phone_favorite_stickers.clear();
+                    app.sticker_packs.clear();
                     clear_avatar_textures();
                     app.notifications.clear_account(account);
                     app.chat_snapshots.clear();
@@ -349,13 +353,16 @@ pub(super) fn handle_backend_ready(
                 saved,
                 packs,
                 recent,
+                favorites,
             } => {
                 let changed = saved != app.favorite_stickers
                     || packs != app.sticker_packs
-                    || recent != app.recent_stickers;
+                    || recent != app.recent_stickers
+                    || favorites != app.phone_favorite_stickers;
                 app.favorite_stickers = saved;
                 app.sticker_packs = packs;
                 app.recent_stickers = recent;
+                app.phone_favorite_stickers = favorites;
                 if changed {
                     app.refresh_sticker_picker(&sender);
                 }

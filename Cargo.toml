@@ -50,6 +50,7 @@ path = "src/main.rs"
 gettext = "0.4.0"
 gettext-rs = { version = "0.9", features = ["gettext-system"] }
 anyhow = "1"
+base64 = "0.22"
 hex = "0.4"
 sha2 = "0.11"
 ring = "0.17"
@@ -69,7 +70,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 # store. The default `sqlite-storage-bundled` is left out so the device store
 # shares the vendored SQLCipher below, and the window handles shutdown instead
 # of `signal`. Device-store compatibility retains the legacy created_at column.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust.git", rev = "cb80dfcd8b8c7694850c0b2e4998b89697a47378", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip", "ring"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust.git", rev = "56b20548259f2fab336254ceed072e225e9fbbb3", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
 async-trait = "0.1"
 http = "1"

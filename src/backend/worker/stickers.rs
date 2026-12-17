@@ -1,12 +1,23 @@
 use super::*;
 
 impl Worker {
+    fn missing_phone_stickers(&self) -> crate::archive::Result<Vec<crate::archive::PhoneSticker>> {
+        self.archive
+            .matching_phone_stickers(STICKER_FETCH_LIMIT, |sticker| {
+                !sticker.raw.is_empty()
+                    && !self.sticker_fetches.contains(&sticker.hash)
+                    && sticker.path.as_ref().is_none_or(|path| !path.is_file())
+                    && wa::StickerMetadata::decode_from_slice(&sticker.raw)
+                        .is_ok_and(|meta| downloadable_sticker(&meta))
+            })
+    }
+
     /// Downloads missing recent and archived stickers for the picker.
     pub(super) fn fetch_missing_stickers(&mut self) {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let phone = match self.archive.phone_stickers() {
+        let phone = match self.missing_phone_stickers() {
             Ok(list) => list,
             Err(error) => {
                 log::warn!("could not list the phone's stickers: {error}");
@@ -17,20 +28,19 @@ impl Worker {
         let session_generation = self.session_generation;
         let session_generation_shared = self.session_generation_shared.clone();
         let session_cache_lock = self.session_cache_lock.clone();
-        for sticker in phone.into_iter().filter(|sticker| sticker.path.is_none()) {
-            if !self.sticker_fetches.insert(sticker.hash.clone()) {
-                continue;
-            }
+        let mut spawned = 0;
+        for sticker in phone {
             let Ok(meta) = wa::StickerMetadata::decode_from_slice(&sticker.raw) else {
-                self.sticker_fetches.remove(&sticker.hash);
                 continue;
             };
+            self.sticker_fetches.insert(sticker.hash.clone());
             let client = client.clone();
             let commands = self.commands.clone();
             let dir = dir.clone();
             let hash = sticker.hash;
             let session_generation_shared = session_generation_shared.clone();
             let session_cache_lock = session_cache_lock.clone();
+            spawned += 1;
             tokio::spawn(async move {
                 let result = async {
                     if session_generation_shared.load(Ordering::Acquire) != session_generation {
@@ -62,9 +72,12 @@ impl Worker {
                 .send(&commands);
             });
         }
-        match self.archive.stickers_without_file(STICKER_FETCH_LIMIT) {
+        match self.archive.stickers_without_file(STICKER_FETCH_LIMIT * 5) {
             Ok(list) => {
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -73,6 +86,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -82,10 +96,13 @@ impl Worker {
         // Starred stickers belong to the picker whoever sent them.
         match self
             .archive
-            .starred_stickers_without_file(STICKER_FETCH_LIMIT)
+            .starred_stickers_without_file(STICKER_FETCH_LIMIT * 5)
         {
             Ok(list) => {
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -94,6 +111,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -102,9 +120,12 @@ impl Worker {
         }
         // Sounds of stickers whose picture is already on disk. The picture
         // stays; only the nested audio downloads.
-        match self.archive.stickers_without_audio(STICKER_FETCH_LIMIT) {
+        match self.archive.stickers_without_audio(STICKER_FETCH_LIMIT * 5) {
             Ok(list) => {
                 for (chat, id) in list {
+                    if spawned >= STICKER_FETCH_LIMIT {
+                        break;
+                    }
                     let Some(raw) = self.archive.raw(&chat, &id).ok().flatten() else {
                         continue;
                     };
@@ -113,6 +134,7 @@ impl Worker {
                         .sticker_downloads
                         .insert((chat.clone(), id.clone(), fingerprint))
                     {
+                        spawned += 1;
                         self.download(chat, id);
                     }
                 }
@@ -126,70 +148,46 @@ impl Worker {
     /// sources appears only once while retaining each collection membership.
     pub(super) fn emit_stickers(&mut self) {
         self.stickers_dirty = false;
-        // (last use, file, starred, recent)
-        let mut candidates: Vec<(i64, PathBuf, bool, bool)> = Vec::new();
-        if let Ok(phone) = self.archive.phone_stickers() {
-            for sticker in phone {
-                if let Some(path) = sticker.path
-                    && path.exists()
-                {
-                    candidates.push((sticker.last_used, path, false, true));
-                }
+        let list = |result: crate::archive::Result<Vec<crate::archive::ArchivedSticker>>| {
+            result.unwrap_or_else(|error| {
+                log::warn!("could not list stickers: {error}");
+                Vec::new()
+            })
+        };
+        let mut recent = list(
+            self.archive
+                .cached_phone_stickers(false, PHONE_STICKER_LIMIT),
+        );
+        recent.extend(list(self.archive.recent_stickers(RECENT_STICKER_LIMIT)));
+        let favorites = list(
+            self.archive
+                .cached_phone_stickers(true, PHONE_STICKER_LIMIT),
+        );
+        let mut saved = list(self.archive.starred_stickers(STARRED_STICKER_LIMIT));
+        let mut paths = HashMap::new();
+        for (last_used, path) in self.folder_stickers() {
+            if let Some(key) = sticker_content_key(&path) {
+                paths.insert(key, path.clone());
             }
+            saved.push(crate::archive::ArchivedSticker { last_used, path });
         }
-        match self.archive.recent_stickers(80) {
-            Ok(rows) => {
-                for sticker in rows {
-                    candidates.push((sticker.last_used, sticker.path, false, true));
-                }
-            }
-            Err(error) => log::warn!("could not list stickers: {error}"),
-        }
-        match self.archive.starred_stickers(STICKER_FETCH_LIMIT * 4) {
-            Ok(rows) => {
-                for sticker in rows {
-                    candidates.push((sticker.last_used, sticker.path, true, false));
-                }
-            }
-            Err(error) => log::warn!("could not list starred stickers: {error}"),
-        }
-        for (when, path) in self.folder_stickers() {
-            candidates.push((when, path, true, false));
-        }
-        candidates.sort_by_key(|(when, _, _, _)| std::cmp::Reverse(*when));
-        let saved_dir = self.dirs.saved_sticker_dir();
-        let mut seen: HashMap<String, usize> = HashMap::new();
-        let mut distinct: Vec<(PathBuf, bool, bool)> = Vec::new();
-        for (_, path, starred, recent) in candidates {
-            let key =
-                sticker_content_key(&path).unwrap_or_else(|| format!("path:{}", path.display()));
-            match seen.get(&key) {
-                Some(&index) => {
-                    if path.parent() == Some(saved_dir.as_path()) {
-                        distinct[index].0 = path;
-                    }
-                    distinct[index].1 |= starred;
-                    distinct[index].2 |= recent;
-                }
-                None => {
-                    seen.insert(key, distinct.len());
-                    distinct.push((path, starred, recent));
-                }
-            }
-        }
-        let starred = distinct
-            .iter()
-            .filter(|(_, starred, _)| *starred)
-            .map(|(path, _, _)| path.clone())
-            .collect();
+        // Prefer removable saved copies across pages, but sort each page by its own clock.
+        let mut distinct = |mut rows: Vec<crate::archive::ArchivedSticker>| {
+            rows.sort_by_key(|row| std::cmp::Reverse(row.last_used));
+            let mut seen = HashSet::new();
+            rows.into_iter()
+                .filter_map(|row| {
+                    let key = sticker_content_key(&row.path)?;
+                    seen.insert(key.clone())
+                        .then(|| paths.entry(key).or_insert(row.path).clone())
+                })
+                .collect()
+        };
         self.emit(Event::Stickers {
-            saved: starred,
+            saved: distinct(saved),
             packs: self.sticker_packs(),
-            recent: distinct
-                .into_iter()
-                .filter(|(_, _, recent)| *recent)
-                .map(|(path, _, _)| path)
-                .collect(),
+            recent: distinct(recent),
+            favorites: distinct(favorites),
         });
     }
 
@@ -232,6 +230,67 @@ impl Worker {
         self.emit_stickers();
     }
 
+    /// Applies a favorite or unfavorite mutation synced from a linked
+    /// device. The action carries everything needed to download the
+    /// sticker, so it is stored through the same path as history favorites.
+    pub(super) fn apply_favorite_sticker(&mut self, update: &wa_events::FavoriteStickerUpdate) {
+        let (Some(hash), Some(favorite)) = (
+            sticker_filehash(&update.filehash),
+            update.action.is_favorite,
+        ) else {
+            return;
+        };
+        let mut meta = wa::StickerMetadata::default();
+        meta.file_sha256 = Some(hash.to_vec());
+        meta.url = update.action.url.clone();
+        meta.file_enc_sha256 = update.action.file_enc_sha256.clone();
+        meta.media_key = update.action.media_key.clone();
+        meta.mimetype = update.action.mimetype.clone();
+        meta.height = update.action.height;
+        meta.width = update.action.width;
+        meta.direct_path = update.action.direct_path.clone();
+        meta.file_length = update.action.file_length;
+        meta.is_lottie = update.action.is_lottie;
+        meta.image_hash = update.action.image_hash.clone();
+        meta.is_avatar_sticker = update.action.is_avatar_sticker;
+        let millis = update
+            .action_timestamp
+            .unwrap_or(update.timestamp)
+            .as_millis();
+        if self
+            .archive
+            .set_phone_sticker_favorite(
+                &hex::encode(hash),
+                &sticker_download_metadata(&meta),
+                (millis / 1000).max(0),
+                favorite,
+            )
+            .is_ok()
+        {
+            self.stickers_dirty = true;
+        }
+    }
+
+    /// Applies a recent-list removal synced from a linked device. The
+    /// phone drops its recent entry only when the local one is not newer
+    /// than the removal, and always when the removal carries no time.
+    pub(super) fn apply_remove_recent_sticker(
+        &mut self,
+        update: &wa_events::RemoveRecentStickerUpdate,
+    ) {
+        let Some(hash) = sticker_filehash(&update.filehash) else {
+            return;
+        };
+        let before = update.action.last_sticker_sent_ts.map(seconds);
+        if self
+            .archive
+            .remove_recent_phone_sticker(&hex::encode(hash), before)
+            .is_ok()
+        {
+            self.stickers_dirty = true;
+        }
+    }
+
     pub(super) fn flush_stickers(&mut self) {
         if self.stickers_dirty {
             // One download pass per flush, not one per star or favorite
@@ -263,8 +322,10 @@ impl Worker {
                     .flatten()
                     .map(|file| file.path())
                     .filter(|path| {
-                        path.extension()
-                            .is_some_and(|extension| extension == "webp")
+                        path.is_file()
+                            && path
+                                .extension()
+                                .is_some_and(|extension| extension == "webp")
                     })
                     .collect();
                 if stickers.is_empty() {
@@ -341,6 +402,32 @@ pub(crate) fn sticker_audio_sidecar(image: &Path) -> Option<(PathBuf, String)> {
         }
     }
     None
+}
+
+fn downloadable_sticker(meta: &wa::StickerMetadata) -> bool {
+    meta.direct_path
+        .as_ref()
+        .is_some_and(|path| !path.is_empty())
+        && meta.media_key.as_ref().is_some_and(|key| key.len() == 32)
+        && meta
+            .file_enc_sha256
+            .as_ref()
+            .is_some_and(|hash| hash.len() == 32)
+}
+
+pub(super) fn sticker_download_metadata(meta: &wa::StickerMetadata) -> Vec<u8> {
+    if downloadable_sticker(meta) {
+        meta.encode_to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The syncd sticker index is the base64 SHA-256 of the decrypted file;
+/// archived phone stickers key on the same bytes in hex.
+fn sticker_filehash(filehash: &str) -> Option<[u8; 32]> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    STANDARD.decode(filehash.trim()).ok()?.try_into().ok()
 }
 
 /// Hash of a sticker file's bytes, cached by size and modification time.
@@ -431,6 +518,148 @@ mod tests {
         };
         assert!(favorites.is_empty());
         assert_eq!(recent, vec![cached]);
+    }
+
+    #[test]
+    fn phone_sticker_limits_count_only_existing_files_in_each_collection() {
+        let (mut worker, events, _, _) = worker();
+        let root = tempfile::tempdir().unwrap();
+        worker.dirs = AppDirs::under(root.path());
+        let path = root.path().join("favorite.webp");
+        std::fs::write(&path, b"favorite").unwrap();
+        worker
+            .archive
+            .set_phone_sticker_favorite("fav", b"meta", 1, true)
+            .unwrap();
+        worker.archive.set_sticker_path("fav", &path).unwrap();
+        for i in 0..=PHONE_STICKER_LIMIT {
+            let hash = i.to_string();
+            let file = root.path().join(format!("{i}.webp"));
+            if i != PHONE_STICKER_LIMIT {
+                std::fs::write(&file, hash.as_bytes()).unwrap();
+            }
+            worker
+                .archive
+                .upsert_phone_sticker(&hash, b"meta", i as i64 + 2, 1.0)
+                .unwrap();
+            worker.archive.set_sticker_path(&hash, &file).unwrap();
+        }
+        worker.emit_stickers();
+        let Event::Stickers {
+            favorites, recent, ..
+        } = events.try_recv().unwrap()
+        else {
+            panic!("expected stickers");
+        };
+        assert_eq!(recent.len(), PHONE_STICKER_LIMIT);
+        assert_eq!(favorites, [path]);
+    }
+
+    #[test]
+    fn missing_phone_stickers_skip_unusable_entries_and_drain_across_openings() {
+        let (mut worker, _, _, _) = worker();
+        let root = tempfile::tempdir().unwrap();
+        let cached = root.path().join("sticker.webp");
+        std::fs::write(&cached, b"synthetic").unwrap();
+        let raw = from_default!(wa::StickerMetadata {
+            direct_path: Some("/synthetic".into()),
+            media_key: Some(vec![1; 32]),
+            file_enc_sha256: Some(vec![2; 32]),
+        })
+        .encode_to_vec();
+        for i in 0..=STICKER_FETCH_LIMIT {
+            worker
+                .archive
+                .upsert_phone_sticker(&i.to_string(), &raw, i as i64, 1.0)
+                .unwrap();
+        }
+        worker.archive.set_sticker_path("0", &cached).unwrap();
+        worker
+            .archive
+            .set_phone_sticker_favorite("broken", b"invalid", 500, true)
+            .unwrap();
+        let first = worker.missing_phone_stickers().unwrap();
+        assert_eq!(first.len(), STICKER_FETCH_LIMIT);
+        worker
+            .sticker_fetches
+            .extend(first.into_iter().map(|s| s.hash));
+        assert!(worker.missing_phone_stickers().unwrap().is_empty());
+        std::fs::remove_file(cached).unwrap();
+        let next = worker.missing_phone_stickers().unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].hash, "0");
+    }
+
+    #[test]
+    fn favorite_sync_event_stores_and_unstores_a_phone_favorite() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let (mut worker, events, _, _) = worker();
+        let root = tempfile::tempdir().unwrap();
+        worker.dirs = AppDirs::under(root.path());
+        let cached = worker.dirs.sticker_cache_dir().join("favorite.webp");
+        std::fs::create_dir_all(worker.dirs.sticker_cache_dir()).unwrap();
+        std::fs::write(&cached, b"synthetic sticker").unwrap();
+        let hash_bytes = [3; 32];
+        let filehash = STANDARD.encode(hash_bytes);
+        let hash = hex::encode(hash_bytes);
+        let favorite = |value: bool| {
+            wa_events::FavoriteStickerUpdate::builder()
+                .filehash(filehash.clone())
+                .timestamp(whatsapp_rust::wacore::time::from_millis(1_700_000_000_000).unwrap())
+                .from_full_sync(true)
+                .action(Box::new(from_default!(
+                    wa::sync_action_value::StickerAction {
+                        is_favorite: Some(value),
+                        direct_path: Some("/synthetic/favorite.webp".into()),
+                        media_key: Some(vec![7; 32]),
+                        file_enc_sha256: Some(vec![9; 32]),
+                        mimetype: Some("image/webp".into()),
+                    }
+                )))
+                .build()
+        };
+
+        let mut malformed = favorite(true);
+        malformed.filehash = STANDARD.encode([1]);
+        worker.apply_favorite_sticker(&malformed);
+        assert!(worker.archive.phone_stickers(10).unwrap().is_empty());
+        worker.apply_favorite_sticker(&favorite(true));
+        let mut partial = favorite(false);
+        partial.action.is_favorite = None;
+        worker.apply_favorite_sticker(&partial);
+        let listed = worker.archive.phone_stickers(10).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].hash, hash);
+        assert!(listed[0].favorite);
+        assert!(!listed[0].recent);
+        let meta = wa::StickerMetadata::decode_from_slice(&listed[0].raw).unwrap();
+        assert_eq!(meta.file_sha256.as_deref(), Some(hash_bytes.as_slice()));
+        worker.archive.set_sticker_path(&hash, &cached).unwrap();
+        worker.emit_stickers();
+        let Event::Stickers {
+            favorites, recent, ..
+        } = events.try_recv().unwrap()
+        else {
+            panic!("expected stickers");
+        };
+        assert_eq!(favorites, vec![cached.clone()]);
+        assert!(recent.is_empty());
+
+        worker
+            .archive
+            .upsert_phone_sticker(&hash, &listed[0].raw, 90, 1.0)
+            .unwrap();
+        let mut unset = favorite(false);
+        unset.action.direct_path = None;
+        unset.action.media_key = None;
+        worker.apply_favorite_sticker(&unset);
+        let recent = worker.archive.phone_stickers(10).unwrap();
+        assert_eq!(recent[0].raw, listed[0].raw);
+        worker.emit_stickers();
+        let Event::Stickers { favorites, .. } = events.try_recv().unwrap() else {
+            panic!("expected refreshed stickers");
+        };
+        assert!(favorites.is_empty());
     }
 
     #[test]

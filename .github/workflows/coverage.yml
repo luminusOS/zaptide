@@ -48,10 +48,20 @@ jobs:
           set -euo pipefail
           cargo llvm-cov clean --workspace
           cargo llvm-cov --locked --no-report
+          for lang in $(cat po/LINGUAS); do
+            mkdir -p "target/locale/$lang/LC_MESSAGES"
+            msgfmt --check -o "target/locale/$lang/LC_MESSAGES/zaptide.mo" "po/$lang.po"
+          done
+          cargo llvm-cov --locked --no-report --lib -- i18n::tests::explicit_languages_use_their_own_catalogues --ignored --exact
           for test in \
+            application::sidebar_runtime_tests::spanish_dialogs::contact_details_and_forward_counts_use_spanish \
             application::tests::preference_coordination_propagates_and_persists_changes \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::sidebar_runtime_tests::channel_actions::channel_invites_and_management_respect_membership \
+            application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
+            application::sticker_picker::sticker_menu_tests::sticker_picker_has_one_interactive_target_per_tile \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
             application::composer::tests::wrap_selection_toggles_markers_and_inserts_pairs \
             application::composer::tests::space_skips_over_a_closing_marker_after_its_word \

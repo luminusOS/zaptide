@@ -347,11 +347,11 @@ pub(super) fn show_chat_info_dialog(
             .build(),
     );
     let detail = if chat.is_group() {
-        format!("Group · {} participants", chat.participants.len())
+        group_detail(chat.participants.len())
     } else {
         chat.phone()
             .map(crate::util::phone)
-            .unwrap_or_else(|| "Phone number unavailable".into())
+            .unwrap_or_else(|| gettext("Phone number unavailable"))
     };
     header.append(
         &gtk::Label::builder()
@@ -402,24 +402,25 @@ pub(super) fn show_chat_info_dialog(
         .and_then(|contact| contact.full_name.as_deref())
         .filter(|saved| !saved.is_empty())
     {
-        group.add(&property("Saved as", saved));
+        group.add(&property(&gettext("Saved as"), saved));
     }
     if let Some(push) = contact
         .and_then(|contact| contact.push_name.as_deref())
         .filter(|push| !push.is_empty())
     {
-        group.add(&property("Name on WhatsApp", &format!("~{push}")));
+        group.add(&property(&gettext("Name on WhatsApp"), &format!("~{push}")));
     }
-    let about = property("About", "");
+    let about = property(&gettext("About"), "");
     about.set_visible(false);
     if chat.phone().is_some() {
         group.add(&about);
     }
     match presence {
-        Some((true, _)) => group.add(&property("Status", "Online")),
-        Some((false, Some(at))) => {
-            group.add(&property("Last seen", &crate::util::moment_stamp(at)))
-        }
+        Some((true, _)) => group.add(&property(&gettext("Status"), &gettext("Online"))),
+        Some((false, Some(at))) => group.add(&property(
+            &gettext("Last seen"),
+            &crate::util::moment_stamp(at),
+        )),
         _ => {}
     }
     if chat.phone().is_some() {
@@ -429,13 +430,13 @@ pub(super) fn show_chat_info_dialog(
     let settings = adw::PreferencesGroup::new();
     let now = crate::util::now();
     settings.add(&property(
-        "Notifications",
+        &gettext("Notifications"),
         match chat.muted_until {
             Some(until) if until > now && !crate::util::moment_stamp(until).is_empty() => {
-                format!("Muted until {}", crate::util::moment_stamp(until))
+                gettext("Muted until {when}").replace("{when}", &crate::util::moment_stamp(until))
             }
-            _ if chat.muted(now) => "Muted".to_owned(),
-            _ => "On".to_owned(),
+            _ if chat.muted(now) => gettext("Muted"),
+            _ => gettext("On"),
         }
         .as_str(),
     ));
@@ -473,12 +474,15 @@ pub(super) fn show_chat_info_dialog(
         }
         None => {}
     }
-    let flags: Vec<&str> = [(chat.pinned, "Pinned"), (chat.archived, "Archived")]
-        .into_iter()
-        .filter_map(|(on, label)| on.then_some(label))
-        .collect();
+    let mut flags = Vec::new();
+    if chat.pinned {
+        flags.push(gettext("Pinned"));
+    }
+    if chat.archived {
+        flags.push(gettext("Archived"));
+    }
     if !flags.is_empty() {
-        settings.add(&property("Chat", &flags.join(" · ")));
+        settings.add(&property(&gettext("Chat"), &flags.join(" · ")));
     }
     page.add(&settings);
 
@@ -511,7 +515,10 @@ pub(super) fn show_chat_info_dialog(
         if !shared.is_empty() {
             shared.sort_by_cached_key(|other| other.name.to_lowercase());
             let group = adw::PreferencesGroup::builder()
-                .title(format!("Groups in common ({})", shared.len()))
+                .title(
+                    gettext("Groups in common ({count})")
+                        .replace("{count}", &shared.len().to_string()),
+                )
                 .build();
             for other in shared {
                 let row = adw::ActionRow::builder()
@@ -519,7 +526,14 @@ pub(super) fn show_chat_info_dialog(
                     .use_markup(false)
                     .title_lines(1)
                     .build();
-                row.set_subtitle(&format!("{} participants", other.participants.len()));
+                row.set_subtitle(
+                    &crate::i18n::ngettext(
+                        "{count} participant",
+                        "{count} participants",
+                        other.participants.len(),
+                    )
+                    .replace("{count}", &other.participants.len().to_string()),
+                );
                 let photo = adw::Avatar::new(32, Some(&other.name), true);
                 photo.set_custom_image(cached_avatar(avatars, &other.id).as_ref());
                 row.add_prefix(&photo);
@@ -560,9 +574,9 @@ pub(super) fn show_chat_info_dialog(
     view.set_content(Some(&page));
     let dialog = adw::Dialog::builder()
         .title(if chat.is_group() {
-            "Group Info"
+            gettext("Group Info")
         } else {
-            "Contact Info"
+            gettext("Contact Info")
         })
         .content_width(400)
         .content_height(if chat.is_group() { 600 } else { 560 })

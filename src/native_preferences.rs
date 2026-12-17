@@ -1011,7 +1011,7 @@ fn add_download_location(
         .tooltip_text(gettext("Choose a Folder"))
         .css_classes(["flat"])
         .build();
-    set_accessible_label(&choose, "Choose a download folder");
+    set_accessible_label(&choose, &gettext("Choose a download folder"));
     row.add_suffix(&choose);
 
     let restore = gtk4::Button::builder()
@@ -1021,7 +1021,7 @@ fn add_download_location(
         .css_classes(["flat"])
         .visible(current.is_some())
         .build();
-    set_accessible_label(&restore, "Restore the default download location");
+    set_accessible_label(&restore, &gettext("Restore the default download location"));
     row.add_suffix(&restore);
 
     group.add(&row);

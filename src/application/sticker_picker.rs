@@ -303,12 +303,12 @@ fn attach_sticker_menu(
     button.add_controller(press);
 }
 
-/// Shows every sticker, with a switch at the bottom to the starred ones.
-/// `recent` lists each distinct sticker, `favorites` the starred subset.
-/// Stickers copied into `saved_dir` or starred can be removed from the menu.
+/// Keeps phone favorites separate from starred messages and local packs.
 pub(super) fn sticker_picker_content(
     recent: &[std::path::PathBuf],
     favorites: &[std::path::PathBuf],
+    phone_favorites: &[std::path::PathBuf],
+    packs: &[crate::model::StickerPack],
     saved_dir: &std::path::Path,
     page: &str,
     on_action: &DialogActionCallback,
@@ -319,17 +319,15 @@ pub(super) fn sticker_picker_content(
         .vexpand(true)
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
-    let all = recent
+    let starred: std::collections::HashSet<_> = favorites.iter().collect();
+    let mut seen = std::collections::HashSet::new();
+    let all: Vec<_> = recent
         .iter()
         .chain(favorites)
+        .chain(phone_favorites)
+        .filter(|path| seen.insert(*path))
         .cloned()
-        .fold(Vec::new(), |mut paths, path| {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-            paths
-        });
-    // One audible preview at a time across both tabs.
+        .collect();
     let playing: std::rc::Rc<std::cell::RefCell<Option<gtk::Button>>> = std::rc::Rc::default();
     let build_page = |stickers: &[std::path::PathBuf], title: String, text: String| {
         if stickers.is_empty() {
@@ -366,7 +364,7 @@ pub(super) fn sticker_picker_content(
             button.update_property(&[gtk::accessible::Property::Label(&accessible_name)]);
             load_sticker_preview(&button, path, 72);
             let (replay_sticker, stop_sticker) = animate_sticker_on_hover(&button, path);
-            if path.starts_with(saved_dir) {
+            if path.parent() == Some(saved_dir) {
                 attach_sticker_menu(
                     &button,
                     gettext("Remove"),
@@ -374,7 +372,7 @@ pub(super) fn sticker_picker_content(
                     DialogAction::RemoveSticker,
                     on_action,
                 );
-            } else if favorites.contains(path) {
+            } else if starred.contains(path) {
                 attach_sticker_menu(
                     &button,
                     gettext("Unstar"),
@@ -446,14 +444,17 @@ pub(super) fn sticker_picker_content(
             .upcast::<gtk::Widget>()
     };
     let folder = gtk::glib::markup_escape_text(&saved_dir.display().to_string());
+    let pack_folder = gtk::glib::markup_escape_text(&saved_dir.join("packs").display().to_string());
     let all_text = format!(
-        "{}\n\n{}\n{}",
+        "{}\n\n{}\n{}\n\n{}\n{}",
         gettext("Your recently used stickers appear here."),
         gettext("To add your own, copy .webp files into:"),
-        folder
+        folder,
+        gettext("Put pack folders in:"),
+        pack_folder
     );
     stack.add_titled(
-        &build_page(&all, gettext("No Stickers Yet"), all_text),
+        &build_page(&all, gettext("No Stickers Yet"), all_text.clone()),
         Some("all"),
         &gettext("All"),
     );
@@ -464,9 +465,33 @@ pub(super) fn sticker_picker_content(
             gettext("Star a sticker in a chat to keep it here."),
         ),
         Some("starred"),
-        &gettext("Starred"),
+        &crate::i18n::pgettext("sticker collection", "Starred"),
     );
-    stack.set_visible_child_name(if page == "starred" { "starred" } else { "all" });
+    stack.add_titled(
+        &build_page(
+            phone_favorites,
+            gettext("No Favorite Stickers"),
+            gettext("Stickers you favorite on WhatsApp appear here."),
+        ),
+        Some("favorites"),
+        &gettext("Favorites"),
+    );
+    for pack in packs {
+        stack.add_titled(
+            &build_page(&pack.stickers, pack.name.clone(), all_text.clone()),
+            Some(&format!(
+                "pack-{}",
+                hex::encode(pack.dir.as_os_str().as_encoded_bytes())
+            )),
+            &pack.name,
+        );
+    }
+    let initial = if stack.child_by_name(page).is_some() {
+        page
+    } else {
+        "all"
+    };
+    stack.set_visible_child_name(initial);
     let switcher = gtk::StackSwitcher::builder()
         .stack(&stack)
         .halign(gtk::Align::Center)
@@ -474,7 +499,11 @@ pub(super) fn sticker_picker_content(
         .margin_bottom(6)
         .build();
     content.append(&stack);
-    content.append(&switcher);
+    let tabs = gtk::ScrolledWindow::builder()
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(&switcher)
+        .build();
+    content.append(&tabs);
     (content, stack)
 }
 
@@ -514,7 +543,8 @@ mod sticker_menu_tests {
                 observed.set(observed.get() + 1);
             }
         });
-        let (content, stack) = sticker_picker_content(&[path], &[], dir.path(), "all", &callback);
+        let (content, stack) =
+            sticker_picker_content(&[path], &[], &[], &[], dir.path(), "all", &callback);
         let window = gtk::Window::builder().child(&content).build();
         window.present();
         let scroller = stack
@@ -554,6 +584,163 @@ mod sticker_menu_tests {
         assert_eq!(tile.height() as f32, bounds.height());
         assert_eq!(bounds.x(), 0.0);
         assert_eq!(bounds.y(), 0.0);
+        button.emit_clicked();
+        assert_eq!(actions.get(), 1);
+        window.destroy();
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn sticker_picker_shows_favorite_page() {
+        adw::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("favorite.webp");
+        std::fs::write(&path, b"synthetic").unwrap();
+        let actions = std::rc::Rc::new(std::cell::Cell::new(0));
+        let observed = actions.clone();
+        let callback: DialogActionCallback = std::rc::Rc::new(move |action| {
+            if matches!(action, DialogAction::SendSticker(_)) {
+                observed.set(observed.get() + 1);
+            }
+        });
+        let (content, stack) =
+            sticker_picker_content(&[], &[], &[path], &[], dir.path(), "favorites", &callback);
+        assert_eq!(stack.visible_child_name().as_deref(), Some("favorites"));
+        let all_scroller = stack
+            .child_by_name("all")
+            .unwrap()
+            .downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let all_viewport = all_scroller
+            .child()
+            .unwrap()
+            .downcast::<gtk::Viewport>()
+            .unwrap();
+        let all_grid = all_viewport
+            .child()
+            .unwrap()
+            .downcast::<gtk::FlowBox>()
+            .unwrap();
+        assert!(all_grid.child_at_index(0).is_some());
+        let window = gtk::Window::builder().child(&content).build();
+        window.present();
+        let scroller = stack
+            .child_by_name("favorites")
+            .unwrap()
+            .downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let viewport = scroller
+            .child()
+            .unwrap()
+            .downcast::<gtk::Viewport>()
+            .unwrap();
+        let grid = viewport
+            .child()
+            .unwrap()
+            .downcast::<gtk::FlowBox>()
+            .unwrap();
+        let tile = grid.child_at_index(0).unwrap();
+        let button = tile.child().unwrap().downcast::<gtk::Button>().unwrap();
+        let context = gtk::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while tile.width() == 0 && std::time::Instant::now() < deadline {
+            context.iteration(false);
+        }
+        button.emit_clicked();
+        assert_eq!(actions.get(), 1);
+        window.destroy();
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn sticker_picker_shows_local_pack_pages() {
+        adw::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let pack_dir = dir.path().join("packs").join("testpack");
+        std::fs::create_dir_all(&pack_dir).unwrap();
+        let path = pack_dir.join("synthetic.webp");
+        std::fs::write(&path, b"synthetic").unwrap();
+        let pack = crate::model::StickerPack {
+            name: "Test Pack".into(),
+            dir: pack_dir,
+            stickers: vec![path.clone()],
+            local: true,
+        };
+        let actions = std::rc::Rc::new(std::cell::Cell::new(0));
+        let observed = actions.clone();
+        let callback: DialogActionCallback = std::rc::Rc::new(move |action| {
+            if matches!(action, DialogAction::SendSticker(_)) {
+                observed.set(observed.get() + 1);
+            }
+        });
+        let (_, initial) = sticker_picker_content(
+            &[],
+            &[],
+            &[],
+            std::slice::from_ref(&pack),
+            dir.path(),
+            "all",
+            &callback,
+        );
+        let selected = initial
+            .pages()
+            .item(3)
+            .unwrap()
+            .downcast::<gtk::StackPage>()
+            .unwrap()
+            .name()
+            .unwrap();
+        let newer = crate::model::StickerPack {
+            dir: dir.path().join("packs/newer"),
+            name: "Another pack with a long folder name".repeat(4),
+            stickers: vec![path.clone()],
+            local: true,
+        };
+        let (content, stack) = sticker_picker_content(
+            &[],
+            &[],
+            &[],
+            &[newer, pack],
+            dir.path(),
+            &selected,
+            &callback,
+        );
+        assert_eq!(
+            stack.visible_child_name().as_deref(),
+            Some(selected.as_str())
+        );
+        assert_eq!(
+            stack
+                .page(&stack.visible_child().unwrap())
+                .title()
+                .as_deref(),
+            Some("Test Pack")
+        );
+        assert!(content.measure(gtk::Orientation::Horizontal, -1).0 <= 400);
+        let window = gtk::Window::builder().child(&content).build();
+        window.present();
+        let scroller = stack
+            .child_by_name(&selected)
+            .unwrap()
+            .downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let viewport = scroller
+            .child()
+            .unwrap()
+            .downcast::<gtk::Viewport>()
+            .unwrap();
+        let grid = viewport
+            .child()
+            .unwrap()
+            .downcast::<gtk::FlowBox>()
+            .unwrap();
+        let tile = grid.child_at_index(0).unwrap();
+        let button = tile.child().unwrap().downcast::<gtk::Button>().unwrap();
+        let context = gtk::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while tile.width() == 0 && std::time::Instant::now() < deadline {
+            context.iteration(false);
+        }
         button.emit_clicked();
         assert_eq!(actions.get(), 1);
         window.destroy();

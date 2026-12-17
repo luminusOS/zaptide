@@ -59,12 +59,15 @@ class NightlyReleaseTests(unittest.TestCase):
                 nightly.prepare(*args)
             self.assertFalse((root / "checksums.txt").exists())
             with patch.object(nightly, "run", side_effect=[REVISION, REVISION, "[[]]"]), \
-                 patch.object(nightly, "api", return_value={"tag_name": "v1.0.0"}), \
+                 patch.object(nightly, "api", return_value={
+                     "tag_name": "v1.0.0", "draft": False, "prerelease": False,
+                 }), \
                  patch.object(nightly, "commit_for_tag", return_value=OLDER), \
                  patch.object(nightly, "is_ancestor", return_value=True):
                 nightly.prepare(*args)
             metadata = json.loads((root / "build.json").read_text())
             self.assertEqual(metadata["commit"], REVISION)
+            self.assertEqual(metadata["base"], "v1.0.0")
             self.assertEqual(metadata["base_commit"], OLDER)
             self.assertEqual(metadata["checksums_sha256"], nightly.digest(root / "checksums.txt"))
             self.assertEqual(len((root / "checksums.txt").read_text().splitlines()), 6)
@@ -136,9 +139,11 @@ class NightlyReleaseTests(unittest.TestCase):
             "id": 2, "tag_name": TAG, "draft": False, "prerelease": True,
             "body": f"<!-- zaptide-nightly-commit: {OLDER} -->",
         }
-        with patch.object(nightly, "commit_for_tag", return_value=REVISION):
-            with self.assertRaises(ValueError):
-                nightly.checked_base([previous], None, REVISION)
+        stable = {"tag_name": "v1.0.0", "draft": False, "prerelease": False}
+        with patch.object(nightly, "commit_for_tag", return_value=REVISION), \
+             patch.object(nightly, "is_ancestor", return_value=True):
+            with self.assertRaisesRegex(ValueError, "recorded commit differ"):
+                nightly.checked_base([previous], stable, REVISION)
 
     def test_release_notes_include_comparison_commits_and_contributors(self):
         generated = {
@@ -155,7 +160,7 @@ class NightlyReleaseTests(unittest.TestCase):
         self.assertIn("## Commits\n\n- 123abcd Intermediate commit", notes)
         self.assertIn("## Thanks\n\n@alice", notes)
 
-    def test_subsequent_nightly_uses_previous_release_as_base(self):
+    def test_previous_nightly_cannot_substitute_for_stable_latest(self):
         previous = {
             "id": 2, "tag_name": TAG, "draft": False, "prerelease": True,
             "body": f"<!-- zaptide-nightly-commit: {OLDER} -->",
@@ -163,7 +168,12 @@ class NightlyReleaseTests(unittest.TestCase):
         stable = {"id": 1, "tag_name": "v1.0.0", "draft": False, "prerelease": False}
         with patch.object(nightly, "commit_for_tag", return_value=OLDER), \
              patch.object(nightly, "is_ancestor", return_value=True):
-            self.assertEqual(nightly.checked_base([previous], stable, REVISION), (TAG, previous))
+            for latest in (None, stable | {"draft": True}, stable | {"prerelease": True}):
+                with self.subTest(latest=latest), self.assertRaisesRegex(ValueError, "stable Latest"):
+                    nightly.checked_base([previous], latest, REVISION)
+            for tag in (TAG, "v1.0.0-rc1"):
+                with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "comparison tag"):
+                    nightly.checked_base([previous], stable | {"tag_name": tag}, REVISION)
 
     def test_real_git_history_includes_intermediate_commits(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -206,11 +216,22 @@ class NightlyReleaseTests(unittest.TestCase):
                 kwargs.setdefault("env", env)
                 return original_run(*args, **kwargs)
 
+            stable = {"tag_name": "v1.0.0", "draft": False, "prerelease": False}
             with patch.object(nightly, "run", side_effect=lambda *args: git(*args[1:])), \
                  patch.object(subprocess, "run", side_effect=isolated_run):
-                self.assertEqual(nightly.checked_base([previous], None, newer), (TAG, previous))
+                base, cleanup = nightly.checked_base([previous], stable, newer)
+                self.assertEqual((base, cleanup), ("v1.0.0", previous))
+                with patch.object(nightly, "api", return_value={"body": "## New"}) as api:
+                    notes = nightly.release_notes("example/project", "v1.0.0-20261213.102001", newer, base)
+                self.assertEqual(api.call_args.args[2]["previous_tag_name"], "v1.0.0")
+                self.assertIn(" intermediate", notes)
+                self.assertIn(" candidate", notes)
+                self.assertIn(" next", notes)
                 with self.assertRaisesRegex(ValueError, "not an ancestor"):
-                    nightly.checked_base([previous], None, git("rev-parse", "v1.0.0"))
+                    nightly.checked_base([previous], stable, git("rev-parse", "v1.0.0"))
+                git("tag", "v1.1.0", newer)
+                with self.assertRaisesRegex(ValueError, "not an ancestor"):
+                    nightly.checked_base([previous], stable | {"tag_name": "v1.1.0"}, revision)
 
     def test_multiple_published_nightlies_require_reconciliation(self):
         previous = {
@@ -283,7 +304,7 @@ class NightlyReleaseTests(unittest.TestCase):
                 raise AssertionError(args)
 
             with patch.object(nightly, "run", side_effect=command), \
-                 patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                 patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                  patch.object(nightly, "release_notes", return_value=notes), \
                  patch.object(nightly, "api", side_effect=[
                      [], stable, {"id": 3}, empty_draft, empty_draft, None,
@@ -329,7 +350,7 @@ class NightlyReleaseTests(unittest.TestCase):
                 with self.subTest(field=field), \
                      patch.object(nightly, "run", side_effect=command), \
                      patch.object(nightly, "assets_for", return_value=[]), \
-                     patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                     patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                      patch.object(nightly, "release_notes", return_value=notes), \
                      patch.object(nightly, "verify_assets"), \
                      patch.object(nightly, "api", side_effect=[
@@ -380,7 +401,7 @@ class NightlyReleaseTests(unittest.TestCase):
             with self.subTest(case=label), \
                  patch.object(nightly, "run", side_effect=make_command(main_shas)), \
                  patch.object(nightly, "assets_for", return_value=[]), \
-                 patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                 patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                  patch.object(nightly, "release_notes", return_value=notes), \
                  patch.object(nightly, "verify_assets"), \
                  patch.object(nightly, "api", side_effect=responses) as api:
@@ -418,7 +439,7 @@ class NightlyReleaseTests(unittest.TestCase):
             with self.subTest(field=field), \
                  patch.object(nightly, "run", side_effect=command), \
                  patch.object(nightly, "assets_for", return_value=[]), \
-                 patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                 patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                  patch.object(nightly, "release_notes", return_value=notes), \
                  patch.object(nightly, "verify_assets", side_effect=checks), \
                  patch.object(nightly, "api", side_effect=[
@@ -445,6 +466,7 @@ class NightlyReleaseTests(unittest.TestCase):
 
     def test_complete_candidate_replaces_only_verified_previous_release(self):
         stable = {"id": 1, "tag_name": "v1.0.0", "draft": False, "prerelease": False}
+        stable_commit = "c" * 40
         previous = {
             "id": 2, "tag_name": "v1.0.0-20261211.100001", "draft": False,
             "prerelease": True, "body": f"<!-- zaptide-nightly-commit: {OLDER} -->",
@@ -457,7 +479,7 @@ class NightlyReleaseTests(unittest.TestCase):
             if args[:2] == ("gh", "api"):
                 if "--method" in args and "POST" in args:
                     return "{}"
-                return REVISION if "--jq" in args else "[[]]"
+                return REVISION if "--jq" in args else json.dumps([[previous, stable]])
             raise AssertionError(args)
 
         with tempfile.TemporaryDirectory() as temp:
@@ -480,7 +502,7 @@ class NightlyReleaseTests(unittest.TestCase):
                 with self.subTest(draft=observed["draft"]), \
                      patch.object(nightly, "run", side_effect=command), \
                      patch.object(nightly, "assets_for", return_value=files), \
-                     patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                     patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                      patch.object(nightly, "release_notes", return_value=notes), \
                      patch.object(nightly, "api", side_effect=[
                          [], stable, {"id": 3}, draft, stable,
@@ -492,14 +514,20 @@ class NightlyReleaseTests(unittest.TestCase):
                     self.assertNotIn("DELETE", [entry.args[0] for entry in api.call_args_list])
             with patch.object(nightly, "run", side_effect=command), \
                  patch.object(nightly, "assets_for", return_value=files), \
-                 patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
-                 patch.object(nightly, "release_notes", return_value=notes), \
-                 patch.object(nightly, "commit_for_tag", return_value=OLDER), \
+                 patch.object(nightly, "release_notes", return_value=notes) as release_notes, \
+                 patch.object(nightly, "commit_for_tag", side_effect={
+                     stable["tag_name"]: stable_commit, previous["tag_name"]: OLDER,
+                 }.__getitem__), \
+                 patch.object(nightly, "is_ancestor", return_value=True), \
                  patch.object(nightly, "api", side_effect=[
                      [], stable, {"id": 3}, draft, stable, promoted, stable,
                      reference, previous, old_reference, None, None,
                  ]) as api:
-                nightly.publish("example/zaptide", TAG, REVISION, directory)
+                nightly.publish("example/zaptide", TAG, REVISION, directory, run_id="101", attempt="1")
+                release_notes.assert_called_once_with("example/zaptide", TAG, REVISION, "v1.0.0")
+                metadata = json.loads((directory / "build.json").read_text())
+                self.assertEqual(metadata["base"], "v1.0.0")
+                self.assertEqual(metadata["base_commit"], stable_commit)
                 deletes = [entry.args for entry in api.call_args_list if entry.args[0] == "DELETE"]
                 self.assertEqual(deletes, [
                     ("DELETE", "repos/example/zaptide/releases/2"),
@@ -522,7 +550,7 @@ class NightlyReleaseTests(unittest.TestCase):
                 with self.subTest(name=name), \
                      patch.object(nightly, "run", side_effect=command), \
                      patch.object(nightly, "assets_for", return_value=files), \
-                     patch.object(nightly, "checked_base", return_value=(previous["tag_name"], previous)), \
+                     patch.object(nightly, "checked_base", return_value=(stable["tag_name"], previous)), \
                      patch.object(nightly, "release_notes", return_value=notes), \
                      patch.object(nightly, "commit_for_tag", return_value=OLDER), \
                      patch.object(nightly, "api", side_effect=[

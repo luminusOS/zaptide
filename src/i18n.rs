@@ -199,6 +199,10 @@ mod tests {
     fn explicit_languages_use_their_own_catalogues() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
         assert!(selected_catalog(&dir, Language::System).unwrap().is_none());
+        let spanish = selected_catalog(&dir, Language::Spanish).unwrap().unwrap();
+        assert_eq!(spanish.gettext("Updates"), "Novedades");
+        assert_eq!(spanish.gettext("Status"), "Estado");
+        assert_eq!(spanish.pgettext("updates section", "Status"), "Estados");
         let source = "Forward…";
         for (language, label) in [
             (Language::Spanish, "Reenviar…"),
