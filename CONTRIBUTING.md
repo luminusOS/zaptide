@@ -190,7 +190,9 @@ Use the results for local diagnostics, not as regression thresholds.
   follow the template unless the maintainer requests another format, and link the issue. Use
   `Closes #NUMBER` only when merging the PR should resolve that issue.
 - Include commands/results, limitations, and synthetic UI evidence when useful.
-  Update the relevant user guide or translated strings when behaviour changes.
+  Update translated strings when behaviour changes. When users will notice the
+  change, open a matching pull request against the ZapTide pages of the Luminus
+  wiki in the `website` repository and link it.
   The README is an entry point, not a record of each fix; edit it only when its
   overview, installation steps or essential warnings need to change.
 - Respond to review and re-run affected checks after changes. Prefer a draft PR

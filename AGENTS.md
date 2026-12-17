@@ -111,7 +111,10 @@ architecture notebook or catalogue of every fix.
 Update it only when that entry-point information becomes wrong or incomplete.
 A code change or commit does not itself require a README change. Edit an
 existing statement instead of appending another bullet for the same feature.
-Put user instructions in `docs/user-guide.md`, architecture and invariants in
+Put user instructions in the ZapTide pages of the Luminus wiki, not in this
+repository. They live in the `website` repository under
+`wiki/src/content/docs/zaptide/`, with a Brazilian Portuguese copy under
+`wiki/src/content/docs/pt-br/zaptide/`. Put architecture and invariants in
 `ARCHITECTURE.md` and `docs/architecture-contracts.md`, development guidance in
 `CONTRIBUTING.md`, and packaging/release procedures in `PACKAGING.md`.
 
