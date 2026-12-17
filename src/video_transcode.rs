@@ -46,13 +46,15 @@ const LIMIT: Duration = Duration::from_secs(30 * 60);
 const POLL: Duration = Duration::from_millis(200);
 
 /// What to keep of the source.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Cut {
     /// Seconds from the beginning of the source.
     pub(crate) start: f64,
     pub(crate) end: f64,
     pub(crate) mute: bool,
     pub(crate) quality: Quality,
+    /// Still image laid over every frame, when the sender placed one.
+    pub(crate) overlay: Option<std::path::PathBuf>,
 }
 
 /// Whether the file can be sent as it is. Blocks for up to a few seconds:
@@ -256,7 +258,7 @@ fn convert(
             let (Some(pipeline), Some(mux)) = (pipeline.upgrade(), mux.upgrade()) else {
                 return;
             };
-            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut, &progress)
+            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut.clone(), &progress)
                 && let Ok(mut failure) = failure.lock()
             {
                 failure.get_or_insert(error);

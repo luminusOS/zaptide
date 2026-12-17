@@ -1010,6 +1010,7 @@ fn attachment_send_waits_for_every_completion() {
         clipboard_image: false,
         hd: false,
         hd_paths: std::collections::HashSet::new(),
+        cuts: std::collections::HashMap::new(),
         remaining: 2,
         failed: false,
     };

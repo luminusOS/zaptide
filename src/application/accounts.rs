@@ -710,6 +710,8 @@ impl NativeApplication {
             let _ = std::fs::remove_file(path);
         }
         self.hd_attachments.clear();
+        self.video_cuts.clear();
+        self.staged_video_info.clear();
         self.uploads.clear();
         self.pending_clipboard_images.clear();
         self.audio.selected_voice = None;

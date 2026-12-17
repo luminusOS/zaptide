@@ -18,6 +18,7 @@ pub(super) struct FileSendRequest {
     pub(super) mentions: Vec<String>,
     pub(super) hd: bool,
     pub(super) hd_paths: HashSet<PathBuf>,
+    pub(super) cuts: HashMap<PathBuf, crate::backend::VideoTrim>,
 }
 
 pub(super) struct PastedImageRequest {
@@ -531,6 +532,7 @@ async fn prepare_chat_video(
     name: PathBuf,
     mime: String,
     hd: bool,
+    trim: Option<crate::backend::VideoTrim>,
     progress: Progress,
 ) -> Result<ChatVideo, String> {
     use crate::video_transcode::{Cut, Quality};
@@ -538,13 +540,32 @@ async fn prepare_chat_video(
         let quality = if hd { Quality::HD } else { Quality::STANDARD };
         let duration = crate::video_probe::duration_seconds(snapshot.path());
         let seconds = duration.map(|duration| duration.ceil() as u32);
-        if crate::video_transcode::fits_chat(snapshot.path(), &name, quality) {
+        let (start, end, mute, overlay) = match &trim {
+            Some(trim) => (trim.start, trim.end, trim.mute, trim.overlay.clone()),
+            None => (
+                0.0,
+                duration.map_or(86_400.0, |duration| duration + 1.0),
+                false,
+                None,
+            ),
+        };
+        let trimmed = trim.is_some()
+            && (start > 0.01
+                || mute
+                || overlay.is_some()
+                || duration.is_some_and(|duration| end < duration - 0.01));
+        let sent_seconds = if trimmed {
+            Some((end - start).ceil() as u32)
+        } else {
+            seconds
+        };
+        if !trimmed && crate::video_transcode::fits_chat(snapshot.path(), &name, quality) {
             progress(1.0);
             return Ok(ChatVideo {
                 snapshot,
                 mime,
                 size: None,
-                seconds,
+                seconds: sent_seconds,
             });
         }
         let directory = snapshot
@@ -553,10 +574,11 @@ async fn prepare_chat_video(
             .ok_or("Missing staging directory")?;
         let output = upload_staging_file(directory).map_err(|error| error.to_string())?;
         let cut = Cut {
-            start: 0.0,
-            end: duration.map_or(86_400.0, |duration| duration + 1.0),
-            mute: false,
+            start,
+            end: end.max(start + 0.05),
+            mute,
             quality,
+            overlay,
         };
         crate::video_transcode::transcode(
             snapshot.path(),
@@ -571,7 +593,7 @@ async fn prepare_chat_video(
             snapshot: output,
             mime: "video/mp4".to_owned(),
             size,
-            seconds,
+            seconds: sent_seconds,
         })
     })
     .await
@@ -1071,6 +1093,7 @@ impl Worker {
             mentions,
             hd,
             hd_paths,
+            cuts,
         } = request;
         if paths.is_empty() {
             return;
@@ -1189,6 +1212,7 @@ impl Worker {
                             path.clone(),
                             mime,
                             hd,
+                            cuts.get(&path).cloned(),
                             progress_step(&progress, 0.0, 0.5),
                         )
                         .await?;
@@ -2301,6 +2325,7 @@ mod tests {
             small.clone(),
             "video/mp4".into(),
             false,
+            None,
             progress.clone(),
         )
         .await
@@ -2314,6 +2339,7 @@ mod tests {
             large.with_extension("mov"),
             "video/quicktime".into(),
             false,
+            None,
             progress.clone(),
         )
         .await
@@ -2327,10 +2353,30 @@ mod tests {
             dir.path().join("broken.mp4"),
             "video/mp4".into(),
             true,
-            progress,
+            None,
+            progress.clone(),
         )
         .await;
         assert_eq!(broken.err().unwrap(), CONVERT_FAILED);
+
+        // A partial trim always converts, even when the file would fit.
+        let trimmed = prepare_chat_video(
+            staged(dir.path(), &std::fs::read(&small).unwrap()),
+            small.clone(),
+            "video/mp4".into(),
+            false,
+            Some(crate::backend::VideoTrim {
+                start: 0.0,
+                end: 0.5,
+                mute: false,
+                overlay: None,
+            }),
+            progress.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(trimmed.size.is_some());
+        assert_eq!(trimmed.seconds, Some(1));
 
         let poster = video_poster(small).await.unwrap();
         assert_eq!(poster.size, (320, 240));

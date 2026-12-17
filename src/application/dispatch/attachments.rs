@@ -1,7 +1,11 @@
 use super::*;
 use crate::i18n::gettext;
 
-pub(super) fn attach_dropped(application: &mut NativeApplication, paths: Vec<std::path::PathBuf>) {
+pub(super) fn attach_dropped(
+    application: &mut NativeApplication,
+    sender: &ComponentSender<NativeApplication>,
+    paths: Vec<std::path::PathBuf>,
+) {
     let Some(chat) = application
         .open_chat
         .active_chat
@@ -27,6 +31,19 @@ pub(super) fn attach_dropped(application: &mut NativeApplication, paths: Vec<std
             .remove(&(chat.clone(), path.clone()));
     }
     warn_oversized_videos(application, &paths, false);
+    for path in &paths {
+        if gtk::gio::content_type_guess(Some(path), None)
+            .0
+            .starts_with("video/")
+        {
+            super::media_editor::probe_staged_video(
+                application,
+                sender,
+                chat.clone(),
+                path.clone(),
+            );
+        }
+    }
     application
         .pending_attachments
         .entry(chat)
@@ -101,6 +118,7 @@ pub(super) fn pick_attachments(
 
 pub(super) fn attachments_picked(
     application: &mut NativeApplication,
+    sender: &ComponentSender<NativeApplication>,
     chat: String,
     paths: Vec<std::path::PathBuf>,
     documents: bool,
@@ -125,6 +143,21 @@ pub(super) fn attachments_picked(
         }
     }
     warn_oversized_videos(application, &paths, documents);
+    if !documents {
+        for path in &paths {
+            if gtk::gio::content_type_guess(Some(path), None)
+                .0
+                .starts_with("video/")
+            {
+                super::media_editor::probe_staged_video(
+                    application,
+                    sender,
+                    chat.clone(),
+                    path.clone(),
+                );
+            }
+        }
+    }
     application
         .pending_attachments
         .entry(chat)
@@ -178,6 +211,21 @@ pub(super) fn clear_attachments(application: &mut NativeApplication) {
         application
             .hd_attachments
             .retain(|(owner, _)| owner != &chat);
+        let posters: Vec<_> = application
+            .staged_video_info
+            .iter()
+            .filter(|((owner, _), _)| owner == &chat)
+            .filter_map(|(_, info)| info.poster.clone())
+            .collect();
+        for poster in &posters {
+            application.delete_edited_temp(poster);
+        }
+        application
+            .staged_video_info
+            .retain(|(owner, _), _| owner != &chat);
+        application
+            .video_cuts
+            .retain(|(owner, _), _| owner != &chat);
         application.pending_clipboard_images.remove(&chat);
     }
 }
@@ -195,6 +243,16 @@ pub(super) fn remove_attachment(application: &mut NativeApplication, path: &std:
     application
         .hd_attachments
         .remove(&(chat.clone(), path.to_path_buf()));
+    application
+        .video_cuts
+        .remove(&(chat.clone(), path.to_path_buf()));
+    if let Some(info) = application
+        .staged_video_info
+        .remove(&(chat.clone(), path.to_path_buf()))
+        && let Some(poster) = &info.poster
+    {
+        application.delete_edited_temp(poster);
+    }
     application.delete_edited_temp(path);
     application
         .document_attachments

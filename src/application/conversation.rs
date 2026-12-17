@@ -298,9 +298,19 @@ impl NativeApplication {
                 .map(|(_, path)| path.clone())
                 .collect();
             self.hd_attachments.retain(|(owner, _)| owner != &chat);
+            let cuts: std::collections::HashMap<std::path::PathBuf, crate::backend::VideoTrim> =
+                attachments
+                    .iter()
+                    .filter_map(|path| {
+                        self.video_cuts
+                            .remove(&(chat.clone(), path.clone()))
+                            .map(|trim| (path.clone(), trim))
+                    })
+                    .collect();
             self.pending_send = Some(PendingSend {
                 hd,
                 hd_paths: hd_paths.clone(),
+                cuts: cuts.clone(),
                 chat: chat.clone(),
                 text: self.draft.clone(),
                 reply: quote.clone(),
@@ -328,6 +338,7 @@ impl NativeApplication {
                     documents,
                     hd,
                     hd_paths,
+                    cuts,
                     caption: caption(&wire),
                     quoting: quote,
                     mentions: mentions.clone(),
@@ -624,6 +635,16 @@ impl NativeApplication {
         if !pending.failed {
             for path in &pending.attachments {
                 self.delete_edited_temp(path);
+                if let Some(info) = self.staged_video_info.remove(&(chat.clone(), path.clone()))
+                    && let Some(poster) = &info.poster
+                {
+                    self.delete_edited_temp(poster);
+                }
+            }
+            for trim in pending.cuts.values() {
+                if let Some(overlay) = &trim.overlay {
+                    self.delete_edited_temp(overlay);
+                }
             }
             if pending.clipboard_image {
                 self.pending_clipboard_images.remove(&chat);
@@ -674,6 +695,12 @@ impl NativeApplication {
                 for path in &pending.failed_attachments {
                     if pending.hd_paths.contains(path) {
                         self.hd_attachments.insert((chat.clone(), path.clone()));
+                    }
+                }
+                for (path, trim) in &pending.cuts {
+                    if pending.failed_attachments.contains(path) {
+                        self.video_cuts
+                            .insert((chat.clone(), path.clone()), trim.clone());
                     }
                 }
                 self.pending_attachments

@@ -34,6 +34,9 @@ pub(super) struct ComposerState {
     /// Whether a staged photo or video can be sent larger.
     pub(super) hd_offered: bool,
     pub(super) hd: bool,
+    /// Probed detail and poster path per staged video.
+    pub(super) video_info:
+        std::collections::HashMap<std::path::PathBuf, (String, Option<std::path::PathBuf>)>,
 }
 
 impl Default for ComposerState {
@@ -60,6 +63,7 @@ impl Default for ComposerState {
             link_previews: true,
             hd_offered: false,
             hd: false,
+            video_info: std::collections::HashMap::new(),
         }
     }
 }
@@ -924,7 +928,7 @@ impl ComposerView {
                 AttachmentRemoval::Clear,
                 sender,
             );
-            card.add_overlay(&edit_button(sender, None));
+            card.add_overlay(&edit_button(sender, None, &gettext("Edit photo")));
             list.append(&card);
         }
         for path in &self.state.attachment_paths {
@@ -937,15 +941,24 @@ impl ComposerView {
                 let picture = gtk::Picture::for_filename(path);
                 picture.set_alternative_text(Some(&name));
                 thumbnail(picture)
+            } else if content_type.starts_with("video/")
+                && let Some((_, Some(poster))) = self.state.video_info.get(path)
+                && poster.exists()
+            {
+                let picture = gtk::Picture::for_filename(poster);
+                picture.set_alternative_text(Some(&name));
+                thumbnail(picture)
             } else {
                 let description = gtk::gio::content_type_get_description(&content_type);
-                let detail = if content_type.starts_with("video/") {
-                    match std::fs::metadata(path).map(|metadata| metadata.len()) {
-                        Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
-                        Err(_) => description.to_string(),
+                let detail = match self.state.video_info.get(path) {
+                    Some((detail, _)) => detail.clone(),
+                    None if content_type.starts_with("video/") => {
+                        match std::fs::metadata(path).map(|metadata| metadata.len()) {
+                            Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
+                            Err(_) => description.to_string(),
+                        }
                     }
-                } else {
-                    description.to_string()
+                    None => description.to_string(),
                 };
                 file_tile(&name, &content_type, &detail)
             };
@@ -956,7 +969,17 @@ impl ComposerView {
                 sender,
             );
             if content_type.starts_with("image/") {
-                card.add_overlay(&edit_button(sender, Some(path.clone())));
+                card.add_overlay(&edit_button(
+                    sender,
+                    Some(path.clone()),
+                    &gettext("Edit photo"),
+                ));
+            } else if content_type.starts_with("video/") {
+                card.add_overlay(&edit_button(
+                    sender,
+                    Some(path.clone()),
+                    &gettext("Edit video"),
+                ));
             }
             list.append(&card);
         }
@@ -1024,8 +1047,9 @@ fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
 fn edit_button(
     sender: &ComponentSender<ComposerView>,
     path: Option<std::path::PathBuf>,
+    label: &str,
 ) -> gtk::Button {
-    let label = gettext("Edit photo");
+    let label = label.to_owned();
     let button = gtk::Button::builder()
         .icon_name("document-edit-symbolic")
         .tooltip_text(&label)

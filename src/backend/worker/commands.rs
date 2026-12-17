@@ -525,6 +525,7 @@ impl Worker {
                 mentions,
                 hd,
                 hd_paths,
+                cuts,
             } => {
                 self.send_files(
                     chat,
@@ -536,6 +537,7 @@ impl Worker {
                         mentions,
                         hd,
                         hd_paths,
+                        cuts,
                     },
                 );
             }
