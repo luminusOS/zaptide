@@ -920,6 +920,8 @@ struct Worker {
     syncing: bool,
     sync_deadline: Option<Instant>,
     deferred_snapshots: Option<DeferredSnapshots>,
+    /// A full chat list emission requested while snapshots were deferred.
+    full_chats_pending: bool,
     group_info: GroupInfoQueue,
     newsletter_names: HashMap<String, String>,
     newsletter_requested: HashSet<String>,
@@ -1188,6 +1190,7 @@ impl Worker {
             qr: None,
             syncing: false,
             deferred_snapshots: None,
+            full_chats_pending: false,
             sync_deadline: None,
             presence_subscribed: HashSet::new(),
             pending_avatars: HashMap::new(),
@@ -1290,6 +1293,7 @@ impl Worker {
                 self.pump_media_retention();
                 self.pump_expiry();
                 self.flush_stickers();
+                self.flush_snapshots();
             }
             // yield_now is pending on its first poll, so anything already
             // queued when this turn starts is handled before the next step.
@@ -1472,7 +1476,11 @@ impl Worker {
         });
     }
 
-    fn emit_chats(&self) {
+    fn emit_chats(&mut self) {
+        if self.deferred_snapshots.is_some() {
+            self.full_chats_pending = true;
+            return;
+        }
         match self.archive.chats() {
             Ok(mut chats) => {
                 // Early preference sync can create an empty privacy-id row.
@@ -1492,11 +1500,25 @@ impl Worker {
     }
 
     fn flush_snapshots(&mut self) {
+        let full = std::mem::take(&mut self.full_chats_pending);
         let Some(pending) = self.deferred_snapshots.take() else {
+            if full {
+                self.emit_chats();
+            }
             return;
         };
+        if full {
+            self.emit_chats();
+            if pending.statuses {
+                self.emit_statuses();
+            }
+            return;
+        }
         if pending.statuses {
             self.emit_statuses();
+        }
+        if pending.chats.len() >= 50 {
+            log::info!("flushing {} deferred chat updates", pending.chats.len());
         }
         // A later message in this batch can join two previously distinct chats.
         let mut emitted = HashSet::new();
