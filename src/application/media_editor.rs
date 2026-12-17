@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Where an edit started from, so its result replaces the right stage.
 #[derive(Clone, Debug)]
-pub(super) enum EditSource {
+pub enum EditSource {
     File(std::path::PathBuf),
     Clipboard,
 }
@@ -237,8 +237,7 @@ pub(super) fn show_video_trim(
     info: StagedVideoInfo,
     current: Option<crate::backend::VideoTrim>,
     hd: bool,
-    stickers: Vec<std::path::PathBuf>,
-    drafts_dir: std::path::PathBuf,
+    context: VideoTrimContext,
     on_done: Rc<dyn Fn(Option<crate::backend::VideoTrim>, bool)>,
 ) {
     let Some(duration) = info.duration.filter(|duration| *duration > 0.0) else {
@@ -548,8 +547,8 @@ pub(super) fn show_video_trim(
         let (parent, path, stickers, drafts_dir, overlay_path, refresh_overlay) = (
             parent.clone(),
             path.clone(),
-            stickers.clone(),
-            drafts_dir.clone(),
+            context.stickers.clone(),
+            context.drafts_dir.clone(),
             Rc::clone(&overlay_path),
             Rc::clone(&refresh_overlay),
         );
@@ -804,8 +803,10 @@ impl NativeApplication {
                     info,
                     current.clone(),
                     hd,
-                    open_stickers.clone(),
-                    open_drafts.clone(),
+                    VideoTrimContext {
+                        stickers: open_stickers.clone(),
+                        drafts_dir: open_drafts.clone(),
+                    },
                     done,
                 );
             })
@@ -891,10 +892,17 @@ impl NativeApplication {
 
 /// Size, duration and poster for a staged video, probed off the UI thread.
 #[derive(Clone, Debug)]
-pub(super) struct StagedVideoInfo {
-    pub(super) size: u64,
-    pub(super) duration: Option<f64>,
-    pub(super) poster: Option<std::path::PathBuf>,
+pub struct StagedVideoInfo {
+    pub size: u64,
+    pub duration: Option<f64>,
+    pub poster: Option<std::path::PathBuf>,
+}
+
+/// Extra editor inputs for the trim dialog, kept together so its
+/// signature stays readable.
+pub(super) struct VideoTrimContext {
+    pub(super) stickers: Vec<std::path::PathBuf>,
+    pub(super) drafts_dir: std::path::PathBuf,
 }
 
 /// Clamps a trim range to the clip, keeping at least a moment of video.

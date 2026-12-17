@@ -1151,17 +1151,17 @@ impl PhotoEditor {
                 let (w, h) = (f64::from(width), f64::from(height));
                 let (rx0, ry0, rx1, ry1) = (x0 * w, y0 * h, x1 * w, y1 * h);
                 cairo.set_source_rgba(0.0, 0.0, 0.0, 0.45);
-                let _ = cairo.rectangle(0.0, 0.0, w, ry0);
-                let _ = cairo.rectangle(0.0, ry1, w, h - ry1);
-                let _ = cairo.rectangle(0.0, ry0, rx0, ry1 - ry0);
-                let _ = cairo.rectangle(rx1, ry0, w - rx1, ry1 - ry0);
+                cairo.rectangle(0.0, 0.0, w, ry0);
+                cairo.rectangle(0.0, ry1, w, h - ry1);
+                cairo.rectangle(0.0, ry0, rx0, ry1 - ry0);
+                cairo.rectangle(rx1, ry0, w - rx1, ry1 - ry0);
                 let _ = cairo.fill();
                 cairo.set_source_rgba(1.0, 1.0, 1.0, 0.95);
                 cairo.set_line_width(2.0);
-                let _ = cairo.rectangle(rx0, ry0, rx1 - rx0, ry1 - ry0);
+                cairo.rectangle(rx0, ry0, rx1 - rx0, ry1 - ry0);
                 let _ = cairo.stroke();
                 for (hx, hy) in [(rx0, ry0), (rx1, ry0), (rx0, ry1), (rx1, ry1)] {
-                    let _ = cairo.rectangle(hx - 5.0, hy - 5.0, 10.0, 10.0);
+                    cairo.rectangle(hx - 5.0, hy - 5.0, 10.0, 10.0);
                     let _ = cairo.fill();
                     cairo.set_source_rgba(0.0, 0.0, 0.0, 0.7);
                     let _ = cairo.stroke();
@@ -1368,7 +1368,7 @@ mod tests {
     fn render_applies_the_crop_rectangle() {
         let _ = adw::init();
         let editor = PhotoEditor::new(Vec::new());
-        editor.load(texture_of(200, 100, vec![255, 0, 0, 255].repeat(200 * 100)));
+        editor.load(texture_of(200, 100, [255, 0, 0, 255].repeat(200 * 100)));
         editor.crop.set(Some((0.25, 0.0, 0.75, 1.0)));
         let window = gtk::Window::builder()
             .child(editor.widget())
