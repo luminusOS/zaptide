@@ -565,10 +565,17 @@ impl Worker {
                 self.renew_presence();
             }
             E::OfflineSyncCompleted(_) => {
-                // The full snapshot below supersedes held per-chat updates.
-                self.deferred_snapshots = None;
+                // The full chat list supersedes held per-chat updates, but
+                // nothing else would emit a status snapshot that was held.
+                let held_statuses = self
+                    .deferred_snapshots
+                    .take()
+                    .is_some_and(|held| held.statuses);
                 self.full_chats_pending = false;
                 self.emit_chats();
+                if held_statuses {
+                    self.emit_statuses();
+                }
                 self.flush_call_history();
                 self.refresh_custom_lists().await;
             }

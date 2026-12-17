@@ -3069,6 +3069,27 @@ fn deferred_batch_holds_chat_and_status_snapshots_until_flushed() {
 }
 
 #[tokio::test]
+async fn offline_sync_completion_still_emits_held_statuses() {
+    let (mut worker, events, _, _) = worker();
+    worker.deferred_snapshots = Some(DeferredSnapshots {
+        statuses: true,
+        ..Default::default()
+    });
+    worker.emit_chat("15550001001@s.whatsapp.net");
+    worker
+        .handle_wa_event(Arc::new(wa_events::Event::OfflineSyncCompleted(
+            wa_events::OfflineSyncCompleted::builder().count(1).build(),
+        )))
+        .await;
+    assert!(worker.deferred_snapshots.is_none());
+    assert!(
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::Statuses(_)))
+    );
+}
+
+#[tokio::test]
 async fn sticker_updates_coalesce_until_flush_and_explicit_refresh_is_immediate() {
     let (mut worker, events, _inbox, _wa) = worker();
     for _ in 0..3 {
