@@ -20,7 +20,7 @@ const UNBOUNDED_LOADERS: [&str; 10] = [
 
 /// Calls allowed per file, each loading bytes ZapTide produced itself or the
 /// user chose on this computer.
-const ALLOWED: [(&str, usize, &str); 6] = [
+const ALLOWED: [(&str, usize, &str); 7] = [
     (
         "src/application/linking.rs",
         1,
@@ -39,8 +39,13 @@ const ALLOWED: [(&str, usize, &str); 6] = [
     ),
     (
         "src/application/composer.rs",
+        2,
+        "previews of attachments the user picked from disk",
+    ),
+    (
+        "src/application/media_editor.rs",
         1,
-        "preview of an attachment the user picked from disk",
+        "preview of an overlay PNG that ZapTide encoded from the picked video",
     ),
     (
         "src/native_notifications.rs",

@@ -4,6 +4,9 @@ impl Worker {
     /// Repairs moved attachment paths or clears missing files for redownload,
     /// over the next `limit` rows. Returns true once the pass has ended.
     pub(super) fn relocate_step(&mut self, relocation: &mut Relocation, limit: usize) -> bool {
+        if relocation.started.is_none() {
+            relocation.started = Some(Instant::now());
+        }
         let dir = self.effective_media_dir();
         let rows = match self.archive.media_paths_after(relocation.after, limit) {
             Ok(rows) => rows,
@@ -12,7 +15,18 @@ impl Worker {
                 return true;
             }
         };
+        relocation.scanned += rows.len();
         let Some(&(last, ..)) = rows.last() else {
+            log::info!(
+                "attachments relocation pass: {} rows scanned, {} re-pointed, {} to fetch again in {:?}",
+                relocation.scanned,
+                relocation.moved,
+                relocation.forgotten,
+                relocation
+                    .started
+                    .map(|started| started.elapsed())
+                    .unwrap_or_default()
+            );
             if relocation.moved + relocation.forgotten > 0 {
                 log::info!(
                     "attachments: {} re-pointed to {}, {} to fetch again",

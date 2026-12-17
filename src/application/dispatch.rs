@@ -1608,7 +1608,7 @@ impl NativeApplication {
             Input::InsertMentionId(participant) => self.insert_mention_id(participant),
             Input::SelectMention(candidate) => self.select_mention(candidate),
             Input::PasteClipboardImage => self.paste_clipboard_image(&sender),
-            Input::AttachDropped(paths) => attachments::attach_dropped(self, paths),
+            Input::AttachDropped(paths) => attachments::attach_dropped(self, &sender, paths),
             Input::ClipboardImageReady { chat, pixels } => {
                 self.stage_clipboard_image(chat, pixels);
                 self.composer_view.model().focus_text_view();
@@ -1652,9 +1652,28 @@ impl NativeApplication {
                 chat,
                 paths,
                 documents,
-            } => attachments::attachments_picked(self, chat, paths, documents),
+            } => attachments::attachments_picked(self, &sender, chat, paths, documents),
             Input::ClearAttachments => attachments::clear_attachments(self),
             Input::RemoveAttachment(path) => attachments::remove_attachment(self, &path),
+            Input::EditAttachment(path) => {
+                self.edit_attachment(&sender, media_editor::EditSource::File(path))
+            }
+            Input::EditClipboardImage => {
+                self.edit_attachment(&sender, media_editor::EditSource::Clipboard)
+            }
+            Input::AttachmentEdited {
+                chat,
+                source,
+                path,
+                hd,
+            } => self.apply_attachment_edit(chat, source, path, hd),
+            Input::VideoInfoArrived { chat, path, info } => self.apply_video_info(chat, path, info),
+            Input::VideoEdited {
+                chat,
+                path,
+                cut,
+                hd,
+            } => self.apply_video_edit(chat, path, cut, hd),
             Input::SetSendHd(hd) => {
                 if let Some(chat) = self.open_chat.active_chat.clone() {
                     if hd {

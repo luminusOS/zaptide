@@ -55,6 +55,46 @@ impl NativeApplication {
                             || crate::media_metadata::is_photo(mime.essence_str()))
                 })
         });
+        let video_info = self
+            .open_chat
+            .active_chat
+            .as_ref()
+            .and_then(|chat| self.pending_attachments.get(chat))
+            .map(|paths| {
+                paths
+                    .iter()
+                    .filter_map(|path| {
+                        let chat = self.open_chat.active_chat.as_ref()?;
+                        let info = self.staged_video_info.get(&(chat.clone(), path.clone()))?;
+                        let base = match info.duration {
+                            Some(duration) => format!(
+                                "{} \u{00b7} {}",
+                                crate::util::duration(duration as u32),
+                                crate::util::bytes(info.size)
+                            ),
+                            None => crate::util::bytes(info.size),
+                        };
+                        let detail = match self.video_cuts.get(&(chat.clone(), path.clone())) {
+                            Some(trim) => {
+                                let suffix = if trim.mute {
+                                    format!(" \u{00b7} {}", gettext("muted"))
+                                } else {
+                                    String::new()
+                                };
+                                format!(
+                                    "{}-{}{} \u{00b7} {base}",
+                                    crate::util::duration(trim.start as u32),
+                                    crate::util::duration(trim.end as u32),
+                                    suffix
+                                )
+                            }
+                            None => base,
+                        };
+                        Some((path.clone(), (detail, info.poster.clone())))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         ComposerState {
             hd_offered,
             hd: self
@@ -62,6 +102,7 @@ impl NativeApplication {
                 .active_chat
                 .as_ref()
                 .is_some_and(|chat| self.send_hd.contains(chat)),
+            video_info,
             active: self.open_chat.active_chat.is_some()
                 && self.message_selection.is_none()
                 && !self.channel_read_only(),

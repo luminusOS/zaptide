@@ -46,13 +46,15 @@ const LIMIT: Duration = Duration::from_secs(30 * 60);
 const POLL: Duration = Duration::from_millis(200);
 
 /// What to keep of the source.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Cut {
     /// Seconds from the beginning of the source.
     pub(crate) start: f64,
     pub(crate) end: f64,
     pub(crate) mute: bool,
     pub(crate) quality: Quality,
+    /// Still image laid over every frame, when the sender placed one.
+    pub(crate) overlay: Option<std::path::PathBuf>,
 }
 
 /// Whether the file can be sent as it is. Blocks for up to a few seconds:
@@ -256,7 +258,7 @@ fn convert(
             let (Some(pipeline), Some(mux)) = (pipeline.upgrade(), mux.upgrade()) else {
                 return;
             };
-            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut, &progress)
+            if let Err(error) = add_branch(&pipeline, &mux, pad, range, cut.clone(), &progress)
                 && let Ok(mut failure) = failure.lock()
             {
                 failure.get_or_insert(error);
@@ -369,17 +371,38 @@ fn add_branch(
         let flip = make("videoflip")?;
         flip.set_property_from_str("video-direction", "auto");
         let (encoder, profile) = video_encoder(cut.quality.kbits)?;
-        let elements = vec![
+        let mut elements = vec![
             queue,
             make("videoconvertscale")?,
             filter(&format!(
                 "video/x-raw,format=I420,width={width},height={height}"
             ))?,
             flip,
-            encoder,
-            filter(profile)?,
-            make("h264parse")?,
         ];
+        if let Some(overlay_path) = &cut.overlay {
+            // Sized from the still itself: the editor previews the upright
+            // frame, so its pixels already carry the turn flip applied.
+            let (image_width, image_height) = image::ImageReader::open(overlay_path)
+                .map_err(|error| error.to_string())?
+                .into_dimensions()
+                .map_err(|error| error.to_string())?;
+            let (overlay_width, overlay_height) = encoded_size(
+                image_width as i32,
+                image_height as i32,
+                cut.quality.max_side,
+            );
+            let overlay = make("gdkpixbufoverlay")?;
+            overlay.set_property("location", overlay_path.to_string_lossy().to_string());
+            overlay.set_property("overlay-width", overlay_width);
+            overlay.set_property("overlay-height", overlay_height);
+            overlay.set_property("offset-x", 0i32);
+            overlay.set_property("offset-y", 0i32);
+            overlay.set_property("alpha", 1.0f64);
+            elements.push(overlay);
+        }
+        elements.push(encoder);
+        elements.push(filter(profile)?);
+        elements.push(make("h264parse")?);
         (elements, "video_%u")
     } else if is_audio {
         progress.has_audio.store(true, Ordering::Release);

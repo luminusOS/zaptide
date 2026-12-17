@@ -5,7 +5,7 @@ use super::*;
 const MAX_ARCHIVE_SENDS: usize = 1024;
 
 impl Worker {
-    fn report_archive_uncertainty(&self, chat: &str) {
+    fn report_archive_uncertainty(&mut self, chat: &str) {
         let chat = self.canonical_str(chat);
         match self.archive.mark_archive_uncertain(&chat) {
             Ok(true) => self.emit_chat(&chat),
@@ -524,6 +524,8 @@ impl Worker {
                 quoting,
                 mentions,
                 hd,
+                hd_paths,
+                cuts,
             } => {
                 self.send_files(
                     chat,
@@ -534,6 +536,8 @@ impl Worker {
                         quoting,
                         mentions,
                         hd,
+                        hd_paths,
+                        cuts,
                     },
                 );
             }

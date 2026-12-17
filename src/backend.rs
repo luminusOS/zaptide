@@ -734,6 +734,16 @@ impl Done {
     }
 }
 
+/// How a staged video is sent: a stretch of it, quieter or not, with an
+/// optional still image laid over every frame.
+#[derive(Clone, Debug)]
+pub struct VideoTrim {
+    pub start: f64,
+    pub end: f64,
+    pub mute: bool,
+    pub overlay: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     Completed(Completion),
@@ -903,6 +913,10 @@ pub enum Command {
         documents: std::collections::HashSet<PathBuf>,
         /// Send photos and videos at the larger size.
         hd: bool,
+        /// Paths sent at the larger size even when `hd` is off.
+        hd_paths: std::collections::HashSet<PathBuf>,
+        /// Per-video trims and overlays, by staged path.
+        cuts: std::collections::HashMap<PathBuf, VideoTrim>,
         caption: Option<String>,
         quoting: Option<String>,
         mentions: Vec<String>,

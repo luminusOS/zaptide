@@ -33,6 +33,7 @@ mod list_members_picker;
 mod list_menu_check;
 mod list_name_dialog;
 mod lists;
+mod media_editor;
 mod motion;
 mod pins;
 mod preferences;
@@ -368,6 +369,10 @@ struct PendingSend {
     /// Whether the attachments were staged for HD, to stage them so again if
     /// the send fails.
     hd: bool,
+    /// Attachments staged for HD on their own, restored with them on failure.
+    hd_paths: std::collections::HashSet<std::path::PathBuf>,
+    /// Per-video trims taken at send time, restored with failures.
+    cuts: std::collections::HashMap<std::path::PathBuf, crate::backend::VideoTrim>,
     remaining: usize,
     failed: bool,
 }
@@ -749,6 +754,15 @@ pub struct NativeApplication {
     pending_send: Option<PendingSend>,
     /// Chats whose staged photos and videos go out in HD.
     send_hd: std::collections::HashSet<String>,
+    /// Staged files sent in HD by themselves, overriding the chat toggle.
+    hd_attachments: std::collections::HashSet<(String, std::path::PathBuf)>,
+    /// Per-video trims for staged files, by chat and path.
+    video_cuts: std::collections::HashMap<(String, std::path::PathBuf), crate::backend::VideoTrim>,
+    /// Probed size, duration and poster for staged videos.
+    staged_video_info:
+        std::collections::HashMap<(String, std::path::PathBuf), media_editor::StagedVideoInfo>,
+    /// Temporary files created by the media editor for staged attachments.
+    edited_temps: std::collections::HashSet<std::path::PathBuf>,
     /// Files still being prepared and uploaded, shown below their chat.
     uploads: Vec<uploads::Upload>,
     account_receipts_off: bool,
@@ -1023,6 +1037,25 @@ pub enum Input {
     },
     ClearAttachments,
     RemoveAttachment(std::path::PathBuf),
+    EditAttachment(std::path::PathBuf),
+    EditClipboardImage,
+    AttachmentEdited {
+        chat: String,
+        source: media_editor::EditSource,
+        path: std::path::PathBuf,
+        hd: bool,
+    },
+    VideoInfoArrived {
+        chat: String,
+        path: std::path::PathBuf,
+        info: media_editor::StagedVideoInfo,
+    },
+    VideoEdited {
+        chat: String,
+        path: std::path::PathBuf,
+        cut: Option<crate::backend::VideoTrim>,
+        hd: bool,
+    },
     SetSendHd(bool),
     SendText {
         text: String,
@@ -1885,6 +1918,8 @@ impl SimpleComponent for NativeApplication {
                 }
                 ComposerViewOutput::ClearAttachments => Input::ClearAttachments,
                 ComposerViewOutput::RemoveAttachment(path) => Input::RemoveAttachment(path),
+                ComposerViewOutput::EditAttachment(path) => Input::EditAttachment(path),
+                ComposerViewOutput::EditClipboardImage => Input::EditClipboardImage,
                 ComposerViewOutput::SetHd(hd) => Input::SetSendHd(hd),
                 ComposerViewOutput::CancelReply => Input::CancelReply,
                 ComposerViewOutput::CancelEdit => Input::CancelEdit,
@@ -2020,6 +2055,10 @@ impl SimpleComponent for NativeApplication {
             pending_clipboard_images: std::collections::HashMap::new(),
             pending_send: None,
             send_hd: std::collections::HashSet::new(),
+            hd_attachments: std::collections::HashSet::new(),
+            video_cuts: std::collections::HashMap::new(),
+            staged_video_info: std::collections::HashMap::new(),
+            edited_temps: std::collections::HashSet::new(),
             uploads: Vec::new(),
             account_receipts_off: false,
             link: LinkStatus::Starting,

@@ -293,6 +293,9 @@ impl Worker {
 
     pub(super) fn flush_stickers(&mut self) {
         if self.stickers_dirty {
+            // One download pass per flush, not one per star or favorite
+            // event that marked the list dirty since the last tick.
+            self.fetch_missing_stickers();
             self.emit_stickers();
         }
     }

@@ -251,6 +251,37 @@ pub(super) fn handle_backend_ready(
                     app.document_attachments
                         .insert((canonical.clone(), document.1));
                 }
+                let hd_flags: Vec<_> = app
+                    .hd_attachments
+                    .iter()
+                    .filter(|(owner, _)| owner == &alias)
+                    .cloned()
+                    .collect();
+                for flag in hd_flags {
+                    app.hd_attachments.remove(&flag);
+                    app.hd_attachments.insert((canonical.clone(), flag.1));
+                }
+                let video_cuts: Vec<_> = app
+                    .video_cuts
+                    .iter()
+                    .filter(|((owner, _), _)| owner == &alias)
+                    .map(|((_, path), trim)| (path.clone(), trim.clone()))
+                    .collect();
+                for (path, trim) in video_cuts {
+                    app.video_cuts.remove(&(alias.clone(), path.clone()));
+                    app.video_cuts.insert((canonical.clone(), path), trim);
+                }
+                let video_infos: Vec<_> = app
+                    .staged_video_info
+                    .iter()
+                    .filter(|((owner, _), _)| owner == &alias)
+                    .map(|((_, path), info)| (path.clone(), info.clone()))
+                    .collect();
+                for (path, info) in video_infos {
+                    app.staged_video_info.remove(&(alias.clone(), path.clone()));
+                    app.staged_video_info
+                        .insert((canonical.clone(), path), info);
+                }
                 if let Some(draft) = app.drafts.remove(&alias) {
                     let stored = app.drafts.entry(canonical.clone()).or_default();
                     if stored.is_empty() {

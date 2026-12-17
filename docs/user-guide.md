@@ -135,6 +135,13 @@ standard copy on screen. To fetch HD copies of new photos automatically, turn
 on **Preferences → Storage → Always download photos in HD** while images
 download automatically. Videos in HD are not linked this way yet.
 
+Before sending, use the edit button on a staged photo or video card.
+Photos can be cropped, drawn on, and labelled with text (including
+strikethrough), emoji or stickers, with HD chosen per file. Videos show
+their length and first frame; trim the range, mute it, and optionally lay
+text, emoji or stickers over every frame. Edited copies are prepared as
+new files; the originals are never changed.
+
 GIFs play silently while visible. Hiding them releases playback resources;
 showing them again restarts playback. Lottie stickers play only when they use
 the supported animation subset, including positions animated on separate axes.
