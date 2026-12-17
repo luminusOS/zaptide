@@ -435,11 +435,15 @@ impl SimpleComponent for ComposerView {
                         set_right_margin: 12,
                         set_buffer: Some(&model.buffer),
                         update_property: &[gtk::accessible::Property::Label(&gettext("Message composer"))],
-                        update_property: &[gtk::accessible::Property::Description(&gettext("Write a message. Return inserts a line; use Send to submit when using IME."))],
+                        update_property: &[gtk::accessible::Property::Description(&gettext("Write a message. Return inserts a line; use Send to submit when using IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."))],
                         #[watch]
                         set_editable: model.state.editable,
                         #[watch]
-                        set_tooltip_text: Some(if model.state.editing { "Edit message" } else { "Write a message" }),
+                        set_tooltip_text: Some(&(if model.state.editing {
+                            gettext("Edit message")
+                        } else {
+                            gettext("Write a message")
+                        })),
                     },
                 },
 
@@ -624,7 +628,36 @@ impl SimpleComponent for ComposerView {
         });
         let composer_keys = gtk::EventControllerKey::new();
         composer_keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        composer_keys.connect_key_pressed(move |_, key, _, modifiers| {
+        composer_keys.connect_key_pressed(move |controller, key, _, modifiers| {
+            if !controller
+                .widget()
+                .and_downcast::<gtk::TextView>()
+                .is_some_and(|view| view.is_editable())
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
+            // Typing a space just before a closing marker leaves the
+            // formatted word instead of trapping the cursor between the
+            // markers; the space is then inserted after the marker.
+            let modifiers = modifiers.difference(gtk::gdk::ModifierType::LOCK_MASK);
+            if key == gtk::gdk::Key::space && modifiers.is_empty() {
+                skip_closing_marker(&enter_buffer);
+            }
+            // WhatsApp formatting shortcuts. The raw markers stay in the
+            // buffer; the formatting tags only preview them.
+            if modifiers == gtk::gdk::ModifierType::CONTROL_MASK {
+                let marker = match key {
+                    gtk::gdk::Key::b | gtk::gdk::Key::B => Some("*"),
+                    gtk::gdk::Key::i | gtk::gdk::Key::I => Some("_"),
+                    gtk::gdk::Key::u | gtk::gdk::Key::U => Some("~"),
+                    _ => None,
+                };
+                if let Some(marker) = marker
+                    && wrap_selection(&enter_buffer, marker)
+                {
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
             if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
                 && super::should_send_on_enter(
                     enter_setting.get(),
@@ -901,7 +934,16 @@ impl ComposerView {
                 picture.set_alternative_text(Some(&name));
                 thumbnail(picture)
             } else {
-                file_tile(&name, &content_type)
+                let description = gtk::gio::content_type_get_description(&content_type);
+                let detail = if content_type.starts_with("video/") {
+                    match std::fs::metadata(path).map(|metadata| metadata.len()) {
+                        Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
+                        Err(_) => description.to_string(),
+                    }
+                } else {
+                    description.to_string()
+                };
+                file_tile(&name, &content_type, &detail)
             };
             list.append(&attachment_card(
                 &content,
@@ -931,8 +973,8 @@ fn thumbnail(picture: gtk::Picture) -> gtk::Widget {
     clamp(wide.upcast_ref(), gtk::Orientation::Vertical).upcast()
 }
 
-/// File type icon beside the file name and type, for non-image files.
-fn file_tile(name: &str, content_type: &str) -> gtk::Widget {
+/// File type icon beside the file name and detail, for non-image files.
+fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
     let tile = gtk::Box::builder()
         .spacing(8)
         .height_request(CARD_EDGE)
@@ -958,7 +1000,7 @@ fn file_tile(name: &str, content_type: &str) -> gtk::Widget {
     );
     text.append(
         &gtk::Label::builder()
-            .label(gtk::gio::content_type_get_description(content_type))
+            .label(detail)
             .xalign(0.0)
             .max_width_chars(18)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -1005,6 +1047,80 @@ fn attachment_card(
     });
     card.add_overlay(&remove);
     card
+}
+
+/// Wraps the selection in a WhatsApp formatting marker, or removes the
+/// markers when the selection already wears them. Without a selection,
+/// inserts an empty pair and leaves the cursor between the markers.
+fn wrap_selection(buffer: &gtk::TextBuffer, marker: &str) -> bool {
+    let marker_len = marker.chars().count() as i32;
+    buffer.begin_user_action();
+    if let Some((start, mut end)) = buffer.selection_bounds() {
+        let start_offset = start.offset();
+        let end_offset = end.offset();
+        let forward = buffer.cursor_position() == end_offset;
+        // The selection sits inside its markers after wrapping, so a second
+        // shortcut unwraps by checking the neighbours, not the selection.
+        let wrapped = start_offset >= marker_len
+            && end_offset + marker_len <= buffer.char_count()
+            && buffer.text(
+                &buffer.iter_at_offset(start_offset - marker_len),
+                &start,
+                false,
+            ) == marker
+            && buffer.text(&end, &buffer.iter_at_offset(end_offset + marker_len), false) == marker;
+        let shift = if wrapped {
+            buffer.delete(
+                &mut end,
+                &mut buffer.iter_at_offset(end_offset + marker_len),
+            );
+            buffer.delete(
+                &mut buffer.iter_at_offset(start_offset - marker_len),
+                &mut buffer.iter_at_offset(start_offset),
+            );
+            -marker_len
+        } else {
+            buffer.insert(&mut end, marker);
+            buffer.insert(&mut buffer.iter_at_offset(start_offset), marker);
+            marker_len
+        };
+        let first = buffer.iter_at_offset(start_offset + shift);
+        let last = buffer.iter_at_offset(end_offset + shift);
+        if forward {
+            buffer.select_range(&last, &first);
+        } else {
+            buffer.select_range(&first, &last);
+        }
+    } else {
+        let cursor = buffer.cursor_position();
+        buffer.insert_at_cursor(&format!("{marker}{marker}"));
+        buffer.place_cursor(&buffer.iter_at_offset(cursor + marker_len));
+    }
+    buffer.end_user_action();
+    true
+}
+
+/// Moves the cursor past a closing formatting marker when the word before
+/// it opened with the same marker, as typed by `wrap_selection`.
+fn skip_closing_marker(buffer: &gtk::TextBuffer) -> bool {
+    let cursor = buffer.iter_at_mark(&buffer.get_insert());
+    if buffer.has_selection() || !matches!(cursor.char(), '*' | '_' | '~' | '`') {
+        return false;
+    }
+    let mut start = cursor;
+    while start.backward_char() {
+        if start.char().is_whitespace() {
+            start.forward_char();
+            break;
+        }
+    }
+    if start.char() != cursor.char() || start.offset() + 1 >= cursor.offset() {
+        return false;
+    }
+    let mut next = cursor;
+    next.forward_char();
+    buffer.place_cursor(&next);
+    true
 }
 
 const LINK_TAG: &str = "zaptide-link";

@@ -719,6 +719,14 @@ struct Relocation {
     after: i64,
     moved: usize,
     forgotten: usize,
+    scanned: usize,
+    started: Option<Instant>,
+}
+
+#[derive(Default)]
+struct DeferredSnapshots {
+    chats: HashSet<String>,
+    statuses: bool,
 }
 
 enum RuntimeEvent {
@@ -818,6 +826,9 @@ struct Identity {
     me_about: Option<String>,
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
+    /// Phone-number user part to privacy-id user part, kept in step with
+    /// `lid_to_pn` so known identities never need an SDK backend lookup.
+    pn_to_lid: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
     /// Ids the account saved as contacts.
     address_book: HashSet<String>,
@@ -915,6 +926,9 @@ struct Worker {
     qr: Option<String>,
     syncing: bool,
     sync_deadline: Option<Instant>,
+    deferred_snapshots: Option<DeferredSnapshots>,
+    /// A full chat list emission requested while snapshots were deferred.
+    full_chats_pending: bool,
     group_info: GroupInfoQueue,
     newsletter_names: HashMap<String, String>,
     newsletter_requested: HashSet<String>,
@@ -971,6 +985,7 @@ struct Batch<'a> {
 
 struct BatchState {
     lid_to_pn: HashMap<String, String>,
+    pn_to_lid: HashMap<String, String>,
     contacts: Option<HashMap<String, Contact>>,
     pending_revokes: HashMap<(ChatId, String), PendingRevoke>,
 }
@@ -1008,6 +1023,7 @@ impl Batch<'_> {
         assert!(self.owned && self.state.is_none());
         self.state = Some(BatchState {
             lid_to_pn: self.worker.identity.lid_to_pn.clone(),
+            pn_to_lid: self.worker.identity.pn_to_lid.clone(),
             contacts: contacts.then(|| self.worker.identity.contacts.clone()),
             pending_revokes: self.worker.pending_revokes.clone(),
         });
@@ -1016,6 +1032,7 @@ impl Batch<'_> {
     fn restore_state(&mut self) {
         if let Some(state) = self.state.take() {
             self.worker.identity.lid_to_pn = state.lid_to_pn;
+            self.worker.identity.pn_to_lid = state.pn_to_lid;
             self.worker.pending_revokes = state.pending_revokes;
             if let Some(contacts) = state.contacts {
                 self.worker.identity.contacts = contacts;
@@ -1136,6 +1153,7 @@ impl Worker {
                 me_name: None,
                 me_about: None,
                 lid_to_pn: HashMap::new(),
+                pn_to_lid: HashMap::new(),
                 contacts: HashMap::new(),
                 address_book: HashSet::new(),
             },
@@ -1178,6 +1196,8 @@ impl Worker {
             archive_cleanup_failed: false,
             qr: None,
             syncing: false,
+            deferred_snapshots: None,
+            full_chats_pending: false,
             sync_deadline: None,
             presence_subscribed: HashSet::new(),
             pending_avatars: HashMap::new(),
@@ -1280,6 +1300,7 @@ impl Worker {
                 self.pump_media_retention();
                 self.pump_expiry();
                 self.flush_stickers();
+                self.flush_snapshots();
             }
             // yield_now is pending on its first poll, so anything already
             // queued when this turn starts is handled before the next step.
@@ -1462,7 +1483,11 @@ impl Worker {
         });
     }
 
-    fn emit_chats(&self) {
+    fn emit_chats(&mut self) {
+        if self.deferred_snapshots.is_some() {
+            self.full_chats_pending = true;
+            return;
+        }
         match self.archive.chats() {
             Ok(mut chats) => {
                 // Early preference sync can create an empty privacy-id row.
@@ -1481,8 +1506,47 @@ impl Worker {
         }
     }
 
-    fn emit_chat(&self, id: &str) {
-        let id = &*self.canonical_str(id);
+    fn flush_snapshots(&mut self) {
+        let full = std::mem::take(&mut self.full_chats_pending);
+        let Some(pending) = self.deferred_snapshots.take() else {
+            if full {
+                self.emit_chats();
+            }
+            return;
+        };
+        if full {
+            self.emit_chats();
+            if pending.statuses {
+                self.emit_statuses();
+            }
+            return;
+        }
+        if pending.statuses {
+            self.emit_statuses();
+        }
+        if pending.chats.len() >= 50 {
+            log::info!("flushing {} deferred chat updates", pending.chats.len());
+        }
+        // A later message in this batch can join two previously distinct chats.
+        let mut emitted = HashSet::new();
+        for id in pending.chats {
+            let canonical = self.canonical_str(&id);
+            if !emitted.contains(&canonical) {
+                self.emit_chat_snapshot(&canonical);
+                emitted.insert(canonical);
+            }
+        }
+    }
+
+    fn emit_chat(&mut self, id: &str) {
+        if let Some(deferred) = &mut self.deferred_snapshots {
+            deferred.chats.insert(id.to_owned());
+            return;
+        }
+        self.emit_chat_snapshot(&self.canonical_str(id));
+    }
+
+    fn emit_chat_snapshot(&self, id: &str) {
         if let Ok(Some(mut chat)) = self.archive.chat(id) {
             self.polish_chat(&mut chat);
             self.emit(Event::ChatUpdated(Box::new(chat)));
@@ -1592,6 +1656,12 @@ impl Worker {
         self.identity.me_about = self.archive.meta("me_about").ok().flatten();
         if let Ok(lids) = self.archive.lids() {
             self.identity.lid_to_pn = lids.into_iter().collect();
+            self.identity.pn_to_lid = self
+                .identity
+                .lid_to_pn
+                .iter()
+                .map(|(lid, pn)| (pn.clone(), lid.clone()))
+                .collect();
         }
         if let Ok(contacts) = self.archive.contacts() {
             self.identity.contacts = contacts

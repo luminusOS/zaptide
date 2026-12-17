@@ -63,6 +63,8 @@ jobs:
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
             application::sticker_picker::sticker_menu_tests::sticker_picker_has_one_interactive_target_per_tile \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
+            application::composer::tests::wrap_selection_toggles_markers_and_inserts_pairs \
+            application::composer::tests::space_skips_over_a_closing_marker_after_its_word \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
             timeout 90s .github/tests/run-wayland cargo llvm-cov --locked --no-report \
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"

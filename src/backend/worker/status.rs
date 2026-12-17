@@ -545,6 +545,10 @@ impl Worker {
     /// Prunes expired updates, on disk as well as in memory, and emits the
     /// snapshot.
     pub(super) fn emit_statuses(&mut self) {
+        if let Some(deferred) = &mut self.deferred_snapshots {
+            deferred.statuses = true;
+            return;
+        }
         let now = crate::util::now();
         for record in self.statuses.prune(now) {
             self.discard_status_file(&record.content);

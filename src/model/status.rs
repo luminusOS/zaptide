@@ -24,6 +24,11 @@ pub const STATUS_VIDEO_MAX_SECONDS: u32 = 90;
 /// status videos, so this follows its 64 MB default for chat videos.
 pub const STATUS_VIDEO_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
+/// Size above which a staged chat video is flagged in the composer. WhatsApp
+/// publishes no chat figure either, so this follows the 64 MB default above
+/// and only warns: sending is never blocked on it.
+pub const CHAT_VIDEO_WARNING_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Largest photo file we accept before it is scaled down for the status.
 pub const STATUS_PHOTO_MAX_BYTES: u64 = 32 * 1024 * 1024;
 

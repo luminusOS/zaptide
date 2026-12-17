@@ -364,12 +364,10 @@ impl Worker {
             let sender = message.sender.clone();
             self.remember_push_name(&sender, push_name);
         }
-        let is_new = self
+        let is_new = !self
             .archive
-            .message(&chat, &message.id)
-            .ok()
-            .flatten()
-            .is_none();
+            .has_message(&chat, &message.id)
+            .unwrap_or(false);
         let saved = self.archive.atomic(|| {
             let visible =
                 self.archive

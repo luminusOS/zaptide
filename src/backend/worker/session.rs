@@ -182,6 +182,7 @@ impl Worker {
             return;
         }
         self.identity.lid_to_pn.clear();
+        self.identity.pn_to_lid.clear();
         self.identity.contacts.clear();
         self.identity.address_book.clear();
         self.group_info.group_info_requested.clear();

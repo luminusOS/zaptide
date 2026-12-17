@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: zaptide\n"
 "Report-Msgid-Bugs-To: https://github.com/luminusOS/zaptide/issues\n"
-"POT-Creation-Date: 2026-12-14 23:20-0300\n"
+"POT-Creation-Date: 2026-12-17 02:53-0300\n"
 "PO-Revision-Date: 2026-11-20 12:00-0300\n"
 "Last-Translator: ZapTide contributors\n"
 "Language-Team: Spanish\n"
@@ -326,7 +326,7 @@ msgid "Could not open attachment"
 msgstr "No se pudo abrir el archivo adjunto"
 
 #: src/application/attachment_helpers.rs:98
-#: src/application/dispatch/attachments.rs:55
+#: src/application/dispatch/attachments.rs:56
 msgid "Finish the active portal action first"
 msgstr "Primero termina la operación en curso"
 
@@ -1094,7 +1094,7 @@ msgstr "Quitar todo"
 msgid "Attach"
 msgstr "Adjuntar"
 
-#: src/application/composer.rs:344 src/application/dispatch/attachments.rs:71
+#: src/application/composer.rs:344 src/application/dispatch/attachments.rs:72
 msgid "Gallery"
 msgstr "Galería"
 
@@ -1153,38 +1153,48 @@ msgstr "Redactar mensaje"
 
 #: src/application/composer.rs:438
 msgid ""
-"Write a message. Return inserts a line; use Send to submit when using IME."
+"Write a message. Return inserts a line; use Send to submit when using IME. "
+"Ctrl+B, Ctrl+I and Ctrl+U format the selection."
 msgstr ""
 "Escribe un mensaje. Intro inserta una línea. Si usas un método de entrada, "
-"pulsa Enviar para enviar el mensaje."
+"pulsa Enviar para enviar el mensaje. Ctrl+B, Ctrl+I y Ctrl+U aplican formato "
+"a la selección."
 
-#: src/application/composer.rs:448
+#: src/application/composer.rs:443
+msgid "Edit message"
+msgstr "Editar mensaje"
+
+#: src/application/composer.rs:445
+msgid "Write a message"
+msgstr "Escribir un mensaje"
+
+#: src/application/composer.rs:452
 msgid "Record voice message"
 msgstr "Grabar mensaje de voz"
 
-#: src/application/composer.rs:467 src/application/composer.rs:473
+#: src/application/composer.rs:471 src/application/composer.rs:477
 msgid "Save edit"
 msgstr "Guardar cambios"
 
-#: src/application/composer.rs:469 src/application/composer.rs:475
+#: src/application/composer.rs:473 src/application/composer.rs:479
 #: src/application/contact_sharing.rs:443
 msgid "Send"
 msgstr "Enviar"
 
-#: src/application/composer.rs:506
+#: src/application/composer.rs:510
 msgid "Mention suggestions"
 msgstr "Sugerencias de menciones"
 
-#: src/application/composer.rs:871 src/application/composer/link_preview.rs:65
+#: src/application/composer.rs:904 src/application/composer/link_preview.rs:65
 #: src/application/composer/link_preview.rs:81
 msgid "Loading link preview"
 msgstr "Cargando la vista previa del enlace"
 
-#: src/application/composer.rs:885 src/application/composer.rs:888
+#: src/application/composer.rs:918 src/application/composer.rs:921
 msgid "Clipboard image"
 msgstr "Imagen del portapapeles"
 
-#: src/application/composer.rs:985
+#: src/application/composer.rs:1027
 #, rust-format
 msgid "Remove {name}"
 msgstr "Quitar {name}"
@@ -1719,19 +1729,26 @@ msgid "Choose a writable chat before attaching files"
 msgstr "Elige un chat en el que puedas escribir antes de adjuntar archivos"
 
 #: src/application/dispatch/attachments.rs:18
-#: src/application/dispatch/attachments.rs:59
-#: src/application/dispatch/attachments.rs:112
+#: src/application/dispatch/attachments.rs:60
+#: src/application/dispatch/attachments.rs:113
 msgid "Clear the staged clipboard image before adding files"
 msgstr "Quita la imagen del portapapeles antes de añadir archivos"
 
-#: src/application/dispatch/attachments.rs:68
+#: src/application/dispatch/attachments.rs:69
 #: src/application/status_composer.rs:884
 msgid "Photos and videos"
 msgstr "Fotos y videos"
 
-#: src/application/dispatch/attachments.rs:73
+#: src/application/dispatch/attachments.rs:74
 msgid "Send files as documents"
 msgstr "Enviar archivos como documentos"
+
+#: src/application/dispatch/attachments.rs:159
+#, rust-format
+msgid "This video is {size}. Videos over {limit} may fail to send."
+msgstr ""
+"Este vídeo ocupa {size}. Es posible que los vídeos de más de {limit} no se "
+"envíen."
 
 #: src/application/dispatch/backend_events.rs:10
 msgid "The poll was sent, but its voting key could not be saved."
@@ -4448,17 +4465,17 @@ msgstr "Hoy"
 msgid "Yesterday"
 msgstr "Ayer"
 
+#~ msgid ""
+#~ "Write a message. Return inserts a line; use Send to submit when using IME."
+#~ msgstr ""
+#~ "Escribe un mensaje. Intro inserta una línea. Si usas un método de "
+#~ "entrada, pulsa Enviar para enviar el mensaje."
+
 #~ msgid "No Status Yet"
 #~ msgstr "Aún no hay estados"
 
 #~ msgid "Status updates from your contacts appear here"
 #~ msgstr "Aquí aparecen los estados de tus contactos"
-
-#~ msgid "Edit message"
-#~ msgstr "Editar mensaje"
-
-#~ msgid "Write a message"
-#~ msgstr "Escribir un mensaje"
 
 #, rust-format
 #~ msgid "over the usual {limit} limit"
@@ -4538,11 +4555,3 @@ msgstr "Ayer"
 
 #~ msgid "Phone number, including country code"
 #~ msgstr "Número de teléfono con código de país"
-
-#~ msgid ""
-#~ "Write a message. Return inserts a line; use Send to submit when using "
-#~ "IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."
-#~ msgstr ""
-#~ "Escribe un mensaje. Intro inserta una línea. Si usas un método de "
-#~ "entrada, pulsa Enviar para enviar el mensaje. Ctrl+B, Ctrl+I y Ctrl+U "
-#~ "aplican formato a la selección."

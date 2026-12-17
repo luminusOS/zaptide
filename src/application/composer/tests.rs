@@ -501,3 +501,75 @@ fn pasted_wrapped_link_keeps_vertical_insets() {
     window.close();
     gtk::style_context_remove_provider_for_display(&display, &provider);
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn wrap_selection_toggles_markers_and_inserts_pairs() {
+    gtk::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    buffer.set_text("say hello there");
+    buffer.select_range(&buffer.iter_at_offset(4), &buffer.iter_at_offset(9));
+    assert!(wrap_selection(&buffer, "*"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say *hello* there"
+    );
+    let (start, end) = buffer.selection_bounds().unwrap();
+    assert_eq!((start.offset(), end.offset()), (5, 10));
+
+    assert!(wrap_selection(&buffer, "*"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say hello there"
+    );
+    let (start, end) = buffer.selection_bounds().unwrap();
+    assert_eq!((start.offset(), end.offset()), (4, 9));
+
+    buffer.place_cursor(&buffer.iter_at_offset(4));
+    assert!(wrap_selection(&buffer, "~"));
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "say ~~hello there"
+    );
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 5);
+
+    buffer.set_text("olá 🐱");
+    buffer.select_range(&buffer.end_iter(), &buffer.start_iter());
+    assert!(wrap_selection(&buffer, "_"));
+    assert_eq!(buffer.cursor_position(), 6);
+    buffer.undo();
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "olá 🐱"
+    );
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn space_skips_over_a_closing_marker_after_its_word() {
+    gtk::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    buffer.set_text("say *hola* there");
+    buffer.place_cursor(&buffer.iter_at_offset(9));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 10);
+
+    buffer.set_text("say ~hola~ there");
+    buffer.place_cursor(&buffer.iter_at_offset(9));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 10);
+
+    buffer.set_text("say *hola* there");
+    buffer.place_cursor(&buffer.iter_at_offset(13));
+    assert!(!skip_closing_marker(&buffer));
+    assert_eq!(buffer.iter_at_mark(&buffer.get_insert()).offset(), 13);
+
+    buffer.set_text("*hola*");
+    buffer.place_cursor(&buffer.iter_at_offset(5));
+    assert!(skip_closing_marker(&buffer));
+    assert_eq!(buffer.cursor_position(), 6);
+    buffer.set_text("*hola*!");
+    buffer.select_range(&buffer.iter_at_offset(5), &buffer.iter_at_offset(1));
+    assert!(!skip_closing_marker(&buffer));
+    assert!(buffer.has_selection());
+}

@@ -584,10 +584,10 @@ impl Worker {
             self.emit(Event::ChatDeleted(id));
         }
         if requested.is_none()
-            && let Some(open) = self.newsletter_open_chat.as_deref()
-            && !subscribed.contains(open)
+            && let Some(open) = self.newsletter_open_chat.clone()
+            && !subscribed.contains(&open)
         {
-            self.emit_chat(open);
+            self.emit_chat(&open);
         }
     }
 

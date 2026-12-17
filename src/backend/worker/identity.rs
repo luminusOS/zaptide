@@ -107,9 +107,22 @@ impl Worker {
                 for key in confirmed_revokes {
                     self.pending_revokes.remove(&key);
                 }
+                if let Some(old_pn) = self.identity.lid_to_pn.get(lid)
+                    && old_pn != pn
+                    && self
+                        .identity
+                        .pn_to_lid
+                        .get(old_pn)
+                        .is_some_and(|old| old == lid)
+                {
+                    self.identity.pn_to_lid.remove(old_pn);
+                }
                 self.identity
                     .lid_to_pn
                     .insert(lid.to_owned(), pn.to_owned());
+                self.identity
+                    .pn_to_lid
+                    .insert(pn.to_owned(), lid.to_owned());
                 if followup
                     && active.is_empty()
                     && let Some(intent) = latest
@@ -148,18 +161,32 @@ impl Worker {
         }
     }
 
-    pub(super) async fn learn_cached_identity(&mut self, jid: &Jid) {
+    /// Learns an identity pair from the SDK cache when the archive does not
+    /// know it yet. Returns whether the SDK was consulted. Known pairs are
+    /// answered from the archive maps: the SDK backend has no index by
+    /// phone number, so a cold-cache lookup per chat scans its whole
+    /// mapping table, which dominated startup before Connected.
+    pub(super) async fn learn_cached_identity(&mut self, jid: &Jid) -> bool {
         if !jid.is_lid() && !jid.is_pn() {
-            return;
+            return false;
+        }
+        let known = if jid.is_lid() {
+            self.identity.lid_to_pn.contains_key(jid.user_base())
+        } else {
+            self.identity.pn_to_lid.contains_key(jid.user_base())
+        };
+        if known {
+            return false;
         }
         let Some(client) = self.client.clone() else {
-            return;
+            return false;
         };
         match client.get_lid_pn_entry(jid).await {
             Ok(Some(entry)) => self.learn_lid(&entry.lid, &entry.phone_number),
             Ok(None) => {}
             Err(_) => log::warn!("could not read a cached identity mapping"),
         }
+        true
     }
 
     pub(super) fn learn_pair(&mut self, a: &Jid, b: &Jid) {
@@ -292,18 +319,25 @@ impl Worker {
         if push_name.is_empty() || id == self.me() {
             return None;
         }
-        let archived = self.archive.contact(id).ok().flatten();
-        let contact = self
-            .identity
-            .contacts
-            .entry(id.to_owned())
-            .or_insert_with(|| {
+        // The in-memory map is loaded from the archive at startup and
+        // kept in step on every upsert, so a known contact needs no
+        // archive round trip per message.
+        if !self.identity.contacts.contains_key(id) {
+            let archived = self.archive.contact(id).ok().flatten();
+            self.identity.contacts.insert(
+                id.to_owned(),
                 archived.unwrap_or_else(|| Contact {
                     id: id.to_owned(),
                     full_name: None,
                     push_name: None,
-                })
-            });
+                }),
+            );
+        }
+        let contact = self
+            .identity
+            .contacts
+            .get_mut(id)
+            .expect("contact inserted");
         if contact.push_name.as_deref() == Some(push_name) {
             return None;
         }
@@ -331,11 +365,11 @@ impl Worker {
     }
 
     pub(super) fn ensure_chat(&mut self, id: &str, push_name: Option<&str>) {
-        match self.archive.chat(id) {
-            Ok(Some(chat)) => {
-                if chat.kind == ChatKind::Direct {
+        match self.archive.chat_name_kind(id) {
+            Ok(Some((stored_name, kind))) => {
+                if kind == "direct" {
                     let name = self.chat_name(id, push_name);
-                    if name != chat.name {
+                    if name != stored_name {
                         let _ = self.archive.rename_chat(id, &name);
                     }
                 }
