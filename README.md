@@ -6,7 +6,7 @@
 
 A native WhatsApp companion for Linux, built with Rust, GTK4 and libadwaita.
 
-[Download](https://github.com/luminusOS/zaptide/releases/latest) · [User guide](docs/user-guide.md) · [Report a bug](https://github.com/luminusOS/zaptide/issues)
+[Download](https://github.com/luminusOS/zaptide/releases/latest) · [User guide](https://wiki.luminusos.org/zaptide/guide/) · [Report a bug](https://github.com/luminusOS/zaptide/issues)
 
 </div>
 
@@ -28,7 +28,7 @@ without a browser engine. Messages stay in a local, encrypted archive.
 - Light, dark and custom themes.
 
 Voice and video calls are experimental. Calls against a phone have not been
-verified; see [call limitations](docs/user-guide.md#calls) before relying on them.
+verified; see [call limitations](https://wiki.luminusos.org/zaptide/calls/) before relying on them.
 Group calls, status posts, communities and group administration are not supported.
 
 ## Install
@@ -79,14 +79,14 @@ link with your phone number. History may take a few minutes to arrive.
 > [!IMPORTANT]
 > Backups need the archive and its keyring credential. `archive.db` alone cannot
 > be decrypted. Downloads and settings are not encrypted. Read
-> [data and backups](docs/user-guide.md#data-and-backups) before moving or deleting files.
+> [data and backups](https://wiki.luminusos.org/zaptide/data/) before moving or deleting files.
 > ZapTide removes disappearing messages with a known deadline from the local
-> archive. See [disappearing messages](docs/user-guide.md#view-once-pins-and-disappearing-messages)
+> archive. See [disappearing messages](https://wiki.luminusos.org/zaptide/messages/#view-once-pins-and-disappearing-messages)
 > for limits on cleanup and kept messages.
 
 ## Documentation
 
-Read the [user guide](docs/user-guide.md) for updates, preferences, media and
+Read the [user guide](https://wiki.luminusos.org/zaptide/guide/) on the Luminus wiki for updates, preferences, media and
 known limitations. For source builds, dependencies and development checks, see
 [CONTRIBUTING.md](CONTRIBUTING.md) and [PACKAGING.md](PACKAGING.md).
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the code; [AGENTS.md](AGENTS.md)
