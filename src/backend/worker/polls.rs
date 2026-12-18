@@ -456,13 +456,13 @@ impl Worker {
                         )
                         .await
                 };
-                let (sent, _, secret) = result
+                let (sent, actual_creator, secret) = result
                     .map_err(|_| "Could not send the poll. Please try again.")?
                     .into_parts();
                 Ok(super::super::CreatedPoll {
                     id: sent.message_id.into_string(),
                     secret: secret.into_bytes().to_vec(),
-                    creator,
+                    creator: actual_creator.to_non_ad_string(),
                     recipients,
                 })
             }
