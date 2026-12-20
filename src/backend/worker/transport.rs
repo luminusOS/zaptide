@@ -338,6 +338,14 @@ mod tests {
         transport.disconnect().await;
     }
 
+    fn test_tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
+        whatsapp_rust::http::UreqHttpClient::tls_config_builder()
+            .build()
+            .unversioned_rustls_crypto_provider()
+            .clone()
+            .expect("ring crypto provider")
+    }
+
     async fn factory_falls_back_after_stalled_handshake(stall_tls: bool) {
         use tokio::io::AsyncReadExt;
 
@@ -346,7 +354,9 @@ mod tests {
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
-        let server_config = rustls::ServerConfig::builder()
+        let server_config = rustls::ServerConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert_der.clone()], key.into())
             .unwrap();
@@ -380,7 +390,9 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert_der).unwrap();
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let factory = WebSocketTransportFactory {
@@ -424,7 +436,9 @@ mod tests {
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
-        let server_config = rustls::ServerConfig::builder()
+        let server_config = rustls::ServerConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert_der.clone()], key.into())
             .unwrap();
@@ -443,7 +457,9 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert_der).unwrap();
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let factory = WebSocketTransportFactory {
@@ -465,7 +481,9 @@ mod tests {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
-        let config = rustls::ServerConfig::builder()
+        let config = rustls::ServerConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert.der().clone()], key.into())
             .unwrap();
@@ -494,7 +512,9 @@ mod tests {
             rcgen::generate_simple_self_signed(vec!["other.invalid".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
-        let config = rustls::ServerConfig::builder()
+        let config = rustls::ServerConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert_der.clone()], key.into())
             .unwrap();
@@ -507,7 +527,9 @@ mod tests {
         });
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert_der).unwrap();
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(test_tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let factory = WebSocketTransportFactory {

@@ -13,6 +13,7 @@ const AVATAR_TIMEOUT: Duration = Duration::from_secs(20);
 static AVATAR_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
     ureq::Agent::config_builder()
         .timeout_global(Some(AVATAR_TIMEOUT))
+        .tls_config(whatsapp_rust::http::UreqHttpClient::tls_config_builder().build())
         .build()
         .new_agent()
 });
@@ -507,5 +508,21 @@ impl Worker {
             }
             self.fetch_avatar(id, full);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AVATAR_AGENT;
+
+    #[test]
+    fn avatar_agent_configures_tls_crypto_provider() {
+        assert!(
+            AVATAR_AGENT
+                .config()
+                .tls_config()
+                .unversioned_rustls_crypto_provider()
+                .is_some()
+        );
     }
 }
