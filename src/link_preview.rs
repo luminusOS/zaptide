@@ -32,6 +32,16 @@ pub fn fetch(url: &str) -> Option<Preview> {
     Some(preview)
 }
 
+fn download_config() -> ureq::config::Config {
+    // A proxy could resolve the target remotely and bypass the validated addresses.
+    ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .max_redirects(0)
+        .proxy(None)
+        .tls_config(whatsapp_rust::http::UreqHttpClient::tls_config_builder().build())
+        .build()
+}
+
 /// Read only the first `limit` bytes: page metadata is useful even when the full page is larger.
 fn download(url: &str, limit: u64) -> Option<Vec<u8>> {
     let parsed = url::Url::parse(url).ok()?;
@@ -42,14 +52,8 @@ fn download(url: &str, limit: u64) -> Option<Vec<u8>> {
     {
         return None;
     }
-    // A proxy could resolve the target remotely and bypass the validated addresses.
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .max_redirects(0)
-        .proxy(None)
-        .build();
     let agent = ureq::Agent::with_parts(
-        config,
+        download_config(),
         DefaultConnector::default(),
         PublicResolver(DefaultResolver::default()),
     );
@@ -440,6 +444,16 @@ mod tests {
             }
             Ok(addresses)
         }
+    }
+
+    #[test]
+    fn download_config_sets_tls_crypto_provider() {
+        assert!(
+            download_config()
+                .tls_config()
+                .unversioned_rustls_crypto_provider()
+                .is_some()
+        );
     }
 
     #[test]
