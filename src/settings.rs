@@ -83,6 +83,8 @@ pub enum Language {
     English,
     #[serde(rename = "es")]
     Spanish,
+    #[serde(rename = "it")]
+    Italian,
     #[serde(rename = "pt_BR")]
     PortugueseBrazil,
     #[serde(rename = "tr_TR")]
@@ -356,6 +358,7 @@ mod tests {
         let mut settings = Settings::load(&path);
         for language in [
             Language::Spanish,
+            Language::Italian,
             Language::PortugueseBrazil,
             Language::Turkish,
             Language::English,
