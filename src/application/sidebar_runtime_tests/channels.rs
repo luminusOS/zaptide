@@ -402,6 +402,25 @@ fn busy_channel_posts_keep_the_header_and_jump_button_in_view() {
 
 #[test]
 #[ignore = "needs a display"]
+fn an_open_channel_keeps_its_name_in_the_header_across_reconnects() {
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.ChannelTitleFixture");
+    let OpenChannel { app, title, .. } = &fixture;
+    fixture.send(Event::Link(LinkStatus::Disconnected {
+        reason: "synthetic".into(),
+    }));
+    wait_until("link is down", || !app.model().link.is_connected());
+    assert_eq!(title.title(), "City news");
+    fixture.send(Event::Link(LinkStatus::Connected));
+    wait_until("link is back", || app.model().link.is_connected());
+    assert_eq!(title.title(), "City news");
+    let mut renamed = channel(OpenChannel::ID, ChannelRole::Subscriber);
+    renamed.name = "Town news".into();
+    fixture.send(Event::ChatUpdated(Box::new(renamed)));
+    wait_until("renamed channel", || title.title() == "Town news");
+}
+
+#[test]
+#[ignore = "needs a display"]
 fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
     use crate::model::{Content, Media, SystemEvent};
     let fixture = OpenChannel::launch("dev.luminusos.ZapTide.WideMessagesFixture");

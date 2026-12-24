@@ -127,7 +127,7 @@ pub(super) fn handle_backend_ready(
                 app.list_creating = None;
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
-                (app.page_title, app.status) = link_page(&app.link);
+                (app.link_page_title, app.status) = link_page(&app.link);
                 app.sync_translucent_sidebar();
             }
             Event::AccountKnown(known) => app.account_known = known,

@@ -325,12 +325,6 @@ impl NativeApplication {
         self.open_chat.pending_transcript.clear();
         self.audio.selected_voice = None;
         self.audio.selected_voice_message = None;
-        self.page_title = self
-            .chat_snapshots
-            .iter()
-            .find(|known| known.id == chat)
-            .map(|known| known.name.clone())
-            .unwrap_or_else(|| "Conversation".into());
         self.status = gettext("Loading messages");
         let request = self.transcript_requests.reload();
         if let Some(backend) = &self.backend {
