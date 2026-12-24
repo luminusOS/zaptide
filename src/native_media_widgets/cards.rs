@@ -28,6 +28,7 @@ pub(super) fn location_card(
         .label(name.unwrap_or("Location"))
         .xalign(0.0)
         .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
         .max_width_chars(44)
         .css_classes(["heading"])
         .build();
@@ -47,6 +48,7 @@ pub(super) fn location_card(
                     .label(text)
                     .xalign(0.0)
                     .wrap(true)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
                     .max_width_chars(44)
                     .selectable(false)
                     .css_classes(classes)

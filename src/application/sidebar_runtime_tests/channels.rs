@@ -399,3 +399,137 @@ fn busy_channel_posts_keep_the_header_and_jump_button_in_view() {
         wait_until("back at the latest post", || at_end() && !jump.is_visible());
     }
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
+    use crate::model::{Content, Media, SystemEvent};
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.WideMessagesFixture");
+    let OpenChannel { app, window, .. } = &fixture;
+    // An avatar stands beside every message of a group, the widest rows.
+    let group = "120363000000000001@g.us";
+    fixture.send(Event::ChatUpdated(Box::new(Chat::new(
+        group.into(),
+        "Friends".into(),
+    ))));
+    wait_until("group", || {
+        app.model()
+            .chat_snapshots
+            .iter()
+            .any(|chat| chat.id == group)
+    });
+    let account = app.model().active_account;
+    app.emit(Input::ShowStatus(false));
+    app.emit(Input::SelectChat(account, group.into()));
+    wait_until("open group", || {
+        app.model().open_chat.active_chat.as_deref() == Some(group)
+    });
+    let media = Media {
+        mime: "application/octet-stream".into(),
+        size: 412_000,
+        width: Some(1280),
+        height: Some(720),
+        path: None,
+        state: Default::default(),
+        view_once: false,
+    };
+    let photo = Content::Image {
+        caption: None,
+        media: media.clone(),
+    };
+    let unbroken = "Synthetic".repeat(12);
+    let contents = [
+        ("photo", photo.clone()),
+        (
+            "video",
+            Content::Video {
+                caption: None,
+                media: media.clone(),
+                seconds: Some(75),
+                gif: false,
+            },
+        ),
+        ("album", photo.clone()),
+        ("album-second", photo.clone()),
+        ("album-third", photo),
+        (
+            "voice",
+            Content::Audio {
+                media,
+                seconds: Some(3_700),
+                voice_note: true,
+                waveform: vec![40; 64],
+            },
+        ),
+        (
+            "location",
+            Content::Location {
+                latitude: -23.5,
+                longitude: -46.6,
+                name: Some(unbroken.clone()),
+                address: Some(unbroken.clone()),
+            },
+        ),
+        (
+            "pin",
+            Content::System {
+                event: SystemEvent::Pinned,
+            },
+        ),
+    ];
+    let messages: Vec<_> = contents
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, content))| {
+            let mut message =
+                tests::grouping_message(id, &unbroken, false, 1_700_000_000 + index as i64);
+            message.chat = group.into();
+            message.content = content;
+            message
+        })
+        .collect();
+    let count = messages.len();
+    let request = app.model().transcript_requests.initial;
+    fixture.send(Event::Messages {
+        chat: group.into(),
+        messages,
+        keep_states: vec![],
+        older: false,
+        complete: true,
+        request,
+    });
+    wait_until("group messages", || {
+        app.model().open_chat.message_ids.len() == count
+    });
+    let view = app.model().messages.view.clone();
+    let photo = || {
+        widgets_of::<gtk::Box>(&view)
+            .into_iter()
+            .find(|row| row.widget_name() == "photo")
+            .and_then(|row| widgets_of::<gtk::Picture>(&row).pop())
+            .filter(|photo| photo.is_mapped() && photo.height() == 169)
+    };
+    let header = widgets_of::<adw::WindowTitle>(window)
+        .into_iter()
+        .find(|title| title.is_mapped() && title.title() == "Friends")
+        .and_then(|title| title.ancestor(adw::HeaderBar::static_type()))
+        .expect("group header");
+    let adjustment = view.vadjustment().unwrap();
+    // The last two are the narrowest beside the chat list and the narrowest
+    // the window gets.
+    for (width, whole_photo) in [(960, true), (641, false), (360, false)] {
+        window.set_default_size(width, 640);
+        wait_until("window width", || window.width() == width);
+        wait_for_frames(window, 3);
+        assert_in_view(window, "messages", &view);
+        assert_in_view(window, "window controls", &window_controls(&header));
+        scroll_by_hand(&adjustment, 0.0);
+        wait_until("photo", || photo().is_some());
+        let shown = photo().unwrap().width();
+        assert_eq!(
+            shown == 300,
+            whole_photo,
+            "photo is {shown}px wide in a {width}px window"
+        );
+    }
+}

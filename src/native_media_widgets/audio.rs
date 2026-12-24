@@ -1,5 +1,16 @@
-use super::*;
+use super::{flexible_width::FlexibleWidth, *};
 use crate::i18n::gettext;
+
+/// The loudest of each run of bars, for areas with `room` for fewer of them.
+fn bars_that_fit(bars: &[u8], room: usize) -> Vec<u8> {
+    let shown = bars.len().min(room);
+    (0..shown)
+        .map(|index| {
+            let run = index * bars.len() / shown..(index + 1) * bars.len() / shown;
+            bars[run].iter().copied().max().unwrap_or_default()
+        })
+        .collect()
+}
 
 /// Draws voice-message bars (0-100) across the area; with `progress`, the played
 /// part is brighter and a dot marks the position. Shared by playback and recording.
@@ -11,14 +22,17 @@ fn draw_waveform(
     bars: &[u8],
     progress: Option<f32>,
 ) {
+    // Leave room for the progress dot at both ends.
+    let dot = 5.0;
+    let room = width as f64 - 2.0 * dot;
+    // A bar needs a pixel, and another to stand apart from the next.
+    let bars = bars_that_fit(bars, (room / 2.0) as usize);
     let n = bars.len();
-    if n == 0 || width <= 0 {
+    if n == 0 {
         return;
     }
     let color = area.color();
-    // Leave room for the progress dot at both ends.
-    let dot = 5.0;
-    let bar_width = (width as f64 - 2.0 * dot) / n as f64;
+    let bar_width = room / n as f64;
     let played = progress.map_or(1.0, |p| p.clamp(0.0, 1.0));
     for (index, value) in bars.iter().enumerate() {
         let h = (f64::from(*value.min(&100)) / 100.0 * (height - 4) as f64).max(3.0);
@@ -48,7 +62,7 @@ fn draw_waveform(
             1.0,
         );
         cr.arc(
-            dot + f64::from(played) * (width as f64 - 2.0 * dot),
+            dot + f64::from(played) * room,
             height as f64 / 2.0,
             dot,
             0.0,
@@ -156,8 +170,7 @@ impl AudioControls {
 
         let bars = std::rc::Rc::new(std::cell::RefCell::new((Vec::<u8>::new(), 0.0_f32)));
         let waveform = gtk::DrawingArea::builder()
-            .content_width(160)
-            .content_height(32)
+            .layout_manager(&FlexibleWidth::new(160, 32))
             .build();
         waveform.set_hexpand(true);
         let paint = bars.clone();
@@ -236,5 +249,21 @@ impl AudioControls {
         self.error
             .set_label(voice.error.as_deref().unwrap_or_default());
         self.error.set_visible(voice.error.is_some());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bars_that_fit;
+
+    #[test]
+    fn a_narrow_waveform_keeps_the_loudest_bars() {
+        let bars = [10, 80, 30, 20, 60, 50, 90];
+        assert_eq!(bars_that_fit(&bars, 100), bars);
+        assert_eq!(bars_that_fit(&bars, 7), bars);
+        assert_eq!(bars_that_fit(&bars, 3), [80, 30, 90]);
+        assert_eq!(bars_that_fit(&bars, 1), [90]);
+        assert!(bars_that_fit(&bars, 0).is_empty());
+        assert!(bars_that_fit(&[], 5).is_empty());
     }
 }

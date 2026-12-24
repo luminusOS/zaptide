@@ -98,6 +98,7 @@ mod audio;
 mod cards;
 mod clipboard_image;
 mod contacts;
+mod flexible_width;
 mod photo;
 mod poll;
 mod sticker;
