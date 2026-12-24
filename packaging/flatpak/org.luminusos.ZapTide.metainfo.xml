@@ -42,6 +42,17 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.1.0" date="2026-12-24">
+      <description>
+        <p>View and share WhatsApp status updates, read channels and open
+        archived chats from the top of the chat list. The sticker picker
+        shows favourites from your phone and local sticker packs. You can
+        choose whether to download HD media.</p>
+        <p>ZapTide can send group messages again, shows group names sooner
+        after linking and catches up faster after time offline. This release
+        also adds an Italian translation and updates the Spanish one.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-06">
       <description>
         <p>Manage custom chat lists, pin messages and use disappearing
