@@ -248,7 +248,7 @@ pub(super) struct MessageRowWidgets {
     body: crate::native_media_widgets::text_bubble::TextBubble,
     rendered_body: Option<(String, String, Vec<crate::safety::MentionLabel>)>,
     footer: FooterLabels,
-    reactions: adw::WrapBox,
+    reactions: ReactionChips,
     status: gtk::DrawingArea,
     status_icon: gtk::Image,
     media: gtk::Box,
@@ -691,16 +691,8 @@ impl RelmListItem for MessageRow {
         // its child and centres it, leaving wide bubbles off the row's edge.
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
         column.append(&bubble_frame::BubbleFrame::new(&bubble, &body));
-        // A row's minimum width widens the whole window content, header
-        // included, and a channel post collects dozens of distinct emoji.
-        let reactions = adw::WrapBox::builder()
-            .child_spacing(4)
-            .line_spacing(4)
-            .margin_top(3)
-            .margin_start(6)
-            .margin_end(6)
-            .build();
-        column.append(&reactions);
+        let reactions = ReactionChips::new();
+        column.append(&reactions.strip);
         // Not expanding: an expanding attachment row would otherwise make the
         // Clamp share the spacer's width and centre the bubble inside it.
         let clamp = adw::Clamp::builder()
@@ -1047,28 +1039,7 @@ impl RelmListItem for MessageRow {
         });
         reaction_drawer::rebound(&widgets.bubble);
         widgets.footer.set(&self.notes, &self.clock, self.starred);
-        while let Some(child) = widgets.reactions.first_child() {
-            widgets.reactions.remove(&child);
-        }
-        widgets.reactions.set_halign(if outgoing {
-            gtk::Align::End
-        } else {
-            gtk::Align::Start
-        });
-        widgets
-            .reactions
-            .set_align(if outgoing { 1.0 } else { 0.0 });
-        let counts = reaction_counts(&self.message.reactions);
-        widgets.reactions.set_visible(!counts.is_empty());
-        for (emoji, count, from_me) in counts {
-            widgets.reactions.append(&reaction_chip(
-                &self.id,
-                &emoji,
-                count,
-                from_me,
-                &self.pointer_sender,
-            ));
-        }
+        widgets.reactions.set(&self.message, &self.pointer_sender);
         let (glyph, icon, read) = delivery_mark(self.message.status);
         set_delivery_ticks(&widgets.status, glyph);
         if read {
@@ -1364,7 +1335,7 @@ mod tests {
         widgets.quote.set_visible(false);
         widgets.media.set_visible(false);
         widgets.audio.set_visible(false);
-        widgets.reactions.set_visible(false);
+        widgets.reactions.strip.set_visible(false);
         widgets.set_body("synthetic", "Tinha esquecido de pagar o cabelo", &[]);
         let window = gtk::Window::builder()
             .default_width(500)

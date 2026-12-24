@@ -126,6 +126,27 @@ pub(super) fn reaction_counts(reactions: &[crate::model::Reaction]) -> Vec<(Stri
     counts
 }
 
+/// Pills under one bubble, counting the "+N" that a crowded message ends with.
+const MAX_REACTION_CHIPS: usize = 8;
+
+/// Takes out the reactions that go behind "+N", most used first. Ours stays in
+/// view however few people share it.
+pub(super) fn split_off_rest(
+    counts: &mut Vec<(String, usize, bool)>,
+) -> Vec<(String, usize, bool)> {
+    if counts.len() <= MAX_REACTION_CHIPS {
+        return Vec::new();
+    }
+    let shown = MAX_REACTION_CHIPS - 1;
+    counts.sort_by_key(|(_, count, _)| std::cmp::Reverse(*count));
+    if let Some(ours) = counts.iter().position(|(_, _, from_me)| *from_me)
+        && ours >= shown
+    {
+        counts[shown - 1..=ours].rotate_right(1);
+    }
+    counts.split_off(shown)
+}
+
 pub(super) fn transcript_row(
     message: &crate::model::Message,
     contacts: &std::collections::HashMap<String, crate::model::Contact>,

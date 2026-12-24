@@ -283,7 +283,7 @@ struct OpenChannel {
     window: adw::ApplicationWindow,
     title: adw::WindowTitle,
     events: mpsc::Sender<Event>,
-    _commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     _relm: RelmApp<Input>,
     _data: tempfile::TempDir,
 }
@@ -329,7 +329,7 @@ impl OpenChannel {
             window,
             title,
             events,
-            _commands: commands,
+            commands,
             _relm: relm,
             _data: data,
         }
@@ -398,6 +398,82 @@ fn busy_channel_posts_keep_the_header_and_jump_button_in_view() {
         jump.emit_clicked();
         wait_until("back at the latest post", || at_end() && !jump.is_visible());
     }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn a_crowded_post_opens_its_other_reactions_and_holds_them_still() {
+    let mut fixture = OpenChannel::launch("dev.luminusos.ZapTide.OtherReactionsFixture");
+    let view = fixture.app.model().messages.view.clone();
+    let adjustment = view.vadjustment().unwrap();
+    let mut post = busy_post(OpenChannel::ID, 19);
+    fixture.send_busy_posts();
+    let more = || {
+        widgets_of::<gtk::MenuButton>(&view)
+            .into_iter()
+            .rfind(|button| button.is_mapped() && button.has_css_class("zaptide-reaction-more"))
+            .expect("more reactions")
+    };
+    let chips = |root: &gtk::Widget| {
+        widgets_of::<gtk::Button>(root)
+            .into_iter()
+            .filter(|button| button.has_css_class("zaptide-reaction-chip"))
+            .collect::<Vec<_>>()
+    };
+    let label = |chip: &gtk::Button| chip.label().unwrap().to_string();
+    let open = |more: &gtk::MenuButton| {
+        more.popup();
+        wait_until("other reactions", || {
+            more.popover().is_some_and(|popover| popover.is_mapped())
+        });
+        more.popover().unwrap()
+    };
+    let last = more();
+    let shown = last.parent().unwrap();
+    assert_eq!(widgets_of::<gtk::Label>(&last)[0].label(), "+33");
+    assert_eq!(chips(&shown).len(), 7);
+    assert_eq!(label(&chips(&shown)[0]), "\u{1F627} 1039");
+
+    let popover = open(&last);
+    let others = chips(popover.upcast_ref());
+    assert_eq!(others.len(), 33);
+    assert_eq!(label(&others[0]), "\u{1F620} 1032");
+
+    // An open channel keeps sending counts while the reader picks.
+    post.reactions[0].count = Some(9_000);
+    fixture.send(Event::MessageUpdated(Box::new(post.clone())));
+    wait_until("live count", || {
+        chips(&shown).first().map(label).as_deref() == Some("\u{1F600} 9000")
+    });
+    wait_for_frames(&fixture.window, 3);
+    assert!(popover.is_mapped());
+    assert_eq!(chips(popover.upcast_ref()), others);
+
+    others[0].emit_clicked();
+    let commands = &mut fixture.commands;
+    wait_until("reaction", || {
+        std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+            matches!(command, Command::React { chat, message, emoji }
+                if chat == OpenChannel::ID && message == post.id && emoji == "\u{1F620}")
+        })
+    });
+    wait_until("closed reactions", || !popover.is_mapped());
+
+    let popover = open(&last);
+    assert_eq!(label(&chips(popover.upcast_ref())[0]), "\u{1F621} 1033");
+    scroll_by_hand(&adjustment, 0.0);
+    wait_for_frames(&fixture.window, 3);
+    assert!(!popover.is_mapped());
+
+    scroll_by_hand(&adjustment, adjustment.upper());
+    wait_for_frames(&fixture.window, 3);
+    let last = more();
+    let shown = last.parent().unwrap();
+    let popover = open(&last);
+    post.reactions.clear();
+    fixture.send(Event::MessageUpdated(Box::new(post)));
+    wait_until("no reactions", || !shown.is_visible());
+    assert!(!popover.is_mapped() && last.parent().is_none());
 }
 
 #[test]

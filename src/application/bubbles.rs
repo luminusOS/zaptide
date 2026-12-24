@@ -393,8 +393,131 @@ fn reaction_tooltips_distinguish_our_action_and_other_people() {
     }
 }
 
+/// The reactions under a bubble. A crowded message shows its most used ones and
+/// opens the others from "+N".
+pub(super) struct ReactionChips {
+    pub(super) strip: adw::WrapBox,
+    shown: Vec<gtk::Button>,
+    more: Option<gtk::MenuButton>,
+}
+
+impl ReactionChips {
+    pub(super) fn new() -> Self {
+        // A row's minimum width widens the whole window content, header
+        // included, and eight pills are wider than a narrow window.
+        let strip = adw::WrapBox::builder()
+            .child_spacing(4)
+            .line_spacing(4)
+            .margin_top(3)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        Self {
+            strip,
+            shown: Vec::new(),
+            more: None,
+        }
+    }
+
+    pub(super) fn set(
+        &mut self,
+        message: &crate::model::Message,
+        sender: &ComponentSender<NativeApplication>,
+    ) {
+        let mut counts = reaction_counts(&message.reactions);
+        let rest = split_off_rest(&mut counts);
+        let (halign, align) = if message.from_me {
+            (gtk::Align::End, 1.0)
+        } else {
+            (gtk::Align::Start, 0.0)
+        };
+        self.strip.set_halign(halign);
+        self.strip.set_align(align);
+        self.strip.set_visible(!counts.is_empty());
+        for chip in self.shown.drain(..) {
+            self.strip.remove(&chip);
+        }
+        for (emoji, count, from_me) in counts.iter().rev() {
+            let chip = reaction_chip(&message.id, emoji, *count, *from_me, sender);
+            self.strip.prepend(&chip);
+            self.shown.push(chip);
+        }
+        self.set_more(&message.id, rest, sender);
+    }
+
+    /// Reuses the button, so an update to the message leaves its popover open.
+    fn set_more(
+        &mut self,
+        id: &str,
+        rest: Vec<(String, usize, bool)>,
+        sender: &ComponentSender<NativeApplication>,
+    ) {
+        if rest.is_empty() {
+            if let Some(more) = self.more.take() {
+                self.strip.remove(&more);
+            }
+            return;
+        }
+        let more = self.more.get_or_insert_with(|| {
+            let more = gtk::MenuButton::builder()
+                .css_classes(["zaptide-reaction-more"])
+                .build();
+            self.strip.append(&more);
+            more
+        });
+        let hidden = rest.len();
+        let label =
+            crate::i18n::ngettext("Show {n} More Reaction", "Show {n} More Reactions", hidden)
+                .replace("{n}", &hidden.to_string());
+        more.set_child(Some(&gtk::Label::new(Some(&format!("+{hidden}")))));
+        more.set_tooltip_text(Some(&label));
+        more.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let (id, sender) = (id.to_owned(), sender.clone());
+        // An open channel keeps sending new counts. Listing the reactions only
+        // on opening stops them from moving under the pointer.
+        more.set_create_popup_func(move |more| {
+            more.set_popover(Some(&other_reactions(&id, &rest, &sender)));
+        });
+    }
+}
+
+fn other_reactions(
+    id: &str,
+    rest: &[(String, usize, bool)],
+    sender: &ComponentSender<NativeApplication>,
+) -> gtk::Popover {
+    let chips = adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(6)
+        .natural_line_length(260)
+        .margin_top(2)
+        .margin_bottom(2)
+        .margin_start(2)
+        .margin_end(2)
+        .build();
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true)
+        .propagate_natural_height(true)
+        .max_content_height(240)
+        .child(&chips)
+        .build();
+    let popover = gtk::Popover::builder().child(&scroller).build();
+    for (emoji, count, from_me) in rest {
+        let chip = reaction_chip(id, emoji, *count, *from_me, sender);
+        let popover = popover.downgrade();
+        chip.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+        });
+        chips.append(&chip);
+    }
+    popover
+}
+
 /// A pill under the bubble; clicking it adds this reaction, or removes ours.
-pub(super) fn reaction_chip(
+fn reaction_chip(
     id: &str,
     emoji: &str,
     count: usize,
