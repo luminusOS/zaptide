@@ -235,3 +235,167 @@ fn channel_invites_and_management_respect_membership() {
             && app.model().open_chat.active_chat.is_none()
     });
 }
+
+fn busy_post(chat: &str, index: i64) -> crate::model::Message {
+    let mut post = tests::grouping_message(
+        &format!("post-{index:02}"),
+        chat,
+        false,
+        1_700_000_000 + index * 60,
+    );
+    post.chat = chat.into();
+    post.reactions = (0..40)
+        .map(|reaction| crate::model::Reaction {
+            sender: format!("aggregate-{reaction}"),
+            from_me: false,
+            emoji: char::from_u32(0x1F600 + reaction).unwrap().into(),
+            count: Some(1_000 + u64::from(reaction)),
+        })
+        .collect();
+    post
+}
+
+fn assert_in_view(window: &adw::ApplicationWindow, name: &str, widget: &impl IsA<gtk::Widget>) {
+    let bounds = widget.compute_bounds(window).unwrap();
+    let (start, end) = (bounds.x(), bounds.x() + bounds.width());
+    let width = window.width();
+    assert!(
+        widget.is_mapped() && start >= 0.0 && end <= width as f32,
+        "{name} spans {start}..{end} in a {width}px window"
+    );
+}
+
+fn window_controls(header: &impl IsA<gtk::Widget>) -> gtk::WindowControls {
+    widgets_of::<gtk::WindowControls>(header)
+        .into_iter()
+        .find(|controls| controls.is_mapped() && !controls.is_empty())
+        .expect("window controls")
+}
+
+/// Like a wheel or key press, takes over from the scroll to the latest message.
+fn scroll_by_hand(adjustment: &gtk::Adjustment, value: f64) {
+    motion::cancel_auto_scroll();
+    adjustment.set_value(value);
+}
+
+struct OpenChannel {
+    app: relm4::component::Connector<NativeApplication>,
+    window: adw::ApplicationWindow,
+    title: adw::WindowTitle,
+    events: mpsc::Sender<Event>,
+    _commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    _relm: RelmApp<Input>,
+    _data: tempfile::TempDir,
+}
+
+impl OpenChannel {
+    const ID: &str = "123@newsletter";
+
+    fn launch(app_id: &str) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let relm = RelmApp::new(app_id);
+        relm4::main_application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        let (backend, events, commands) = Backend::detached_with_commands();
+        TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+        let app = NativeApplication::builder().launch(Init {
+            dirs: AppDirs::under(data.path()),
+        });
+        let window = app.widget().clone();
+        window.set_default_size(960, 640);
+        window.present();
+        let notifier = app.model().notifier.clone();
+        send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+        let followed = channel(Self::ID, ChannelRole::Subscriber);
+        send_event(&events, &notifier, Event::Chats(vec![followed]));
+        wait_until("followed channel", || {
+            !app.model().chat_snapshots.is_empty()
+        });
+        app.emit(Input::ShowStatus(true));
+        app.emit(Input::OpenChannel(Self::ID.into()));
+        wait_until("channel request", || {
+            app.model().transcript_requests.initial.is_some()
+        });
+        let title = widgets_of::<adw::WindowTitle>(&window)
+            .into_iter()
+            .find(|title| title.is_mapped() && title.title() == "City news")
+            .expect("channel title");
+        Self {
+            app,
+            window,
+            title,
+            events,
+            _commands: commands,
+            _relm: relm,
+            _data: data,
+        }
+    }
+
+    fn send(&self, event: Event) {
+        send_event(&self.events, &self.app.model().notifier, event);
+    }
+
+    /// Fills the channel past one screen and waits at the latest post.
+    fn send_busy_posts(&self) {
+        let model = self.app.model();
+        let request = model.transcript_requests.initial;
+        let adjustment = model.messages.view.vadjustment().unwrap();
+        drop(model);
+        self.send(Event::Messages {
+            chat: Self::ID.into(),
+            messages: (0..20).map(|index| busy_post(Self::ID, index)).collect(),
+            keep_states: vec![],
+            older: false,
+            complete: true,
+            request,
+        });
+        wait_until("latest channel post", || {
+            self.app.model().open_chat.message_ids.len() == 20
+                && adjustment.upper() > adjustment.page_size()
+                && adjustment.value() + adjustment.page_size() >= adjustment.upper() - 1.0
+        });
+    }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn busy_channel_posts_keep_the_header_and_jump_button_in_view() {
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.ChannelLayoutFixture");
+    let OpenChannel {
+        app, window, title, ..
+    } = &fixture;
+    fixture.send_busy_posts();
+    let adjustment = app.model().messages.view.vadjustment().unwrap();
+    let at_end = || adjustment.value() + adjustment.page_size() >= adjustment.upper() - 1.0;
+    let header = title
+        .ancestor(adw::HeaderBar::static_type())
+        .expect("conversation header");
+    let menu = widgets_of::<gtk::MenuButton>(&header)
+        .into_iter()
+        .find(|button| button.is_mapped())
+        .expect("chat menu");
+    let jump = widgets_of::<gtk::Button>(window)
+        .into_iter()
+        .find(|button| button.has_css_class("zaptide-jump-button"))
+        .expect("jump button");
+    for width in [960, 360] {
+        window.set_default_size(width, 640);
+        wait_until("window width", || window.width() == width);
+        wait_for_frames(window, 3);
+        wait_until("latest post", at_end);
+        assert!(!jump.is_visible(), "nothing to jump to at {width}px");
+        scroll_by_hand(&adjustment, 0.0);
+        wait_until("jump button", || jump.is_mapped());
+        wait_for_frames(window, 3);
+        assert_in_view(window, "title", title);
+        assert_in_view(window, "chat menu", &menu);
+        assert_in_view(window, "window controls", &window_controls(&header));
+        assert_in_view(window, "jump button", &jump);
+        jump.emit_clicked();
+        wait_until("back at the latest post", || at_end() && !jump.is_visible());
+    }
+}

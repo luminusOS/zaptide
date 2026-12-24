@@ -248,7 +248,7 @@ pub(super) struct MessageRowWidgets {
     body: crate::native_media_widgets::text_bubble::TextBubble,
     rendered_body: Option<(String, String, Vec<crate::safety::MentionLabel>)>,
     footer: FooterLabels,
-    reactions: gtk::Box,
+    reactions: adw::WrapBox,
     status: gtk::DrawingArea,
     status_icon: gtk::Image,
     media: gtk::Box,
@@ -691,8 +691,11 @@ impl RelmListItem for MessageRow {
         // its child and centres it, leaving wide bubbles off the row's edge.
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
         column.append(&bubble_frame::BubbleFrame::new(&bubble, &body));
-        let reactions = gtk::Box::builder()
-            .spacing(4)
+        // A row's minimum width widens the whole window content, header
+        // included, and a channel post collects dozens of distinct emoji.
+        let reactions = adw::WrapBox::builder()
+            .child_spacing(4)
+            .line_spacing(4)
             .margin_top(3)
             .margin_start(6)
             .margin_end(6)
@@ -1052,6 +1055,9 @@ impl RelmListItem for MessageRow {
         } else {
             gtk::Align::Start
         });
+        widgets
+            .reactions
+            .set_align(if outgoing { 1.0 } else { 0.0 });
         let counts = reaction_counts(&self.message.reactions);
         widgets.reactions.set_visible(!counts.is_empty());
         for (emoji, count, from_me) in counts {
