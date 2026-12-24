@@ -1697,6 +1697,9 @@ impl Worker {
         {
             message.sender_name = Some(name);
         }
+        if message.sender_name.is_none() && crate::model::is_channel_id(&message.sender) {
+            message.sender_name = self.channel_name(&message.sender);
+        }
         if let Some(quoted) = message.quoted.as_mut() {
             let sender = self.canonical_str(&quoted.sender);
             if sender != quoted.sender || quoted.sender_name.is_none() {

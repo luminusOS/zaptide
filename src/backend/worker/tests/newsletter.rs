@@ -466,6 +466,58 @@ fn opening_a_channel_delivers_remote_posts_after_the_local_page() {
 }
 
 #[tokio::test]
+async fn channel_posts_are_signed_by_the_channel_unless_an_admin_is_named() {
+    let (mut worker, events, _, _) = worker();
+    let id = "123@newsletter";
+    worker.finish_channel_followed(id.into(), Ok(subscription(id)));
+    worker.load_chat(id.into(), None, 42);
+    let by_admin = crate::backend::FetchedChannelPost {
+        id: "by-admin".into(),
+        server_id: 2,
+        timestamp: 124,
+        sender_name: Some("Synthetic admin".into()),
+        ..channel_post()
+    };
+    worker.finish_channel_history(
+        id.into(),
+        vec![channel_post(), by_admin],
+        vec![],
+        false,
+        None,
+    );
+    // A restart shows cached posts before the channel list is fetched again.
+    worker.newsletter_names.clear();
+    worker.load_chat(id.into(), None, 43);
+    for post in ["post", "by-admin"] {
+        assert!(worker.archive.set_starred(id, post, true, 1).unwrap());
+    }
+    worker.handle_command(Command::LoadStarred(id.into())).await;
+    let signatures = |messages: Vec<Message>| {
+        let mut names: Vec<_> = messages
+            .into_iter()
+            .map(|message| (message.id, message.sender_name.unwrap_or_default()))
+            .collect();
+        names.sort();
+        names
+    };
+    let shown: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Messages { messages, .. } if !messages.is_empty() => Some(signatures(messages)),
+            Event::StarredList(list) => Some(signatures(
+                list.into_iter().map(|starred| starred.message).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let expected = vec![
+        ("by-admin".to_owned(), "Synthetic admin".to_owned()),
+        ("post".to_owned(), "Synthetic news".to_owned()),
+    ];
+    assert_eq!(shown, vec![expected; 3]);
+}
+
+#[tokio::test]
 async fn channel_ack_matches_the_message_and_channel_even_when_it_arrives_early() {
     use newsletters::await_channel_ack;
     let chat: Jid = "123@newsletter".parse().unwrap();

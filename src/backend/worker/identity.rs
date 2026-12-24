@@ -270,6 +270,17 @@ impl Worker {
             })
     }
 
+    /// The name of a channel, which signs its posts unless an admin is named.
+    pub(super) fn channel_name(&self, id: &str) -> Option<String> {
+        self.newsletter_names.get(id).cloned().or_else(|| {
+            self.archive
+                .chat_name_kind(id)
+                .ok()
+                .flatten()
+                .map(|(name, _)| name)
+        })
+    }
+
     /// Resolves a name for a quote or mention.
     pub(super) fn name_for(&self, id: &str) -> Option<String> {
         if self.is_me(id) || id == self.me() {

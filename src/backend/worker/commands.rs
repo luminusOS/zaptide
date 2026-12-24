@@ -410,7 +410,12 @@ impl Worker {
             Command::SetKept { chat, id, kept } => self.set_kept(chat, id, kept),
             Command::LoadStarred(chat) => match self.archive.starred_messages(&chat, STARRED_LIMIT)
             {
-                Ok(list) => self.emit(Event::StarredList(list)),
+                Ok(mut list) => {
+                    for starred in &mut list {
+                        self.polish(&mut starred.message);
+                    }
+                    self.emit(Event::StarredList(list));
+                }
                 Err(error) => log::warn!("could not list starred messages: {error}"),
             },
             Command::PinMessage { chat, id, seconds } => self.change_pin(chat, id, Some(seconds)),
