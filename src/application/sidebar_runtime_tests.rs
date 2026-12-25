@@ -20,6 +20,9 @@ mod archived_chats;
 #[path = "sidebar_runtime_tests/channels.rs"]
 mod channel_actions;
 
+#[path = "sidebar_runtime_tests/conversation_header.rs"]
+mod conversation_header;
+
 #[path = "sidebar_runtime_tests/spanish_dialogs.rs"]
 mod spanish_dialogs;
 
