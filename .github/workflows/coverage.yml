@@ -54,6 +54,7 @@ jobs:
           done
           cargo llvm-cov --locked --no-report --lib -- i18n::tests::explicit_languages_use_their_own_catalogues --ignored --exact
           for test in \
+            native_preferences::tests::language_row_restores_selection_and_emits_changes \
             application::sidebar_runtime_tests::spanish_dialogs::contact_details_and_forward_counts_use_spanish \
             application::tests::preference_coordination_propagates_and_persists_changes \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
