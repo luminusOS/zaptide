@@ -1296,24 +1296,53 @@ impl SimpleComponent for NativeApplication {
                             add_named[Some("calls")] = model.calls_details(),
                             add_named[Some("chat")] = &adw::ToolbarView {
                             add_top_bar = &adw::HeaderBar {
-                                // The title opens the chat's details, as in GNOME's
-                                // chat apps.
-                                #[wrap(Some)]
-                                set_title_widget = &gtk::Button {
+                                set_show_title: false,
+                                #[name = "conversation_title"]
+                                pack_start = &gtk::Button {
                                     add_css_class: "flat",
+                                    add_css_class: "zaptide-conversation-title",
                                     set_tooltip_text: Some(&gettext("Chat details")),
                                     #[watch]
-                                    set_can_target: model.open_chat.active_chat.is_some(),
-                                    #[watch]
-                                    set_can_focus: model.open_chat.active_chat.is_some(),
+                                    set_visible: model.open_chat.active_chat.is_some(),
                                     connect_clicked => Input::ShowChatInfo,
                                     #[wrap(Some)]
-                                    #[name = "conversation_title"]
-                                    set_child = &adw::WindowTitle {
-                                        #[watch]
-                                        set_title: &model.conversation_title(),
-                                        #[watch]
-                                        set_subtitle: &model.header_subtitle(),
+                                    set_child = &gtk::Box {
+                                        set_spacing: 8,
+                                        #[name = "conversation_avatar"]
+                                        append = &adw::Avatar {
+                                            set_size: 32,
+                                            set_show_initials: true,
+                                            #[watch]
+                                            set_text: Some(&model.conversation_title()),
+                                            #[watch]
+                                            set_custom_image: model.conversation_avatar().as_ref(),
+                                        },
+                                        append = &gtk::Box {
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_valign: gtk::Align::Center,
+                                            set_margin_end: 10,
+                                            #[name = "conversation_name"]
+                                            append = &gtk::Label {
+                                                add_css_class: "heading",
+                                                set_halign: gtk::Align::Start,
+                                                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                                set_single_line_mode: true,
+                                                #[watch]
+                                                set_label: &model.conversation_title(),
+                                            },
+                                            #[name = "conversation_subtitle"]
+                                            append = &gtk::Label {
+                                                add_css_class: "caption",
+                                                add_css_class: "dim-label",
+                                                set_halign: gtk::Align::Start,
+                                                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                                set_single_line_mode: true,
+                                                #[watch]
+                                                set_visible: !model.header_subtitle().is_empty(),
+                                                #[watch]
+                                                set_label: &model.header_subtitle(),
+                                            },
+                                        },
                                     },
                                 },
                                 pack_end = &gtk::MenuButton {
@@ -2109,14 +2138,21 @@ impl SimpleComponent for NativeApplication {
             gtk::glib::Propagation::Proceed
         });
         widgets.conversation_body.add_controller(selection_keys);
+        // The name beside the photo already says whose it is.
         widgets
-            .conversation_title
-            .connect_notify_local(Some("subtitle"), |title, _| {
-                let text = title.subtitle();
-                if !text.is_empty() {
-                    title
-                        .upcast_ref::<gtk::Widget>()
-                        .announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
+            .conversation_avatar
+            .upcast_ref::<gtk::Widget>()
+            .set_accessible_role(gtk::AccessibleRole::Presentation);
+        widgets
+            .conversation_subtitle
+            .connect_label_notify(|subtitle| {
+                let text = subtitle.label();
+                // GTK drops announcements from widgets a screen reader has not
+                // reached, and focus always leads it through the content.
+                if !text.is_empty()
+                    && let Some(content) = subtitle.ancestor(adw::ToastOverlay::static_type())
+                {
+                    content.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
                 }
             });
         let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -2372,6 +2408,10 @@ impl NativeApplication {
         }
         self.selected_chat()
             .map_or_else(|| "Conversation".into(), |chat| chat.name.clone())
+    }
+
+    fn conversation_avatar(&self) -> Option<gtk::gdk::Texture> {
+        dialogs::cached_avatar(&self.avatars, self.open_chat.active_chat.as_ref()?)
     }
 
     fn header_subtitle(&self) -> String {

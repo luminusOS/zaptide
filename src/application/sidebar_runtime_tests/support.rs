@@ -44,6 +44,27 @@ pub(super) fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
     wait_until("frame clock", || frames.get() >= count);
 }
 
+pub(super) fn assert_in_view(
+    window: &adw::ApplicationWindow,
+    name: &str,
+    widget: &impl IsA<gtk::Widget>,
+) {
+    let bounds = widget.compute_bounds(window).unwrap();
+    let (start, end) = (bounds.x(), bounds.x() + bounds.width());
+    let width = window.width();
+    assert!(
+        widget.is_mapped() && start >= 0.0 && end <= width as f32,
+        "{name} spans {start}..{end} in a {width}px window"
+    );
+}
+
+pub(super) fn window_controls(header: &impl IsA<gtk::Widget>) -> gtk::WindowControls {
+    widgets_of::<gtk::WindowControls>(header)
+        .into_iter()
+        .find(|controls| controls.is_mapped() && !controls.is_empty())
+        .expect("window controls")
+}
+
 pub(super) fn fixture_chats() -> Vec<crate::model::Chat> {
     (0..300)
         .map(|index| {

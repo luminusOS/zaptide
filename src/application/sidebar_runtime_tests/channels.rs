@@ -1,7 +1,7 @@
 use super::*;
 use crate::backend::{ChannelEdit, Command};
 use crate::model::{ChannelRole, Chat};
-use support::widgets_of;
+use support::{assert_in_view, widgets_of, window_controls};
 
 fn channel(id: &str, role: ChannelRole) -> Chat {
     let mut chat = Chat::new(id.into(), "City news".into());
@@ -255,23 +255,6 @@ fn busy_post(chat: &str, index: i64) -> crate::model::Message {
     post
 }
 
-fn assert_in_view(window: &adw::ApplicationWindow, name: &str, widget: &impl IsA<gtk::Widget>) {
-    let bounds = widget.compute_bounds(window).unwrap();
-    let (start, end) = (bounds.x(), bounds.x() + bounds.width());
-    let width = window.width();
-    assert!(
-        widget.is_mapped() && start >= 0.0 && end <= width as f32,
-        "{name} spans {start}..{end} in a {width}px window"
-    );
-}
-
-fn window_controls(header: &impl IsA<gtk::Widget>) -> gtk::WindowControls {
-    widgets_of::<gtk::WindowControls>(header)
-        .into_iter()
-        .find(|controls| controls.is_mapped() && !controls.is_empty())
-        .expect("window controls")
-}
-
 /// Like a wheel or key press, takes over from the scroll to the latest message.
 fn scroll_by_hand(adjustment: &gtk::Adjustment, value: f64) {
     motion::cancel_auto_scroll();
@@ -281,7 +264,8 @@ fn scroll_by_hand(adjustment: &gtk::Adjustment, value: f64) {
 struct OpenChannel {
     app: relm4::component::Connector<NativeApplication>,
     window: adw::ApplicationWindow,
-    title: adw::WindowTitle,
+    title: gtk::Button,
+    name: gtk::Label,
     events: mpsc::Sender<Event>,
     commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     _relm: RelmApp<Input>,
@@ -320,14 +304,14 @@ impl OpenChannel {
         wait_until("channel request", || {
             app.model().transcript_requests.initial.is_some()
         });
-        let title = widgets_of::<adw::WindowTitle>(&window)
-            .into_iter()
-            .find(|title| title.is_mapped() && title.title() == "City news")
-            .expect("channel title");
+        let title = app.widgets().conversation_title.clone();
+        let name = app.widgets().conversation_name.clone();
+        assert!(name.is_mapped() && name.label() == "City news");
         Self {
             app,
             window,
             title,
+            name,
             events,
             commands,
             _relm: relm,
@@ -480,19 +464,19 @@ fn a_crowded_post_opens_its_other_reactions_and_holds_them_still() {
 #[ignore = "needs a display"]
 fn an_open_channel_keeps_its_name_in_the_header_across_reconnects() {
     let fixture = OpenChannel::launch("dev.luminusos.ZapTide.ChannelTitleFixture");
-    let OpenChannel { app, title, .. } = &fixture;
+    let OpenChannel { app, name, .. } = &fixture;
     fixture.send(Event::Link(LinkStatus::Disconnected {
         reason: "synthetic".into(),
     }));
     wait_until("link is down", || !app.model().link.is_connected());
-    assert_eq!(title.title(), "City news");
+    assert_eq!(name.label(), "City news");
     fixture.send(Event::Link(LinkStatus::Connected));
     wait_until("link is back", || app.model().link.is_connected());
-    assert_eq!(title.title(), "City news");
+    assert_eq!(name.label(), "City news");
     let mut renamed = channel(OpenChannel::ID, ChannelRole::Subscriber);
     renamed.name = "Town news".into();
     fixture.send(Event::ChatUpdated(Box::new(renamed)));
-    wait_until("renamed channel", || title.title() == "Town news");
+    wait_until("renamed channel", || name.label() == "Town news");
 }
 
 #[test]
@@ -500,7 +484,13 @@ fn an_open_channel_keeps_its_name_in_the_header_across_reconnects() {
 fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
     use crate::model::{Content, Media, SystemEvent};
     let fixture = OpenChannel::launch("dev.luminusos.ZapTide.WideMessagesFixture");
-    let OpenChannel { app, window, .. } = &fixture;
+    let OpenChannel {
+        app,
+        window,
+        title,
+        name,
+        ..
+    } = &fixture;
     // An avatar stands beside every message of a group, the widest rows.
     let group = "120363000000000001@g.us";
     fixture.send(Event::ChatUpdated(Box::new(Chat::new(
@@ -604,10 +594,9 @@ fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
             .and_then(|row| widgets_of::<gtk::Picture>(&row).pop())
             .filter(|photo| photo.is_mapped() && photo.height() == 169)
     };
-    let header = widgets_of::<adw::WindowTitle>(window)
-        .into_iter()
-        .find(|title| title.is_mapped() && title.title() == "Friends")
-        .and_then(|title| title.ancestor(adw::HeaderBar::static_type()))
+    assert_eq!(name.label(), "Friends");
+    let header = title
+        .ancestor(adw::HeaderBar::static_type())
         .expect("group header");
     let adjustment = view.vadjustment().unwrap();
     // The last two are the narrowest beside the chat list and the narrowest

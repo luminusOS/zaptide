@@ -29,6 +29,11 @@
 .zaptide-video-play image { -gtk-icon-size: 32px; }
 .zaptide-emoji-grid > child { padding: 0; border-radius: 8px; }
 .zaptide-emoji-cell { font-size: 1.55em; min-width: 38px; min-height: 38px; }
+/* The negative margins keep two lines of text from making this header taller
+   than the chat list's, as AdwWindowTitle does. */
+.zaptide-conversation-title { padding: 1px; border-radius: 9999px; }
+.zaptide-conversation-title > box > box { margin-top: -3px; margin-bottom: -3px; }
+.zaptide-conversation-title:focus:focus-visible { outline-offset: 0; }
 .zaptide-chat-item { padding: 8px 14px; border-radius: inherit; }
 .zaptide-chat-item.zaptide-archived-entry { min-height: 24px; }
 row:focus > .zaptide-archived-entry { outline: 2px solid currentColor; outline-offset: -2px; }
