@@ -230,6 +230,18 @@ class RepositoryConfiguration(unittest.TestCase):
                     self.assertNotIn(path.name, release_only, action)
                     self.assertIn("!startsWith(github.ref, 'refs/tags/')", step.get("if", ""), path)
 
+    def test_only_main_saves_build_caches(self):
+        caches = 0
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            workflow = yaml.safe_load(path.read_text())
+            for job in workflow["jobs"].values():
+                for step in job.get("steps", []):
+                    if step.get("uses", "").startswith("Swatinem/rust-cache@"):
+                        caches += 1
+                        self.assertEqual(step.get("with", {}).get("save-if"),
+                                         "${{ github.ref_name == 'main' }}", path)
+        self.assertTrue(caches)
+
     def test_workflows_do_not_reference_the_giphy_secret(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             self.assertNotIn("GIPHY", path.read_text().upper(), path)
