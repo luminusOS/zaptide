@@ -63,6 +63,7 @@ jobs:
             application::sidebar_runtime_tests::channel_actions::wide_messages_keep_the_header_in_view_in_narrow_windows \
             application::sidebar_runtime_tests::channel_actions::an_open_channel_keeps_its_name_in_the_header_across_reconnects \
             application::sidebar_runtime_tests::channel_actions::a_crowded_post_opens_its_other_reactions_and_holds_them_still \
+            application::sidebar_runtime_tests::conversation_header::the_header_shows_who_the_conversation_is_with \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
