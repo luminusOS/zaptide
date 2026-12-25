@@ -261,7 +261,7 @@ impl NativeApplication {
     fn sync_link_page(&self) {
         let state = LinkPageState {
             link: self.link.clone(),
-            title: self.page_title.clone(),
+            title: self.link_page_title.clone(),
             status: self.status.clone(),
             qr_texture: self.qr_texture.clone(),
             phone_linking: self.phone_linking,

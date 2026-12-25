@@ -235,3 +235,396 @@ fn channel_invites_and_management_respect_membership() {
             && app.model().open_chat.active_chat.is_none()
     });
 }
+
+fn busy_post(chat: &str, index: i64) -> crate::model::Message {
+    let mut post = tests::grouping_message(
+        &format!("post-{index:02}"),
+        chat,
+        false,
+        1_700_000_000 + index * 60,
+    );
+    post.chat = chat.into();
+    post.reactions = (0..40)
+        .map(|reaction| crate::model::Reaction {
+            sender: format!("aggregate-{reaction}"),
+            from_me: false,
+            emoji: char::from_u32(0x1F600 + reaction).unwrap().into(),
+            count: Some(1_000 + u64::from(reaction)),
+        })
+        .collect();
+    post
+}
+
+fn assert_in_view(window: &adw::ApplicationWindow, name: &str, widget: &impl IsA<gtk::Widget>) {
+    let bounds = widget.compute_bounds(window).unwrap();
+    let (start, end) = (bounds.x(), bounds.x() + bounds.width());
+    let width = window.width();
+    assert!(
+        widget.is_mapped() && start >= 0.0 && end <= width as f32,
+        "{name} spans {start}..{end} in a {width}px window"
+    );
+}
+
+fn window_controls(header: &impl IsA<gtk::Widget>) -> gtk::WindowControls {
+    widgets_of::<gtk::WindowControls>(header)
+        .into_iter()
+        .find(|controls| controls.is_mapped() && !controls.is_empty())
+        .expect("window controls")
+}
+
+/// Like a wheel or key press, takes over from the scroll to the latest message.
+fn scroll_by_hand(adjustment: &gtk::Adjustment, value: f64) {
+    motion::cancel_auto_scroll();
+    adjustment.set_value(value);
+}
+
+struct OpenChannel {
+    app: relm4::component::Connector<NativeApplication>,
+    window: adw::ApplicationWindow,
+    title: adw::WindowTitle,
+    events: mpsc::Sender<Event>,
+    commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    _relm: RelmApp<Input>,
+    _data: tempfile::TempDir,
+}
+
+impl OpenChannel {
+    const ID: &str = "123@newsletter";
+
+    fn launch(app_id: &str) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let relm = RelmApp::new(app_id);
+        relm4::main_application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        let (backend, events, commands) = Backend::detached_with_commands();
+        TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+        let app = NativeApplication::builder().launch(Init {
+            dirs: AppDirs::under(data.path()),
+        });
+        let window = app.widget().clone();
+        window.set_default_size(960, 640);
+        window.present();
+        let notifier = app.model().notifier.clone();
+        send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+        let followed = channel(Self::ID, ChannelRole::Subscriber);
+        send_event(&events, &notifier, Event::Chats(vec![followed]));
+        wait_until("followed channel", || {
+            !app.model().chat_snapshots.is_empty()
+        });
+        app.emit(Input::ShowStatus(true));
+        app.emit(Input::OpenChannel(Self::ID.into()));
+        wait_until("channel request", || {
+            app.model().transcript_requests.initial.is_some()
+        });
+        let title = widgets_of::<adw::WindowTitle>(&window)
+            .into_iter()
+            .find(|title| title.is_mapped() && title.title() == "City news")
+            .expect("channel title");
+        Self {
+            app,
+            window,
+            title,
+            events,
+            commands,
+            _relm: relm,
+            _data: data,
+        }
+    }
+
+    fn send(&self, event: Event) {
+        send_event(&self.events, &self.app.model().notifier, event);
+    }
+
+    /// Fills the channel past one screen and waits at the latest post.
+    fn send_busy_posts(&self) {
+        let model = self.app.model();
+        let request = model.transcript_requests.initial;
+        let adjustment = model.messages.view.vadjustment().unwrap();
+        drop(model);
+        self.send(Event::Messages {
+            chat: Self::ID.into(),
+            messages: (0..20).map(|index| busy_post(Self::ID, index)).collect(),
+            keep_states: vec![],
+            older: false,
+            complete: true,
+            request,
+        });
+        wait_until("latest channel post", || {
+            self.app.model().open_chat.message_ids.len() == 20
+                && adjustment.upper() > adjustment.page_size()
+                && adjustment.value() + adjustment.page_size() >= adjustment.upper() - 1.0
+        });
+    }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn busy_channel_posts_keep_the_header_and_jump_button_in_view() {
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.ChannelLayoutFixture");
+    let OpenChannel {
+        app, window, title, ..
+    } = &fixture;
+    fixture.send_busy_posts();
+    let adjustment = app.model().messages.view.vadjustment().unwrap();
+    let at_end = || adjustment.value() + adjustment.page_size() >= adjustment.upper() - 1.0;
+    let header = title
+        .ancestor(adw::HeaderBar::static_type())
+        .expect("conversation header");
+    let menu = widgets_of::<gtk::MenuButton>(&header)
+        .into_iter()
+        .find(|button| button.is_mapped())
+        .expect("chat menu");
+    let jump = widgets_of::<gtk::Button>(window)
+        .into_iter()
+        .find(|button| button.has_css_class("zaptide-jump-button"))
+        .expect("jump button");
+    for width in [960, 360] {
+        window.set_default_size(width, 640);
+        wait_until("window width", || window.width() == width);
+        wait_for_frames(window, 3);
+        wait_until("latest post", at_end);
+        assert!(!jump.is_visible(), "nothing to jump to at {width}px");
+        scroll_by_hand(&adjustment, 0.0);
+        wait_until("jump button", || jump.is_mapped());
+        wait_for_frames(window, 3);
+        assert_in_view(window, "title", title);
+        assert_in_view(window, "chat menu", &menu);
+        assert_in_view(window, "window controls", &window_controls(&header));
+        assert_in_view(window, "jump button", &jump);
+        jump.emit_clicked();
+        wait_until("back at the latest post", || at_end() && !jump.is_visible());
+    }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn a_crowded_post_opens_its_other_reactions_and_holds_them_still() {
+    let mut fixture = OpenChannel::launch("dev.luminusos.ZapTide.OtherReactionsFixture");
+    let view = fixture.app.model().messages.view.clone();
+    let adjustment = view.vadjustment().unwrap();
+    let mut post = busy_post(OpenChannel::ID, 19);
+    fixture.send_busy_posts();
+    let more = || {
+        widgets_of::<gtk::MenuButton>(&view)
+            .into_iter()
+            .rfind(|button| button.is_mapped() && button.has_css_class("zaptide-reaction-more"))
+            .expect("more reactions")
+    };
+    let chips = |root: &gtk::Widget| {
+        widgets_of::<gtk::Button>(root)
+            .into_iter()
+            .filter(|button| button.has_css_class("zaptide-reaction-chip"))
+            .collect::<Vec<_>>()
+    };
+    let label = |chip: &gtk::Button| chip.label().unwrap().to_string();
+    let open = |more: &gtk::MenuButton| {
+        more.popup();
+        wait_until("other reactions", || {
+            more.popover().is_some_and(|popover| popover.is_mapped())
+        });
+        more.popover().unwrap()
+    };
+    let last = more();
+    let shown = last.parent().unwrap();
+    assert_eq!(widgets_of::<gtk::Label>(&last)[0].label(), "+33");
+    assert_eq!(chips(&shown).len(), 7);
+    assert_eq!(label(&chips(&shown)[0]), "\u{1F627} 1039");
+
+    let popover = open(&last);
+    let others = chips(popover.upcast_ref());
+    assert_eq!(others.len(), 33);
+    assert_eq!(label(&others[0]), "\u{1F620} 1032");
+
+    // An open channel keeps sending counts while the reader picks.
+    post.reactions[0].count = Some(9_000);
+    fixture.send(Event::MessageUpdated(Box::new(post.clone())));
+    wait_until("live count", || {
+        chips(&shown).first().map(label).as_deref() == Some("\u{1F600} 9000")
+    });
+    wait_for_frames(&fixture.window, 3);
+    assert!(popover.is_mapped());
+    assert_eq!(chips(popover.upcast_ref()), others);
+
+    others[0].emit_clicked();
+    let commands = &mut fixture.commands;
+    wait_until("reaction", || {
+        std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+            matches!(command, Command::React { chat, message, emoji }
+                if chat == OpenChannel::ID && message == post.id && emoji == "\u{1F620}")
+        })
+    });
+    wait_until("closed reactions", || !popover.is_mapped());
+
+    let popover = open(&last);
+    assert_eq!(label(&chips(popover.upcast_ref())[0]), "\u{1F621} 1033");
+    scroll_by_hand(&adjustment, 0.0);
+    wait_for_frames(&fixture.window, 3);
+    assert!(!popover.is_mapped());
+
+    scroll_by_hand(&adjustment, adjustment.upper());
+    wait_for_frames(&fixture.window, 3);
+    let last = more();
+    let shown = last.parent().unwrap();
+    let popover = open(&last);
+    post.reactions.clear();
+    fixture.send(Event::MessageUpdated(Box::new(post)));
+    wait_until("no reactions", || !shown.is_visible());
+    assert!(!popover.is_mapped() && last.parent().is_none());
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn an_open_channel_keeps_its_name_in_the_header_across_reconnects() {
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.ChannelTitleFixture");
+    let OpenChannel { app, title, .. } = &fixture;
+    fixture.send(Event::Link(LinkStatus::Disconnected {
+        reason: "synthetic".into(),
+    }));
+    wait_until("link is down", || !app.model().link.is_connected());
+    assert_eq!(title.title(), "City news");
+    fixture.send(Event::Link(LinkStatus::Connected));
+    wait_until("link is back", || app.model().link.is_connected());
+    assert_eq!(title.title(), "City news");
+    let mut renamed = channel(OpenChannel::ID, ChannelRole::Subscriber);
+    renamed.name = "Town news".into();
+    fixture.send(Event::ChatUpdated(Box::new(renamed)));
+    wait_until("renamed channel", || title.title() == "Town news");
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
+    use crate::model::{Content, Media, SystemEvent};
+    let fixture = OpenChannel::launch("dev.luminusos.ZapTide.WideMessagesFixture");
+    let OpenChannel { app, window, .. } = &fixture;
+    // An avatar stands beside every message of a group, the widest rows.
+    let group = "120363000000000001@g.us";
+    fixture.send(Event::ChatUpdated(Box::new(Chat::new(
+        group.into(),
+        "Friends".into(),
+    ))));
+    wait_until("group", || {
+        app.model()
+            .chat_snapshots
+            .iter()
+            .any(|chat| chat.id == group)
+    });
+    let account = app.model().active_account;
+    app.emit(Input::ShowStatus(false));
+    app.emit(Input::SelectChat(account, group.into()));
+    wait_until("open group", || {
+        app.model().open_chat.active_chat.as_deref() == Some(group)
+    });
+    let media = Media {
+        mime: "application/octet-stream".into(),
+        size: 412_000,
+        width: Some(1280),
+        height: Some(720),
+        path: None,
+        state: Default::default(),
+        view_once: false,
+    };
+    let photo = Content::Image {
+        caption: None,
+        media: media.clone(),
+    };
+    let unbroken = "Synthetic".repeat(12);
+    let contents = [
+        ("photo", photo.clone()),
+        (
+            "video",
+            Content::Video {
+                caption: None,
+                media: media.clone(),
+                seconds: Some(75),
+                gif: false,
+            },
+        ),
+        ("album", photo.clone()),
+        ("album-second", photo.clone()),
+        ("album-third", photo),
+        (
+            "voice",
+            Content::Audio {
+                media,
+                seconds: Some(3_700),
+                voice_note: true,
+                waveform: vec![40; 64],
+            },
+        ),
+        (
+            "location",
+            Content::Location {
+                latitude: -23.5,
+                longitude: -46.6,
+                name: Some(unbroken.clone()),
+                address: Some(unbroken.clone()),
+            },
+        ),
+        (
+            "pin",
+            Content::System {
+                event: SystemEvent::Pinned,
+            },
+        ),
+    ];
+    let messages: Vec<_> = contents
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, content))| {
+            let mut message =
+                tests::grouping_message(id, &unbroken, false, 1_700_000_000 + index as i64);
+            message.chat = group.into();
+            message.content = content;
+            message
+        })
+        .collect();
+    let count = messages.len();
+    let request = app.model().transcript_requests.initial;
+    fixture.send(Event::Messages {
+        chat: group.into(),
+        messages,
+        keep_states: vec![],
+        older: false,
+        complete: true,
+        request,
+    });
+    wait_until("group messages", || {
+        app.model().open_chat.message_ids.len() == count
+    });
+    let view = app.model().messages.view.clone();
+    let photo = || {
+        widgets_of::<gtk::Box>(&view)
+            .into_iter()
+            .find(|row| row.widget_name() == "photo")
+            .and_then(|row| widgets_of::<gtk::Picture>(&row).pop())
+            .filter(|photo| photo.is_mapped() && photo.height() == 169)
+    };
+    let header = widgets_of::<adw::WindowTitle>(window)
+        .into_iter()
+        .find(|title| title.is_mapped() && title.title() == "Friends")
+        .and_then(|title| title.ancestor(adw::HeaderBar::static_type()))
+        .expect("group header");
+    let adjustment = view.vadjustment().unwrap();
+    // The last two are the narrowest beside the chat list and the narrowest
+    // the window gets.
+    for (width, whole_photo) in [(960, true), (641, false), (360, false)] {
+        window.set_default_size(width, 640);
+        wait_until("window width", || window.width() == width);
+        wait_for_frames(window, 3);
+        assert_in_view(window, "messages", &view);
+        assert_in_view(window, "window controls", &window_controls(&header));
+        scroll_by_hand(&adjustment, 0.0);
+        wait_until("photo", || photo().is_some());
+        let shown = photo().unwrap().width();
+        assert_eq!(
+            shown == 300,
+            whole_photo,
+            "photo is {shown}px wide in a {width}px window"
+        );
+    }
+}

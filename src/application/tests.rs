@@ -1150,6 +1150,32 @@ fn reaction_summary_aggregates_counts_and_marks_our_reaction() {
 }
 
 #[test]
+fn crowded_reactions_keep_the_most_used_and_ours_in_view() {
+    let counted = |amounts: &[usize], ours: Option<usize>| {
+        amounts
+            .iter()
+            .enumerate()
+            .map(|(index, amount)| (index.to_string(), *amount, ours == Some(index)))
+            .collect::<Vec<_>>()
+    };
+    let split = |mut shown: Vec<(String, usize, bool)>| {
+        let rest = split_off_rest(&mut shown);
+        [shown, rest].map(|counts| {
+            let emoji: Vec<_> = counts.into_iter().map(|(emoji, ..)| emoji).collect();
+            emoji.join(" ")
+        })
+    };
+
+    let fits = [1, 9, 3, 4, 5, 6, 7, 8];
+    assert_eq!(split(counted(&fits, None)), ["0 1 2 3 4 5 6 7", ""]);
+
+    let crowded = [1, 9, 3, 4, 5, 6, 7, 8, 2];
+    assert_eq!(split(counted(&crowded, None)), ["1 7 6 5 4 3 2", "8 0"]);
+    assert_eq!(split(counted(&crowded, Some(1))), ["1 7 6 5 4 3 2", "8 0"]);
+    assert_eq!(split(counted(&crowded, Some(0))), ["1 7 6 5 4 3 0", "2 8"]);
+}
+
+#[test]
 fn clipboard_texture_channels_become_straight_alpha_rgba() {
     let mut pixels = [0, 0, 128, 128, 200, 20, 10, 0];
     convert_premultiplied_bgra_to_rgba(&mut pixels);

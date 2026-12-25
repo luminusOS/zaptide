@@ -117,8 +117,8 @@ button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
 .zaptide-reaction:hover > label { transform: scale(1.25); }
 .zaptide-quick-reactions { padding: 2px 4px; border-radius: 19px; background-color: var(--popover-bg-color); color: var(--popover-fg-color); }
 .zaptide-quick-reactions .zaptide-reaction { font-size: 1.2em; min-width: 34px; min-height: 34px; }
-.zaptide-reaction-chip { min-height: 0; min-width: 0; padding: 1px 8px; border-radius: 9999px; font-size: 0.9em; background-color: var(--window-bg-color); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent); }
-.zaptide-reaction-chip:hover { background-color: color-mix(in srgb, currentColor 8%, var(--window-bg-color)); }
+.zaptide-reaction-chip, .zaptide-reaction-more > button { min-height: 0; min-width: 0; padding: 1px 8px; border-radius: 9999px; font-size: 0.9em; background-color: var(--window-bg-color); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent); }
+.zaptide-reaction-chip:hover, .zaptide-reaction-more > button:hover, .zaptide-reaction-more > button:checked { background-color: color-mix(in srgb, currentColor 8%, var(--window-bg-color)); }
 .zaptide-reaction-chip.chosen { background-color: color-mix(in srgb, var(--accent-bg-color) 18%, var(--window-bg-color)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-color) 55%, transparent); color: var(--accent-color); }
 .zaptide-sticker-tab { border-radius: 8px; min-width: 36px; min-height: 36px; padding: 2px; }
 .zaptide-sticker-tab:checked { background-color: color-mix(in srgb, currentColor 12%, transparent); }

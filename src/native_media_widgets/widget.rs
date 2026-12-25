@@ -387,6 +387,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             let label = gtk::Label::new(Some(text));
             label.set_xalign(0.0);
             label.set_wrap(true);
+            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
             label.add_css_class("dim-label");
             line.append(&label);
             root.append(&line);

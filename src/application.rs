@@ -760,7 +760,7 @@ pub struct NativeApplication {
     /// The link left `Connected` since the resume began.
     resume_dropped: bool,
     theme_catalog: crate::theme::custom::Catalog,
-    page_title: String,
+    link_page_title: String,
     status: String,
     settings: crate::settings::Settings,
     settings_path: std::path::PathBuf,
@@ -1311,7 +1311,7 @@ impl SimpleComponent for NativeApplication {
                                     #[name = "conversation_title"]
                                     set_child = &adw::WindowTitle {
                                         #[watch]
-                                        set_title: if model.open_chat.active_chat.is_some() { model.page_title.as_str() } else { "" },
+                                        set_title: &model.conversation_title(),
                                         #[watch]
                                         set_subtitle: &model.header_subtitle(),
                                     },
@@ -1713,7 +1713,7 @@ impl SimpleComponent for NativeApplication {
                 }
             }
         };
-        let (backend, page_title, status): (Option<Backend>, String, String) = match spawned {
+        let (backend, link_page_title, status): (Option<Backend>, String, String) = match spawned {
             Ok(backend) => (
                 Some(backend),
                 gettext("Starting ZapTide"),
@@ -1746,7 +1746,7 @@ impl SimpleComponent for NativeApplication {
                 account_button: link_switcher.button.clone(),
                 state: LinkPageState {
                     link: LinkStatus::Starting,
-                    title: page_title.clone(),
+                    title: link_page_title.clone(),
                     status: status.clone(),
                     qr_texture: None,
                     phone_linking: false,
@@ -2028,7 +2028,7 @@ impl SimpleComponent for NativeApplication {
             resuming: false,
             resume_dropped: false,
             theme_catalog,
-            page_title,
+            link_page_title,
             status,
             settings,
             settings_path,
@@ -2366,6 +2366,14 @@ fn apply_theme(settings: &crate::settings::Settings, theme_provider: &gtk::CssPr
 }
 
 impl NativeApplication {
+    fn conversation_title(&self) -> String {
+        if self.open_chat.active_chat.is_none() {
+            return String::new();
+        }
+        self.selected_chat()
+            .map_or_else(|| "Conversation".into(), |chat| chat.name.clone())
+    }
+
     fn header_subtitle(&self) -> String {
         let Some(chat) = &self.open_chat.active_chat else {
             return String::new();
@@ -2930,7 +2938,6 @@ impl NativeApplication {
     fn clear_active_chat(&mut self) {
         self.clear_open_chat_state();
         self.pending_send = None;
-        self.page_title = "Conversation unavailable".into();
         self.status = gettext("This chat is no longer available.");
     }
 

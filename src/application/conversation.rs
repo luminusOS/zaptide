@@ -78,7 +78,6 @@ impl NativeApplication {
         self.message_target = None;
         self.message_target_selection = None;
         self.message_selection = None;
-        self.page_title = String::new();
         self.status = String::new();
     }
 

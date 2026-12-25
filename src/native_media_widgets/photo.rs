@@ -1,4 +1,4 @@
-use super::{video_stream::VideoStream, *};
+use super::{flexible_width::FlexibleWidth, video_stream::VideoStream, *};
 use crate::i18n::gettext;
 
 /// Largest side of a photo in the transcript, in logical pixels.
@@ -16,31 +16,25 @@ pub(super) fn photo_size(width: Option<u32>, height: Option<u32>) -> (i32, i32) 
 }
 
 /// A rounded frame of `width` by `height` showing the message thumbnail,
-/// with room for overlays such as play or download buttons.
+/// with room for overlays such as play or download buttons. A row too narrow
+/// for it crops the sides.
 fn media_frame(
     message: &Message,
     width: i32,
     height: i32,
     label: &str,
 ) -> (gtk::Picture, gtk::Overlay) {
+    // Left to itself a picture asks for its texture's size, loaded at twice
+    // the frame for dense screens.
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Cover)
-        .can_shrink(true)
-        .width_request(width)
-        .height_request(height)
+        .layout_manager(&FlexibleWidth::new(width, height))
         .build();
     picture.update_property(&[gtk::accessible::Property::Label(label)]);
-    // A picture's natural size is its texture's, loaded at twice the frame
-    // for dense screens; the clamp keeps the frame at its logical size.
-    let clamp = adw::Clamp::builder()
-        .maximum_size(width)
-        .tightening_threshold(width)
-        .child(&picture)
-        .build();
     // Pictures do not clip their own drawing; a frame with hidden overflow
     // rounds the corners.
     let frame = gtk::Overlay::builder()
-        .child(&clamp)
+        .child(&picture)
         .halign(gtk::Align::Start)
         .overflow(gtk::Overflow::Hidden)
         .css_classes(["zaptide-photo"])

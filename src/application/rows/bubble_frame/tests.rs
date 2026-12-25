@@ -74,7 +74,7 @@ fn wrapped_message_bubbles_fit_their_visible_lines() {
         widgets.quote.upcast_ref(),
         widgets.media.upcast_ref(),
         widgets.audio.upcast_ref(),
-        widgets.reactions.upcast_ref(),
+        widgets.reactions.strip.upcast_ref(),
         widgets.status_icon.upcast_ref(),
     ] {
         widget.set_visible(false);

@@ -616,7 +616,7 @@ impl NativeApplication {
             LinkStatus::Unlinked { qr: Some(qr), .. } => qr_texture(qr),
             _ => None,
         };
-        (self.page_title, self.status) = link_page(&self.link);
+        (self.link_page_title, self.status) = link_page(&self.link);
         let chats = std::mem::take(&mut self.chat_snapshots);
         self.reset_shared_chats(chats);
         self.flush_chats();

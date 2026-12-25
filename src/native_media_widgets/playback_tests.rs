@@ -51,8 +51,7 @@ pub(super) fn drain() {
 fn media_picture(media: &NativeMediaWidget) -> gtk::Picture {
     let child = media.widget.first_child().unwrap();
     let frame = child.downcast::<gtk::Overlay>().unwrap();
-    let clamp = frame.child().unwrap().downcast::<adw::Clamp>().unwrap();
-    clamp.child().unwrap().downcast::<gtk::Picture>().unwrap()
+    frame.child().unwrap().downcast::<gtk::Picture>().unwrap()
 }
 
 fn decoder(picture: &gtk::Picture) -> Option<VideoStream> {
