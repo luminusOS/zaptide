@@ -4465,6 +4465,36 @@ msgstr "Após 15 minutos"
 msgid "Custom ({seconds} s)"
 msgstr "Personalizado ({seconds} s)"
 
+#: src/native_preferences/devices.rs:16
+msgid "Audio and video"
+msgstr "Áudio e vídeo"
+
+#: src/native_preferences/devices.rs:18
+msgid ""
+"Changes apply to the next call or voice message. The speaker is used only "
+"for calls."
+msgstr ""
+"As alterações valem para a próxima chamada ou mensagem de voz. O alto-falante "
+"é usado apenas nas chamadas."
+
+#: src/native_preferences/devices.rs:23
+msgid "Microphone"
+msgstr "Microfone"
+
+#: src/native_preferences/devices.rs:30
+msgid "Speaker"
+msgstr "Alto-falante"
+
+#: src/native_preferences/devices.rs:96
+msgctxt "media device"
+msgid "System default"
+msgstr "Padrão do sistema"
+
+#: src/native_preferences/devices.rs:108
+#, rust-format
+msgid "{device} (not connected)"
+msgstr "{device} (desconectado)"
+
 #: src/native_tray.rs:39
 #, rust-format
 msgid "{count} unread chat"

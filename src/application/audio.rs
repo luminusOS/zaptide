@@ -575,7 +575,9 @@ impl NativeApplication {
         match action {
             crate::model::Action::StartRecording => {
                 if self.can_send_voice() {
-                    self.audio.media.start_recording();
+                    self.audio
+                        .media
+                        .start_recording(self.settings.call_devices.microphone.clone());
                 }
             }
             crate::model::Action::CancelRecording => {

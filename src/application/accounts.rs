@@ -424,6 +424,7 @@ impl NativeApplication {
         }
         self.accounts.insert(id, session);
         self.sync_media_retention();
+        self.sync_call_devices();
         self.pending_account = Some((id, self.active_account));
         self.switch_account(id, sender);
     }

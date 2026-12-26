@@ -337,6 +337,7 @@ impl NativeApplication {
 
     fn start_backend(&mut self) {
         self.sync_media_retention();
+        self.sync_call_devices();
         if let Some(startup) = self.backend.as_mut().and_then(Backend::take_startup) {
             let _ = startup.send(());
             self.status = gettext("Starting backend");

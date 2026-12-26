@@ -8,6 +8,8 @@
 use crate::i18n::gettext;
 use crate::settings::{Language, Settings, ThemeChoice};
 
+mod devices;
+
 /// Existing JSON field that persists a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsField {
@@ -34,6 +36,7 @@ pub enum SettingsField {
     NotificationSoundInterval,
     KeepRunningInBackground,
     VoiceSpeed,
+    CallDevices,
     MediaRetention,
     MediaRetentionDays,
     DownloadDirectory,
@@ -50,6 +53,7 @@ impl SettingsField {}
 /// Safe snapshot for a native preferences view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePreferences {
+    pub call_devices: crate::settings::CallDevices,
     pub appearance: AppearancePreferences,
     pub account: AccountPreferences,
     pub privacy: PrivacyPreferences,
@@ -122,6 +126,7 @@ pub struct ProtocolPreferences {
 impl From<&Settings> for NativePreferences {
     fn from(settings: &Settings) -> Self {
         Self {
+            call_devices: settings.call_devices.clone(),
             appearance: AppearancePreferences {
                 language: settings.language,
                 theme: settings.theme,
@@ -200,6 +205,8 @@ pub enum PreferenceChange {
     SetNotificationSoundInterval(u32),
     SetKeepRunningInBackground(bool),
     SetVoiceSpeed(f32),
+    SetMicrophone(Option<String>),
+    SetSpeaker(Option<String>),
     SetMediaRetention(bool),
     SetMediaRetentionDays(u32),
     /// An absolute local folder, or `None` to go back to the application's
@@ -300,6 +307,8 @@ impl std::fmt::Debug for PreferenceChange {
             Change::SetVoiceSpeed(value) => {
                 formatter.debug_tuple("SetVoiceSpeed").field(value).finish()
             }
+            Change::SetMicrophone(_) => formatter.write_str("SetMicrophone"),
+            Change::SetSpeaker(_) => formatter.write_str("SetSpeaker"),
             Change::SetMediaRetention(value) => formatter
                 .debug_tuple("SetMediaRetention")
                 .field(value)
@@ -367,6 +376,7 @@ impl PreferenceChange {
             Self::SetNotificationSoundInterval(_) => SettingsField::NotificationSoundInterval,
             Self::SetKeepRunningInBackground(_) => SettingsField::KeepRunningInBackground,
             Self::SetVoiceSpeed(_) => SettingsField::VoiceSpeed,
+            Self::SetMicrophone(_) | Self::SetSpeaker(_) => SettingsField::CallDevices,
             Self::SetMediaRetention(_) => SettingsField::MediaRetention,
             Self::SetMediaRetentionDays(_) => SettingsField::MediaRetentionDays,
             Self::SetDownloadDirectory(_) => SettingsField::DownloadDirectory,
@@ -751,6 +761,7 @@ impl NativePreferencesDialog {
             });
         }
         protocol_group.add(&voice_row);
+        devices::add(&protocol_page, &preferences.call_devices, &change_sink);
 
         Self {
             dialog,
@@ -1286,6 +1297,8 @@ impl PreferenceChange {
     pub fn apply(self, settings: &mut Settings) -> Result<(), ValidationError> {
         match self {
             Self::SetLanguage(value) => settings.language = value,
+            Self::SetMicrophone(value) => settings.call_devices.microphone = value,
+            Self::SetSpeaker(value) => settings.call_devices.speaker = value,
             Self::SetTheme(value) => settings.theme = value,
             Self::SetCustomTheme(value) => {
                 if value.as_deref().is_some_and(|filename| {

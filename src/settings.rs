@@ -94,10 +94,19 @@ pub enum Language {
     System,
 }
 
+/// Stable server names. A missing choice follows the system default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CallDevices {
+    pub microphone: Option<String>,
+    pub speaker: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: Language,
+    pub call_devices: CallDevices,
     pub theme: ThemeChoice,
     /// Filename of the selected local JSON palette.
     pub custom_theme: Option<String>,
@@ -180,6 +189,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: Language::System,
+            call_devices: CallDevices::default(),
             theme: ThemeChoice::Dark,
             custom_theme: None,
             custom_theme_cache: None,
@@ -344,6 +354,18 @@ impl Settings {
 mod tests {
     use super::*;
     use hex::encode as hex;
+
+    #[test]
+    fn call_devices_default_to_the_system_and_survive_restart() {
+        let mut settings: Settings = serde_json::from_str(r#"{"zoom":1.5}"#).unwrap();
+        assert_eq!(settings.call_devices, CallDevices::default());
+        assert_eq!(settings.zoom, 1.5);
+        settings.call_devices.microphone = Some("usb.input".into());
+        settings.call_devices.speaker = Some("headset.output".into());
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.call_devices, settings.call_devices);
+    }
 
     #[test]
     fn language_is_optional_and_survives_restart() {

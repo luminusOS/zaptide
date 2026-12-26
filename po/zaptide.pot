@@ -4351,6 +4351,34 @@ msgstr ""
 msgid "Custom ({seconds} s)"
 msgstr ""
 
+#: src/native_preferences/devices.rs:16
+msgid "Audio and video"
+msgstr ""
+
+#: src/native_preferences/devices.rs:18
+msgid ""
+"Changes apply to the next call or voice message. The speaker is used only "
+"for calls."
+msgstr ""
+
+#: src/native_preferences/devices.rs:23
+msgid "Microphone"
+msgstr ""
+
+#: src/native_preferences/devices.rs:30
+msgid "Speaker"
+msgstr ""
+
+#: src/native_preferences/devices.rs:96
+msgctxt "media device"
+msgid "System default"
+msgstr ""
+
+#: src/native_preferences/devices.rs:108
+#, rust-format
+msgid "{device} (not connected)"
+msgstr ""
+
 #: src/native_tray.rs:39
 #, rust-format
 msgid "{count} unread chat"
