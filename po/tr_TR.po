@@ -4468,6 +4468,36 @@ msgstr "15 dakika sonra"
 msgid "Custom ({seconds} s)"
 msgstr "Özel ({seconds} sn)"
 
+#: src/native_preferences/devices.rs:16
+msgid "Audio and video"
+msgstr "Ses ve görüntü"
+
+#: src/native_preferences/devices.rs:18
+msgid ""
+"Changes apply to the next call or voice message. The speaker is used only "
+"for calls."
+msgstr ""
+"Değişiklikler bir sonraki aramada veya sesli mesajda geçerli olur. Hoparlör "
+"yalnızca aramalarda kullanılır."
+
+#: src/native_preferences/devices.rs:23
+msgid "Microphone"
+msgstr "Mikrofon"
+
+#: src/native_preferences/devices.rs:30
+msgid "Speaker"
+msgstr "Hoparlör"
+
+#: src/native_preferences/devices.rs:96
+msgctxt "media device"
+msgid "System default"
+msgstr "Sistem varsayılanı"
+
+#: src/native_preferences/devices.rs:108
+#, rust-format
+msgid "{device} (not connected)"
+msgstr "{device} (bağlı değil)"
+
 #: src/native_tray.rs:39
 #, rust-format
 msgid "{count} unread chat"

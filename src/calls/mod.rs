@@ -367,8 +367,22 @@ impl CallMedia {
     /// Opens the microphone and the speaker. Blocks while devices open, so run
     /// it off the async runtime.
     pub fn start(slots: Arc<VideoSlots>, faults: FaultHandler) -> Result<Self, MediaError> {
-        let (capture, playout) =
-            audio::start_pair("autoaudiosrc", "autoaudiosink", faults.clone())?;
+        Self::start_with_devices(slots, faults, &Default::default())
+    }
+
+    pub(crate) fn start_with_devices(
+        slots: Arc<VideoSlots>,
+        faults: FaultHandler,
+        devices: &crate::settings::CallDevices,
+    ) -> Result<Self, MediaError> {
+        let microphone = devices.microphone.as_deref();
+        let speaker = devices.speaker.as_deref();
+        let available = crate::audio::devices::AudioDevices::for_selection(microphone, speaker);
+        let (capture, playout) = audio::start_pair(
+            &available.microphone(microphone),
+            &available.speaker(speaker),
+            faults.clone(),
+        )?;
         Ok(Self {
             capture,
             playout,

@@ -38,6 +38,7 @@ const KNOWN_OFFERS: usize = 32;
 
 #[derive(Default)]
 pub(super) struct Calls {
+    pub(super) devices: crate::settings::CallDevices,
     active: Option<ActiveCall>,
     /// Counts calls begun. Notices carry the number of the call they belong
     /// to, so one from an earlier call cannot touch the current one.
@@ -172,7 +173,7 @@ impl Worker {
             generation: self.calls.generations,
             session,
             offer,
-            shared: Arc::new(CallShared::default()),
+            shared: Arc::new(CallShared::new(self.calls.devices.clone())),
             slots: slots.clone(),
         });
         self.emit(Event::CallVideo(slots));

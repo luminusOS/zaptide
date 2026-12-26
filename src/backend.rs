@@ -743,6 +743,7 @@ pub enum Command {
     /// Deletes downloaded attachments older than this many days; `None`
     /// keeps them.
     SetMediaRetention(Option<u32>),
+    SetCallDevices(crate::settings::CallDevices),
     /// Custom folder newly downloaded attachments are written to; `None`
     /// returns to the application's own cache directory.
     SetMediaDownloadDir(Option<PathBuf>),

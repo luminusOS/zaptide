@@ -13,13 +13,9 @@ use super::LONGEST_RECORDING;
 use super::pulled::PulledSamples;
 use crate::voice;
 
-/// The same source the calls' microphone uses: GStreamer picks PipeWire or
-/// PulseAudio, which reach the host through the Flatpak pulseaudio socket.
-const MICROPHONE: &str = "autoaudiosrc";
-
 type Outcome = Arc<Mutex<Option<Result<Vec<f32>, String>>>>;
 
-/// Records from the default microphone until told to stop.
+/// Records from the microphone until told to stop.
 pub struct Recorder {
     started: Instant,
     stop: Arc<AtomicBool>,
@@ -31,7 +27,14 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn start() -> Self {
-        Self::with_source(MICROPHONE)
+        Self::with_microphone(None)
+    }
+
+    pub(crate) fn with_microphone(name: Option<String>) -> Self {
+        Self::spawn(move || {
+            let selected = name.as_deref();
+            super::devices::AudioDevices::for_selection(selected, None).microphone(selected)
+        })
     }
 
     /// Test-only hook to record from a GStreamer source description instead of
@@ -39,6 +42,10 @@ impl Recorder {
     #[doc(hidden)]
     pub fn with_source(source: &str) -> Self {
         let source = source.to_owned();
+        Self::spawn(move || source)
+    }
+
+    fn spawn(source: impl FnOnce() -> String + Send + 'static) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let levels: Arc<Mutex<Vec<f32>>> = Default::default();
         let outcome: Outcome = Default::default();
@@ -49,7 +56,7 @@ impl Recorder {
             std::thread::Builder::new()
                 .name("voice-record".to_owned())
                 .spawn(move || {
-                    let result = record(&source, &stop, &levels);
+                    let result = record(&source(), &stop, &levels);
                     *lock(&outcome) = Some(result);
                 })
         };

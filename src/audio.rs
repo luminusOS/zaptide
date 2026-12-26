@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::voice;
 
 mod decode;
+pub(crate) mod devices;
 mod pulled;
 mod recorder;
 

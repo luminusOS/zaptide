@@ -352,11 +352,11 @@ impl MediaService {
         self.recorder.is_some()
     }
 
-    pub fn start_recording(&mut self) -> bool {
+    pub fn start_recording(&mut self, microphone: Option<String>) -> bool {
         if self.recorder.is_some() {
             return false;
         }
-        self.recorder = Some(audio::Recorder::start());
+        self.recorder = Some(audio::Recorder::with_microphone(microphone));
         true
     }
 

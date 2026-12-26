@@ -28,6 +28,7 @@ fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the tasks driving a call share with the worker.
 #[derive(Default)]
 pub(super) struct CallShared {
+    pub(super) devices: crate::settings::CallDevices,
     handle: Mutex<Option<CallHandle>>,
     media: Mutex<Option<CallMedia>>,
     controls: Mutex<Option<CallControls>>,
@@ -38,6 +39,13 @@ pub(super) struct CallShared {
 }
 
 impl CallShared {
+    pub(super) fn new(devices: crate::settings::CallDevices) -> Self {
+        Self {
+            devices,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn handle(&self) -> Option<CallHandle> {
         guard(&self.handle).clone()
     }
@@ -154,12 +162,13 @@ async fn prepare_media(
     slots: Arc<VideoSlots>,
     faults: FaultHandler,
     video: Option<CameraNeed>,
+    devices: crate::settings::CallDevices,
 ) -> Result<Prepared, MediaError> {
     tokio::task::spawn_blocking(move || {
         let video = video
             .map(|need| CallMedia::check_video().map(|encoder| (encoder, need)))
             .transpose()?;
-        let mut media = CallMedia::start(slots, faults)?;
+        let mut media = CallMedia::start_with_devices(slots, faults, &devices)?;
         let video = video
             .map(|(encoder, need)| open_endpoints(&mut media, encoder, need))
             .transpose()?;
@@ -400,7 +409,7 @@ pub(super) async fn run_call(
     reporter: Reporter,
 ) -> Result<(), String> {
     let need = video.then(|| dial.camera_need());
-    let prepared = prepare_media(slots, reporter.faults(), need)
+    let prepared = prepare_media(slots, reporter.faults(), need, shared.devices.clone())
         .await
         .map_err(|error| error.to_string());
     if shared.is_cancelled() {

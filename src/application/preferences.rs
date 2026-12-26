@@ -20,7 +20,12 @@ impl NativeApplication {
         );
         let download_dir_changed =
             change.settings_field() == crate::native_preferences::SettingsField::DownloadDirectory;
+        let devices_changed =
+            change.settings_field() == crate::native_preferences::SettingsField::CallDevices;
         if change.apply(&mut self.settings).is_ok() {
+            if devices_changed {
+                self.sync_call_devices();
+            }
             if retention_changed {
                 self.sync_media_retention();
             }
@@ -36,6 +41,18 @@ impl NativeApplication {
         } else {
             self.status = gettext("Preference value is invalid");
             self.toast(&gettext("Preference value is invalid"));
+        }
+    }
+
+    pub(super) fn sync_call_devices(&self) {
+        let hidden = self
+            .accounts
+            .values()
+            .filter_map(|session| session.backend.as_ref());
+        for backend in self.backend.iter().chain(hidden) {
+            backend.send(crate::backend::Command::SetCallDevices(
+                self.settings.call_devices.clone(),
+            ));
         }
     }
 

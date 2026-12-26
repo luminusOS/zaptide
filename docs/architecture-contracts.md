@@ -579,7 +579,7 @@ Bounded waveform decoding runs on a worker thread in `src/audio.rs`, using
 decoding starts without a click, reject adaptive, source, video, image and
 subtitle elements: received media must never open another URL or file.
 
-`Recorder` reads `autoaudiosrc` as mono 48 kHz through a threaded appsink,
+`Recorder` reads the selected microphone as mono 48 kHz through a threaded appsink,
 rejecting silent fallback when no sound server or microphone exists. It keeps
 loudness per 50 ms for live bars. `StartRecording`, `CancelRecording` and
 `SendRecording` drive it from the composer. `Command::SendVoice` normalizes
@@ -592,6 +592,12 @@ and reply quote. `Command::MarkPlayed` sends one played receipt per incoming not
 `model/call.rs` owns its state machine. File calls as `Content::Call` messages;
 `archive/calls.rs` queries them for the Calls tab. Devices and H.264 pipelines
 live in `src/calls/`.
+
+Each call takes a copy of the shared device choices when it begins. Resolve
+PulseAudio names off the GTK thread when opening the devices. A missing
+microphone or speaker uses `autoaudiosrc` or `autoaudiosink` without clearing
+the saved name. The microphone also applies to voice notes. The ringer and
+media playback always follow the system output.
 
 Reject an unanswered offer without a handle through `voip().reject` only
 when we decide to end it, never when the caller or another device ends it.

@@ -17,6 +17,12 @@ pub mod status;
 
 use crate::i18n::gettext;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MediaDevice {
+    pub name: String,
+    pub label: String,
+}
+
 /// List membership from the account's committed app state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CustomChatList {

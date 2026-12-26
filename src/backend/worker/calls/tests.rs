@@ -56,6 +56,32 @@ fn calls_in(events: &std::sync::mpsc::Receiver<Event>) -> Vec<CallSession> {
 }
 
 #[tokio::test]
+async fn call_devices_are_fixed_until_the_next_call() {
+    let (mut worker, _events, _, _) = worker();
+    let devices = crate::settings::CallDevices {
+        microphone: Some("usb.input".into()),
+        ..Default::default()
+    };
+    worker
+        .handle_command(crate::backend::Command::SetCallDevices(devices.clone()))
+        .await;
+    worker.on_call_signal(&offer("CALL1", true));
+    worker
+        .handle_command(crate::backend::Command::SetCallDevices(Default::default()))
+        .await;
+    assert_eq!(
+        worker.calls.active.as_ref().unwrap().shared.devices,
+        devices
+    );
+    worker.on_call_signal(&terminate("CALL1", None));
+    worker.on_call_signal(&offer("CALL2", false));
+    assert_eq!(
+        worker.calls.active.as_ref().unwrap().shared.devices,
+        crate::settings::CallDevices::default()
+    );
+}
+
+#[tokio::test]
 async fn an_incoming_offer_rings_and_an_unanswered_hangup_files_a_missed_call() {
     let (mut worker, events, _, _) = worker();
     worker.on_call_signal(&offer("CALL1", true));

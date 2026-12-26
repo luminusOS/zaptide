@@ -776,6 +776,26 @@ fn preference_coordination_propagates_and_persists_changes() {
     assert!(shared.media_retention);
     assert_eq!(shared.media_retention_days, 30);
 
+    model.apply_preference_change(PreferenceChange::SetMicrophone(Some("usb.input".into())));
+    model.apply_preference_change(PreferenceChange::SetSpeaker(Some("headset.output".into())));
+    let shared = crate::settings::Settings::load(&dirs.settings_file());
+    assert_eq!(shared.call_devices.microphone.as_deref(), Some("usb.input"));
+    assert_eq!(
+        shared.call_devices.speaker.as_deref(),
+        Some("headset.output")
+    );
+    for commands in [&mut active_commands, &mut hidden_commands] {
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetCallDevices(devices))
+                if devices.microphone == shared.call_devices.microphone && devices.speaker.is_none()
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetCallDevices(devices)) if devices == shared.call_devices
+        ));
+    }
+
     let download_dir = data.path().join("downloads");
     model.apply_preference_change(PreferenceChange::SetDownloadDirectory(Some(
         download_dir.to_string_lossy().into_owned(),
