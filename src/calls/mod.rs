@@ -367,8 +367,8 @@ impl CallMedia {
     /// Opens the microphone and the speaker. Blocks while devices open, so run
     /// it off the async runtime.
     pub fn start(slots: Arc<VideoSlots>, faults: FaultHandler) -> Result<Self, MediaError> {
-        let capture = audio::Capture::start(faults.clone())?;
-        let playout = audio::Playout::start(faults.clone())?;
+        let (capture, playout) =
+            audio::start_pair("autoaudiosrc", "autoaudiosink", faults.clone())?;
         Ok(Self {
             capture,
             playout,
