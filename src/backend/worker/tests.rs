@@ -4139,6 +4139,7 @@ async fn identity_merge_routes_pending_send_edit_and_read_completions() {
                 attempt_id,
                 chat: ALIAS.into(),
                 through: 10,
+                read: true,
                 success: true,
             },
         }))
@@ -5609,6 +5610,32 @@ pub(super) mod receipt_tests {
     }
 
     #[test]
+    fn history_seeds_the_unread_reminder_only_when_creating_a_chat() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let snapshot = |marked| {
+            let mut parsed = history(0);
+            parsed.chats[0] = parse_conversation(from_default!(wa::Conversation {
+                id: PEER.into(),
+                conversation_timestamp: Some(200),
+                unread_count: Some(0),
+                marked_as_unread: Some(marked),
+            }));
+            parsed
+        };
+        worker.apply_history(snapshot(true), true);
+        assert!(worker.archive.chat(PEER).unwrap().unwrap().marked_unread);
+        assert_eq!(unread(&worker), 0);
+        assert!(worker.archive.pending_reads().unwrap().is_empty());
+        worker.mark_read(PEER.into(), false);
+        worker.archive.finish_read_sync(PEER, 200, true).unwrap();
+        worker.apply_history(snapshot(true), true);
+        assert!(!worker.archive.chat(PEER).unwrap().unwrap().is_unread());
+        worker.archive.mark_unread(PEER).unwrap();
+        worker.apply_history(snapshot(false), true);
+        assert!(worker.archive.chat(PEER).unwrap().unwrap().marked_unread);
+    }
+
+    #[test]
     fn history_preserves_pin_time_and_distinguishes_missing_mute_metadata() {
         let chat = parse_conversation(from_default!(wa::Conversation {
             id: PEER.into(),
@@ -5769,6 +5796,32 @@ pub(super) mod receipt_tests {
         );
     }
 
+    #[tokio::test]
+    async fn marking_unread_and_reopening_supersede_in_flight_writes_at_the_same_position() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.store_message(incoming("a", 100), None, None);
+        worker.mark_read(PEER.into(), false);
+        worker
+            .handle_command(Command::MarkUnread(PEER.into()))
+            .await;
+        let archive = &worker.archive;
+        archive.finish_read_sync(PEER, 100, true).unwrap();
+        archive.apply_read_update(PEER, true, Some(100)).unwrap();
+        assert_eq!(
+            archive.pending_reads().unwrap(),
+            vec![(PEER.into(), 100, false)]
+        );
+        assert!(archive.chat(PEER).unwrap().unwrap().marked_unread);
+        assert_eq!(unread(&worker), 0);
+        worker.mark_read(PEER.into(), true);
+        worker.archive.finish_read_sync(PEER, 100, false).unwrap();
+        assert!(!worker.archive.chat(PEER).unwrap().unwrap().is_unread());
+        assert_eq!(
+            worker.archive.pending_reads().unwrap(),
+            vec![(PEER.into(), 100, true)]
+        );
+    }
+
     #[test]
     fn reading_without_blue_ticks_still_queues_private_sync_and_survives_history() {
         let (mut worker, _events, _inbox, _wa) = worker();
@@ -5779,7 +5832,7 @@ pub(super) mod receipt_tests {
         assert_eq!(unread(&worker), 0);
         assert_eq!(
             worker.archive.pending_reads().unwrap(),
-            vec![(PEER.into(), 200)]
+            vec![(PEER.into(), 200, true)]
         );
         worker.apply_history(history(2), true);
         assert_eq!(
@@ -5812,13 +5865,14 @@ pub(super) mod receipt_tests {
                     attempt_id: first_attempt,
                     chat: PEER.into(),
                     through: 100,
+                    read: true,
                     success: false,
                 },
             }))
             .await;
         assert_eq!(
             worker.archive.pending_reads().unwrap(),
-            vec![(PEER.into(), 100)]
+            vec![(PEER.into(), 100, true)]
         );
         assert!(!worker.read_sync.ready(Instant::now()));
         assert!(
@@ -5841,13 +5895,14 @@ pub(super) mod receipt_tests {
                     attempt_id: retry_attempt,
                     chat: PEER.into(),
                     through: 100,
+                    read: true,
                     success: true,
                 },
             }))
             .await;
         assert_eq!(
             worker.archive.pending_reads().unwrap(),
-            vec![(PEER.into(), 200)]
+            vec![(PEER.into(), 200, true)]
         );
         let final_attempt = worker.read_sync.start(PEER, 200, Instant::now()).unwrap();
         worker
@@ -5857,6 +5912,7 @@ pub(super) mod receipt_tests {
                     attempt_id: final_attempt,
                     chat: PEER.into(),
                     through: 200,
+                    read: true,
                     success: true,
                 },
             }))
@@ -5886,6 +5942,7 @@ pub(super) mod receipt_tests {
                     attempt_id: old_attempt,
                     chat: PEER.into(),
                     through: 100,
+                    read: true,
                     success: true,
                 },
             }))
@@ -5893,7 +5950,7 @@ pub(super) mod receipt_tests {
 
         assert_eq!(
             worker.archive.pending_reads().unwrap(),
-            vec![(PEER.into(), 100)]
+            vec![(PEER.into(), 100, true)]
         );
         assert!(!worker.read_sync.ready(now + Duration::from_secs(31)));
     }
@@ -5913,6 +5970,7 @@ pub(super) mod receipt_tests {
                     attempt_id,
                     chat: PEER.into(),
                     through: 100,
+                    read: true,
                     success: true,
                 },
             }))
@@ -5920,7 +5978,7 @@ pub(super) mod receipt_tests {
 
         assert_eq!(
             worker.archive.pending_reads().unwrap(),
-            vec![(PEER.into(), 100)]
+            vec![(PEER.into(), 100, true)]
         );
         assert!(!worker.read_sync.ready(Instant::now()));
     }
@@ -6173,6 +6231,30 @@ pub(super) mod receipt_tests {
             1,
             "older unread history cannot undo a read snapshot"
         );
+    }
+
+    #[tokio::test]
+    async fn a_manual_unread_marker_does_not_create_an_unread_message() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.store_message(incoming("a", 100), None, None);
+        worker.mark_read(PEER.into(), true);
+        worker.archive.finish_read_sync(PEER, 100, true).unwrap();
+        let event = wa_events::MarkChatAsReadUpdate::builder()
+            .jid(PEER.parse().unwrap())
+            .timestamp(whatsapp_rust::wacore::time::now_utc())
+            .from_full_sync(false)
+            .action(Box::new(from_default!(
+                wa::sync_action_value::MarkChatAsReadAction { read: Some(false) }
+            )))
+            .build();
+        worker
+            .handle_wa_event(Arc::new(wa_events::Event::MarkChatAsReadUpdate(event)))
+            .await;
+        assert_eq!(unread(&worker), 0);
+        assert!(worker.archive.chat(PEER).unwrap().unwrap().marked_unread);
+        assert_eq!(worker.archive.read_through(PEER).unwrap(), Some(100));
+        worker.store_message(incoming("b", 200), None, None);
+        assert_eq!(unread(&worker), 1);
     }
 
     #[tokio::test]

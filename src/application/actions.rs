@@ -85,8 +85,9 @@ pub(super) fn install_chat_row_actions(
 ) {
     let group = gtk::gio::SimpleActionGroup::new();
     type ChatRowEntry = (&'static str, fn(bool) -> ChatRowAction);
-    let entries: [ChatRowEntry; 8] = [
+    let entries: [ChatRowEntry; 9] = [
         ("info", |_| ChatRowAction::Info),
+        ("mark-read", ChatRowAction::MarkRead),
         ("pin", ChatRowAction::Pin),
         ("mute", ChatRowAction::Mute),
         ("archive", ChatRowAction::Archive),
@@ -191,6 +192,7 @@ pub(super) fn install_window_actions(
     add("about", input(|| Input::ShowAbout));
     add("chat-info", input(|| Input::ShowChatInfo));
     add("chat-pin", input(|| Input::ToggleSelectedPin));
+    add("chat-mark-unread", input(|| Input::MarkSelectedUnread));
     add("chat-mute", input(|| Input::ToggleSelectedMute));
     add("chat-archive", input(|| Input::ToggleSelectedArchive));
     add("chat-clear", input(|| Input::ClearSelectedChat));

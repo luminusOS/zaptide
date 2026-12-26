@@ -4,9 +4,39 @@ use rusqlite::OptionalExtension;
 impl Archive {
     pub fn mark_read(&self, id: &str) -> Result<()> {
         self.connection.execute(
-            "UPDATE chats SET unread = 0,
+            "UPDATE chats SET unread = 0, marked_unread = 0,
              read_through = MAX(COALESCE(read_through, 0), last_activity) WHERE id = ?1",
             params![id],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_unread(&self, id: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE chats SET marked_unread = 1, pending_read = last_activity WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// An echo of an earlier write must not override a newer offline choice.
+    pub fn apply_read_update(&self, id: &str, read: bool, through: Option<i64>) -> Result<()> {
+        if read && through.is_none() {
+            self.connection.execute(
+                "UPDATE chats SET unread = 0,
+                 marked_unread = CASE WHEN pending_read IS NULL THEN 0 ELSE marked_unread END,
+                 read_through = MAX(COALESCE(read_through, 0), last_activity) WHERE id = ?1",
+                [id],
+            )?;
+            return Ok(());
+        }
+        if read && let Some(timestamp) = through {
+            self.mark_read_through(id, timestamp)?;
+        }
+        self.connection.execute(
+            "UPDATE chats SET marked_unread = ?2 WHERE id = ?1 AND pending_read IS NULL
+             AND (?3 IS NULL OR ?3 >= COALESCE(read_through, 0))",
+            params![id, !read, through],
         )?;
         Ok(())
     }
@@ -61,18 +91,19 @@ impl Archive {
         Ok(())
     }
 
-    pub fn pending_reads(&self) -> Result<Vec<(String, i64)>> {
+    pub fn pending_reads(&self) -> Result<Vec<(String, i64, bool)>> {
         self.connection
-            .prepare("SELECT id, pending_read FROM chats WHERE pending_read IS NOT NULL")?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .prepare("SELECT id, pending_read, NOT marked_unread FROM chats WHERE pending_read IS NOT NULL")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect()
     }
 
-    pub fn finish_read_sync(&self, id: &str, through: i64) -> Result<()> {
+    pub fn finish_read_sync(&self, id: &str, through: i64, read: bool) -> Result<()> {
         let id = &*self.resolve_chat(id)?;
         self.connection.execute(
-            "UPDATE chats SET pending_read = NULL WHERE id = ?1 AND pending_read <= ?2",
-            params![id, through],
+            "UPDATE chats SET pending_read = NULL
+             WHERE id = ?1 AND pending_read <= ?2 AND marked_unread != ?3",
+            params![id, through, read],
         )?;
         Ok(())
     }

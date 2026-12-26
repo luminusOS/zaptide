@@ -273,7 +273,43 @@ fn archived_chats_flow() {
             .find(|(_, action)| action == "win.chat-archive")
             .unwrap();
         assert_eq!(archive.0.replace('_', ""), "Archive Chat");
+        assert!(
+            sections
+                .iter()
+                .flatten()
+                .any(|(label, action)| action == "win.chat-mark-unread"
+                    && label.replace('_', "") == "Mark as Unread")
+        );
     }
+
+    drain_commands(&mut commands);
+    gtk::prelude::WidgetExt::activate_action(&window, "win.chat-mark-unread", None).unwrap();
+    settle();
+    assert!(app.model().open_chat.active_chat.is_none());
+    assert!(
+        drain_commands(&mut commands)
+            .iter()
+            .any(|command| matches!(command, crate::backend::Command::MarkUnread(id) if id == ANA))
+    );
+    let mut marked = fixture();
+    marked[0].marked_unread = true;
+    send(&events, &notifier, Event::Chats(marked));
+    settle();
+    let row = row_wrapper(&list, ANA).unwrap();
+    assert!(widgets_of::<gtk::Label>(&row).iter().any(|label| {
+        label.is_mapped() && label.has_css_class("reminder") && label.label().is_empty()
+    }));
+    let target =
+        super::super::actions::chat_row_action_target(&ChatTarget::new(account, ANA), true);
+    gtk::prelude::WidgetExt::activate_action(&window, "chatrow.mark-read", Some(&target)).unwrap();
+    settle();
+    assert!(app.model().open_chat.active_chat.is_none());
+    assert!(drain_commands(&mut commands).iter().any(
+        |command| matches!(command, crate::backend::Command::MarkRead { chat, .. } if chat == ANA)
+    ));
+    send(&events, &notifier, Event::Chats(fixture()));
+    app.emit(Input::SelectChat(account, ANA.into()));
+    settle();
 
     // Activating the row, as a click does, replaces the list.
     list.emit_by_name::<()>("activate", &[&0u32]);

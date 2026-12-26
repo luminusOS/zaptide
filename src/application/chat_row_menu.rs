@@ -82,6 +82,12 @@ impl NativeApplication {
             gettext("_Pin Chat")
         };
         section.append_item(&entry(pin, "chatrow.pin", !known.pinned));
+        let read = if known.is_unread() {
+            gettext("Mark as _Read")
+        } else {
+            gettext("Mark as _Unread")
+        };
+        section.append_item(&entry(read, "chatrow.mark-read", known.is_unread()));
         let muted = known.muted(crate::util::now());
         let mute = if muted {
             gettext("_Unmute Notifications")
@@ -335,6 +341,17 @@ impl NativeApplication {
         let open = self.open_chat.active_chat.as_deref() == Some(target.chat.as_str());
         match action {
             ChatRowAction::Info => self.show_chat_info_of(target, sender),
+            ChatRowAction::MarkRead(false) => self.mark_chat_unread(target.chat),
+            ChatRowAction::MarkRead(true) => {
+                self.notifications
+                    .clear_chat(self.active_account, &target.chat);
+                if let Some(backend) = &self.backend {
+                    backend.send(crate::backend::Command::MarkRead {
+                        chat: target.chat,
+                        receipts: self.settings.send_read_receipts && !self.account_receipts_off,
+                    });
+                }
+            }
             ChatRowAction::Pin(pinned) => {
                 if let Some(backend) = &self.backend {
                     backend.send(crate::backend::Command::SetPinned(target.chat, pinned));

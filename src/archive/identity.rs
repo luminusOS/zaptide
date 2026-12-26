@@ -34,10 +34,10 @@ impl Archive {
         let changed = self.connection.execute(
             "INSERT INTO chats (id, name, kind, last_activity, unread, archived,
                 pinned, pinned_at, muted_until,
-                read_through, pending_read, ephemeral_expiration, ephemeral_setting_timestamp)
+                read_through, pending_read, marked_unread, ephemeral_expiration, ephemeral_setting_timestamp)
              SELECT ?2, name, 'direct', last_activity, unread, archived,
                 pinned, pinned_at, muted_until,
-                read_through, pending_read, ephemeral_expiration, ephemeral_setting_timestamp
+                read_through, pending_read, marked_unread, ephemeral_expiration, ephemeral_setting_timestamp
              FROM chats WHERE id = ?1
              ON CONFLICT(id) DO UPDATE SET
                 name = CASE WHEN chats.name IN ('', ?2, ?3) THEN excluded.name ELSE chats.name END,
@@ -53,6 +53,10 @@ impl Archive {
                     COALESCE(excluded.read_through, -1)), -1),
                 pending_read = NULLIF(MAX(COALESCE(chats.pending_read, -1),
                     COALESCE(excluded.pending_read, -1)), -1),
+                marked_unread = CASE
+                    WHEN excluded.pending_read > COALESCE(chats.pending_read, -1) THEN excluded.marked_unread
+                    WHEN chats.pending_read IS NOT NULL THEN chats.marked_unread
+                    ELSE MAX(chats.marked_unread, excluded.marked_unread) END,
                 ephemeral_expiration = CASE
                     WHEN excluded.ephemeral_setting_timestamp > COALESCE(chats.ephemeral_setting_timestamp, -1)
                     THEN excluded.ephemeral_expiration
@@ -479,6 +483,26 @@ mod tests {
                 Some(std::path::Path::new("/synthetic/image.jpg"))
             );
         }
+    }
+
+    #[test]
+    fn identity_merge_keeps_a_pending_unread_reminder_and_its_direction() {
+        let archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(PHONE, "Phone").unwrap();
+        archive.ensure_chat(LID, "Contact").unwrap();
+        archive
+            .insert_message(&message(LID, "a", 10, false), None)
+            .unwrap();
+        archive.mark_unread(LID).unwrap();
+        archive.put_lid("900001", "15550001001").unwrap();
+        archive.finish_read_sync(LID, 10, true).unwrap();
+        assert!(archive.chat(PHONE).unwrap().unwrap().marked_unread);
+        assert_eq!(
+            archive.pending_reads().unwrap(),
+            [(PHONE.into(), 10, false)]
+        );
+        archive.finish_read_sync(LID, 10, false).unwrap();
+        assert!(archive.pending_reads().unwrap().is_empty());
     }
 
     #[test]

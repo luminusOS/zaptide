@@ -813,6 +813,7 @@ pub enum ChatFilterInput {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChatRowAction {
     Info,
+    MarkRead(bool),
     Pin(bool),
     Mute(bool),
     Archive(bool),
@@ -1179,6 +1180,7 @@ pub enum Input {
     SaveSelectedAttachment,
     SaveAttachmentFinished(bool),
     ToggleSelectedPin,
+    MarkSelectedUnread,
     ToggleSelectedArchive,
     /// Flips this chat's archive state; archiving is confirmed first.
     SetChatArchived(ChatTarget, bool),
