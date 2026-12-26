@@ -165,6 +165,8 @@ pub struct Chat {
     /// Latest-message Unix timestamp used for ordering.
     pub last_activity: i64,
     pub unread: u32,
+    /// A reminder without a message count or a read receipt.
+    pub marked_unread: bool,
     pub archived: bool,
     pub archive_uncertainty: Option<String>,
     pub pinned: bool,
@@ -208,6 +210,7 @@ impl Chat {
             kind,
             last_activity: 0,
             unread: 0,
+            marked_unread: false,
             archived: false,
             archive_uncertainty: None,
             pinned: false,
@@ -221,6 +224,10 @@ impl Chat {
             admin: false,
             channel,
         }
+    }
+
+    pub fn is_unread(&self) -> bool {
+        self.unread > 0 || self.marked_unread
     }
 
     /// Channels accept posts from owners and admins; broadcast lists are read-only.

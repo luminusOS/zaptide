@@ -17,6 +17,7 @@ pub(super) struct ParsedChat {
     pub(super) id: String,
     pub(super) name: Option<String>,
     pub(super) unread: Option<u32>,
+    marked_unread: bool,
     pub(super) archived: bool,
     pub(super) pinned_at: Option<i64>,
     /// Outer None means the history chunk omitted mute metadata.
@@ -358,6 +359,7 @@ pub(super) fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
         id: conversation.id.clone(),
         name: non_empty(&conversation.display_name).or_else(|| non_empty(&conversation.name)),
         unread: conversation.unread_count,
+        marked_unread: conversation.marked_as_unread.unwrap_or_default(),
         archived: conversation.archived.unwrap_or(false),
         pinned_at: conversation.pinned.map(|when| i64::from(when) * 1000),
         muted_until: conversation.mute_end_time.map(|end| {
@@ -695,6 +697,7 @@ impl Worker {
                 let mut row = Chat::new(id.clone(), name);
                 row.last_activity = chat.last_activity;
                 row.unread = existing.as_ref().map_or(0, |existing| existing.unread);
+                row.marked_unread = chat.marked_unread && !row.is_channel();
                 row.archived = chat.archived;
                 row.pinned_at = chat
                     .pinned_at

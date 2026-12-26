@@ -149,7 +149,7 @@ impl ChatListProjection {
                     .as_ref()
                     .is_none_or(|members| members.contains(&chat.id))
                 && terms_match(chat, &terms)
-                && (!self.filters.unread_only || chat.unread > 0)
+                && (!self.filters.unread_only || chat.is_unread())
                 && (!self.filters.pinned_only || chat.pinned)
                 && (!self.filters.private_only || chat.kind == crate::model::ChatKind::Direct)
                 && (!self.filters.groups_only || chat.kind == crate::model::ChatKind::Group)
@@ -247,6 +247,18 @@ mod tests {
 
     fn ids(projection: &ChatListProjection) -> Vec<&str> {
         projection.visible().map(|chat| chat.id.as_str()).collect()
+    }
+
+    #[test]
+    fn unread_filter_includes_reminders_without_a_message_count() {
+        let mut marked = chat("one", "One");
+        marked.marked_unread = true;
+        let mut projection = projection([marked, chat("two", "Two")]);
+        projection.set_filters(ChatListFilters {
+            unread_only: true,
+            ..Default::default()
+        });
+        assert_eq!(ids(&projection), ["one"]);
     }
 
     #[test]

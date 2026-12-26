@@ -365,6 +365,12 @@ impl Worker {
                 });
             }
             Command::MarkRead { chat, receipts } => self.mark_read(chat, receipts),
+            Command::MarkUnread(chat) => {
+                if !crate::model::is_channel_id(&chat) && self.archive.mark_unread(&chat).is_ok() {
+                    self.emit_chat(&chat);
+                    self.pump_read_sync();
+                }
+            }
             Command::Completed(Completion {
                 generation: _,
                 done:
@@ -372,6 +378,7 @@ impl Worker {
                         attempt_id,
                         chat,
                         through,
+                        read,
                         success,
                     },
             }) => {
@@ -382,7 +389,7 @@ impl Worker {
                     return;
                 }
                 if success {
-                    let _ = self.archive.finish_read_sync(&chat, through);
+                    let _ = self.archive.finish_read_sync(&chat, through, read);
                     self.pump_read_sync();
                 }
             }

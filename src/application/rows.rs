@@ -220,6 +220,19 @@ impl RelmListItem for ChatRow {
         }
         if let Some(unread) = &self.unread {
             widgets.unread.set_label(unread);
+            if unread.is_empty() {
+                widgets.unread.add_css_class("reminder");
+                widgets
+                    .unread
+                    .update_property(&[gtk::accessible::Property::Label(&crate::i18n::gettext(
+                        "Marked as unread",
+                    ))]);
+            } else {
+                widgets.unread.remove_css_class("reminder");
+                widgets
+                    .unread
+                    .reset_property(gtk::AccessibleProperty::Label);
+            }
         }
         widgets.avatar.set_text(Some(&self.name));
         let image = self

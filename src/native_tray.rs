@@ -42,6 +42,10 @@ pub fn unread_label(count: usize) -> Option<String> {
     }
 }
 
+pub(crate) fn background_status(count: usize) -> String {
+    unread_label(count).unwrap_or_else(|| crate::i18n::gettext("No unread chats"))
+}
+
 mod imp {
     use super::{TrayAction, TrayRequest, TrayState, unread_label};
     use crate::i18n::gettext;
@@ -150,13 +154,13 @@ mod imp {
                 Self::item(&gettext("Show Window"), "", TrayAction::ShowWindow),
                 MenuItem::Separator,
                 Self::item(
-                    "New Chat…",
+                    &gettext("New Chat…"),
                     "chat-message-new-symbolic",
                     TrayAction::NewChat,
                 ),
                 MenuItem::Separator,
                 CheckmarkItem {
-                    label: "Notifications".into(),
+                    label: gettext("Notifications"),
                     checked: self.state.notifications,
                     activate: Box::new(|tray: &mut Self| {
                         tray.request(TrayAction::ToggleNotifications)
@@ -165,13 +169,13 @@ mod imp {
                 }
                 .into(),
                 Self::item(
-                    "Preferences",
+                    &gettext("Preferences"),
                     "preferences-system-symbolic",
                     TrayAction::Preferences,
                 ),
                 MenuItem::Separator,
                 Self::item(
-                    "Quit ZapTide",
+                    &gettext("Quit ZapTide"),
                     "application-exit-symbolic",
                     TrayAction::Quit,
                 ),
@@ -419,6 +423,29 @@ mod imp {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
             crate::i18n::select_catalog_for_test(&dir, crate::settings::Language::PortugueseBrazil);
             let (mut tray, receiver) = tray_with(0);
+            let labels: Vec<_> = tray
+                .menu()
+                .into_iter()
+                .filter_map(|item| match item {
+                    MenuItem::Standard(item) => Some(item.label),
+                    MenuItem::Checkmark(item) => Some(item.label),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                labels,
+                [
+                    "Mostrar janela",
+                    "Nova conversa…",
+                    "Notificações",
+                    "Preferências",
+                    "Sair do ZapTide"
+                ]
+            );
+            assert_eq!(
+                crate::native_tray::background_status(0),
+                "Nenhuma conversa não lida"
+            );
             let first = tray
                 .menu()
                 .into_iter()

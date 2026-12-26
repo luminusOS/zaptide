@@ -130,6 +130,7 @@ button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
 .zaptide-sticker-picker > contents { padding: 0; }
 .zaptide-sticker-grid > flowboxchild { padding: 0; background: none; box-shadow: none; }
 .zaptide-unread-pill.compact { font-size: 0.75em; min-width: 1.2em; padding: 0 5px; }
+.zaptide-unread-pill.reminder { min-width: 10px; min-height: 10px; padding: 0; font-size: 0; }
 .zaptide-unread-pill.muted { color: var(--window-fg-color); background-color: color-mix(in srgb, currentColor 18%, transparent); }
 .zaptide-composer { border-radius: 18px; background-color: color-mix(in srgb, currentColor 8%, transparent); }
 .zaptide-composer textview, .zaptide-composer text { background: none; }

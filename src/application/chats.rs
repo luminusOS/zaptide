@@ -71,7 +71,11 @@ fn chat_row(
     open: bool,
     list_labels: Vec<ListTag>,
 ) -> ChatRow {
-    let unread = (chat.unread != 0).then(|| chat.unread.to_string());
+    let unread = match chat.unread {
+        0 if chat.marked_unread => Some(String::new()),
+        0 => None,
+        count => Some(count.to_string()),
+    };
     let muted = chat.muted(crate::util::now());
     let delivery = chat
         .last
@@ -453,10 +457,9 @@ impl NativeApplication {
             tray.update(state.clone());
         }
         if crate::portal::sandboxed() {
-            crate::native_background::set_status(
-                &crate::native_tray::unread_label(state.unread_chats)
-                    .unwrap_or_else(|| "No unread chats".into()),
-            );
+            crate::native_background::set_status(&crate::native_tray::background_status(
+                state.unread_chats,
+            ));
         }
         self.tray_state = state;
     }
@@ -513,6 +516,10 @@ impl NativeApplication {
             self.chat_menu.append_section(None, &section);
             return;
         }
+        section.append(
+            Some(&gettext("Mark as _Unread")),
+            Some("win.chat-mark-unread"),
+        );
         let archive = if archived {
             gettext("Un_archive Chat")
         } else {
@@ -540,6 +547,15 @@ impl NativeApplication {
                 Some("win.show-archived-chats"),
             );
             self.chat_menu.append_section(None, &section);
+        }
+    }
+
+    pub(super) fn mark_chat_unread(&mut self, chat: String) {
+        if self.open_chat.active_chat.as_deref() == Some(&chat) {
+            self.close_chat();
+        }
+        if let Some(backend) = &self.backend {
+            backend.send(crate::backend::Command::MarkUnread(chat));
         }
     }
 
@@ -600,7 +616,7 @@ impl NativeApplication {
     pub(super) fn archived_unread_count(&self) -> usize {
         self.chat_snapshots
             .iter()
-            .filter(|chat| !chat.is_channel() && chat.archived && !chat.locked && chat.unread > 0)
+            .filter(|chat| !chat.is_channel() && chat.archived && !chat.locked && chat.is_unread())
             .count()
     }
 

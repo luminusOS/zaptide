@@ -1381,6 +1381,11 @@ impl NativeApplication {
                 crate::backend::Event::Call(session),
                 &sender,
             ),
+            Input::MarkSelectedUnread => {
+                if let Some(chat) = self.selected_chat().filter(|chat| !chat.is_channel()) {
+                    self.mark_chat_unread(chat.id.clone());
+                }
+            }
             Input::ToggleSelectedPin => {
                 if let Some(chat) = self.selected_chat().cloned()
                     && let Some(backend) = &self.backend

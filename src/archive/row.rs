@@ -61,6 +61,7 @@ pub(super) fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         kind: kind_from_name(&kind),
         last_activity: row.get(3)?,
         unread: row.get(4)?,
+        marked_unread: row.get(21)?,
         archived: row.get(5)?,
         archive_uncertainty: row.get(19)?,
         pinned: row.get(6)?,

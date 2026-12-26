@@ -38,6 +38,7 @@ src/application/rows.rs
 src/application/selection.rs
 src/application/sidebar.rs
 src/application/sidebar_runtime_tests.rs
+src/application/sidebar_runtime_tests/conversation_header.rs
 src/application/stars.rs
 src/application/status.rs
 src/application/status_composer.rs

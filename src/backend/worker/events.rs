@@ -484,27 +484,17 @@ impl Worker {
             E::MarkChatAsReadUpdate(update) => {
                 let chat = self.canonical(&update.jid);
                 self.ensure_chat(&chat, None);
-                if update.action.read.unwrap_or(true) {
-                    let through = update
-                        .action
-                        .message_range
-                        .as_option()
-                        .and_then(|range| range.last_message_timestamp);
-                    if let Some(through) = through {
-                        let _ = self.archive.mark_read_through(&chat, seconds(through));
-                    } else {
-                        let _ = self.archive.mark_read(&chat);
-                    }
-                } else {
-                    let _ = self.archive.finish_read_sync(&chat, i64::MAX);
-                    let unread = self
-                        .archive
-                        .chat(&chat)
-                        .ok()
-                        .flatten()
-                        .map_or(1, |row| row.unread.max(1));
-                    let _ = self.archive.set_unread(&chat, unread);
-                }
+                let through = update
+                    .action
+                    .message_range
+                    .as_option()
+                    .and_then(|range| range.last_message_timestamp)
+                    .map(seconds);
+                let _ = self.archive.apply_read_update(
+                    &chat,
+                    update.action.read.unwrap_or(true),
+                    through,
+                );
                 self.emit_chat(&chat);
             }
             E::HistorySync(lazy) => self.on_history_sync(lazy).await,
