@@ -4445,11 +4445,11 @@ msgstr "Dopo 15 minuti"
 msgid "Custom ({seconds} s)"
 msgstr "Personalizzato ({seconds} s)"
 
-#: src/native_preferences/devices.rs:16
+#: src/native_preferences/devices.rs:17
 msgid "Audio and video"
 msgstr "Audio e video"
 
-#: src/native_preferences/devices.rs:18
+#: src/native_preferences/devices.rs:19
 msgid ""
 "Changes apply to the next call or voice message. The speaker is used only "
 "for calls."
@@ -4457,20 +4457,32 @@ msgstr ""
 "Le modifiche si applicano alla prossima chiamata o al prossimo messaggio "
 "vocale. L'altoparlante viene usato solo per le chiamate."
 
-#: src/native_preferences/devices.rs:23
+#: src/native_preferences/devices.rs:24
 msgid "Microphone"
 msgstr "Microfono"
 
-#: src/native_preferences/devices.rs:30
+#: src/native_preferences/devices.rs:31
 msgid "Speaker"
 msgstr "Altoparlante"
 
-#: src/native_preferences/devices.rs:96
+#: src/native_preferences/devices.rs:38
+msgid "Camera"
+msgstr "Fotocamera"
+
+#: src/native_preferences/devices.rs:59
+msgid "Find Cameras…"
+msgstr "Cerca fotocamere…"
+
+#: src/native_preferences/devices.rs:77
+msgid "Looking for cameras…"
+msgstr "Ricerca delle fotocamere…"
+
+#: src/native_preferences/devices.rs:165
 msgctxt "media device"
 msgid "System default"
 msgstr "Predefinito di sistema"
 
-#: src/native_preferences/devices.rs:108
+#: src/native_preferences/devices.rs:185
 #, rust-format
 msgid "{device} (not connected)"
 msgstr "{device} (non connesso)"

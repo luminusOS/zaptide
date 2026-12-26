@@ -10,6 +10,7 @@ use std::future::Future;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
+use crate::model::MediaDevice;
 use ashpd::desktop::ResponseError;
 use ashpd::desktop::camera::Camera;
 use ashpd::{Error as PortalFailure, PortalError};
@@ -18,31 +19,40 @@ use gstreamer::prelude::*;
 
 use super::MediaError;
 
+#[cfg(test)]
+mod fixture;
+
 /// Calls that answer at once; a portal that takes longer is treated as absent.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// The permission prompt waits for a person, so it gets much longer.
 pub(super) const PROMPT_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How a camera is reached on this system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Route {
-    /// Inside a sandbox the portal is the only way to a camera.
-    Portal,
-    /// Outside one, V4L2 first; the portal covers cameras only PipeWire sees.
-    DirectThenPortal,
-}
-
-pub(super) fn route(sandboxed: bool) -> Route {
+pub(super) fn start_camera<T>(
+    sandboxed: bool,
+    preferred: Option<&str>,
+    direct: impl FnOnce() -> Result<T, MediaError>,
+    portal: impl FnOnce(Option<&str>) -> Result<T, MediaError>,
+) -> Result<T, MediaError> {
     if sandboxed {
-        Route::Portal
-    } else {
-        Route::DirectThenPortal
+        return portal(preferred);
+    }
+    if preferred.is_some() {
+        // Only the portal can match a saved PipeWire name. A failed
+        // permission request must never redirect capture to V4L2.
+        return match portal(preferred) {
+            Err(MediaError::NoCamera) => direct(),
+            result => result,
+        };
+    }
+    match direct() {
+        Err(MediaError::NoCamera) => portal(None).map_err(fallback_error),
+        result => result,
     }
 }
 
 /// A portal that is not there is not worth telling someone who has a camera
 /// that only the direct route could have opened: report no camera instead.
-pub(super) fn fallback_error(error: MediaError) -> MediaError {
+fn fallback_error(error: MediaError) -> MediaError {
     match error {
         MediaError::CameraPortal => MediaError::NoCamera,
         other => other,
@@ -98,6 +108,13 @@ async fn open_remote(prompt_timeout: Duration) -> Result<OwnedFd, MediaError> {
 struct Node {
     class: String,
     serial: u64,
+    device: Option<MediaDevice>,
+}
+
+impl Node {
+    fn is_camera(&self) -> bool {
+        self.class.starts_with("Video/Source") && self.serial != NO_SERIAL
+    }
 }
 
 /// PipeWire's marker for an object without a serial.
@@ -108,25 +125,62 @@ const NO_SERIAL: u64 = u32::MAX as u64;
 fn pick_camera(nodes: &[Node]) -> Result<u64, MediaError> {
     nodes
         .iter()
-        .find(|node| node.class.starts_with("Video/Source") && node.serial != NO_SERIAL)
+        .find(|node| node.is_camera())
         .map(|node| node.serial)
         .ok_or(MediaError::NoCamera)
 }
 
-fn camera_node(remote: &OwnedFd) -> Result<u64, MediaError> {
+fn pick_named_camera(nodes: &[Node], name: &str) -> Result<u64, MediaError> {
+    if let Some(node) = nodes.iter().find(|node| {
+        node.is_camera()
+            && node
+                .device
+                .as_ref()
+                .is_some_and(|device| device.name == name)
+    }) {
+        return Ok(node.serial);
+    }
+    pick_camera(nodes)
+}
+
+fn camera_nodes(remote: &OwnedFd) -> Result<Vec<Node>, MediaError> {
+    // GStreamer shares the provider. A preferences scan and a call must
+    // each enumerate the nodes on their own portal connection.
+    static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = crate::shared_resource::lock(&SCAN);
     let provider = gst::DeviceProviderFactory::by_name("pipewiredeviceprovider")
         .ok_or(MediaError::NoCamera)?;
     provider.set_property("fd", remote.as_raw_fd());
-    let nodes: Vec<Node> = provider
-        .devices()
+    let devices = provider.devices();
+    provider.set_property("fd", -1i32);
+    Ok(devices
         .iter()
         .filter(|device| device.find_property("serial").is_some())
         .map(|device| Node {
             class: device.device_class().to_string(),
             serial: device.property::<u64>("serial"),
+            device: device
+                .properties()
+                .and_then(|properties| properties.get::<String>("node.name").ok())
+                .filter(|name| !name.is_empty())
+                .map(|name| MediaDevice {
+                    name,
+                    label: device.display_name().to_string(),
+                }),
         })
-        .collect();
-    pick_camera(&nodes)
+        .collect())
+}
+
+fn camera_node(remote: &OwnedFd) -> Result<u64, MediaError> {
+    pick_camera(&camera_nodes(remote)?)
+}
+
+fn camera_choices(nodes: &[Node]) -> Vec<MediaDevice> {
+    nodes
+        .iter()
+        .filter(|node| node.is_camera())
+        .filter_map(|node| node.device.clone())
+        .collect()
 }
 
 fn source_description(fd: RawFd, node: u64, reports_disconnect: bool) -> String {
@@ -169,16 +223,31 @@ impl Remote {
     }
 }
 
-/// Asks the portal for the camera, waiting up to `prompt_timeout` for the
-/// person to answer, and returns the PipeWire connection to read it from.
-/// Checks for a camera first, so a machine without one never shows a prompt.
-pub(super) fn open(prompt_timeout: Duration) -> Result<Remote, MediaError> {
+fn connection(prompt_timeout: Duration) -> Result<OwnedFd, MediaError> {
     if !plugin_present() {
         log::warn!("the GStreamer PipeWire plugin is missing");
         return Err(MediaError::NoCamera);
     }
-    let fd = crate::portal::run(open_remote(prompt_timeout)).ok_or(MediaError::CameraPortal)??;
-    let node = camera_node(&fd)?;
+    crate::portal::run(open_remote(prompt_timeout)).ok_or(MediaError::CameraPortal)?
+}
+
+pub(crate) fn discover_cameras() -> Result<Vec<MediaDevice>, MediaError> {
+    let fd = connection(PROMPT_TIMEOUT)?;
+    Ok(camera_choices(&camera_nodes(&fd)?))
+}
+
+pub(super) fn open(
+    prompt_timeout: Duration,
+    preferred: Option<&str>,
+) -> Result<Remote, MediaError> {
+    select_camera(connection(prompt_timeout)?, preferred)
+}
+
+fn select_camera(fd: OwnedFd, preferred: Option<&str>) -> Result<Remote, MediaError> {
+    let node = match preferred {
+        Some(name) => pick_named_camera(&camera_nodes(&fd)?, name)?,
+        None => camera_node(&fd)?,
+    };
     Ok(Remote { fd, node })
 }
 
@@ -190,13 +259,65 @@ mod tests {
         Node {
             class: class.to_owned(),
             serial,
+            device: None,
         }
     }
 
     #[test]
-    fn only_a_sandbox_goes_straight_to_the_portal() {
-        assert_eq!(route(true), Route::Portal);
-        assert_eq!(route(false), Route::DirectThenPortal);
+    fn only_the_desktop_default_tries_direct_capture_first() {
+        let direct = || Ok("direct");
+        let portal = |name: Option<&str>| Ok(if name == Some("usb") { "usb" } else { "portal" });
+        assert_eq!(start_camera(true, None, direct, portal), Ok("portal"));
+        assert_eq!(start_camera(true, Some("usb"), direct, portal), Ok("usb"));
+        assert_eq!(start_camera(false, None, direct, portal), Ok("direct"));
+        assert_eq!(start_camera(false, Some("usb"), direct, portal), Ok("usb"));
+        let missing = || Err(MediaError::NoCamera);
+        assert_eq!(start_camera(false, None, missing, portal), Ok("portal"));
+        assert_eq!(
+            start_camera(false, Some("usb"), direct, |_| missing()),
+            Ok("direct")
+        );
+        assert_eq!(
+            start_camera(true, Some("usb"), direct, |_| missing()),
+            Err(MediaError::NoCamera)
+        );
+    }
+
+    #[test]
+    fn a_failed_camera_request_never_falls_back_to_direct_capture() {
+        for error in [
+            MediaError::CameraDenied,
+            MediaError::CameraTimedOut,
+            MediaError::CameraPortal,
+        ] {
+            let result = start_camera(false, Some("usb"), || Ok(()), |_| Err(error.clone()));
+            assert_eq!(result, Err(error));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires .github/tests/run-pipewire"]
+    fn camera_selection_follows_the_name_across_reconnections() {
+        let _first = fixture::Camera::new("first-camera", true);
+        let second = fixture::Camera::new("second-camera", true);
+        let nodes = camera_nodes(&fixture::connect()).unwrap();
+        let devices = camera_choices(&nodes);
+        assert_eq!(devices.len(), 2);
+        assert!(devices.iter().all(|device| device.label == "Fixture"));
+        let selected = |name: Option<&str>| select_camera(fixture::connect(), name).unwrap().node;
+        let first_id = selected(Some("first-camera"));
+        let second_id = selected(Some("second-camera"));
+        assert_ne!(first_id, second_id);
+        assert_eq!(selected(Some("missing")), selected(None));
+        drop(second);
+        let nodes = camera_nodes(&fixture::connect()).unwrap();
+        assert_eq!(camera_choices(&nodes).len(), 1);
+        assert_eq!(selected(Some("second-camera")), first_id);
+
+        let _reconnected = fixture::Camera::new("second-camera", true);
+        let new_id = selected(Some("second-camera"));
+        assert_ne!(new_id, first_id);
+        assert_ne!(new_id, second_id);
     }
 
     #[test]
@@ -330,7 +451,7 @@ mod tests {
             eprintln!("skipped: no H.264 encoder is installed");
             return;
         };
-        let remote = match open(Duration::from_secs(45)) {
+        let remote = match open(Duration::from_secs(45), None) {
             Ok(remote) => remote,
             Err(MediaError::NoCamera) => {
                 eprintln!("skipped: the portal reports no camera");

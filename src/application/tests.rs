@@ -778,7 +778,9 @@ fn preference_coordination_propagates_and_persists_changes() {
 
     model.apply_preference_change(PreferenceChange::SetMicrophone(Some("usb.input".into())));
     model.apply_preference_change(PreferenceChange::SetSpeaker(Some("headset.output".into())));
+    model.apply_preference_change(PreferenceChange::SetCamera(Some("usb.camera".into())));
     let shared = crate::settings::Settings::load(&dirs.settings_file());
+    assert_eq!(shared.call_devices.camera.as_deref(), Some("usb.camera"));
     assert_eq!(shared.call_devices.microphone.as_deref(), Some("usb.input"));
     assert_eq!(
         shared.call_devices.speaker.as_deref(),
@@ -789,6 +791,11 @@ fn preference_coordination_propagates_and_persists_changes() {
             commands.try_recv(),
             Ok(crate::backend::Command::SetCallDevices(devices))
                 if devices.microphone == shared.call_devices.microphone && devices.speaker.is_none()
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::backend::Command::SetCallDevices(devices))
+                if devices.speaker == shared.call_devices.speaker && devices.camera.is_none()
         ));
         assert!(matches!(
             commands.try_recv(),

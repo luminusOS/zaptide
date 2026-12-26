@@ -207,6 +207,7 @@ pub enum PreferenceChange {
     SetVoiceSpeed(f32),
     SetMicrophone(Option<String>),
     SetSpeaker(Option<String>),
+    SetCamera(Option<String>),
     SetMediaRetention(bool),
     SetMediaRetentionDays(u32),
     /// An absolute local folder, or `None` to go back to the application's
@@ -309,6 +310,7 @@ impl std::fmt::Debug for PreferenceChange {
             }
             Change::SetMicrophone(_) => formatter.write_str("SetMicrophone"),
             Change::SetSpeaker(_) => formatter.write_str("SetSpeaker"),
+            Change::SetCamera(_) => formatter.write_str("SetCamera"),
             Change::SetMediaRetention(value) => formatter
                 .debug_tuple("SetMediaRetention")
                 .field(value)
@@ -376,7 +378,9 @@ impl PreferenceChange {
             Self::SetNotificationSoundInterval(_) => SettingsField::NotificationSoundInterval,
             Self::SetKeepRunningInBackground(_) => SettingsField::KeepRunningInBackground,
             Self::SetVoiceSpeed(_) => SettingsField::VoiceSpeed,
-            Self::SetMicrophone(_) | Self::SetSpeaker(_) => SettingsField::CallDevices,
+            Self::SetMicrophone(_) | Self::SetSpeaker(_) | Self::SetCamera(_) => {
+                SettingsField::CallDevices
+            }
             Self::SetMediaRetention(_) => SettingsField::MediaRetention,
             Self::SetMediaRetentionDays(_) => SettingsField::MediaRetentionDays,
             Self::SetDownloadDirectory(_) => SettingsField::DownloadDirectory,
@@ -1299,6 +1303,7 @@ impl PreferenceChange {
             Self::SetLanguage(value) => settings.language = value,
             Self::SetMicrophone(value) => settings.call_devices.microphone = value,
             Self::SetSpeaker(value) => settings.call_devices.speaker = value,
+            Self::SetCamera(value) => settings.call_devices.camera = value,
             Self::SetTheme(value) => settings.theme = value,
             Self::SetCustomTheme(value) => {
                 if value.as_deref().is_some_and(|filename| {

@@ -12,6 +12,7 @@ use gstreamer::prelude::*;
 
 pub mod audio;
 mod camera_portal;
+pub(crate) use camera_portal::discover_cameras;
 pub mod ringtone;
 pub mod video;
 
@@ -242,6 +243,7 @@ pub struct CallMedia {
     playout: audio::Playout,
     slots: Arc<VideoSlots>,
     faults: FaultHandler,
+    preferred_camera: Option<String>,
     camera: Option<video::Camera>,
     camera_pipeline: Arc<Mutex<Option<gst::Pipeline>>>,
     decoder: Option<video::RemoteDecoder>,
@@ -272,6 +274,7 @@ pub fn no_camera() -> async_channel::Receiver<Vec<u8>> {
 #[derive(Clone)]
 pub struct VideoPlan {
     encoder: video::H264Encoder,
+    preferred_camera: Option<String>,
     slots: Arc<VideoSlots>,
     faults: FaultHandler,
 }
@@ -281,22 +284,16 @@ impl VideoPlan {
     /// Blocks while the device starts, and up to a minute more when the camera
     /// portal is waiting for the person to allow it.
     pub fn open_camera(&self, need: CameraNeed) -> Result<Option<video::Camera>, MediaError> {
-        match self.start_camera() {
+        let camera = camera_portal::start_camera(
+            crate::portal::sandboxed(),
+            self.preferred_camera.as_deref(),
+            || self.start_directly(),
+            |preferred| self.start_through_portal(preferred),
+        );
+        match camera {
             Ok(camera) => Ok(Some(camera)),
             Err(_) if need == CameraNeed::Optional => Ok(None),
             Err(error) => Err(error),
-        }
-    }
-
-    fn start_camera(&self) -> Result<video::Camera, MediaError> {
-        match camera_portal::route(crate::portal::sandboxed()) {
-            camera_portal::Route::Portal => self.start_through_portal(),
-            camera_portal::Route::DirectThenPortal => match self.start_directly() {
-                Err(MediaError::NoCamera) => self
-                    .start_through_portal()
-                    .map_err(camera_portal::fallback_error),
-                result => result,
-            },
         }
     }
 
@@ -310,8 +307,8 @@ impl VideoPlan {
     }
 
     /// May wait for the person to answer the portal's prompt.
-    fn start_through_portal(&self) -> Result<video::Camera, MediaError> {
-        let remote = camera_portal::open(camera_portal::PROMPT_TIMEOUT)?;
+    fn start_through_portal(&self, preferred: Option<&str>) -> Result<video::Camera, MediaError> {
+        let remote = camera_portal::open(camera_portal::PROMPT_TIMEOUT, preferred)?;
         video::Camera::start_remote(
             self.encoder,
             remote,
@@ -388,6 +385,7 @@ impl CallMedia {
             playout,
             slots,
             faults,
+            preferred_camera: devices.camera.clone(),
             camera: None,
             camera_pipeline: Arc::default(),
             decoder: None,
@@ -423,6 +421,7 @@ impl CallMedia {
     pub fn plan_video(&self, encoder: video::H264Encoder) -> VideoPlan {
         VideoPlan {
             encoder,
+            preferred_camera: self.preferred_camera.clone(),
             slots: self.slots.clone(),
             faults: self.faults.clone(),
         }

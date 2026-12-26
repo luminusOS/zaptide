@@ -114,6 +114,7 @@ mod tests {
         let choices = crate::settings::CallDevices {
             microphone: Some("synthetic.mic".into()),
             speaker: Some("synthetic.speaker".into()),
+            ..Default::default()
         };
         assert_eq!(
             available.microphone(choices.microphone.as_deref()),

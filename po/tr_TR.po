@@ -4468,11 +4468,11 @@ msgstr "15 dakika sonra"
 msgid "Custom ({seconds} s)"
 msgstr "Özel ({seconds} sn)"
 
-#: src/native_preferences/devices.rs:16
+#: src/native_preferences/devices.rs:17
 msgid "Audio and video"
 msgstr "Ses ve görüntü"
 
-#: src/native_preferences/devices.rs:18
+#: src/native_preferences/devices.rs:19
 msgid ""
 "Changes apply to the next call or voice message. The speaker is used only "
 "for calls."
@@ -4480,20 +4480,32 @@ msgstr ""
 "Değişiklikler bir sonraki aramada veya sesli mesajda geçerli olur. Hoparlör "
 "yalnızca aramalarda kullanılır."
 
-#: src/native_preferences/devices.rs:23
+#: src/native_preferences/devices.rs:24
 msgid "Microphone"
 msgstr "Mikrofon"
 
-#: src/native_preferences/devices.rs:30
+#: src/native_preferences/devices.rs:31
 msgid "Speaker"
 msgstr "Hoparlör"
 
-#: src/native_preferences/devices.rs:96
+#: src/native_preferences/devices.rs:38
+msgid "Camera"
+msgstr "Kamera"
+
+#: src/native_preferences/devices.rs:59
+msgid "Find Cameras…"
+msgstr "Kameraları Bul…"
+
+#: src/native_preferences/devices.rs:77
+msgid "Looking for cameras…"
+msgstr "Kameralar aranıyor…"
+
+#: src/native_preferences/devices.rs:165
 msgctxt "media device"
 msgid "System default"
 msgstr "Sistem varsayılanı"
 
-#: src/native_preferences/devices.rs:108
+#: src/native_preferences/devices.rs:185
 #, rust-format
 msgid "{device} (not connected)"
 msgstr "{device} (bağlı değil)"

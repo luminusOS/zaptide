@@ -60,6 +60,7 @@ async fn call_devices_are_fixed_until_the_next_call() {
     let (mut worker, _events, _, _) = worker();
     let devices = crate::settings::CallDevices {
         microphone: Some("usb.input".into()),
+        camera: Some("usb.camera".into()),
         ..Default::default()
     };
     worker
