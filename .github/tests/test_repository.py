@@ -1,4 +1,4 @@
-"""Validate GitHub contribution configuration without network or credentials."""
+"""Validate repository files without network access or credentials."""
 
 import json
 from pathlib import Path
@@ -6,6 +6,7 @@ import re
 import shlex
 import tomllib
 import unittest
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -27,6 +28,11 @@ def installs_mutter_devel(command):
 
 
 class RepositoryConfiguration(unittest.TestCase):
+    def test_appimage_icon_does_not_require_svg_clipping(self):
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        icon = ET.parse(ROOT / manifest["package"]["metadata"]["appimage"]["icon"])
+        self.assertIsNone(icon.find(".//{*}clipPath"), "Qt SVG ignores clipping paths on KDE Plasma")
+
     def test_mutter_install_detection_rejects_other_commands_and_comments(self):
         self.assertTrue(installs_mutter_devel("dnf install -y mutter-devel"))
         for command in (
