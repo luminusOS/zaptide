@@ -44,21 +44,29 @@ impl Worker {
             return;
         };
         // Collect before advancing the archive's read position.
-        let ids = if receipts {
+        let ids = if receipts && row.unread > 0 {
             self.archive
                 .unread_incoming(&chat, row.unread)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
-        let _ = self.archive.mark_read(&chat);
-        self.emit_chat(&chat);
-        if row.unread == 0 {
+        let result = if row.is_unread() {
+            self.archive.atomically(|archive| {
+                archive.mark_read(&chat)?;
+                archive.queue_read_sync(&chat)
+            })
+        } else {
+            self.archive.mark_read(&chat)
+        };
+        if result.is_err() {
             return;
         }
-        let _ = self.archive.queue_read_sync(&chat);
-        self.pump_read_sync();
-        self.send_read_receipts(chat, ids);
+        self.emit_chat(&chat);
+        if row.is_unread() {
+            self.pump_read_sync();
+            self.send_read_receipts(chat, ids);
+        }
     }
 
     pub(super) fn pump_read_sync(&mut self) {
@@ -68,7 +76,7 @@ impl Worker {
         let Some(client) = self.client.clone() else {
             return;
         };
-        for (chat, through) in self.archive.pending_reads().unwrap_or_default() {
+        for (chat, through, read) in self.archive.pending_reads().unwrap_or_default() {
             let Some(jid) = Self::jid_of(&chat) else {
                 continue;
             };
@@ -89,7 +97,7 @@ impl Worker {
                     READ_SYNC_TIMEOUT,
                     client
                         .chat_actions()
-                        .mark_chat_as_read(&jid, true, Some(range)),
+                        .mark_chat_as_read(&jid, read, Some(range)),
                 )
                 .await;
                 match outcome {
@@ -107,6 +115,7 @@ impl Worker {
                         attempt_id,
                         chat,
                         through,
+                        read,
                         success: outcome == ReadSyncOutcome::Success,
                     },
                 }

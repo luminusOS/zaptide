@@ -468,6 +468,7 @@ pub enum Done {
         attempt_id: u64,
         chat: ChatId,
         through: i64,
+        read: bool,
         success: bool,
     },
     /// Internal result for a failed phone-history request.
@@ -800,7 +801,8 @@ pub enum Command {
         chat: ChatId,
         composing: bool,
     },
-    /// Marks a visible chat read and optionally sends receipts.
+    MarkUnread(ChatId),
+    /// Marks a chat read and optionally sends receipts.
     MarkRead {
         chat: ChatId,
         receipts: bool,

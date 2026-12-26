@@ -842,7 +842,7 @@ pub(super) fn unread_chat_count(chats: &[std::rc::Rc<crate::model::Chat>]) -> us
         .iter()
         .filter(|chat| {
             !chat.is_channel()
-                && chat.unread > 0
+                && chat.is_unread()
                 && !chat.archived
                 && !chat.locked
                 && !chat.muted(now)

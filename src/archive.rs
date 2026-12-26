@@ -283,7 +283,7 @@ const CHAT_COLUMNS: &str =
     "c.id, c.name, c.kind, c.last_activity, c.unread, c.archived, c.pinned, c.muted_until,
                     m.from_me, m.sender_name, m.content, m.status, m.sender, c.participants, c.read_only,
                     c.pinned_at, c.ephemeral_expiration, c.locked, c.admin, c.archive_uncertainty_token,
-                    c.channel_meta";
+                    c.channel_meta, c.marked_unread";
 
 const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("chats", "channel_meta", "TEXT"),
@@ -312,6 +312,7 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ),
     ("chats", "read_through", "INTEGER"),
     ("chats", "pending_read", "INTEGER"),
+    ("chats", "marked_unread", "INTEGER NOT NULL DEFAULT 0"),
     ("chats", "ephemeral_expiration", "INTEGER"),
     ("chats", "ephemeral_setting_timestamp", "INTEGER"),
     ("chats", "pinned_at", "INTEGER NOT NULL DEFAULT 0"),
@@ -529,8 +530,8 @@ impl Archive {
             .as_ref()
             .and_then(|info| serde_json::to_string(info).ok());
         self.connection.execute(
-            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned, muted_until, pinned_at, channel_meta)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned, muted_until, pinned_at, channel_meta, marked_unread)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 last_activity = MAX(last_activity, excluded.last_activity),
@@ -550,6 +551,7 @@ impl Archive {
                 chat.muted_until,
                 chat.pinned_at,
                 channel_meta,
+                chat.marked_unread,
             ],
         )?;
         Ok(())

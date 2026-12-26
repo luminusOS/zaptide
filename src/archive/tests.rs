@@ -834,21 +834,36 @@ fn read_positions_and_pending_sync_survive_reopening_the_archive() {
     {
         let archive = Archive::open_with_key(&path, &[7; 32]).unwrap();
         assert_eq!(archive.read_through(chat).unwrap(), Some(100));
-        assert_eq!(archive.pending_reads().unwrap(), vec![(chat.into(), 100)]);
+        assert_eq!(
+            archive.pending_reads().unwrap(),
+            vec![(chat.into(), 100, true)]
+        );
         archive
             .insert_message(&message(chat, "b", 200, false), None)
             .unwrap();
         archive.bump_unread(chat).unwrap();
         archive.mark_read(chat).unwrap();
         archive.queue_read_sync(chat).unwrap();
-        archive.finish_read_sync(chat, 100).unwrap();
+        archive.finish_read_sync(chat, 100, true).unwrap();
         assert_eq!(
             archive.pending_reads().unwrap(),
-            vec![(chat.into(), 200)],
+            vec![(chat.into(), 200, true)],
             "an old completion must not lose the next read"
         );
-        archive.finish_read_sync(chat, 200).unwrap();
+        archive.finish_read_sync(chat, 200, true).unwrap();
         assert!(archive.pending_reads().unwrap().is_empty());
+        archive.mark_unread(chat).unwrap();
+    }
+    {
+        let archive = Archive::open_with_key(&path, &[7; 32]).unwrap();
+        let row = archive.chat(chat).unwrap().unwrap();
+        assert!(row.marked_unread);
+        assert_eq!(row.unread, 0);
+        assert_eq!(archive.read_through(chat).unwrap(), Some(200));
+        assert_eq!(
+            archive.pending_reads().unwrap(),
+            vec![(chat.into(), 200, false)]
+        );
         archive.clear().unwrap();
         assert!(archive.read_through(chat).unwrap().is_none());
     }
