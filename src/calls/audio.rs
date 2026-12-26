@@ -3,6 +3,7 @@
 use gst::prelude::*;
 use gstreamer as gst;
 use gstreamer_app as gst_app;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{Fault, FaultHandler, MediaError, pipeline_from, watch};
 
@@ -56,7 +57,30 @@ fn settle(pipeline: &gst::Pipeline, missing: MediaError) -> Result<(), MediaErro
     Ok(())
 }
 
-/// The default microphone, delivering 60 ms frames.
+pub(super) fn start_pair(
+    source: &str,
+    sink: &str,
+    faults: FaultHandler,
+) -> Result<(Capture, Playout), MediaError> {
+    gst::init().map_err(|_| MediaError::Unavailable)?;
+    // GStreamer looks up the probe by name across pipelines, including calls
+    // that are still releasing their devices. It must exist before DSP starts.
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    let probe = ["webrtcechoprobe", "webrtcdsp"]
+        .iter()
+        .all(|name| gst::ElementFactory::find(name).is_some())
+        .then(|| {
+            format!(
+                "zaptide-echo-{}",
+                NEXT_PROBE.fetch_add(1, Ordering::Relaxed)
+            )
+        });
+    let playout = Playout::with_sink(sink, probe.as_deref(), faults.clone())?;
+    let capture = Capture::with_source(source, probe.as_deref(), faults)?;
+    Ok((capture, playout))
+}
+
+/// The microphone, delivering 60 ms frames.
 pub struct Capture {
     pipeline: gst::Pipeline,
     frames: async_channel::Receiver<Vec<i16>>,
@@ -64,14 +88,23 @@ pub struct Capture {
 
 impl Capture {
     pub fn start(faults: FaultHandler) -> Result<Self, MediaError> {
-        Self::with_source("autoaudiosrc", faults)
+        Self::with_source("autoaudiosrc", None, faults)
     }
 
-    pub(super) fn with_source(source: &str, faults: FaultHandler) -> Result<Self, MediaError> {
+    fn with_source(
+        source: &str,
+        probe: Option<&str>,
+        faults: FaultHandler,
+    ) -> Result<Self, MediaError> {
+        let dsp = probe.map_or_else(String::new, |name| {
+            format!(
+                "webrtcdsp name=echo probe={name} gain-control=false noise-suppression=false ! "
+            )
+        });
         let pipeline = pipeline_from(&format!(
             "{source} ! audioconvert ! audioresample ! \
              audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! \
-             appsink name=out sync=false max-buffers=8 drop=true"
+             {dsp}appsink name=out sync=false max-buffers=8 drop=true"
         ))?;
         let sink = pipeline
             .by_name("out")
@@ -123,7 +156,7 @@ impl Drop for Capture {
     }
 }
 
-/// The default audio output, playing frames pushed into [`Playout::sender`].
+/// The audio output, playing frames pushed into [`Playout::sender`].
 pub struct Playout {
     pipeline: gst::Pipeline,
     frames: async_channel::Sender<Vec<i16>>,
@@ -131,17 +164,24 @@ pub struct Playout {
 
 impl Playout {
     pub fn start(faults: FaultHandler) -> Result<Self, MediaError> {
-        Self::with_sink("autoaudiosink", faults)
+        Self::with_sink("autoaudiosink", None, faults)
     }
 
-    pub(super) fn with_sink(sink: &str, faults: FaultHandler) -> Result<Self, MediaError> {
+    fn with_sink(
+        sink: &str,
+        probe: Option<&str>,
+        faults: FaultHandler,
+    ) -> Result<Self, MediaError> {
+        let reference = probe.map_or_else(String::new, |name| {
+            format!("webrtcechoprobe name={name} ! ")
+        });
         let pipeline = pipeline_from(&format!(
             // Leaky: when the speaker falls behind, the oldest sound is dropped
             // so playback catches up instead of lagging further.
             "appsrc name=in is-live=true format=time do-timestamp=true max-bytes=64000 \
              leaky-type=downstream \
              caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! \
-             audioconvert ! audioresample ! {sink}"
+             {reference}audioconvert ! audioresample ! {sink}"
         ))?;
         let source = pipeline
             .by_name("in")
@@ -224,6 +264,7 @@ mod tests {
         }
         let capture = Capture::with_source(
             "audiotestsrc is-live=true freq=440 samplesperbuffer=480",
+            None,
             crate::calls::ignore_faults(),
         )
         .expect("test source starts");
@@ -233,9 +274,41 @@ mod tests {
         assert_eq!(frame.len(), FRAME_SAMPLES);
         assert!(frame.iter().any(|sample| *sample != 0));
 
-        let playout = Playout::with_sink("fakesink sync=false", crate::calls::ignore_faults())
-            .expect("test sink starts");
+        let playout =
+            Playout::with_sink("fakesink sync=false", None, crate::calls::ignore_faults())
+                .expect("test sink starts");
         playout.sender().try_send(frame).expect("accepts audio");
+    }
+
+    #[test]
+    fn each_microphone_cancels_only_its_own_speaker() {
+        if !crate::calls::gst_ready(&["audiotestsrc", "fakesink", "webrtcechoprobe", "webrtcdsp"]) {
+            return;
+        }
+        let start = || {
+            let (capture, playout) = start_pair(
+                "audiotestsrc is-live=true samplesperbuffer=480",
+                "fakesink async=false",
+                crate::calls::ignore_faults(),
+            )
+            .unwrap();
+            let dsp = capture.pipeline.by_name("echo").unwrap();
+            let name = dsp.property::<String>("probe");
+            assert!(playout.pipeline.by_name(&name).is_some());
+            assert!(dsp.property::<bool>("echo-cancel"));
+            let frame =
+                crate::calls::recv_within(&capture.frames(), std::time::Duration::from_secs(3))
+                    .unwrap();
+            assert_eq!(frame.len(), FRAME_SAMPLES);
+            playout.sender().try_send(frame).unwrap();
+            (capture, playout, name)
+        };
+        let first = start();
+        let second = start();
+        assert_ne!(first.2, second.2);
+        set_pipeline_active(&second.0.pipeline, false);
+        assert_eq!(second.1.pipeline.current_state(), gst::State::Playing);
+        set_pipeline_active(&second.0.pipeline, true);
     }
 
     #[test]
@@ -246,6 +319,7 @@ mod tests {
         }
         let capture = Capture::with_source(
             "audiotestsrc is-live=true freq=440 samplesperbuffer=480",
+            None,
             crate::calls::ignore_faults(),
         )
         .expect("test source starts");
