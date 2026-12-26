@@ -129,20 +129,21 @@ fn camera_node(remote: &OwnedFd) -> Result<u64, MediaError> {
     pick_camera(&nodes)
 }
 
-fn source_description(fd: RawFd, node: u64, reports_disconnect: bool) -> String {
-    let mut source = format!("pipewiresrc fd={fd} target-object={node}");
-    if reports_disconnect {
-        source.push_str(" on-disconnect=error");
-    }
-    source
+fn source_description(fd: RawFd, node: u64) -> String {
+    format!("pipewiresrc name=camera fd={fd} target-object={node}")
 }
 
-/// Whether `pipewiresrc` can report a removed camera as an error. Without it
-/// an unplugged camera would only stop producing pictures.
-fn reports_disconnect() -> bool {
-    gst::ElementFactory::make("pipewiresrc")
-        .build()
-        .is_ok_and(|source| source.find_property("on-disconnect").is_some())
+fn camera_input(source: String) -> String {
+    if gst::ElementFactory::find("switchbin").is_some()
+        && gst::ElementFactory::find("jpegdec").is_some()
+    {
+        format!(
+            "{source} ! switchbin num-paths=2 path0::caps=video/x-raw \
+                 path1::caps=image/jpeg path1::element=jpegdec"
+        )
+    } else {
+        source
+    }
 }
 
 fn plugin_present() -> bool {
@@ -161,7 +162,7 @@ pub(super) struct Remote {
 
 impl Remote {
     pub(super) fn source(&self) -> String {
-        source_description(self.fd.as_raw_fd(), self.node, reports_disconnect())
+        camera_input(source_description(self.fd.as_raw_fd(), self.node))
     }
 
     pub(super) fn into_fd(self) -> OwnedFd {
@@ -243,13 +244,59 @@ mod tests {
     #[test]
     fn the_source_names_the_connection_and_the_node() {
         assert_eq!(
-            source_description(7, 42, false),
-            "pipewiresrc fd=7 target-object=42"
+            source_description(7, 42),
+            "pipewiresrc name=camera fd=7 target-object=42"
         );
-        assert_eq!(
-            source_description(7, 42, true),
-            "pipewiresrc fd=7 target-object=42 on-disconnect=error"
-        );
+    }
+
+    #[test]
+    fn raw_and_mjpeg_cameras_both_send_video() {
+        use super::super::video::{Camera as VideoCamera, available_encoder};
+        if !crate::calls::gst_ready(&["videotestsrc", "jpegenc", "jpegdec", "switchbin"]) {
+            return;
+        }
+        let Some(encoder) = available_encoder() else {
+            return;
+        };
+        for format in ["video/x-raw,format=YUY2", "jpegenc"] {
+            let source = camera_input(format!("videotestsrc is-live=true ! {format}"));
+            let slots = std::sync::Arc::new(crate::calls::VideoSlots::new(|| {}));
+            let camera =
+                VideoCamera::start(encoder, &source, slots, crate::calls::ignore_faults()).unwrap();
+            let frame =
+                crate::calls::recv_within(&camera.frames(), Duration::from_secs(3)).unwrap();
+            assert!(!frame.is_empty(), "{format}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a private PipeWire socket with a synthetic camera"]
+    fn private_pipewire_camera_sends_frames_and_closes_cleanly() {
+        use super::super::video::{Camera as VideoCamera, available_encoder};
+        let path = std::env::var_os("ZAPTIDE_TEST_PIPEWIRE").unwrap();
+        let fd = OwnedFd::from(std::os::unix::net::UnixStream::connect(path).unwrap());
+        gst::init().unwrap();
+        let node = camera_node(&fd).unwrap();
+        let slots = std::sync::Arc::new(crate::calls::VideoSlots::new(|| {}));
+        let (send, faults) = std::sync::mpsc::channel();
+        let camera = VideoCamera::start_remote(
+            available_encoder().unwrap(),
+            Remote { fd, node },
+            slots,
+            std::sync::Arc::new(move |fault| {
+                send.send(fault).unwrap();
+            }),
+        )
+        .unwrap();
+        for _ in 0..3 {
+            assert!(
+                !crate::calls::recv_within(&camera.frames(), Duration::from_secs(3))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        drop(camera);
+        assert!(faults.try_recv().is_err());
     }
 
     #[test]
