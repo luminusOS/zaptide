@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime=$(mktemp -d)
+pids=()
+cleanup() {
+    local pid
+    for pid in "${pids[@]}"; do
+        kill "$pid" 2>/dev/null || :
+    done
+    wait
+    rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+unset PIPEWIRE_REMOTE PIPEWIRE_CONFIG_DIR PIPEWIRE_CONFIG_NAME PULSE_RUNTIME_PATH
+export XDG_RUNTIME_DIR="$runtime" PIPEWIRE_RUNTIME_DIR="$runtime"
+export XDG_CONFIG_HOME="$runtime/config" XDG_STATE_HOME="$runtime/state" XDG_CACHE_HOME="$runtime/cache"
+export ZAPTIDE_TEST_PIPEWIRE="$runtime/pipewire-0" PULSE_SERVER="unix:$runtime/pulse/native"
+mkdir -p "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d"
+cat > "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/test.conf" <<'EOF'
+wireplumber.profiles = {
+    test = {
+        inherits = [ base ]
+        metadata.sm-settings = required
+        metadata.sm-objects = required
+        policy.standard = required
+    }
+}
+EOF
+if [[ $1 == --config ]]; then
+    install -Dm644 "$2" "$XDG_CONFIG_HOME/pipewire/pipewire.conf.d/test.conf"
+    shift 2
+fi
+
+wait_for_socket() {
+    local i
+    for ((i = 0; i < 200; i++)); do
+        [[ -S $1 ]] && return
+        sleep 0.025
+    done
+    echo "Timed out waiting for $1" >&2
+    exit 1
+}
+pipewire &
+pids+=("$!")
+wait_for_socket "$ZAPTIDE_TEST_PIPEWIRE"
+wireplumber -p test &
+pids+=("$!")
+pipewire-pulse &
+pids+=("$!")
+wait_for_socket "$runtime/pulse/native"
+"$@"

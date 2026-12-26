@@ -216,7 +216,6 @@ impl Camera {
              appsink name=preview sync=false max-buffers=1 drop=true",
             encoder = encoder.description(),
         ))?;
-        watch(&pipeline, &faults, Fault::Camera);
         let encoded = app_sink(&pipeline, "encoded")?;
         let preview = app_sink(&pipeline, "preview")?;
         let (sender, frames) = async_channel::bounded(FRAMES_QUEUED);
@@ -247,10 +246,18 @@ impl Camera {
             return Err(MediaError::NoCamera);
         }
         // A camera that has not settled in 3 s is treated as missing.
-        let (result, _, _) = pipeline.state(gst::ClockTime::from_seconds(3));
-        if result.is_err() || auto_source_fell_back(&pipeline) {
+        let (result, state, _) = pipeline.state(gst::ClockTime::from_seconds(3));
+        if result.is_err() || state != gst::State::Playing || auto_source_fell_back(&pipeline) {
             let _ = pipeline.set_state(gst::State::Null);
             return Err(MediaError::NoCamera);
+        }
+        // PipeWire can remove every buffer while negotiating the initial
+        // format. Only a running stream should report that as an unplug.
+        watch(&pipeline, &faults, Fault::Camera);
+        if let Some(source) = pipeline.by_name("camera")
+            && source.find_property("on-disconnect").is_some()
+        {
+            source.set_property_from_str("on-disconnect", "error");
         }
         Ok(Self {
             pipeline,
@@ -278,6 +285,9 @@ pub(super) fn request_keyframe(pipeline: &gst::Pipeline) {
 
 impl Drop for Camera {
     fn drop(&mut self) {
+        if let Some(bus) = self.pipeline.bus() {
+            bus.unset_sync_handler();
+        }
         let _ = self.pipeline.set_state(gst::State::Null);
         self.frames.close();
     }
