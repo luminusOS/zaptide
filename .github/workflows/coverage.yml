@@ -33,6 +33,8 @@ jobs:
         run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - name: Headless Wayland compositor
         run: dnf install -y --setopt=install_weak_deps=False mutter mutter-devel mesa-dri-drivers
+      - name: Private media server
+        run: dnf install -y --setopt=install_weak_deps=False pipewire pipewire-gstreamer pipewire-pulseaudio wireplumber
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
@@ -49,6 +51,10 @@ jobs:
           set -euo pipefail
           cargo llvm-cov clean --workspace
           cargo llvm-cov --locked --no-report
+          timeout 90s dbus-run-session -- bash .github/tests/run-pipewire \
+            cargo llvm-cov --locked --no-report --lib -- calls::camera_portal::tests::private_pipewire_camera_sends_frames_and_closes_cleanly \
+            --ignored --exact | tee "$RUNNER_TEMP/camera-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/camera-test.log"
           for lang in $(cat po/LINGUAS); do
             mkdir -p "target/locale/$lang/LC_MESSAGES"
             msgfmt --check -o "target/locale/$lang/LC_MESSAGES/zaptide.mo" "po/$lang.po"

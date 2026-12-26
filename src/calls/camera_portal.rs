@@ -18,6 +18,9 @@ use gstreamer::prelude::*;
 
 use super::MediaError;
 
+#[cfg(test)]
+mod fixture;
+
 /// Calls that answer at once; a portal that takes longer is treated as absent.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// The permission prompt waits for a person, so it gets much longer.
@@ -270,12 +273,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a private PipeWire socket with a synthetic camera"]
+    #[ignore = "requires .github/tests/run-pipewire"]
     fn private_pipewire_camera_sends_frames_and_closes_cleanly() {
         use super::super::video::{Camera as VideoCamera, available_encoder};
-        let path = std::env::var_os("ZAPTIDE_TEST_PIPEWIRE").unwrap();
-        let fd = OwnedFd::from(std::os::unix::net::UnixStream::connect(path).unwrap());
-        gst::init().unwrap();
+        let _source = fixture::Camera::new("synthetic-camera", true);
+        let fd = fixture::connect();
         let node = camera_node(&fd).unwrap();
         let slots = std::sync::Arc::new(crate::calls::VideoSlots::new(|| {}));
         let (send, faults) = std::sync::mpsc::channel();
