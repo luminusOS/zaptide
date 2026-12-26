@@ -60,9 +60,14 @@ jobs:
             cargo llvm-cov --locked --no-report --lib -- audio::devices::tests::private_audio_devices_route_calls_and_voice_notes \
             --ignored --exact | tee "$RUNNER_TEMP/audio-test.log"
           grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/audio-test.log"
+          timeout 90s dbus-run-session -- bash .github/tests/run-pipewire \
+            cargo llvm-cov --locked --no-report --lib -- calls::camera_portal::tests::camera_selection_follows_the_name_across_reconnections \
+            --ignored --exact | tee "$RUNNER_TEMP/camera-selection-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/camera-selection-test.log"
           for test in \
             native_preferences::tests::language_row_restores_selection_and_emits_changes \
             native_preferences::devices::tests::device_rows_keep_disconnected_choices_and_emit_only_user_edits \
+            native_preferences::devices::tests::camera_search_requires_a_click_and_can_retry_after_denial \
             application::sidebar_runtime_tests::spanish_dialogs::contact_details_and_forward_counts_use_spanish \
             application::tests::preference_coordination_propagates_and_persists_changes \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \

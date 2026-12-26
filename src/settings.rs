@@ -100,6 +100,7 @@ pub enum Language {
 pub struct CallDevices {
     pub microphone: Option<String>,
     pub speaker: Option<String>,
+    pub camera: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -365,6 +366,17 @@ mod tests {
         let saved = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(restored.call_devices, settings.call_devices);
+    }
+
+    #[test]
+    fn camera_choice_survives_a_restart_without_changing_audio() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"call_devices":{"microphone":"usb.mic","camera":"usb.camera"}}"#,
+        )
+        .unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["call_devices"]["camera"], "usb.camera");
+        assert_eq!(saved["call_devices"]["microphone"], "usb.mic");
     }
 
     #[test]

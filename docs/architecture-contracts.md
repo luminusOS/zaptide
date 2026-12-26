@@ -599,6 +599,12 @@ microphone or speaker uses `autoaudiosrc` or `autoaudiosink` without clearing
 the saved name. The microphone also applies to voice notes. The ringer and
 media playback always follow the system output.
 
+In Preferences, only Find Cameras may request camera access. Save the
+PipeWire node name and resolve it again on the call's portal connection.
+Serial numbers are valid only for the current node. Use the desktop's first
+camera if the saved one is missing. A voice call that switches to video
+keeps the camera choice it started with.
+
 Reject an unanswered offer without a handle through `voip().reject` only
 when we decide to end it, never when the caller or another device ends it.
 Close and hang up use one command because only the worker knows the phase.
