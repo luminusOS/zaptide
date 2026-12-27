@@ -364,8 +364,9 @@ fn the_text_field_stays_on_screen_while_the_headers_hide() {
     window.set_size_request(MIN_MAXIMIZED_WIDTH, MIN_MAXIMIZED_HEIGHT);
     window.add_css_class("maximized");
     for (height, headers) in [(120, false), (640, true)] {
-        window.set_default_size(960, height);
         wait_until("window height", || {
+            // A window that has just got the focus is told its old size once more.
+            window.set_default_size(960, height);
             window.height() == height && conversation.reveals_top_bars() == headers
         });
         wait_for_frames(window, 3);
