@@ -465,6 +465,7 @@ impl NativePreferencesDialog {
             (Language::PortugueseBrazil, "Português (Brasil)".into()),
             (Language::Turkish, "Türkçe".into()),
             (Language::Italian, "Italiano".into()),
+            (Language::German, "Deutsch".into()),
         ];
         language_row.set_model(Some(&gtk4::StringList::new(
             &languages.each_ref().map(|(_, label)| label.as_str()),
@@ -1644,9 +1645,11 @@ mod tests {
         assert_eq!(row.selected(), 2);
         let model = row.model().unwrap().downcast::<gtk4::StringList>().unwrap();
         assert_eq!(model.string(5).as_deref(), Some("Italiano"));
+        assert_eq!(model.string(6).as_deref(), Some("Deutsch"));
         assert!(dialog.take_changes().is_empty());
         assert!(row.is_focusable());
         for (index, language) in [
+            (6, Language::German),
             (5, Language::Italian),
             (3, Language::PortugueseBrazil),
             (1, Language::English),
