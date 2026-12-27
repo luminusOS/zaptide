@@ -345,18 +345,10 @@ mod imp {
             if self.font_serial.get() != view.pango_context().serial() {
                 self.obj().schedule_metrics_refresh();
             }
-            if orientation == gtk::Orientation::Vertical
-                && let Some((width, height)) = self.measured.get()
-                && width == for_size
-            {
-                let (child_minimum, child_natural, _, _) = view.measure(orientation, for_size);
-                let minimum = height.max(child_minimum);
-                let natural = height.max(child_natural).max(minimum);
-                return (minimum, natural, -1, -1);
-            }
-            let (minimum, natural, min_baseline, nat_baseline) =
-                view.measure(orientation, for_size);
             if orientation == gtk::Orientation::Horizontal {
+                // The width does not depend on the height. GTK would compare this one with
+                // the height the view had last, and warn that it is too small.
+                let (minimum, natural, min_baseline, nat_baseline) = view.measure(orientation, -1);
                 let layout = self.obj().text_layout();
                 let width =
                     layout.pixel_size().0 + view.left_margin() + view.right_margin() + CURSOR_SPACE;
@@ -366,6 +358,14 @@ mod imp {
                     min_baseline,
                     nat_baseline,
                 );
+            }
+            if let Some((width, height)) = self.measured.get()
+                && width == for_size
+            {
+                let (child_minimum, child_natural, _, _) = view.measure(orientation, for_size);
+                let minimum = height.max(child_minimum);
+                let natural = height.max(child_natural).max(minimum);
+                return (minimum, natural, -1, -1);
             }
             // The view only knows the height for the width it was last given. A message
             // that was never on screen would claim to be many times taller than it is,
@@ -1124,6 +1124,7 @@ mod tests {
     #[ignore = "needs a display"]
     fn a_text_knows_its_height_before_it_is_shown() {
         gtk::init().unwrap();
+        gtk::glib::log_set_always_fatal(gtk::glib::LogLevels::LEVEL_WARNING);
         let link = format!("https://example.com/{}", "synthetic".repeat(12));
         for text in [
             "Good morning",
@@ -1141,6 +1142,7 @@ mod tests {
             window.set_child(Some(&bubble));
             for width in [90, 240, 420] {
                 let expected = bubble.measure(gtk::Orientation::Vertical, width).1;
+                bubble.measure(gtk::Orientation::Horizontal, expected);
                 bubble.allocate(width, expected, -1, None);
                 bubble.queue_resize();
                 let shown = bubble.measure(gtk::Orientation::Vertical, width).1;
