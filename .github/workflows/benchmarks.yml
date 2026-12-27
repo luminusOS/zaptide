@@ -37,7 +37,7 @@ jobs:
         with:
           key: benchmarks
           save-if: ${{ github.ref_name == 'main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-codspeed@6.1.0
         env:
@@ -78,7 +78,7 @@ jobs:
         with:
           name: simulation-${{ github.run_id }}
           path: target/codspeed/analysis/zaptide
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-codspeed@6.1.0
         env:
@@ -87,7 +87,7 @@ jobs:
         run: |
           chmod +x target/codspeed/analysis/zaptide/{projection,media_thumbnail}
           setarch x86_64 --addr-no-randomize true
-      - uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
         env:
           MALLOC_ARENA_MAX: "1"
           MALLOC_MMAP_THRESHOLD_: "131072"
