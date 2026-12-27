@@ -142,9 +142,19 @@ const ARCHIVED_ENTRY_ID: &str = "zaptide:archived-chats";
 /// Narrowest floating window, with room for three window buttons in the header.
 const MIN_WIDTH: i32 = 360;
 
+/// Shortest floating window, a tile on the display of a phone held sideways.
+const MIN_HEIGHT: i32 = 290;
+
 /// Narrowest maximized window. Phones maximize every window, and scaling can
 /// leave their display narrower than [`MIN_WIDTH`].
 const MIN_MAXIMIZED_WIDTH: i32 = 320;
+
+/// Shortest maximized window: what the on-screen keyboard leaves of a phone
+/// held sideways.
+const MIN_MAXIMIZED_HEIGHT: i32 = 90;
+
+/// Tallest window that hides the headers to show what is being typed.
+const TYPING_ONLY_HEIGHT: f64 = 160.0;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum ChatRowKind {
@@ -1254,14 +1264,15 @@ impl SimpleComponent for NativeApplication {
         adw::ApplicationWindow {
             set_title: Some("ZapTide"),
             set_default_size: (960, 640),
-            set_size_request: (MIN_WIDTH, 480),
+            set_size_request: (MIN_WIDTH, MIN_HEIGHT),
 
             connect_maximized_notify => |window| {
-                window.set_width_request(if window.is_maximized() {
-                    MIN_MAXIMIZED_WIDTH
+                let (width, height) = if window.is_maximized() {
+                    (MIN_MAXIMIZED_WIDTH, MIN_MAXIMIZED_HEIGHT)
                 } else {
-                    MIN_WIDTH
-                });
+                    (MIN_WIDTH, MIN_HEIGHT)
+                };
+                window.set_size_request(width, height);
             },
 
             connect_map[sender] => move |_| sender.input(Input::WindowMapped),
@@ -1307,10 +1318,13 @@ impl SimpleComponent for NativeApplication {
                             set_title: &gettext("Chat"),
                             #[wrap(Some)]
                             set_child = &gtk::Stack {
+                            // A page that is not shown must not hold the window taller.
+                            set_vhomogeneous: false,
                             add_named[Some("media-viewer")] = &model.media_viewer_host.clone(),
                             add_named[Some("status-viewer")] = &model.status_viewer_host.clone(),
                             add_named[Some("live-call")] = model.live_call_view(),
                             add_named[Some("calls")] = model.calls_details(),
+                            #[name = "conversation_view"]
                             add_named[Some("chat")] = &adw::ToolbarView {
                             add_top_bar = &adw::HeaderBar {
                                 set_show_title: false,
@@ -2174,17 +2188,59 @@ impl SimpleComponent for NativeApplication {
                     content.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
                 }
             });
-        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        let narrow = adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             640.0,
             adw::LengthUnit::Sp,
-        ));
-        breakpoint.add_setter(
-            &widgets.main_split_view,
-            "collapsed",
-            Some(&true.to_value()),
         );
-        root.add_breakpoint(breakpoint);
+        let short = adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxHeight,
+            TYPING_ONLY_HEIGHT,
+            adw::LengthUnit::Px,
+        );
+        let both = adw::BreakpointCondition::new_and(narrow.clone(), short.clone());
+        // Of the ones that match, only the last applies.
+        for (condition, is_narrow, is_short) in [
+            (narrow, true, false),
+            (short, false, true),
+            (both, true, true),
+        ] {
+            let breakpoint = adw::Breakpoint::new(condition);
+            if is_narrow {
+                breakpoint.add_setter(
+                    &widgets.main_split_view,
+                    "collapsed",
+                    Some(&true.to_value()),
+                );
+            }
+            if is_short {
+                for page in [
+                    &widgets.conversation_view,
+                    model.sidebar.widget(),
+                    model.link_page.widget(),
+                ] {
+                    breakpoint.add_setter(page, "reveal-top-bars", Some(&false.to_value()));
+                }
+                breakpoint.add_setter(
+                    &model.sidebar.widgets().chat_section,
+                    "visible",
+                    Some(&false.to_value()),
+                );
+                let window = root.downgrade();
+                breakpoint.connect_apply(move |_| {
+                    if let Some(window) = window.upgrade() {
+                        window.add_css_class("zaptide-typing-only");
+                    }
+                });
+                let window = root.downgrade();
+                breakpoint.connect_unapply(move |_| {
+                    if let Some(window) = window.upgrade() {
+                        window.remove_css_class("zaptide-typing-only");
+                    }
+                });
+            }
+            root.add_breakpoint(breakpoint);
+        }
         model.split_view = Some(widgets.main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
@@ -2561,6 +2617,7 @@ impl NativeApplication {
             "reactions",
         );
         self.message_menu.set_pointing_to(Some(&rect));
+        crate::native_popover::fit_menu(&self.message_menu);
         reaction_drawer::suspend();
         self.message_menu.popup();
     }

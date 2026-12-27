@@ -226,31 +226,31 @@ impl SimpleComponent for Sidebar {
                 #[watch]
                 set_visible_child_name: if model.state.archived { "archived" } else { "chats" },
             },
+            add_top_bar = &gtk::Button {
+                set_tooltip_text: Some(&gettext("Return to call")),
+                update_property: &[gtk::accessible::Property::Label(&gettext("Return to call"))],
+                set_margin_start: 12,
+                set_margin_end: 12,
+                set_margin_top: 6,
+                set_margin_bottom: 6,
+                #[wrap(Some)]
+                set_child = &gtk::Box {
+                    set_halign: gtk::Align::Center,
+                    set_spacing: 6,
+                    append = &gtk::Image {
+                        set_icon_name: Some("call-start-symbolic"),
+                    },
+                    append = &gtk::Label {
+                        set_label: &gettext("Return to call"),
+                    },
+                },
+                #[watch]
+                set_visible: model.state.live_call,
+                connect_clicked[sender] => move |_| sender.output(SidebarOutput::ShowLiveCall).unwrap(),
+            },
             #[wrap(Some)]
             set_content = &gtk::Box {
                 set_orientation: gtk::Orientation::Vertical,
-                append = &gtk::Button {
-                    set_tooltip_text: Some(&gettext("Return to call")),
-                    update_property: &[gtk::accessible::Property::Label(&gettext("Return to call"))],
-                    set_margin_start: 12,
-                    set_margin_end: 12,
-                    set_margin_top: 6,
-                    set_margin_bottom: 6,
-                    #[wrap(Some)]
-                    set_child = &gtk::Box {
-                        set_halign: gtk::Align::Center,
-                        set_spacing: 6,
-                        append = &gtk::Image {
-                            set_icon_name: Some("call-start-symbolic"),
-                        },
-                        append = &gtk::Label {
-                            set_label: &gettext("Return to call"),
-                        },
-                    },
-                    #[watch]
-                    set_visible: model.state.live_call,
-                    connect_clicked[sender] => move |_| sender.output(SidebarOutput::ShowLiveCall).unwrap(),
-                },
                 append = &gtk::Box {
                     add_css_class: "linked",
                     #[watch]
@@ -717,6 +717,9 @@ impl SimpleComponent for Sidebar {
         let status_view = &init.status_view;
         let widgets = view_output!();
         model.filters_popover = widgets.filters_button.popover();
+        if let Some(popover) = &model.filters_popover {
+            crate::native_popover::scroll(popover);
+        }
         model.filters_button = Some(widgets.filters_button.downgrade());
         model.sync_list_filter(&model.state, true, &sender, &widgets.filters_button);
         model.search_entry = Some(widgets.search_entry.clone());

@@ -676,6 +676,7 @@ impl SimpleComponent for ComposerView {
         });
         let recording_meter_area = &init.recording_meter_area;
         let widgets = view_output!();
+        crate::native_popover::scroll(&widgets.attach_popover);
         let composer = widgets.composer.downgrade();
         // GTK skips viewport adjustment during animated scrolling. Reallocate after its
         // final value change if wrapping resized the viewport while it was animating.

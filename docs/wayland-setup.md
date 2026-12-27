@@ -12,5 +12,13 @@ private output.
   application::motion::tests::wheel_input_stops_an_active_glide -- --ignored --exact
 ```
 
+`--monitor WIDTHxHEIGHT`, before `--input` if both are used, gives the output another
+size. A maximized window then has the room of a phone:
+
+```sh
+.github/tests/run-wayland --monitor 360x473 cargo test --locked --lib \
+  phone_window::every_page_fits_the_display_of_a_phone -- --ignored
+```
+
 For display-only checks, `.github/tests/run-wayland COMMAND` runs the command
 under headless Mutter without the plugin. Neither mode requires a graphical login.

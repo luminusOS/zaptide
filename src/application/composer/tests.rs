@@ -375,8 +375,8 @@ fn selecting_emoji_restores_composer_focus() {
     button.popup();
     settle();
     let popover = button.popover().unwrap();
-    let content = popover.child().unwrap();
-    let search = content.first_child().unwrap();
+    let content = popover.child().and_then(|picker| picker.first_child());
+    let search = content.unwrap().first_child().unwrap();
     search.grab_focus();
     let scroller = search
         .next_sibling()

@@ -28,6 +28,11 @@ export XDG_CACHE_HOME="$runtime/cache"
 export XDG_DATA_HOME="$runtime/data" XDG_STATE_HOME="$runtime/state"
 export GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory
 plugin=()
+monitor=1600x1000
+if [[ ${1:-} == --monitor ]]; then
+    monitor=${2:?--monitor needs WIDTHxHEIGHT}
+    shift 2
+fi
 if [[ ${1:-} == --input ]]; then
     shift
     tools=$(cd "$(dirname "$0")" && pwd)
@@ -37,4 +42,4 @@ if [[ ${1:-} == --input ]]; then
     export ZAPTIDE_TEST_PRIVATE_WAYLAND=1
 fi
 dbus-run-session -- mutter --headless --no-x11 --wayland-display=zaptide-test \
-    --virtual-monitor=1600x1000 "${plugin[@]}" -- "$@"
+    --virtual-monitor="$monitor" "${plugin[@]}" -- "$@"

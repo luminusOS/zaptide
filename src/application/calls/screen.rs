@@ -210,9 +210,11 @@ pub(super) fn waiting_order(buttons: &[CallButton], narrow: bool) -> Vec<usize> 
     order
 }
 
-/// The picture's width: smaller in a narrow window and beside a waiting call.
-pub(super) fn avatar_size(narrow: bool, compact: bool) -> i32 {
+/// The picture's width: smaller in a narrow window and beside a waiting call,
+/// and no taller than a line of controls in a short one.
+pub(super) fn avatar_size(narrow: bool, short: bool, compact: bool) -> i32 {
     match (narrow, compact) {
+        _ if short => 48,
         (false, false) => 160,
         (true, false) => 128,
         (false, true) => 120,

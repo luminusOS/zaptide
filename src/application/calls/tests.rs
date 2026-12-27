@@ -467,10 +467,13 @@ fn the_waiting_card_puts_the_answer_on_top_when_stacked() {
 
 #[test]
 fn the_picture_shrinks_in_a_narrow_window_and_beside_a_waiting_call() {
-    assert_eq!(avatar_size(false, false), 160);
-    assert_eq!(avatar_size(true, false), 128);
-    assert_eq!(avatar_size(false, true), 120);
-    assert_eq!(avatar_size(true, true), 96);
+    assert_eq!(avatar_size(false, false, false), 160);
+    assert_eq!(avatar_size(true, false, false), 128);
+    assert_eq!(avatar_size(false, false, true), 120);
+    assert_eq!(avatar_size(true, false, true), 96);
+    for (narrow, compact) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(avatar_size(narrow, true, compact), 48);
+    }
 }
 
 #[test]
