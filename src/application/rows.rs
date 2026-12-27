@@ -572,17 +572,6 @@ fn install_touch_reply(
             }
         }
     });
-    let long_press = gtk::GestureLongPress::new();
-    long_press.set_touch_only(true);
-    long_press.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let reply_drag = drag.downgrade();
-    long_press.connect_pressed(move |gesture, _, _| {
-        if let Some(drag) = reply_drag.upgrade() {
-            drag.set_state(gtk::EventSequenceState::Denied);
-        }
-        gesture.set_state(gtk::EventSequenceState::Denied);
-    });
-    bubble.add_controller(long_press);
     bubble.add_controller(drag.clone());
     drag
 }
@@ -744,15 +733,18 @@ impl RelmListItem for MessageRow {
         text_click.set_propagation_phase(gtk::PropagationPhase::Capture);
         let focus_guard = text_click_focus.clone();
         let text_body = body.downgrade();
+        let text_quote = quote.downgrade();
         text_click.connect_pressed(move |gesture, _, x, y| {
             focus_guard.borrow_mut().take();
-            let (Some(root), Some(body)) = (gesture.widget(), text_body.upgrade()) else {
+            let (Some(root), Some(body), Some(quote)) =
+                (gesture.widget(), text_body.upgrade(), text_quote.upgrade())
+            else {
                 return;
             };
             let Some(picked) = root.pick(x, y, gtk::PickFlags::DEFAULT) else {
                 return;
             };
-            if !picked.is_ancestor(&body) {
+            if picked != quote && !picked.is_ancestor(&body) {
                 return;
             }
             let Some(row) = root.parent() else {
@@ -809,7 +801,8 @@ impl RelmListItem for MessageRow {
         let quote_click = gtk::GestureClick::new();
         quote_click.set_button(gtk::gdk::BUTTON_PRIMARY);
         let quote_target = menu_target.clone();
-        quote_click.connect_pressed(move |gesture, _, _, _| {
+        // Wait for the release: a touch may still become a long press or a scroll.
+        quote_click.connect_released(move |gesture, _, _, _| {
             if let Some((id, sender)) = quote_target.borrow().as_ref() {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 sender(Input::OpenQuotedOf(id.clone()));
@@ -823,8 +816,8 @@ impl RelmListItem for MessageRow {
         let focus_row = root.downgrade();
         let context_body = body.downgrade();
         let reply_drag = reply_drag.downgrade();
-        context_click.connect_pressed(move |gesture, _, x, y| {
-            // Claim the click so a selectable label cannot also open its own
+        let show_menu = std::rc::Rc::new(move |gesture: &gtk::Gesture, x: f64, y: f64| {
+            // Claim the press so a selectable label cannot also open its own
             // context menu over ours; two grabbing popovers freeze the app.
             gesture.set_state(gtk::EventSequenceState::Claimed);
             if let Some(drag) = reply_drag.upgrade() {
@@ -854,7 +847,16 @@ impl RelmListItem for MessageRow {
                 }
             }
         });
+        context_click.connect_pressed({
+            let show_menu = show_menu.clone();
+            move |gesture, _, x, y| show_menu(gesture.upcast_ref(), x, y)
+        });
         bubble.add_controller(context_click);
+        let long_press = gtk::GestureLongPress::new();
+        long_press.set_touch_only(true);
+        long_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        long_press.connect_pressed(move |gesture, x, y| show_menu(gesture.upcast_ref(), x, y));
+        bubble.add_controller(long_press);
         let hover: reaction_drawer::HoverSlot = std::rc::Rc::default();
         let hover_motion = gtk::EventControllerMotion::new();
         hover_motion.connect_enter({
@@ -1658,7 +1660,7 @@ mod tests {
                     .downcast::<gtk::GestureLongPress>()
                     .ok()
             })
-            .expect("touch selection must have a long-press controller");
+            .expect("touch must have a long press for the menu");
         assert!(long_press.is_touch_only());
         assert_eq!(
             long_press.propagation_phase(),
@@ -1673,6 +1675,9 @@ mod tests {
             actions.borrow().last().unwrap(),
             "second:menu:second:Some(\"@Éva\")"
         );
+        actions.borrow_mut().clear();
+        long_press.emit_by_name::<()>("pressed", &[&1.0f64, &1.0f64]);
+        assert_eq!(&*actions.borrow(), &["second:menu:second:Some(\"@Éva\")"]);
         buffer.place_cursor(&buffer.start_iter());
         context_click.emit_by_name::<()>("pressed", &[&1i32, &1.0f64, &1.0f64]);
         assert_eq!(actions.borrow().last().unwrap(), "second:menu:second:None");
