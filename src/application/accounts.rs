@@ -102,7 +102,7 @@ impl AccountSession {
         base: &AppDirs,
         id: AccountId,
         current: &crate::settings::Settings,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) -> Self {
         let dirs = base.for_account(id);
         if let Err(error) = dirs.ensure() {
@@ -125,7 +125,7 @@ impl AccountSession {
 }
 
 impl NativeApplication {
-    pub(super) fn spawn_hidden_accounts(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn spawn_hidden_accounts(&mut self, sender: &AppSender) {
         if self.legacy_layout {
             return;
         }
@@ -157,7 +157,7 @@ impl NativeApplication {
         id: AccountId,
         phone: Option<String>,
         name: Option<String>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if let (Some(phone), Some((pending, _))) = (phone.as_deref(), self.pending_account)
             && pending == id
@@ -186,7 +186,7 @@ impl NativeApplication {
     }
 
     /// Drains a hidden account's backend into its session.
-    pub(super) fn handle_hidden_events(&mut self, id: AccountId, sender: &ComponentSender<Self>) {
+    pub(super) fn handle_hidden_events(&mut self, id: AccountId, sender: &AppSender) {
         let (notifications, previews) = (
             self.settings.notifications,
             self.settings.notification_previews,
@@ -367,7 +367,7 @@ impl NativeApplication {
     }
 
     /// Opens the active account's own profile for editing.
-    pub(super) fn show_profile(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn show_profile(&mut self, sender: &AppSender) {
         let Some(entry) = self.registry.entry(self.active_account) else {
             return;
         };
@@ -412,7 +412,7 @@ impl NativeApplication {
     }
 
     /// Links another number: a new account comes on screen with the link page.
-    pub(super) fn add_account(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn add_account(&mut self, sender: &AppSender) {
         if self.legacy_layout || self.pending_account.is_some() {
             return;
         }
@@ -430,7 +430,7 @@ impl NativeApplication {
     }
 
     /// Drops the account being added and returns to `to`.
-    pub(super) fn cancel_add_account(&mut self, to: AccountId, sender: &ComponentSender<Self>) {
+    pub(super) fn cancel_add_account(&mut self, to: AccountId, sender: &AppSender) {
         let Some((pending, previous)) = self.pending_account.take() else {
             return;
         };
@@ -482,7 +482,7 @@ impl NativeApplication {
 
     /// The account being removed has logged out: show another one and
     /// delete it, or keep the last one, reset, on the link page.
-    pub(super) fn finish_removal(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn finish_removal(&mut self, sender: &AppSender) {
         let Some(removed) = self.removing.take() else {
             return;
         };
@@ -512,14 +512,14 @@ impl NativeApplication {
     }
 
     /// Puts another linked account on screen.
-    pub(super) fn switch_account(&mut self, id: AccountId, sender: &ComponentSender<Self>) {
+    pub(super) fn switch_account(&mut self, id: AccountId, sender: &AppSender) {
         self.switch_account_with_restore(id, sender, true);
     }
 
     pub(super) fn switch_account_with_restore(
         &mut self,
         id: AccountId,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
         restore_chat: bool,
     ) {
         if id == self.active_account {

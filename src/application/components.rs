@@ -1,6 +1,104 @@
 use super::*;
 
 impl NativeApplication {
+    pub(super) fn sync_window(&self) {
+        let shell = &self.shell;
+        let show_chats = self.is_linked() || (self.calls.showing_live && self.calls.has_live());
+        let target_page = if show_chats { "chats" } else { "link" };
+        let page_stack = shell.page_stack();
+        if page_stack.visible_child_name().as_deref() != Some(target_page) {
+            page_stack.set_visible_child_name(target_page);
+        }
+
+        let main_split = shell.main_split_view();
+        if main_split.shows_content() != !self.sidebar_visible {
+            main_split.set_show_content(!self.sidebar_visible);
+        }
+
+        let content_page = if self.status_viewer.is_some() {
+            "status-viewer"
+        } else if self.media_viewer.is_some() {
+            "media-viewer"
+        } else if self.calls.showing_live && self.calls.has_live() {
+            "live-call"
+        } else if self.calls.tab {
+            "calls"
+        } else {
+            "chat"
+        };
+        let content_stack = shell.content_stack();
+        if content_stack.visible_child_name().as_deref() != Some(content_page) {
+            content_stack.set_visible_child_name(content_page);
+        }
+
+        let has_active_chat = self.open_chat.active_chat.is_some();
+        shell.conversation_title().set_visible(has_active_chat);
+        let title = self.conversation_title();
+        let avatar = shell.conversation_avatar();
+        avatar.set_text(Some(&title));
+        avatar.set_custom_image(self.conversation_avatar().as_ref());
+        shell.conversation_name().set_label(&title);
+
+        let subtitle = self.header_subtitle();
+        let subtitle_label = shell.conversation_subtitle();
+        subtitle_label.set_visible(!subtitle.is_empty());
+        if subtitle_label.label().as_str() != subtitle.as_str() {
+            subtitle_label.set_label(&subtitle);
+        }
+
+        shell.chat_menu_button().set_visible(has_active_chat);
+        let offer_call = self.can_offer_call();
+        let can_call = self.can_call();
+        let video_button = shell.video_call_button();
+        video_button.set_visible(offer_call);
+        video_button.set_sensitive(can_call);
+        let voice_button = shell.voice_call_button();
+        voice_button.set_visible(offer_call);
+        voice_button.set_sensitive(can_call);
+
+        shell.connection_banner().set_revealed(matches!(
+            self.link,
+            LinkStatus::Failed(_) | LinkStatus::Disconnected { .. }
+        ));
+
+        shell
+            .pinned_bar()
+            .set_visible(self.open_chat.pinned.is_some());
+        shell.pinned_label().set_label(&self.pinned_text());
+
+        let is_typing = self
+            .open_chat
+            .active_chat
+            .as_ref()
+            .is_some_and(|chat| self.typing.contains_key(chat));
+        let typing_revealer = shell.typing_revealer();
+        typing_revealer.set_visible(is_typing);
+        typing_revealer.set_reveal_child(is_typing);
+        let typing_avatar = shell.typing_avatar();
+        typing_avatar.set_text(Some(&self.typing_name()));
+        typing_avatar.set_custom_image(self.typing_avatar().as_ref());
+        let typing_label = self.typing_label();
+        let typing_bubble = shell.typing_bubble();
+        typing_bubble.set_tooltip_text(Some(&typing_label));
+        typing_bubble.update_property(&[gtk::accessible::Property::Label(&typing_label)]);
+
+        shell
+            .channel_follow_bar()
+            .set_visible(self.previewing_channel());
+
+        shell
+            .selection_bar()
+            .set_visible(self.message_selection.is_some());
+        shell
+            .selection_label()
+            .set_label(&selection_title(self.selected_rows()));
+        shell.selection_forward_button().set_sensitive(
+            self.message_selection
+                .as_ref()
+                .is_some_and(|s| !s.is_empty()),
+        );
+    }
+
     pub(super) fn sync_components(&self, draft_empty_before: Option<(bool, bool)>) {
         if let Some((before, after)) = draft_empty_before {
             if composer_draft_state_changed(before, after) {
@@ -105,8 +203,8 @@ impl NativeApplication {
 
     pub(super) fn sync_composer_view(&self) {
         let state = self.composer_state();
-        if !self.composer_view.model().is_synced(&state) {
-            self.composer_view.emit(ComposerViewInput::Sync(state));
+        if !self.composer_view.is_synced(&state) {
+            self.composer_view.sync(state);
         }
     }
 
@@ -200,9 +298,8 @@ impl NativeApplication {
             loading_older: self.loading_older,
             recent_messages_pending: self.recent_messages_pending,
         };
-        let view = self.transcript_view.model();
-        if !view.is_synced(&state) {
-            self.transcript_view.emit(TranscriptViewInput::Sync(state));
+        if !self.transcript_view.is_synced(&state) {
+            self.transcript_view.sync(state);
         }
         let list_name = self
             .selected_custom_list
@@ -215,7 +312,8 @@ impl NativeApplication {
                     .find(|list| &list.id == id)
             })
             .map(|list| sidebar::list_display_name(list.name.as_deref()));
-        view.set_empty_list_name(list_name.as_deref());
+        self.transcript_view
+            .set_empty_list_name(list_name.as_deref());
     }
 
     pub(super) fn sync_sidebar(&self) {
@@ -253,8 +351,8 @@ impl NativeApplication {
             empty_title: self.chat_list_empty_title(),
             empty_description: self.chat_list_empty_description(),
         };
-        if !self.sidebar.model().is_synced(&state) {
-            self.sidebar.emit(SidebarInput::Sync(state));
+        if !self.sidebar.is_synced(&state) {
+            self.sidebar.sync(state);
         }
     }
 
@@ -268,8 +366,8 @@ impl NativeApplication {
             busy: self.link_busy(),
             can_cancel: self.pending_account.is_some(),
         };
-        if !self.link_page.model().is_synced(&state) {
-            self.link_page.emit(LinkPageInput::Sync(state));
+        if !self.link_page.is_synced(&state) {
+            self.link_page.sync(state);
         }
     }
 }

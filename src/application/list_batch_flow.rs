@@ -1,4 +1,4 @@
-use super::{Input, NativeApplication};
+use super::{AppSender, Input, NativeApplication};
 use crate::{
     account::AccountId,
     backend::{ListBatchOperation, ListBatchResult, ListBatchStatus},
@@ -7,7 +7,7 @@ use crate::{
         batch_chat_results::{BatchChatResults, Operation, Outcome},
     },
 };
-use relm4::ComponentSender;
+use gtk4 as gtk;
 
 pub(super) const LIST_RESULTS_PAGE_SIZE: usize = 20;
 
@@ -452,7 +452,7 @@ impl NativeApplication {
         color: Option<i32>,
         members: Vec<String>,
         selection: (Vec<String>, Vec<Option<String>>),
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let (snapshot, presentations) = selection;
         let mut flow = BatchFlow::create(self.active_account, id, members.clone());
@@ -492,7 +492,7 @@ impl NativeApplication {
         id: u64,
         edit: ListEdit,
         selection: (Vec<String>, Vec<Option<String>>),
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let (snapshot, presentations) = selection;
         let ListEdit {
@@ -548,7 +548,7 @@ impl NativeApplication {
         }
     }
 
-    fn start_list_batch_members(&mut self, id: u64, sender: &ComponentSender<Self>) {
+    fn start_list_batch_members(&mut self, id: u64, sender: &AppSender) {
         let Some(pending) = self.list_batch_pending.get_mut(&id) else {
             return;
         };
@@ -572,11 +572,11 @@ impl NativeApplication {
         id: u64,
         phase: BatchPhase,
         mut receiver: tokio::sync::mpsc::UnboundedReceiver<ListBatchResult>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let account = self.active_account;
         let sender = sender.clone();
-        relm4::spawn_local(async move {
+        gtk::glib::MainContext::default().spawn_local(async move {
             while let Some(result) = receiver.recv().await {
                 sender.input(Input::ListBatchEvent(account, id, phase, Some(result)));
             }
@@ -590,7 +590,7 @@ impl NativeApplication {
         id: u64,
         phase: BatchPhase,
         result: Option<ListBatchResult>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if account != self.active_account {
             return;

@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 
 fn settle() {
     let context = gtk::glib::MainContext::default();
@@ -28,15 +27,15 @@ fn message(chat: &str, index: i64) -> crate::model::Message {
 #[ignore = "requires an isolated graphical process"]
 fn channel_refresh_merges_cached_and_remote_posts_in_order() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ChannelFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ChannelFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let send = |event| {
         events.send(event).unwrap();
@@ -87,15 +86,15 @@ fn channel_refresh_merges_cached_and_remote_posts_in_order() {
 #[ignore = "requires an isolated graphical process"]
 fn keep_metadata_stays_with_the_current_transcript_request() {
     let data = tempfile::tempdir().expect("private fixture");
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.KeepFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register fixture");
+    let gtk_app = test_app("dev.luminusos.ZapTide.KeepFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let send = |event| {
         events.send(event).expect("fixture event");
@@ -169,15 +168,15 @@ fn keep_metadata_stays_with_the_current_transcript_request() {
 #[ignore = "requires an isolated graphical process"]
 fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
     let data = tempfile::tempdir().expect("private fixture");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.HistoryFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register fixture");
+    let gtk_app = test_app("org.luminusos.ZapTide.HistoryFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let send = |event| {
         events.send(event).expect("fixture event");

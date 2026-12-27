@@ -229,10 +229,13 @@ mod tests {
     #[ignore = "needs a display"]
     fn multiple_pins_offer_unpin_in_the_menu_but_feature_only_the_newest() {
         let data = tempfile::tempdir().unwrap();
-        let _application: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PinMenuTest");
-        let app = NativeApplication::builder().launch(Init {
-            dirs: crate::paths::AppDirs::under(data.path()),
-        });
+        let gtk_app = test_app("dev.luminusos.ZapTide.PinMenuTest");
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: crate::paths::AppDirs::under(data.path()),
+            },
+        );
         let mut state = app.state().get_mut();
         let model = &mut state.model;
         model.open_chat.active_chat = Some("chat".into());

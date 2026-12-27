@@ -55,28 +55,28 @@ mod imp {
     use gtk4 as gtk;
     use ksni::blocking::TrayMethods;
     use ksni::menu::{CheckmarkItem, StandardItem};
-    use ksni::{MenuItem, OfflineReason, ToolTip};
+    use ksni::{MenuItem, ToolTip};
     use std::rc::Rc;
 
     struct Tray {
         state: TrayState,
         light_theme: bool,
         icon_dir: String,
-        actions: relm4::Sender<TrayRequest>,
+        actions: crate::application::runtime::Sender<TrayRequest>,
     }
 
     impl Tray {
         /// Sends a click on the icon or the menu with the token the host
         /// provided just before it, if any.
-        fn request(&self, action: TrayAction) {
-            self.actions.emit(TrayRequest {
+        fn request(&self, action: TrayAction, activation_token: Option<String>) {
+            self.actions.send(TrayRequest {
                 action,
-                activation_token: ksni::current_xdg_activation_token(),
+                activation_token,
             });
         }
 
         fn shown(&self, shown: bool) {
-            self.actions.emit(TrayRequest {
+            self.actions.send(TrayRequest {
                 action: TrayAction::Shown(shown),
                 activation_token: None,
             });
@@ -86,7 +86,7 @@ mod imp {
             StandardItem {
                 label: label.into(),
                 icon_name: icon.into(),
-                activate: Box::new(move |tray: &mut Self| tray.request(action)),
+                activate: Box::new(move |tray: &mut Self, token| tray.request(action, token)),
                 ..Default::default()
             }
             .into()
@@ -133,8 +133,8 @@ mod imp {
             }
         }
 
-        fn activate(&mut self, _x: i32, _y: i32) {
-            self.request(TrayAction::ToggleWindow);
+        fn activate(&mut self, _x: i32, _y: i32, xdg_token: Option<String>) {
+            self.request(TrayAction::ToggleWindow, xdg_token);
         }
 
         fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -162,8 +162,8 @@ mod imp {
                 CheckmarkItem {
                     label: gettext("Notifications"),
                     checked: self.state.notifications,
-                    activate: Box::new(|tray: &mut Self| {
-                        tray.request(TrayAction::ToggleNotifications)
+                    activate: Box::new(|tray: &mut Self, token| {
+                        tray.request(TrayAction::ToggleNotifications, token)
                     }),
                     ..Default::default()
                 }
@@ -183,11 +183,11 @@ mod imp {
             menu
         }
 
-        fn watcher_online(&self) {
+        fn tray_available(&self) {
             self.shown(true);
         }
 
-        fn watcher_offline(&self, _reason: OfflineReason) -> bool {
+        fn tray_unavailable(&self, _reason: ksni::Error) -> bool {
             // Keep serving: the host may come back, as when GNOME's
             // extension is switched off and on again.
             self.shown(false);
@@ -298,7 +298,7 @@ mod imp {
         pub fn spawn(
             icon_dir: &std::path::Path,
             state: TrayState,
-            actions: relm4::Sender<TrayRequest>,
+            actions: crate::application::runtime::Sender<TrayRequest>,
         ) -> Option<Self> {
             // Flatpak cannot own the org.kde.StatusNotifierItem-* name.
             let sandboxed = crate::portal::sandboxed();
@@ -338,8 +338,10 @@ mod imp {
         use super::{Tray, TrayAction, TrayRequest, TrayState};
         use ksni::{MenuItem, Tray as _};
 
-        fn tray_with(unread_chats: usize) -> (Tray, relm4::Receiver<TrayRequest>) {
-            let (actions, receiver) = relm4::channel::<TrayRequest>();
+        fn tray_with(
+            unread_chats: usize,
+        ) -> (Tray, crate::application::runtime::Receiver<TrayRequest>) {
+            let (actions, receiver) = crate::application::runtime::channel::<TrayRequest>();
             let tray = Tray {
                 state: TrayState {
                     unread_chats,
@@ -369,9 +371,9 @@ mod imp {
                     super::gettext("Show Window"),
                     "unread={unread_chats}"
                 );
-                (first.activate)(&mut tray);
+                (first.activate)(&mut tray, None);
                 assert_eq!(
-                    receiver.recv_sync().map(|request| request.action),
+                    receiver.try_recv().map(|request| request.action),
                     Some(TrayAction::ShowWindow)
                 );
             }
@@ -380,9 +382,9 @@ mod imp {
         #[test]
         fn clicks_and_host_changes_reach_the_application() {
             let (mut tray, receiver) = tray_with(0);
-            tray.activate(0, 0);
-            tray.watcher_online();
-            assert!(tray.watcher_offline(ksni::OfflineReason::No));
+            tray.activate(0, 0, None);
+            tray.tray_available();
+            assert!(tray.tray_unavailable(ksni::Error::NoWatcher));
             // Outside a host's D-Bus call there is no activation token.
             for action in [
                 TrayAction::ToggleWindow,
@@ -390,7 +392,7 @@ mod imp {
                 TrayAction::Shown(false),
             ] {
                 assert_eq!(
-                    receiver.recv_sync(),
+                    receiver.try_recv(),
                     Some(TrayRequest {
                         action,
                         activation_token: None,
@@ -455,9 +457,9 @@ mod imp {
                 })
                 .expect("an enabled item");
             assert_eq!(first.label, "Mostrar janela");
-            (first.activate)(&mut tray);
+            (first.activate)(&mut tray, None);
             assert_eq!(
-                receiver.recv_sync().map(|request| request.action),
+                receiver.try_recv().map(|request| request.action),
                 Some(TrayAction::ShowWindow)
             );
         }

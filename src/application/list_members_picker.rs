@@ -3,7 +3,8 @@ use crate::{
     model::{Chat, list_members::ListMembers},
 };
 use adw::prelude::*;
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,

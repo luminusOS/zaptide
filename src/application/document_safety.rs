@@ -6,7 +6,8 @@ use std::io::Read;
 use std::path::Path;
 
 use adw::prelude::*;
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
 
 use crate::i18n::gettext;
 

@@ -19,8 +19,8 @@ pub struct GlibEventDrain {
 impl GlibEventDrain {
     /// Installs a main-context scheduler before backend startup.
     ///
-    /// `on_drain` must capture Relm4 component state weakly. The application must keep `context`
-    /// owned by its main loop while backend workers are running.
+    /// `on_drain` must not keep the application state alive cyclically. The application must keep
+    /// `context` owned by its main loop while backend workers are running.
     pub fn install(
         notifier: &EventNotifier,
         drain: EventDrain,

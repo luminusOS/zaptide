@@ -36,13 +36,13 @@ pub(super) fn attach_dropped(application: &mut NativeApplication, paths: Vec<std
         &application.pending_attachment_names(),
         application.pending_attachment_count(),
     );
-    application.composer_view.model().focus_text_view();
+    application.composer_view.focus_text_view();
 }
 
 pub(super) fn pick_attachments(
     application: &mut NativeApplication,
     gallery: bool,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) {
     let Some(chat) = application
         .open_chat
@@ -130,7 +130,7 @@ pub(super) fn attachments_picked(
         .entry(chat)
         .or_default()
         .extend(paths);
-    application.composer_view.model().focus_text_view();
+    application.composer_view.focus_text_view();
 }
 
 /// Toasts once per staged video over the warning size, through the same

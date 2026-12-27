@@ -1,7 +1,7 @@
 use super::NativeApplication;
 use crate::i18n::gettext;
 use crate::model::{CustomChatList, ListChangeKind, ListChangeOutcome};
-use relm4::adw;
+use libadwaita as adw;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ListMenuAvailability {

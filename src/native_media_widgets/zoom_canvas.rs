@@ -3,7 +3,7 @@ use std::{
     sync::OnceLock,
 };
 
-use relm4::gtk::{self, gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
+use gtk4::{self as gtk, gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
 
 use super::zoom::{self, Level};
 

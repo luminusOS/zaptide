@@ -1,4 +1,4 @@
-//! Relm4 root shell: link page, chat list, and conversation.
+//! Native GTK4 and libadwaita shell: link page, chat list, and conversation.
 
 mod account_switcher;
 mod accounts;
@@ -32,6 +32,7 @@ mod list_manager;
 mod list_members_picker;
 mod list_menu_check;
 mod list_name_dialog;
+pub(crate) mod list_view;
 mod lists;
 mod motion;
 mod pins;
@@ -42,6 +43,7 @@ mod profile_dialog;
 mod reaction_drawer;
 mod resume;
 mod rows;
+pub(crate) mod runtime;
 mod selection;
 mod sidebar;
 mod sidebar_coordinates;
@@ -60,37 +62,33 @@ mod transcript_batch;
 mod transcript_view;
 mod uploads;
 mod whatsapp_link;
+mod window;
 
 use crate::i18n::gettext;
 use actions::*;
 use albums::{AlbumRole, album_roles};
 use bubbles::*;
 use calls::CallAction;
-use composer::{
-    ComposerState, ComposerView, ComposerViewInit, ComposerViewInput, ComposerViewOutput,
-};
+use composer::{ComposerState, ComposerView, ComposerViewInit, ComposerViewOutput};
 use dialogs::{attach_tile, show_archive_confirmation, show_remove_account_confirmation};
 use dialogs::{show_forward_dialog, show_mention_dialog, show_new_chat_dialog, show_poll_dialog};
 use helpers::*;
 use icons::*;
-use link_page::{LinkPage, LinkPageInit, LinkPageInput, LinkPageOutput, LinkPageState};
+use link_page::{LinkPage, LinkPageInit, LinkPageOutput, LinkPageState};
 use linking::{link_page, qr_texture};
+use list_view::TypedListView;
 use motion::*;
 use presentation::*;
-use rows::{ChatRowWidgets, MessageRowWidgets};
-use sidebar::{Sidebar, SidebarInit, SidebarInput, SidebarOutput, SidebarState};
+use sidebar::{Sidebar, SidebarInit, SidebarOutput, SidebarState};
 use sticker_picker::sticker_picker_content;
-use transcript_view::{
-    TranscriptState, TranscriptView, TranscriptViewInit, TranscriptViewInput, TranscriptViewOutput,
-};
+use transcript_view::{TranscriptState, TranscriptView, TranscriptViewInit, TranscriptViewOutput};
+use window::ZapTideWindow;
 
 use adw::prelude::*;
-use relm4::{
-    RelmApp,
-    prelude::*,
-    typed_view::list::{RelmListItem, TypedListView},
-};
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
+
+pub(super) type AppSender = runtime::Sender<Input>;
 
 use crate::{
     backend::{Backend, Event, LinkStatus},
@@ -101,9 +99,7 @@ use crate::{
     paths::AppDirs,
 };
 
-fn dialog_action_callback(
-    sender: &ComponentSender<NativeApplication>,
-) -> dialogs::DialogActionCallback {
+fn dialog_action_callback(sender: &AppSender) -> dialogs::DialogActionCallback {
     let sender = sender.clone();
     std::rc::Rc::new(move |action| {
         sender.input(match action {
@@ -409,7 +405,7 @@ impl PendingSend {
 
 /// Generic over the sender only so tests can build rows without a running
 /// component.
-struct MessageRow<S = ComponentSender<NativeApplication>> {
+struct MessageRow<S = AppSender> {
     id: String,
     account: crate::account::AccountId,
     /// Day and unread separators shown above the row.
@@ -616,6 +612,8 @@ fn slept_through(wall: std::time::Duration, monotonic: std::time::Duration) -> b
 }
 
 pub struct NativeApplication {
+    app: adw::Application,
+    shell: ZapTideWindow,
     window: adw::ApplicationWindow,
     backend: Option<Backend>,
     notifications: crate::native_notifications::NativeNotifications,
@@ -688,9 +686,9 @@ pub struct NativeApplication {
     presence: std::collections::HashMap<String, (bool, Option<i64>)>,
     messages: TypedListView<MessageRow, gtk::NoSelection>,
     qr_texture: Option<gtk::gdk::Texture>,
-    link_page: relm4::Controller<LinkPage>,
-    transcript_view: relm4::Controller<TranscriptView>,
-    composer_view: relm4::Controller<ComposerView>,
+    link_page: LinkPage,
+    transcript_view: TranscriptView,
+    composer_view: ComposerView,
     history_complete: bool,
     loading_older: bool,
     transcript_requests: TranscriptRequests,
@@ -700,7 +698,7 @@ pub struct NativeApplication {
     jump_needs_history: bool,
     /// Starred messages of the open chat.
     starred: std::collections::HashSet<String>,
-    pointer_sender: ComponentSender<NativeApplication>,
+    pointer_sender: AppSender,
     audio: AudioState,
     chat_info: chat_info::ChatInfoState,
     message_target: Option<String>,
@@ -770,7 +768,7 @@ pub struct NativeApplication {
     >,
     preferences: Option<crate::native_preferences::NativePreferencesDialog>,
     profile_dialog: Option<profile_dialog::ProfileDialog>,
-    sidebar: relm4::Controller<Sidebar>,
+    sidebar: Sidebar,
     calls: calls::CallsUi,
     status_ui: status::StatusUi,
     channel_ui: channels::ChannelUi,
@@ -1237,324 +1235,98 @@ pub enum Input {
     },
 }
 
-#[relm4::component(pub)]
-impl SimpleComponent for NativeApplication {
-    type Init = Init;
-    type Input = Input;
-    type Output = ();
+/// Owns a running [`NativeApplication`] and its main-loop dispatch task.
+struct AppHandle {
+    #[cfg(test)]
+    window: ZapTideWindow,
+    #[cfg(test)]
+    model: std::rc::Rc<std::cell::RefCell<NativeApplication>>,
+    #[cfg(test)]
+    sender: AppSender,
+    task: gtk::glib::JoinHandle<()>,
+}
 
-    view! {
-        adw::ApplicationWindow {
-            set_title: Some("ZapTide"),
-            set_default_size: (960, 640),
-            set_size_request: (360, 480),
+impl Drop for AppHandle {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
 
-            connect_map[sender] => move |_| sender.input(Input::WindowMapped),
-
-            connect_is_active_notify[sender] => move |window| {
-                sender.input(if window.is_active() {
-                    Input::WindowActivated
-                } else {
-                    Input::PresenceChanged
-                });
-            },
-
-            connect_close_request[sender] => move |_| {
-                sender.input(Input::Close);
-                gtk::glib::Propagation::Stop
-            },
-
-            #[wrap(Some)]
-            set_content = &adw::ToastOverlay {
-                #[wrap(Some)]
-                #[name = "page_stack"]
-                set_child = &gtk::Stack {
-                    set_transition_type: gtk::StackTransitionType::Crossfade,
-
-                    add_named[Some("link")] = model.link_page.widget(),
-
-                    #[name = "main_split_view"]
-                    add_named[Some("chats")] = &adw::NavigationSplitView {
-                        // Collapsed, the chat list and the conversation are two
-                        // pages; the conversation's header gets a back button.
-                        // libadwaita's 180-280sp at 25% truncates chat names, so the
-                        // sidebar keeps scaling with the window from a wider floor.
-                        set_min_sidebar_width: 260.0,
-                        set_max_sidebar_width: 360.0,
-                        set_sidebar_width_fraction: 0.3,
-                        #[watch]
-                        set_show_content: !model.sidebar_visible,
-
-                        set_sidebar: Some(&adw::NavigationPage::new(model.sidebar.widget(), "Chats")),
-
-                        #[wrap(Some)]
-                        set_content = &adw::NavigationPage {
-                            set_title: &gettext("Chat"),
-                            #[wrap(Some)]
-                            set_child = &gtk::Stack {
-                            add_named[Some("media-viewer")] = &model.media_viewer_host.clone(),
-                            add_named[Some("status-viewer")] = &model.status_viewer_host.clone(),
-                            add_named[Some("live-call")] = model.live_call_view(),
-                            add_named[Some("calls")] = model.calls_details(),
-                            add_named[Some("chat")] = &adw::ToolbarView {
-                            add_top_bar = &adw::HeaderBar {
-                                set_show_title: false,
-                                #[name = "conversation_title"]
-                                pack_start = &gtk::Button {
-                                    add_css_class: "flat",
-                                    add_css_class: "zaptide-conversation-title",
-                                    set_tooltip_text: Some(&gettext("Chat details")),
-                                    #[watch]
-                                    set_visible: model.open_chat.active_chat.is_some(),
-                                    connect_clicked => Input::ShowChatInfo,
-                                    #[wrap(Some)]
-                                    set_child = &gtk::Box {
-                                        set_spacing: 8,
-                                        #[name = "conversation_avatar"]
-                                        append = &adw::Avatar {
-                                            set_size: 32,
-                                            set_show_initials: true,
-                                            #[watch]
-                                            set_text: Some(&model.conversation_title()),
-                                            #[watch]
-                                            set_custom_image: model.conversation_avatar().as_ref(),
-                                        },
-                                        append = &gtk::Box {
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_valign: gtk::Align::Center,
-                                            set_margin_end: 10,
-                                            #[name = "conversation_name"]
-                                            append = &gtk::Label {
-                                                add_css_class: "heading",
-                                                set_halign: gtk::Align::Start,
-                                                set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                set_single_line_mode: true,
-                                                #[watch]
-                                                set_label: &model.conversation_title(),
-                                            },
-                                            #[name = "conversation_subtitle"]
-                                            append = &gtk::Label {
-                                                add_css_class: "caption",
-                                                add_css_class: "dim-label",
-                                                set_halign: gtk::Align::Start,
-                                                set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                set_single_line_mode: true,
-                                                #[watch]
-                                                set_visible: !model.header_subtitle().is_empty(),
-                                                #[watch]
-                                                set_label: &model.header_subtitle(),
-                                            },
-                                        },
-                                    },
-                                },
-                                pack_end = &gtk::MenuButton {
-                                    set_icon_name: "view-more-symbolic",
-                                    set_tooltip_text: Some(&gettext("Chat menu")),
-                                    #[watch]
-                                    set_visible: model.open_chat.active_chat.is_some(),
-                                    set_menu_model: Some(&model.chat_menu),
-                                },
-                                pack_end = &gtk::Button {
-                                    set_icon_name: "camera-video-symbolic",
-                                    set_tooltip_text: Some(&gettext("Start video call")),
-                                    update_property: &[gtk::accessible::Property::Label(&gettext("Start video call"))],
-                                    #[watch]
-                                    set_visible: model.can_offer_call(),
-                                    #[watch]
-                                    set_sensitive: model.can_call(),
-                                    connect_clicked => Input::StartCall { video: true },
-                                },
-                                pack_end = &gtk::Button {
-                                    set_icon_name: "call-start-symbolic",
-                                    set_tooltip_text: Some(&gettext("Start voice call")),
-                                    update_property: &[gtk::accessible::Property::Label(&gettext("Start voice call"))],
-                                    #[watch]
-                                    set_visible: model.can_offer_call(),
-                                    #[watch]
-                                    set_sensitive: model.can_call(),
-                                    connect_clicked => Input::StartCall { video: false },
-                                },
-                            },
-                            add_top_bar = &adw::Banner {
-                                set_title: &gettext("Connection lost"),
-                                set_button_label: Some("Reconnect"),
-                                #[watch]
-                                set_revealed: matches!(model.link, LinkStatus::Failed(_) | LinkStatus::Disconnected { .. }),
-                                connect_button_clicked => Input::Reconnect,
-                            },
-
-                                #[wrap(Some)]
-                                set_content = &gtk::Overlay {
-                                    #[name = "conversation_body"]
-                                    #[wrap(Some)]
-                                    set_child = &gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        add_css_class: "zaptide-conversation",
-
-                                         // The message this chat has pinned; a click goes to it.
-                                         append = &gtk::Button {
-                                             set_css_classes: &["flat", "zaptide-pinned-bar"],
-                                             #[watch]
-                                             set_visible: model.open_chat.pinned.is_some(),
-                                             set_tooltip_text: Some(&gettext("Go to pinned message")),
-                                             connect_clicked => Input::JumpToPinned,
-                                             #[wrap(Some)]
-                                             set_child = &gtk::Box {
-                                                 set_spacing: 8,
-                                                 append = &gtk::Image {
-                                                     set_icon_name: Some("view-pin-symbolic"),
-                                                 },
-                                                 append = &gtk::Label {
-                                                     set_hexpand: true,
-                                                     set_xalign: 0.0,
-                                                     set_single_line_mode: true,
-                                                     set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                     #[watch]
-                                                     set_label: &model.pinned_text(),
-                                                 },
-                                             },
-                                         },
-                                         append = model.transcript_view.widget(),
-                                         append = &gtk::Revealer {
-                                             // Laid out like an incoming message row so it
-                                             // reads as the last item of the conversation.
-                                             set_transition_type: gtk::RevealerTransitionType::Crossfade,
-                                             set_margin_start: 18,
-                                             set_margin_top: 2,
-                                             set_margin_bottom: 6,
-                                             set_halign: gtk::Align::Start,
-                                             // Crossfade keeps the child's height while hidden,
-                                             // so the row is removed from layout when idle.
-                                             #[watch]
-                                             set_visible: model.open_chat.active_chat.as_ref().is_some_and(|chat| model.typing.contains_key(chat)),
-                                             #[watch]
-                                             set_reveal_child: model.open_chat.active_chat.as_ref().is_some_and(|chat| model.typing.contains_key(chat)),
-                                             #[wrap(Some)]
-                                             set_child = &gtk::Box {
-                                                 set_spacing: 8,
-                                                 append = &adw::Avatar {
-                                                     set_size: 36,
-                                                     set_show_initials: true,
-                                                     set_valign: gtk::Align::End,
-                                                     #[watch]
-                                                     set_text: Some(&model.typing_name()),
-                                                     #[watch]
-                                                     set_custom_image: model.typing_avatar().as_ref(),
-                                                 },
-                                                 append = &gtk::Box {
-                                                     add_css_class: "zaptide-bubble",
-                                                     add_css_class: "incoming",
-                                                     add_css_class: "zaptide-typing-bubble",
-                                                     set_spacing: 4,
-                                                     set_accessible_role: gtk::AccessibleRole::Status,
-                                                     #[watch]
-                                                     set_tooltip_text: Some(&model.typing_label()),
-                                                     #[watch]
-                                                     update_property: &[gtk::accessible::Property::Label(&model.typing_label())],
-                                                     append = &gtk::Box { add_css_class: "zaptide-typing-dot", set_valign: gtk::Align::Center },
-                                                     append = &gtk::Box { add_css_class: "zaptide-typing-dot", set_valign: gtk::Align::Center },
-                                                     append = &gtk::Box { add_css_class: "zaptide-typing-dot", set_valign: gtk::Align::Center },
-                                                 },
-                                             },
-                                         },
-                                         append = model.composer_view.widget(),
-                                         // Only a previewed channel offers anything here.
-                                         append = &gtk::CenterBox {
-                                             add_css_class: "toolbar",
-                                             set_margin_start: 6,
-                                             set_margin_end: 6,
-                                             set_margin_top: 6,
-                                             set_margin_bottom: 6,
-                                             #[watch]
-                                             set_visible: model.previewing_channel(),
-                                             #[wrap(Some)]
-                                             set_center_widget = &gtk::Button {
-                                                 add_css_class: "pill",
-                                                 add_css_class: "suggested-action",
-                                                 set_label: &gettext("Follow"),
-                                                 connect_clicked => Input::FollowOpenChannel,
-                                             },
-                                         },
-                                         // Replaces the composer while messages are picked.
-                                         append = &gtk::CenterBox {
-                                             add_css_class: "toolbar",
-                                             set_margin_start: 6,
-                                             set_margin_end: 6,
-                                             set_margin_top: 6,
-                                             set_margin_bottom: 6,
-                                             #[watch]
-                                             set_visible: model.message_selection.is_some(),
-                                             #[wrap(Some)]
-                                             set_start_widget = &gtk::Button {
-                                                 set_label: &gettext("Cancel"),
-                                                 add_css_class: "flat",
-                                                 connect_clicked => Input::CancelSelection,
-                                             },
-                                             #[wrap(Some)]
-                                             set_center_widget = &gtk::Label {
-                                                 add_css_class: "heading",
-                                                 #[watch]
-                                                 set_label: &selection_title(model.selected_rows()),
-                                             },
-                                             #[wrap(Some)]
-                                             set_end_widget = &gtk::Button {
-                                                 add_css_class: "suggested-action",
-                                                 set_tooltip_text: Some(&gettext("Forward selected messages")),
-                                                 #[wrap(Some)]
-                                                 set_child = &adw::ButtonContent {
-                                                     set_icon_name: "mail-forward-symbolic",
-                                                     set_label: &gettext("Forward"),
-                                                 },
-                                                 #[watch]
-                                                 set_sensitive: model.message_selection.as_ref().is_some_and(|selection| !selection.is_empty()),
-                                                 connect_clicked => Input::ShowForward,
-                                             },
-                                         },
-                                    },
-                                    // Shown while files are dragged over the
-                                    // conversation; it never takes the drag itself.
-                                    #[name = "drop_hint"]
-                                    add_overlay = &gtk::Revealer {
-                                        set_transition_type: gtk::RevealerTransitionType::Crossfade,
-                                        set_can_target: false,
-                                        #[wrap(Some)]
-                                        set_child = &gtk::Box {
-                                            add_css_class: "zaptide-drop-scrim",
-                                            append = &adw::Clamp {
-                                                set_maximum_size: 400,
-                                                set_hexpand: true,
-                                                set_valign: gtk::Align::Center,
-                                                #[wrap(Some)]
-                                                set_child = &adw::StatusPage {
-                                                    add_css_class: "compact",
-                                                    add_css_class: "zaptide-drop-card",
-                                                    set_icon_name: Some("mail-attachment-symbolic"),
-                                                    set_title: &gettext("Drop Files to Attach"),
-                                                    set_description: Some("Photos and files are added to your message, so you can write a caption before sending"),
-                                                },
-                                            },
-                                        },
-                                    },
-                                },
-                            },
-                            #[watch]
-                            set_visible_child_name: if model.status_viewer.is_some() { "status-viewer" } else if model.media_viewer.is_some() { "media-viewer" } else if model.calls.showing_live && model.calls.has_live() { "live-call" } else if model.calls.tab { "calls" } else { "chat" },
-                            },
-                        },
-                    },
-
-                    #[watch]
-                    set_visible_child_name: if model.is_linked() || (model.calls.showing_live && model.calls.has_live()) { "chats" } else { "link" },
-                },
-            },
-        }
+impl AppHandle {
+    #[cfg(test)]
+    fn window(&self) -> &ZapTideWindow {
+        &self.window
     }
 
-    fn init(
-        init: Self::Init,
-        root: Self::Root,
-        sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
+    #[cfg(test)]
+    fn widget(&self) -> &adw::ApplicationWindow {
+        self.window.upcast_ref()
+    }
+
+    #[cfg(test)]
+    fn emit(&self, input: Input) {
+        self.sender.input(input);
+    }
+
+    #[cfg(test)]
+    fn sender(&self) -> &AppSender {
+        &self.sender
+    }
+
+    #[cfg(test)]
+    fn model(&self) -> std::cell::Ref<'_, NativeApplication> {
+        self.model.borrow()
+    }
+
+    #[cfg(test)]
+    fn state(&self) -> AppStateAccessor<'_> {
+        AppStateAccessor { model: &self.model }
+    }
+}
+
+#[cfg(test)]
+struct AppStateAccessor<'a> {
+    model: &'a std::cell::RefCell<NativeApplication>,
+}
+
+#[cfg(test)]
+impl<'a> AppStateAccessor<'a> {
+    fn get_mut(&self) -> AppStateGuard<'a> {
+        AppStateGuard {
+            model: self.model.borrow_mut(),
+        }
+    }
+}
+
+#[cfg(test)]
+struct AppStateGuard<'a> {
+    model: std::cell::RefMut<'a, NativeApplication>,
+}
+
+#[cfg(test)]
+impl Drop for AppStateGuard<'_> {
+    fn drop(&mut self) {
+        self.model.sync_window();
+        self.model.sync_components(None);
+    }
+}
+
+#[cfg(test)]
+fn test_app(id: &str) -> adw::Application {
+    let app = adw::Application::builder()
+        .application_id(id)
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gtk::gio::Cancellable::NONE).unwrap();
+    app
+}
+
+impl NativeApplication {
+    fn launch(app: &adw::Application, init: Init) -> AppHandle {
+        let (sender, receiver) = runtime::channel::<Input>();
+        let shell = ZapTideWindow::new(app);
+        let root: adw::ApplicationWindow = shell.clone().upcast();
+
         let icon_dir = init.dirs.icon_dir();
         let base_dirs = init.dirs.clone();
         let prepared = crate::account::prepare(
@@ -1588,9 +1360,8 @@ impl SimpleComponent for NativeApplication {
         );
         let notification_sender = sender.clone();
         let call_sender = sender.clone();
-        let application: gtk::Application = relm4::main_application().upcast();
         let notifications = crate::native_notifications::NativeNotifications::new(
-            &application,
+            app.upcast_ref(),
             move |account, chat| notification_sender.input(Input::OpenAccountChat(account, chat)),
             move |account, call, choice| {
                 call_sender.input(Input::CallChoice(account, call, choice))
@@ -1772,8 +1543,8 @@ impl SimpleComponent for NativeApplication {
             move || profile_sender.input(Input::ShowProfile),
         );
         link_switcher.button.set_visible(false);
-        let link_page = LinkPage::builder()
-            .launch(LinkPageInit {
+        let link_page = LinkPage::new(
+            LinkPageInit {
                 account_button: link_switcher.button.clone(),
                 state: LinkPageState {
                     link: LinkStatus::Starting,
@@ -1785,14 +1556,20 @@ impl SimpleComponent for NativeApplication {
                     can_cancel: false,
                 },
                 menu: link_menu,
-            })
-            .forward(sender.input_sender(), |output| match output {
-                LinkPageOutput::PairWithPhone(phone) => Input::PairWithPhone(phone),
-                LinkPageOutput::TogglePhoneLinking => Input::TogglePhoneLinking,
-                LinkPageOutput::CopyPairCode => Input::CopyPairCode,
-                LinkPageOutput::Reconnect => Input::Reconnect,
-                LinkPageOutput::Cancel => Input::CancelAddAccount,
-            });
+            },
+            {
+                let sender = sender.clone();
+                move |output| {
+                    sender.input(match output {
+                        LinkPageOutput::PairWithPhone(phone) => Input::PairWithPhone(phone),
+                        LinkPageOutput::TogglePhoneLinking => Input::TogglePhoneLinking,
+                        LinkPageOutput::CopyPairCode => Input::CopyPairCode,
+                        LinkPageOutput::Reconnect => Input::Reconnect,
+                        LinkPageOutput::Cancel => Input::CancelAddAccount,
+                    });
+                }
+            },
+        );
         let primary_menu = gtk::gio::Menu::new();
         let section = gtk::gio::Menu::new();
         section.append(Some(&gettext("_New Chat")), Some("win.new-chat"));
@@ -1837,51 +1614,59 @@ impl SimpleComponent for NativeApplication {
                 }),
             })
         };
-        let sidebar = Sidebar::builder()
-            .launch(SidebarInit {
+        let sidebar = Sidebar::new(
+            SidebarInit {
                 account_button: account_switcher.button.clone(),
                 state: SidebarState::default(),
                 chat_view: chats.view.clone(),
                 calls_view: calls.list.clone(),
                 status_view: status_ui.list.clone(),
                 chat_targets: chat_targets.clone(),
-                menu: primary_menu.clone(),
-            })
-            .forward(sender.input_sender(), |output| match output {
-                SidebarOutput::SearchChats(query) => Input::SearchChats(query),
-                SidebarOutput::SetUnreadFilter(active) => {
-                    Input::Filter(ChatFilterInput::Unread(active))
+                menu: primary_menu,
+            },
+            {
+                let sender = sender.clone();
+                move |output| {
+                    sender.input(match output {
+                        SidebarOutput::SearchChats(query) => Input::SearchChats(query),
+                        SidebarOutput::SetUnreadFilter(active) => {
+                            Input::Filter(ChatFilterInput::Unread(active))
+                        }
+                        SidebarOutput::SetPinnedFilter(active) => {
+                            Input::Filter(ChatFilterInput::Pinned(active))
+                        }
+                        SidebarOutput::SetChatKindFilter(kind) => {
+                            Input::Filter(ChatFilterInput::Kind(kind))
+                        }
+                        SidebarOutput::SetMutedFilter(active) => {
+                            Input::Filter(ChatFilterInput::Muted(active))
+                        }
+                        SidebarOutput::SetCustomList(account, list) => {
+                            Input::FilterCustomList(account, list)
+                        }
+                        SidebarOutput::NewList(account, button) => {
+                            Input::NewListFromFilters(account, button.downgrade().into())
+                        }
+                        SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
+                        SidebarOutput::ShowStatus(active) => Input::ShowStatus(active),
+                        SidebarOutput::HideArchived => Input::HideArchivedChats,
+                        SidebarOutput::ActivateChat(account, chat, revision) => {
+                            Input::ActivateChat(account, chat, revision)
+                        }
+                        SidebarOutput::ActivateArchived(account, revision) => {
+                            Input::ActivateArchived(account, revision)
+                        }
+                        SidebarOutput::ChatMenu { target, x, y } => {
+                            Input::ChatRowMenu { target, x, y }
+                        }
+                        SidebarOutput::NewChat => Input::ShowNewChat,
+                        SidebarOutput::ShowLiveCall => Input::ShowLiveCall,
+                    });
                 }
-                SidebarOutput::SetPinnedFilter(active) => {
-                    Input::Filter(ChatFilterInput::Pinned(active))
-                }
-                SidebarOutput::SetChatKindFilter(kind) => {
-                    Input::Filter(ChatFilterInput::Kind(kind))
-                }
-                SidebarOutput::SetMutedFilter(active) => {
-                    Input::Filter(ChatFilterInput::Muted(active))
-                }
-                SidebarOutput::SetCustomList(account, list) => {
-                    Input::FilterCustomList(account, list)
-                }
-                SidebarOutput::NewList(account, button) => {
-                    Input::NewListFromFilters(account, button.downgrade().into())
-                }
-                SidebarOutput::ShowCalls(active) => Input::ShowCalls(active),
-                SidebarOutput::ShowStatus(active) => Input::ShowStatus(active),
-                SidebarOutput::HideArchived => Input::HideArchivedChats,
-                SidebarOutput::ActivateChat(account, chat, revision) => {
-                    Input::ActivateChat(account, chat, revision)
-                }
-                SidebarOutput::ActivateArchived(account, revision) => {
-                    Input::ActivateArchived(account, revision)
-                }
-                SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
-                SidebarOutput::NewChat => Input::ShowNewChat,
-                SidebarOutput::ShowLiveCall => Input::ShowLiveCall,
-            });
-        let transcript_view = TranscriptView::builder()
-            .launch(TranscriptViewInit {
+            },
+        );
+        let transcript_view = TranscriptView::new(
+            TranscriptViewInit {
                 state: TranscriptState {
                     request_epoch: 0,
                     active: false,
@@ -1891,43 +1676,63 @@ impl SimpleComponent for NativeApplication {
                     recent_messages_pending: false,
                 },
                 message_view: messages.view.clone(),
-            })
-            .forward(sender.input_sender(), |output| match output {
-                TranscriptViewOutput::LoadOlder(epoch) => Input::LoadOlder(epoch),
-                TranscriptViewOutput::SelectMessage(position) => Input::SelectMessage(position),
-                TranscriptViewOutput::AtEnd => Input::TranscriptAtEnd,
-                TranscriptViewOutput::ScrollToRecentMessages => Input::ScrollToRecentMessages,
-            });
+            },
+            {
+                let sender = sender.clone();
+                move |output| {
+                    sender.input(match output {
+                        TranscriptViewOutput::LoadOlder(epoch) => Input::LoadOlder(epoch),
+                        TranscriptViewOutput::SelectMessage(position) => {
+                            Input::SelectMessage(position)
+                        }
+                        TranscriptViewOutput::AtEnd => Input::TranscriptAtEnd,
+                        TranscriptViewOutput::ScrollToRecentMessages => {
+                            Input::ScrollToRecentMessages
+                        }
+                    });
+                }
+            },
+        );
         let recording_meter = crate::native_media_widgets::RecordingMeter::default();
-        let composer_view = ComposerView::builder()
-            .launch(ComposerViewInit {
+        let composer_view = ComposerView::new(
+            ComposerViewInit {
                 state: ComposerState::default(),
                 buffer: composer_buffer.clone(),
                 enter_sends: enter_sends.clone(),
                 recording_meter_area: recording_meter.area.clone(),
-            })
-            .forward(sender.input_sender(), |output| match output {
-                ComposerViewOutput::DraftChanged(text) => Input::DraftChanged(text),
-                ComposerViewOutput::SendText { text, link_preview } => {
-                    Input::SendText { text, link_preview }
+            },
+            {
+                let sender = sender.clone();
+                move |output| {
+                    sender.input(match output {
+                        ComposerViewOutput::DraftChanged(text) => Input::DraftChanged(text),
+                        ComposerViewOutput::SendText { text, link_preview } => {
+                            Input::SendText { text, link_preview }
+                        }
+                        ComposerViewOutput::PickAttachments { gallery } => {
+                            Input::PickAttachments { gallery }
+                        }
+                        ComposerViewOutput::ClearAttachments => Input::ClearAttachments,
+                        ComposerViewOutput::RemoveAttachment(path) => Input::RemoveAttachment(path),
+                        ComposerViewOutput::SetHd(hd) => Input::SetSendHd(hd),
+                        ComposerViewOutput::CancelReply => Input::CancelReply,
+                        ComposerViewOutput::CancelEdit => Input::CancelEdit,
+                        ComposerViewOutput::Recording(intent) => Input::Recording(intent),
+                        ComposerViewOutput::InsertMention => Input::InsertMention,
+                        ComposerViewOutput::SelectMention(candidate) => {
+                            Input::SelectMention(candidate)
+                        }
+                        ComposerViewOutput::ShowStickerPicker => Input::ShowStickerPicker,
+                        ComposerViewOutput::ShowPollCreator => Input::ShowPollCreator,
+                        ComposerViewOutput::ShowContactPicker => Input::ShowContactPicker,
+                        ComposerViewOutput::InsertEmoji(emoji) => Input::InsertEmoji(emoji),
+                    });
                 }
-                ComposerViewOutput::PickAttachments { gallery } => {
-                    Input::PickAttachments { gallery }
-                }
-                ComposerViewOutput::ClearAttachments => Input::ClearAttachments,
-                ComposerViewOutput::RemoveAttachment(path) => Input::RemoveAttachment(path),
-                ComposerViewOutput::SetHd(hd) => Input::SetSendHd(hd),
-                ComposerViewOutput::CancelReply => Input::CancelReply,
-                ComposerViewOutput::CancelEdit => Input::CancelEdit,
-                ComposerViewOutput::Recording(intent) => Input::Recording(intent),
-                ComposerViewOutput::InsertMention => Input::InsertMention,
-                ComposerViewOutput::SelectMention(candidate) => Input::SelectMention(candidate),
-                ComposerViewOutput::ShowStickerPicker => Input::ShowStickerPicker,
-                ComposerViewOutput::ShowPollCreator => Input::ShowPollCreator,
-                ComposerViewOutput::ShowContactPicker => Input::ShowContactPicker,
-                ComposerViewOutput::InsertEmoji(emoji) => Input::InsertEmoji(emoji),
-            });
+            },
+        );
         let mut model = Self {
+            app: app.clone(),
+            shell: shell.clone(),
             window: root.clone(),
             backend,
             notifications,
@@ -2091,11 +1896,91 @@ impl SimpleComponent for NativeApplication {
             custom_theme_provider: gtk::CssProvider::new(),
             enter_sends,
         };
+
+        // Mount dynamic pages and slots into the Blueprint window template.
+        shell.page_stack().add_named(&model.link_page, Some("link"));
+        shell
+            .main_split_view()
+            .set_sidebar(Some(&adw::NavigationPage::new(&model.sidebar, "Chats")));
+        shell
+            .content_stack()
+            .add_named(&model.media_viewer_host, Some("media-viewer"));
+        shell
+            .content_stack()
+            .add_named(&model.status_viewer_host, Some("status-viewer"));
+        shell
+            .content_stack()
+            .add_named(model.live_call_view(), Some("live-call"));
+        shell
+            .content_stack()
+            .add_named(model.calls_details(), Some("calls"));
+        shell
+            .chat_menu_button()
+            .set_menu_model(Some(&model.chat_menu));
+        shell
+            .transcript_slot()
+            .set_child(Some(&model.transcript_view));
+        shell.composer_slot().set_child(Some(&model.composer_view));
+
+        shell.connect_map({
+            let sender = sender.clone();
+            move |_| sender.input(Input::WindowMapped)
+        });
+        shell.connect_is_active_notify({
+            let sender = sender.clone();
+            move |window| {
+                sender.input(if window.is_active() {
+                    Input::WindowActivated
+                } else {
+                    Input::PresenceChanged
+                });
+            }
+        });
+        shell.connect_close_request({
+            let sender = sender.clone();
+            move |_| {
+                sender.input(Input::Close);
+                gtk::glib::Propagation::Stop
+            }
+        });
+        shell.conversation_title().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::ShowChatInfo)
+        });
+        shell.video_call_button().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::StartCall { video: true })
+        });
+        shell.voice_call_button().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::StartCall { video: false })
+        });
+        shell.connection_banner().connect_button_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::Reconnect)
+        });
+        shell.pinned_bar().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::JumpToPinned)
+        });
+        shell.channel_follow_button().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::FollowOpenChannel)
+        });
+        shell.selection_cancel_button().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::CancelSelection)
+        });
+        shell.selection_forward_button().connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(Input::ShowForward)
+        });
+
         model.spawn_hidden_accounts(&sender);
-        install_window_actions(&root, &sender);
-        install_accelerators(&relm4::main_application());
+        install_window_actions(app, &root, &sender);
+        install_accelerators(app);
         install_icons(&icon_dir);
-        let (tray_actions, tray_receiver) = relm4::channel();
+        let (tray_actions, tray_receiver) = runtime::channel();
         let tray_sender = sender.clone();
         gtk::glib::spawn_future_local(async move {
             while let Some(action) = tray_receiver.recv().await {
@@ -2119,11 +2004,11 @@ impl SimpleComponent for NativeApplication {
         root.connect_suspended_notify(move |_| {
             suspended_sender.input(Input::WindowVisibilityChanged)
         });
-        let widgets = view_output!();
-        widgets
-            .page_stack
-            .set_visible_child_name(if model.is_linked() { "chats" } else { "link" });
-        model.message_menu.set_parent(&widgets.conversation_body);
+
+        let conversation_body = shell.conversation_body();
+        let main_split_view = shell.main_split_view();
+        let drop_hint = shell.drop_hint();
+        model.message_menu.set_parent(&conversation_body);
         model.message_menu.set_has_arrow(false);
         model.message_menu.set_halign(gtk::Align::Start);
         model
@@ -2139,52 +2024,20 @@ impl SimpleComponent for NativeApplication {
             }
             gtk::glib::Propagation::Proceed
         });
-        widgets.conversation_body.add_controller(selection_keys);
-        // The name beside the photo already says whose it is.
-        widgets
-            .conversation_avatar
-            .upcast_ref::<gtk::Widget>()
-            .set_accessible_role(gtk::AccessibleRole::Presentation);
-        widgets
-            .conversation_subtitle
-            .connect_label_notify(|subtitle| {
-                let text = subtitle.label();
-                // GTK drops announcements from widgets a screen reader has not
-                // reached, and focus always leads it through the content.
-                if !text.is_empty()
-                    && let Some(content) = subtitle.ancestor(adw::ToastOverlay::static_type())
-                {
-                    content.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
-                }
-            });
-        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            640.0,
-            adw::LengthUnit::Sp,
-        ));
-        breakpoint.add_setter(
-            &widgets.main_split_view,
-            "collapsed",
-            Some(&true.to_value()),
-        );
-        root.add_breakpoint(breakpoint);
-        model.split_view = Some(widgets.main_split_view.clone());
+        conversation_body.add_controller(selection_keys);
+        model.split_view = Some(main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
         let split_sender = sender.clone();
-        widgets
-            .main_split_view
-            .connect_notify_local(Some("collapsed"), move |split, _| {
-                split_sender.input(Input::SplitCollapsed(split.is_collapsed()));
-            });
+        main_split_view.connect_notify_local(Some("collapsed"), move |split, _| {
+            split_sender.input(Input::SplitCollapsed(split.is_collapsed()));
+        });
         // The back button changes the page without telling the model; the next
         // view update would then undo it.
         let shown_sender = sender.clone();
-        widgets
-            .main_split_view
-            .connect_show_content_notify(move |split| {
-                shown_sender.input(Input::SidebarShown(!split.shows_content()));
-            });
+        main_split_view.connect_show_content_notify(move |split| {
+            shown_sender.input(Input::SidebarShown(!split.shows_content()));
+        });
         model.sync_translucent_sidebar();
         resume::watch(sender.clone());
         // The whole conversation accepts dropped files, not only the composer.
@@ -2194,39 +2047,43 @@ impl SimpleComponent for NativeApplication {
             gtk::gdk::DragAction::COPY,
         );
         drop_target.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let drop_hint = widgets.drop_hint.clone();
-        drop_target.connect_enter(move |_, _, _| {
-            drop_hint.set_reveal_child(true);
-            gtk::gdk::DragAction::COPY
-        });
-        let drop_hint = widgets.drop_hint.clone();
-        drop_target.connect_leave(move |_| drop_hint.set_reveal_child(false));
-        let drop_hint = widgets.drop_hint.clone();
-        let drop_sender = sender.clone();
-        drop_target.connect_drop(move |_, value, _, _| {
-            drop_hint.set_reveal_child(false);
-            let Ok(files) = value.get::<gtk::gdk::FileList>() else {
-                return false;
-            };
-            let paths: Vec<_> = files
-                .files()
-                .into_iter()
-                .filter_map(|file| file.path())
-                .collect();
-            if paths.is_empty() {
-                return false;
+        drop_target.connect_enter({
+            let drop_hint = drop_hint.clone();
+            move |_, _, _| {
+                drop_hint.set_reveal_child(true);
+                gtk::gdk::DragAction::COPY
             }
-            drop_sender.input(Input::AttachDropped(paths));
-            true
         });
-        widgets.conversation_body.add_controller(drop_target);
+        drop_target.connect_leave({
+            let drop_hint = drop_hint.clone();
+            move |_| drop_hint.set_reveal_child(false)
+        });
+        drop_target.connect_drop({
+            let drop_sender = sender.clone();
+            move |_, value, _, _| {
+                drop_hint.set_reveal_child(false);
+                let Ok(files) = value.get::<gtk::gdk::FileList>() else {
+                    return false;
+                };
+                let paths: Vec<_> = files
+                    .files()
+                    .into_iter()
+                    .filter_map(|file| file.path())
+                    .collect();
+                if paths.is_empty() {
+                    return false;
+                }
+                drop_sender.input(Input::AttachDropped(paths));
+                true
+            }
+        });
+        conversation_body.add_controller(drop_target);
         // Ctrl+V of copied files or of an image attaches them. Text copied
         // from office apps also carries a picture of itself, so an image
         // offered alongside text pastes as text.
         let paste_sender = sender.clone();
         model
             .composer_view
-            .model()
             .text_view()
             .connect_paste_clipboard(move |view| {
                 let clipboard = view.clipboard();
@@ -2265,14 +2122,34 @@ impl SimpleComponent for NativeApplication {
         install_list_theme_classes(&root);
         model.install_zoom_provider();
         model.apply_runtime_settings();
+        model.sync_window();
+        model.sync_components(None);
         #[cfg(feature = "demo")]
         if let (Some(events), Some(directory)) = (demo_events, demo_directory) {
             demo::start(events, demo_notifier, demo_sender, demo_window, directory);
         }
-        ComponentParts { model, widgets }
+
+        let model = std::rc::Rc::new(std::cell::RefCell::new(model));
+        let loop_model = model.clone();
+        let loop_sender = sender.clone();
+        let task = gtk::glib::MainContext::default().spawn_local(async move {
+            while let Some(input) = receiver.recv().await {
+                loop_model.borrow_mut().update(input, loop_sender.clone());
+            }
+        });
+
+        AppHandle {
+            #[cfg(test)]
+            window: shell,
+            #[cfg(test)]
+            model,
+            #[cfg(test)]
+            sender,
+            task,
+        }
     }
 
-    fn update(&mut self, input: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, input: Input, sender: AppSender) {
         let draft_empty_before = match &input {
             Input::DraftChanged(text) => {
                 Some((self.draft.trim().is_empty(), text.trim().is_empty()))
@@ -2285,6 +2162,7 @@ impl SimpleComponent for NativeApplication {
         if draft_changed {
             self.sync_composer_view();
         } else {
+            self.sync_window();
             self.sync_components(draft_empty_before);
         }
         self.sync_chat_menu();
@@ -2459,7 +2337,9 @@ impl NativeApplication {
     }
 
     fn focus_composer(&self) {
-        self.composer_view.model().focus_text_view();
+        self.sync_window();
+        self.sync_composer_view();
+        self.composer_view.focus_text_view();
     }
 
     fn cancel_portal_requests(&mut self) {
@@ -2507,7 +2387,7 @@ impl NativeApplication {
         x: f32,
         y: f32,
         selected_text: Option<String>,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) {
         reaction_drawer::dismiss();
         // Selection mode acts on the picked set, not one message.
@@ -2795,7 +2675,7 @@ impl NativeApplication {
     }
 
     /// Rebuilds the open picker from the latest own and saved stickers.
-    fn refresh_sticker_picker(&mut self, sender: &ComponentSender<NativeApplication>) {
+    fn refresh_sticker_picker(&mut self, sender: &AppSender) {
         let Some((popover, stack)) = &self.sticker_picker else {
             return;
         };
@@ -3010,7 +2890,7 @@ impl NativeApplication {
             )
     }
 
-    fn request_shutdown(&mut self, sender: ComponentSender<Self>) {
+    fn request_shutdown(&mut self, sender: AppSender) {
         if !self.waiting_unsaved_shared_links.is_empty() {
             self.window.present();
             if let Some((account, _)) = self.waiting_unsaved_shared_links.front()
@@ -3058,7 +2938,7 @@ impl NativeApplication {
 
     /// Closing the window hides it when something can bring it back (a tray or
     /// the Background Apps list), and otherwise asks before quitting.
-    fn finish_close(&mut self, sender: ComponentSender<Self>) {
+    fn finish_close(&mut self, sender: AppSender) {
         if !self.settings.keep_running_in_background {
             self.request_shutdown(sender);
         } else if self.tray_shown || crate::portal::sandboxed() {
@@ -3068,7 +2948,7 @@ impl NativeApplication {
         }
     }
 
-    fn present_quit_confirmation_dialog(&self, sender: ComponentSender<Self>) {
+    fn present_quit_confirmation_dialog(&self, sender: AppSender) {
         use libadwaita::prelude::*;
 
         let alert = adw::AlertDialog::new(
@@ -3156,8 +3036,7 @@ fn install_link_open_handler(gtk_app: &gtk::Application) {
     });
 }
 
-/// Launching the app again activates the running one; relm4 then only marks
-/// the window visible, which leaves a minimised one minimised.
+/// Launching the app again activates the running one and restores a minimised window.
 fn install_activate_handler(gtk_app: &gtk::Application) {
     gtk_app.connect_activate(|app| {
         if let Some(window) = app.windows().into_iter().next() {
@@ -3169,13 +3048,26 @@ fn install_activate_handler(gtk_app: &gtk::Application) {
 pub fn run(dirs: AppDirs) {
     let application_id =
         std::env::var("FLATPAK_ID").unwrap_or_else(|_| "org.luminusos.ZapTide".into());
-    let app = RelmApp::new(&application_id);
-    let gtk_app = relm4::main_application();
-    install_link_open_handler(&gtk_app);
-    install_activate_handler(&gtk_app);
-    // GTK reports `screensaver-active` only for an app registered with the session.
-    relm4::main_application().set_register_session(true);
-    app.run::<NativeApplication>(Init { dirs });
+    let app = adw::Application::builder()
+        .application_id(&application_id)
+        .register_session(true)
+        .build();
+    install_link_open_handler(app.upcast_ref());
+    install_activate_handler(app.upcast_ref());
+    let handle: std::rc::Rc<std::cell::RefCell<Option<AppHandle>>> = std::rc::Rc::default();
+    app.connect_startup({
+        let handle = handle.clone();
+        move |app| {
+            let mut slot = handle.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(NativeApplication::launch(app, Init { dirs: dirs.clone() }));
+            }
+        }
+    });
+    app.connect_shutdown(move |_| {
+        handle.borrow_mut().take();
+    });
+    app.run();
 }
 
 #[cfg(test)]

@@ -162,7 +162,7 @@ impl NativeApplication {
     pub(super) fn starred_list_loaded(
         &self,
         list: Vec<crate::archive::StarredMessage>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let entries = list
             .into_iter()

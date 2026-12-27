@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use relm4::ComponentSender;
-use relm4::adw::prelude::*;
-use relm4::gtk::{self, glib, graphene};
+use super::AppSender;
+use gtk4::{self as gtk, glib, graphene};
+use libadwaita::prelude::*;
 
-use super::{Input, NativeApplication};
+use super::Input;
 use crate::backend::{Event, LinkStatus};
 use crate::model::{
     Chat, ChatKind, Content, Delivery, LastMessage, Media, Message, PollState, Quoted, Reaction,
@@ -599,7 +599,7 @@ fn capture(widget: &impl IsA<gtk::Widget>, path: &Path) {
 pub(super) fn start(
     events: Sender<Event>,
     notifier: EventNotifier,
-    sender: ComponentSender<NativeApplication>,
+    sender: AppSender,
     window: gtk::Window,
     directory: PathBuf,
 ) {
@@ -698,7 +698,9 @@ pub(super) fn start(
         });
     });
     shot("messages", 8000);
-    glib::timeout_add_local_once(Duration::from_millis(9000), || {
-        relm4::main_application().quit();
+    glib::timeout_add_local_once(Duration::from_millis(9000), move || {
+        if let Some(app) = window.application() {
+            app.quit();
+        }
     });
 }

@@ -26,10 +26,7 @@ fn dismiss_visible_dialog(window: &adw::ApplicationWindow) -> bool {
     true
 }
 
-pub(super) fn install_message_actions(
-    window: &adw::ApplicationWindow,
-    sender: &ComponentSender<NativeApplication>,
-) {
+pub(super) fn install_message_actions(window: &adw::ApplicationWindow, sender: &AppSender) {
     let group = gtk::gio::SimpleActionGroup::new();
     type MessageAction = (&'static str, fn() -> Input);
     let actions: [MessageAction; 16] = [
@@ -79,10 +76,7 @@ pub(super) fn chat_row_action_target(target: &ChatTarget, desired: bool) -> gtk:
     (target.account.0, target.chat.as_str(), desired).to_variant()
 }
 
-pub(super) fn install_chat_row_actions(
-    window: &adw::ApplicationWindow,
-    sender: &ComponentSender<NativeApplication>,
-) {
+pub(super) fn install_chat_row_actions(window: &adw::ApplicationWindow, sender: &AppSender) {
     let group = gtk::gio::SimpleActionGroup::new();
     type ChatRowEntry = (&'static str, fn(bool) -> ChatRowAction);
     let entries: [ChatRowEntry; 9] = [
@@ -171,8 +165,9 @@ pub(super) fn install_chat_row_actions(
 }
 
 pub(super) fn install_window_actions(
+    application: &adw::Application,
     window: &adw::ApplicationWindow,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) {
     let add = |name: &str, activate: Box<dyn Fn()>| {
         let action = gtk::gio::SimpleAction::new(name, None);
@@ -186,7 +181,7 @@ pub(super) fn install_window_actions(
     let quit = gtk::gio::SimpleAction::new("quit", None);
     let quit_sender = sender.clone();
     quit.connect_activate(move |_, _| quit_sender.input(Input::Quit));
-    relm4::main_application().add_action(&quit);
+    application.add_action(&quit);
     add("preferences", input(|| Input::ShowPreferences));
     add("shortcuts", input(|| Input::ShowShortcuts));
     add("about", input(|| Input::ShowAbout));

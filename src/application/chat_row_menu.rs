@@ -43,7 +43,7 @@ impl NativeApplication {
         target: &ChatTarget,
         x: f64,
         y: f64,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(known) = self.targeted_chat(target) else {
             return;
@@ -333,7 +333,7 @@ impl NativeApplication {
         &mut self,
         target: ChatTarget,
         action: ChatRowAction,
-        sender: ComponentSender<Self>,
+        sender: AppSender,
     ) {
         if !self.visible_targeted_chat(&target) {
             return;

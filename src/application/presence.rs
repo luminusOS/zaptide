@@ -152,7 +152,7 @@ impl PresenceWatch {
 
 impl NativeApplication {
     /// Records input in the main window and follows the screensaver.
-    pub(super) fn watch_presence(&self, sender: &ComponentSender<Self>) {
+    pub(super) fn watch_presence(&self, sender: &AppSender) {
         let input = gtk::EventControllerLegacy::new();
         // On the window in the Capture phase, so input counts wherever it lands
         // and no widget can stop it first.
@@ -171,15 +171,15 @@ impl NativeApplication {
         });
         self.window.add_controller(input);
         let screensaver = sender.clone();
-        relm4::main_application()
+        self.app
             .connect_screensaver_active_notify(move |_| screensaver.input(Input::PresenceChanged));
     }
 
     /// Tells the active account's backend whether to show you as online.
-    pub(super) fn sync_presence(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn sync_presence(&mut self, sender: &AppSender) {
         let window_in_use = self.window.is_active()
             && self.window.is_visible()
-            && !relm4::main_application().is_screensaver_active();
+            && !self.app.is_screensaver_active();
         let leave_limit = limit(self.settings.offline_after_leaving_seconds);
         let (looking, idle_limit) = presence_inputs(
             self.calls.holds_presence(self.active_account),

@@ -584,7 +584,7 @@ impl NativeApplication {
         &mut self,
         account: AccountId,
         event: Event,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         match event {
             Event::CallVideo(slots) => {
@@ -619,12 +619,7 @@ impl NativeApplication {
         }
     }
 
-    fn call_changed(
-        &mut self,
-        account: AccountId,
-        session: CallSession,
-        sender: &ComponentSender<Self>,
-    ) {
+    fn call_changed(&mut self, account: AccountId, session: CallSession, sender: &AppSender) {
         if session.phase != CallPhase::Ringing {
             self.notifications.clear_call(account, &session.id);
         }
@@ -647,12 +642,7 @@ impl NativeApplication {
         self.calls.ringer.set(tone);
     }
 
-    fn apply_call_change(
-        &mut self,
-        account: AccountId,
-        session: CallSession,
-        sender: &ComponentSender<Self>,
-    ) {
+    fn apply_call_change(&mut self, account: AccountId, session: CallSession, sender: &AppSender) {
         if session.phase.is_finished()
             && account != self.active_account
             && let Some(backend) = self.call_backend(account)
@@ -858,12 +848,12 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn call_action(&mut self, action: CallAction, sender: &ComponentSender<Self>) {
+    pub(super) fn call_action(&mut self, action: CallAction, sender: &AppSender) {
         self.run_call_action(action, sender);
         self.sync_ring();
     }
 
-    fn run_call_action(&mut self, action: CallAction, sender: &ComponentSender<Self>) {
+    fn run_call_action(&mut self, action: CallAction, sender: &AppSender) {
         let Some(live) = &self.calls.live else {
             return;
         };

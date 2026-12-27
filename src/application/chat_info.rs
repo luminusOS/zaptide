@@ -18,13 +18,13 @@ impl ChatInfoState {
 }
 
 impl NativeApplication {
-    pub(super) fn show_chat_info(&mut self, sender: ComponentSender<Self>) {
+    pub(super) fn show_chat_info(&mut self, sender: AppSender) {
         if let Some(chat) = &self.open_chat.active_chat {
             self.show_chat_info_of(ChatTarget::new(self.active_account, chat), sender);
         }
     }
 
-    pub(super) fn show_chat_info_of(&mut self, target: ChatTarget, sender: ComponentSender<Self>) {
+    pub(super) fn show_chat_info_of(&mut self, target: ChatTarget, sender: AppSender) {
         if crate::model::is_channel_id(&target.chat) {
             self.show_channel_info(target.chat, &sender);
             return;

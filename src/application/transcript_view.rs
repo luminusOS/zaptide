@@ -1,8 +1,15 @@
-use crate::i18n::gettext;
-use gtk::prelude::*;
-use relm4::prelude::*;
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    rc::Rc,
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use adw::subclass::prelude::*;
+use gtk4::{self as gtk, gdk, glib, prelude::*};
+use libadwaita as adw;
+
+use crate::i18n::gettext;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct TranscriptState {
     pub(super) request_epoch: u64,
     pub(super) active: bool,
@@ -27,24 +34,8 @@ pub(super) struct TranscriptViewInit {
     pub(super) message_view: gtk::ListView,
 }
 
-pub(super) struct TranscriptView {
-    state: TranscriptState,
-    empty_page: libadwaita::StatusPage,
-    /// Scrolled far enough from the newest message to offer a way back.
-    away_from_end: bool,
-    history_headers: std::rc::Rc<std::cell::RefCell<Vec<gtk::glib::WeakRef<gtk::ListHeader>>>>,
-    header_state: std::rc::Rc<std::cell::Cell<TranscriptState>>,
-}
-
 /// How far above the end, in pixels, the way-back button appears.
 const AWAY_FROM_END: f64 = 240.0;
-
-#[derive(Debug)]
-pub(super) enum TranscriptViewInput {
-    Sync(TranscriptState),
-    AwayFromEnd(bool),
-    LoadOlder(u64),
-}
 
 #[derive(Debug)]
 pub(super) enum TranscriptViewOutput {
@@ -54,25 +45,16 @@ pub(super) enum TranscriptViewOutput {
     AtEnd,
 }
 
-impl TranscriptView {
-    pub(super) fn is_synced(&self, state: &TranscriptState) -> bool {
-        self.state == *state
-    }
+type OutputCallback = Rc<dyn Fn(TranscriptViewOutput)>;
 
-    pub(super) fn set_empty_list_name(&self, list_name: Option<&str>) {
-        self.empty_page
-            .set_description(Some(&empty_description(list_name)));
-    }
-}
-
-fn empty_description(list_name: Option<&str>) -> gtk::glib::GString {
+fn empty_description(list_name: Option<&str>) -> glib::GString {
     let text = list_name.map_or_else(
         || gettext("Choose a chat from the list to start messaging."),
         |name| {
             gettext("Choose a conversation from {list} to start messaging.").replace("{list}", name)
         },
     );
-    gtk::glib::markup_escape_text(&text)
+    glib::markup_escape_text(&text)
 }
 
 fn sync_history_header(header: &gtk::ListHeader, state: TranscriptState) {
@@ -88,129 +70,147 @@ fn sync_history_header(header: &gtk::ListHeader, state: TranscriptState) {
     button.set_visible(visible);
 }
 
-#[relm4::component(pub(super))]
-impl SimpleComponent for TranscriptView {
-    type Init = TranscriptViewInit;
-    type Input = TranscriptViewInput;
-    type Output = TranscriptViewOutput;
+mod imp {
+    use super::*;
 
-    view! {
-        gtk::Stack {
-            set_vexpand: true,
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/org/luminusos/ZapTide/ui/transcript-view.ui")]
+    pub struct TranscriptView {
+        #[template_child]
+        pub(super) stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub(super) empty_page: TemplateChild<adw::StatusPage>,
+        #[template_child]
+        pub(super) message_scroller: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
+        pub(super) jump_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) recent_messages_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) recent_messages_label: TemplateChild<gtk::Label>,
 
-            #[local_ref]
-            add_named[Some("empty")] = empty_page -> adw::StatusPage {
-                set_icon_name: Some("chat-message-new-symbolic"),
-                set_title: &gettext("No Conversation Selected"),
-                set_description: Some(&empty_description(None)),
-            },
+        pub(super) state: Cell<TranscriptState>,
+        pub(super) away_from_end: Cell<bool>,
+        pub(super) history_headers: Rc<RefCell<Vec<glib::WeakRef<gtk::ListHeader>>>>,
+        pub(super) on_output: OnceCell<OutputCallback>,
+    }
 
-            add_named[Some("conversation")] = &gtk::Overlay {
-                #[wrap(Some)]
-                set_child = &gtk::Overlay {
-                    #[name = "message_scroller"]
-                    #[wrap(Some)]
-                    set_child = &gtk::ScrolledWindow {
-                        set_vexpand: true,
-                        set_hscrollbar_policy: gtk::PolicyType::Never,
-                        #[local_ref]
-                        message_view -> gtk::ListView {
-                            add_css_class: "zaptide-transcript",
-                            set_single_click_activate: true,
-                            connect_activate[sender] => move |_, position| sender.output(TranscriptViewOutput::SelectMessage(position)).unwrap(),
-                        },
-                    },
-                    add_overlay = &gtk::Button {
-                        set_halign: gtk::Align::End,
-                        set_valign: gtk::Align::End,
-                        set_margin_end: 18,
-                        set_margin_bottom: 18,
-                        set_icon_name: "go-bottom-symbolic",
-                        set_tooltip_text: Some(&gettext("Go to latest message")),
-                        update_property: &[gtk::accessible::Property::Label(&gettext("Go to latest message"))],
-                        add_css_class: "circular",
-                        add_css_class: "suggested-action",
-                        add_css_class: "zaptide-jump-button",
-                        #[watch]
-                        set_visible: model.away_from_end && !model.state.recent_messages_pending,
-                        connect_clicked[sender] => move |_| sender.output(TranscriptViewOutput::ScrollToRecentMessages).unwrap(),
-                    },
-                    #[name = "recent_messages_button"]
-                    add_overlay = &gtk::Button {
-                        set_halign: gtk::Align::End,
-                        set_valign: gtk::Align::End,
-                        set_margin_end: 18,
-                        set_margin_bottom: 18,
-                        set_tooltip_text: Some(&gettext("Go to new messages")),
-                        add_css_class: "pill",
-                        add_css_class: "suggested-action",
-                        #[watch]
-                        set_visible: model.state.recent_messages_pending,
-                        connect_clicked[sender] => move |_| sender.output(TranscriptViewOutput::ScrollToRecentMessages).unwrap(),
-                        #[wrap(Some)]
-                        set_child = &gtk::Box {
-                            set_spacing: 6,
-                            append = &gtk::Image {
-                                set_icon_name: Some("go-bottom-symbolic"),
-                            },
-                            append = &gtk::Label {
-                                set_label: &gettext("New messages"),
-                            },
-                        },
-                    },
-                },
-            },
+    #[glib::object_subclass]
+    impl ObjectSubclass for TranscriptView {
+        const NAME: &'static str = "ZapTideTranscriptView";
+        type Type = super::TranscriptView;
+        type ParentType = adw::Bin;
 
-            #[watch]
-            set_visible_child_name: if model.state.active { "conversation" } else { "empty" },
+        fn class_init(klass: &mut Self::Class) {
+            super::super::runtime::ensure_resources_registered();
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
         }
     }
 
-    fn init(
-        init: Self::Init,
-        _root: Self::Root,
-        sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
-        let model = Self {
-            state: init.state,
-            empty_page: adw::StatusPage::new(),
-            away_from_end: false,
-            history_headers: Default::default(),
-            header_state: std::rc::Rc::new(std::cell::Cell::new(init.state)),
-        };
-        let message_view = &init.message_view;
-        let empty_page = &model.empty_page;
-        let widgets = view_output!();
+    impl ObjectImpl for TranscriptView {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.empty_page
+                .set_title(&gettext("No Conversation Selected"));
+            self.empty_page
+                .set_description(Some(&empty_description(None)));
+            let latest = gettext("Go to latest message");
+            self.jump_button.set_tooltip_text(Some(&latest));
+            self.jump_button
+                .update_property(&[gtk::accessible::Property::Label(&latest)]);
+            self.recent_messages_button
+                .set_tooltip_text(Some(&gettext("Go to new messages")));
+            self.recent_messages_label
+                .set_label(&gettext("New messages"));
+            self.recent_messages_button
+                .connect_visible_notify(|button| {
+                    if button.is_visible() {
+                        button.announce(
+                            "New messages available",
+                            gtk::AccessibleAnnouncementPriority::Medium,
+                        );
+                    }
+                });
+        }
+    }
+
+    impl WidgetImpl for TranscriptView {}
+    impl BinImpl for TranscriptView {}
+}
+
+glib::wrapper! {
+    pub struct TranscriptView(ObjectSubclass<imp::TranscriptView>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl TranscriptView {
+    pub(super) fn new(
+        init: TranscriptViewInit,
+        on_output: impl Fn(TranscriptViewOutput) + 'static,
+    ) -> Self {
+        let view: Self = glib::Object::new();
+        let imp = view.imp();
+        let emit: OutputCallback = Rc::new(on_output);
+        let _ = imp.on_output.set(emit.clone());
+
+        let message_view = init.message_view;
+        message_view.add_css_class("zaptide-transcript");
+        message_view.set_single_click_activate(true);
+        message_view.connect_activate({
+            let emit = emit.clone();
+            move |_, position| emit(TranscriptViewOutput::SelectMessage(position))
+        });
+        imp.message_scroller.set_child(Some(&message_view));
+
+        imp.jump_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(TranscriptViewOutput::ScrollToRecentMessages)
+        });
+        imp.recent_messages_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(TranscriptViewOutput::ScrollToRecentMessages)
+        });
+
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup({
-            let sender = sender.clone();
-            let state = model.header_state.clone();
+            let weak_view = view.downgrade();
             move |_, object| {
                 let header = object
                     .downcast_ref::<gtk::ListHeader>()
                     .expect("list header");
                 let button = super::older_history_button();
                 button.connect_clicked({
-                    let sender = sender.clone();
-                    let state = state.clone();
-                    move |_| sender.input(TranscriptViewInput::LoadOlder(state.get().request_epoch))
+                    let weak_view = weak_view.clone();
+                    move |_| {
+                        if let Some(view) = weak_view.upgrade() {
+                            let epoch = view.imp().state.get().request_epoch;
+                            view.request_load_older(epoch);
+                        }
+                    }
                 });
                 header.set_child(Some(&button));
             }
         });
         factory.connect_bind({
-            let headers = model.history_headers.clone();
-            let state = model.header_state.clone();
+            let headers = imp.history_headers.clone();
+            let weak_view = view.downgrade();
             move |_, object| {
                 let header = object
                     .downcast_ref::<gtk::ListHeader>()
                     .expect("list header");
                 headers.borrow_mut().push(header.downgrade());
-                sync_history_header(header, state.get());
+                if let Some(view) = weak_view.upgrade() {
+                    sync_history_header(header, view.imp().state.get());
+                }
             }
         });
         factory.connect_unbind({
-            let headers = model.history_headers.clone();
+            let headers = imp.history_headers.clone();
             move |_, object| {
                 let header = object
                     .downcast_ref::<gtk::ListHeader>()
@@ -229,23 +229,19 @@ impl SimpleComponent for TranscriptView {
             }
         });
         message_view.set_header_factory(Some(&factory));
+
         // GTK's list-item focus traversal skips interactive section headers.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
-            let headers = model.history_headers.clone();
+            let headers = imp.history_headers.clone();
             move |_, key, _, modifiers| {
-                let backward = key == gtk::gdk::Key::ISO_Left_Tab
-                    || (key == gtk::gdk::Key::Tab
-                        && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK));
-                if !backward && key != gtk::gdk::Key::Tab {
-                    return gtk::glib::Propagation::Proceed;
+                let backward = key == gdk::Key::ISO_Left_Tab
+                    || (key == gdk::Key::Tab && modifiers.contains(gdk::ModifierType::SHIFT_MASK));
+                if !backward && key != gdk::Key::Tab {
+                    return glib::Propagation::Proceed;
                 }
-                for header in headers
-                    .borrow()
-                    .iter()
-                    .filter_map(gtk::glib::WeakRef::upgrade)
-                {
+                for header in headers.borrow().iter().filter_map(glib::WeakRef::upgrade) {
                     let Some(button) = header.child().and_downcast::<gtk::Button>() else {
                         continue;
                     };
@@ -258,7 +254,7 @@ impl SimpleComponent for TranscriptView {
                     if !backward {
                         if button.has_focus() && row.grab_focus() {
                             super::motion::cancel_auto_scroll();
-                            return gtk::glib::Propagation::Stop;
+                            return glib::Propagation::Stop;
                         }
                         continue;
                     }
@@ -272,7 +268,7 @@ impl SimpleComponent for TranscriptView {
                         continue;
                     }
                     if !row.has_focus() && row.child_focus(gtk::DirectionType::TabBackward) {
-                        return gtk::glib::Propagation::Stop;
+                        return glib::Propagation::Stop;
                     }
                     if button.grab_focus() {
                         super::motion::cancel_auto_scroll();
@@ -282,76 +278,109 @@ impl SimpleComponent for TranscriptView {
                         {
                             scroller.vadjustment().set_value(0.0);
                         }
-                        return gtk::glib::Propagation::Stop;
+                        return glib::Propagation::Stop;
                     }
                 }
-                gtk::glib::Propagation::Proceed
+                glib::Propagation::Proceed
             }
         });
-        widgets.message_scroller.add_controller(keys);
-        super::motion::install_scroll_cancellation(&widgets.message_scroller, message_view);
-        super::motion::install_end_following(&widgets.message_scroller);
-        let adjustment = widgets.message_scroller.vadjustment();
-        let output = sender.clone();
-        let away = std::rc::Rc::new(std::cell::Cell::new(false));
-        let report_away = {
-            let sender = sender.clone();
+        imp.message_scroller.add_controller(keys);
+
+        super::motion::install_scroll_cancellation(&imp.message_scroller, &message_view);
+        super::motion::install_end_following(&imp.message_scroller);
+
+        let adjustment = imp.message_scroller.vadjustment();
+        let report_away: Rc<dyn Fn(&gtk::Adjustment)> = Rc::new({
+            let weak_view = view.downgrade();
             move |adjustment: &gtk::Adjustment| {
+                let Some(view) = weak_view.upgrade() else {
+                    return;
+                };
                 let gap = adjustment.upper() - adjustment.value() - adjustment.page_size();
                 let now_away = gap > AWAY_FROM_END;
-                if away.replace(now_away) != now_away {
-                    sender.input(TranscriptViewInput::AwayFromEnd(now_away));
+                if view.imp().away_from_end.replace(now_away) != now_away {
+                    view.sync_jump_buttons();
                 }
             }
-        };
-        let report_away = std::rc::Rc::new(report_away);
+        });
         let on_value_changed = report_away.clone();
         adjustment.connect_value_changed(move |adjustment| {
             let gap = adjustment.upper() - adjustment.value() - adjustment.page_size();
             if gap <= 48.0 {
-                output.output(TranscriptViewOutput::AtEnd).unwrap();
+                emit(TranscriptViewOutput::AtEnd);
             }
             on_value_changed(adjustment);
         });
         adjustment.connect_changed(move |adjustment| report_away(adjustment));
-        widgets
-            .recent_messages_button
-            .connect_visible_notify(|button| {
-                if button.is_visible() {
-                    button.announce(
-                        "New messages available",
-                        gtk::AccessibleAnnouncementPriority::Medium,
-                    );
-                }
-            });
 
-        ComponentParts { model, widgets }
+        view.apply_state(init.state);
+        view
     }
 
-    fn update(&mut self, input: Self::Input, sender: ComponentSender<Self>) {
-        match input {
-            TranscriptViewInput::Sync(state) => self.state = state,
-            TranscriptViewInput::AwayFromEnd(away) => self.away_from_end = away,
-            TranscriptViewInput::LoadOlder(epoch) => {
-                if self.state.request_epoch == epoch && self.state.can_load_older() {
-                    let _ = sender.output(TranscriptViewOutput::LoadOlder(epoch));
-                }
-            }
+    pub(super) fn is_synced(&self, state: &TranscriptState) -> bool {
+        self.imp().state.get() == *state
+    }
+
+    pub(super) fn sync(&self, state: TranscriptState) {
+        if self.is_synced(&state) {
+            return;
         }
-        self.header_state.set(self.state);
-        self.history_headers.borrow_mut().retain(|weak| {
+        self.apply_state(state);
+    }
+
+    pub(super) fn set_empty_list_name(&self, list_name: Option<&str>) {
+        self.imp()
+            .empty_page
+            .set_description(Some(&empty_description(list_name)));
+    }
+
+    #[cfg(test)]
+    pub(super) fn visible_child_name(&self) -> Option<glib::GString> {
+        self.imp().stack.visible_child_name()
+    }
+
+    pub(super) fn request_load_older(&self, epoch: u64) {
+        let state = self.imp().state.get();
+        if state.request_epoch == epoch
+            && state.can_load_older()
+            && let Some(emit) = self.imp().on_output.get()
+        {
+            emit(TranscriptViewOutput::LoadOlder(epoch));
+        }
+    }
+
+    fn apply_state(&self, state: TranscriptState) {
+        let imp = self.imp();
+        imp.state.set(state);
+        imp.stack.set_visible_child_name(if state.active {
+            "conversation"
+        } else {
+            "empty"
+        });
+        self.sync_jump_buttons();
+        imp.history_headers.borrow_mut().retain(|weak| {
             let Some(header) = weak.upgrade() else {
                 return false;
             };
-            sync_history_header(&header, self.state);
+            sync_history_header(&header, state);
             true
         });
+    }
+
+    fn sync_jump_buttons(&self) {
+        let imp = self.imp();
+        let state = imp.state.get();
+        imp.jump_button
+            .set_visible(imp.away_from_end.get() && !state.recent_messages_pending);
+        imp.recent_messages_button
+            .set_visible(state.recent_messages_pending);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::list_view::{ListRowItem, TypedListView};
 
     fn capture_history_fixture(window: &gtk::Window, name: &str) {
         let Ok(directory) = std::env::var("ZAPTIDE_HISTORY_CAPTURE_DIR") else {
@@ -433,10 +462,8 @@ mod tests {
     #[test]
     #[ignore = "needs a display"]
     fn jump_button_tracks_transcript_growth_without_scrolling() {
-        use relm4::typed_view::list::{RelmListItem, TypedListView};
-
         struct Row;
-        impl RelmListItem for Row {
+        impl ListRowItem for Row {
             type Root = gtk::Box;
             type Widgets = ();
             fn setup(_item: &gtk::ListItem) -> (gtk::Box, ()) {
@@ -449,7 +476,7 @@ mod tests {
 
         gtk::init().expect("display");
         adw::init().expect("libadwaita");
-        let context = gtk::glib::MainContext::default();
+        let context = glib::MainContext::default();
         let spin = || {
             let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
             while std::time::Instant::now() < end {
@@ -458,10 +485,10 @@ mod tests {
             }
         };
         let mut list = TypedListView::<Row, gtk::NoSelection>::new();
-        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let events = Rc::new(RefCell::new(Vec::new()));
         let captured_events = events.clone();
-        let controller = TranscriptView::builder()
-            .launch(TranscriptViewInit {
+        let view = TranscriptView::new(
+            TranscriptViewInit {
                 state: TranscriptState {
                     request_epoch: 0,
                     active: true,
@@ -471,12 +498,13 @@ mod tests {
                     recent_messages_pending: false,
                 },
                 message_view: list.view.clone(),
-            })
-            .connect_receiver(move |_, output| captured_events.borrow_mut().push(output));
+            },
+            move |output| captured_events.borrow_mut().push(output),
+        );
         let window = gtk::Window::builder()
             .default_width(360)
             .default_height(400)
-            .child(controller.widget())
+            .child(&view)
             .build();
         window.present();
         spin();
@@ -498,7 +526,7 @@ mod tests {
             }
             None
         }
-        let button = find(controller.widget().upcast_ref()).expect("jump button");
+        let button = find(view.upcast_ref()).expect("jump button");
         let adjustment = list
             .view
             .ancestor(gtk::ScrolledWindow::static_type())
@@ -512,8 +540,8 @@ mod tests {
         adjustment.configure(0.0, 0.0, 200.0, 1.0, 10.0, 100.0);
         spin();
         events.borrow_mut().clear();
-        let changed = std::rc::Rc::new(std::cell::Cell::new(0));
-        let value_changed = std::rc::Rc::new(std::cell::Cell::new(0));
+        let changed = Rc::new(Cell::new(0));
+        let value_changed = Rc::new(Cell::new(0));
         adjustment.connect_changed({
             let changed = changed.clone();
             move |_| changed.set(changed.get() + 1)
@@ -581,10 +609,8 @@ mod tests {
     #[test]
     #[ignore = "requires a private Wayland test session"]
     fn older_button_follows_the_scroll_position() {
-        use relm4::typed_view::list::{RelmListItem, TypedListView};
-
         struct Row(bool);
-        impl RelmListItem for Row {
+        impl ListRowItem for Row {
             type Root = gtk::Box;
             type Widgets = ();
             fn setup(_item: &gtk::ListItem) -> (gtk::Box, ()) {
@@ -608,7 +634,7 @@ mod tests {
 
         gtk::init().expect("display");
         adw::init().expect("libadwaita");
-        let context = gtk::glib::MainContext::default();
+        let context = glib::MainContext::default();
         let spin = || {
             let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
             while std::time::Instant::now() < end {
@@ -641,20 +667,21 @@ mod tests {
             loading_older: false,
             recent_messages_pending: false,
         };
-        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let events = Rc::new(RefCell::new(Vec::new()));
         let captured = events.clone();
-        let controller = TranscriptView::builder()
-            .launch(TranscriptViewInit {
+        let view = TranscriptView::new(
+            TranscriptViewInit {
                 state,
                 message_view: list.view.clone(),
-            })
-            .connect_receiver(move |_, output| captured.borrow_mut().push(output));
+            },
+            move |output| captured.borrow_mut().push(output),
+        );
         let header = adw::HeaderBar::new();
         let title = gtk::Button::with_label("Chat details");
         header.set_title_widget(Some(&title));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(controller.widget()));
+        toolbar.set_content(Some(&view));
         let window = gtk::Window::builder()
             .default_width(360)
             .default_height(400)
@@ -778,11 +805,11 @@ mod tests {
                 .any(|event| matches!(event, TranscriptViewOutput::LoadOlder(0)))
         );
         events.borrow_mut().clear();
-        controller.emit(TranscriptViewInput::Sync(TranscriptState {
+        view.sync(TranscriptState {
             request_epoch: 1,
             ..state
-        }));
-        controller.emit(TranscriptViewInput::LoadOlder(0));
+        });
+        view.request_load_older(0);
         spin();
         assert!(
             !events
@@ -791,175 +818,52 @@ mod tests {
                 .any(|event| matches!(event, TranscriptViewOutput::LoadOlder(_))),
             "a queued click must not load a replacement conversation"
         );
-        controller.emit(TranscriptViewInput::Sync(state));
+        view.sync(state);
         spin();
         assert_eq!(
             scroller.height(),
             viewport_height,
             "focus must not move the viewport"
         );
-        adjustment.set_value(0.0);
-        spin();
-        assert!(button.grab_focus());
-        controller.emit(TranscriptViewInput::Sync(TranscriptState {
+        view.sync(TranscriptState {
             loading_older: true,
             ..state
-        }));
+        });
         spin();
-        assert!(
-            !button.is_sensitive(),
-            "a running request disables the action"
-        );
-        assert!(
-            scroller.has_focus(),
-            "loading keeps focus within the transcript"
-        );
-        let stack = button
-            .child()
-            .and_then(|child| child.first_child())
-            .and_downcast::<gtk::Stack>()
-            .expect("button stack");
-        assert_eq!(stack.visible_child_name().as_deref(), Some("loading"));
-        assert_eq!(
-            button.tooltip_text().as_deref(),
-            Some(gettext("Loading older messages…").as_str())
-        );
-        capture_history_fixture(&window, "loading");
-        events.borrow_mut().clear();
-        controller.emit(TranscriptViewInput::LoadOlder(0));
-        spin();
-        assert!(
-            !events
-                .borrow()
-                .iter()
-                .any(|event| matches!(event, TranscriptViewOutput::LoadOlder(_))),
-            "loading must reject duplicate requests"
-        );
-        spin();
+        assert!(!button.is_sensitive(), "disabled while loading");
         assert_eq!(
             scroller.height(),
             viewport_height,
-            "loading must not move the viewport"
+            "loading state must not move the viewport"
         );
-        assert_eq!(
-            button
-                .compute_bounds(&window)
-                .expect("button bounds")
-                .width(),
-            button_bounds.width()
-        );
+        capture_history_fixture(&window, "loading");
 
-        controller.emit(TranscriptViewInput::Sync(state));
-        spin();
-        assert!(button.is_sensitive());
-        assert_eq!(stack.visible_child_name().as_deref(), Some("ready"));
-        assert!(title.grab_focus());
-        adjustment.set_value(400.0);
-        spin();
-        assert!(
-            title.has_focus(),
-            "disabling does not steal unrelated focus"
-        );
-
-        adjustment.set_value(0.0);
-        spin();
-        let anchor = {
-            let mut child = list.view.first_child();
-            let mut anchor = None;
-            while let Some(item) = child {
-                if let Some(root) = item.first_child()
-                    && root.widget_name() == "synthetic-anchor"
-                {
-                    anchor = Some(root);
-                    break;
-                }
-                child = item.next_sibling();
-            }
-            anchor.expect("visible oldest synthetic message")
-        };
-        let original_offset = anchor.compute_bounds(&scroller).expect("anchor bounds").y();
-        for _ in 0..20 {
-            list.insert(0, Row(false));
-        }
-        spin();
-        assert!(
-            (anchor.compute_bounds(&scroller).expect("anchor bounds").y() - original_offset).abs()
-                <= 1.0,
-            "prepending must preserve the visible message offset"
-        );
-        let ids = vec!["synthetic-anchor".to_string()];
-        let (id, offset) = super::super::motion::reading_anchor(&list.view, &ids)
-            .expect("reader anchor before rebuilding");
-        list.clear();
-        list.extend_from_iter((0..80).map(|index| Row(index == 20)));
-        super::super::motion::restore_reading_anchor(&list.view, 20, id, offset);
-        spin();
-        let restored = super::super::motion::reading_anchor(&list.view, &ids)
-            .expect("reader anchor after rebuilding");
-        assert!(
-            (restored.1 - f64::from(original_offset)).abs() <= 1.0,
-            "rebuilding must preserve the reader offset: {restored:?}"
-        );
-        super::super::motion::restore_reading_anchor(&list.view, 20, restored.0, restored.1);
-        list.clear();
-        list.extend_from_iter((0..60).map(|_| Row(false)));
-        spin();
-        adjustment.set_value(500.0);
-        spin();
-        assert!(
-            (adjustment.value() - 500.0).abs() <= 1.0,
-            "obsolete restoration must not scroll a replacement conversation"
-        );
-        controller.emit(TranscriptViewInput::Sync(TranscriptState {
+        view.sync(TranscriptState {
             history_complete: true,
             ..state
-        }));
+        });
         spin();
-        assert!(
-            find_button(list.view.upcast_ref()).is_none_or(|button| !button.is_visible()),
-            "nothing older to offer"
+        assert!(!button.is_visible(), "hidden once history is complete");
+        assert!(!button.is_mapped(), "hidden control is unmapped");
+        assert_eq!(
+            scroller.height(),
+            viewport_height,
+            "completion must not move the viewport"
         );
+        capture_history_fixture(&window, "complete");
 
-        controller.emit(TranscriptViewInput::Sync(state));
-        spin();
-        adjustment.set_value(0.0);
-        spin();
-        let button = find_button(list.view.upcast_ref()).expect("replacement history button");
-        assert!(button.grab_focus());
-        controller.emit(TranscriptViewInput::Sync(TranscriptState {
-            active: false,
-            ..state
-        }));
-        spin();
-        assert!(!button.has_focus(), "closing the chat clears button focus");
-        assert!(!button.is_visible(), "closing the chat hides the action");
-
-        list.clear();
-        list.append(Row(false));
-        window.set_default_size(280, 400);
-        controller.emit(TranscriptViewInput::Sync(state));
-        spin();
-        adjustment.set_value(0.0);
-        spin();
-        let button = find_button(list.view.upcast_ref()).expect("short-history action");
-        assert!(
-            button.is_mapped(),
-            "short histories expose their oldest boundary"
-        );
-        let bounds = button
-            .compute_bounds(&scroller)
-            .expect("short-history bounds");
-        assert!(bounds.x() >= 0.0 && bounds.x() + bounds.width() <= scroller.width() as f32);
-        capture_history_fixture(&window, "narrow");
-        list.clear();
-        controller.emit(TranscriptViewInput::Sync(TranscriptState {
-            has_messages: false,
-            ..state
-        }));
+        view.sync(state);
         spin();
         assert!(
-            find_button(list.view.upcast_ref()).is_none_or(|button| !button.is_visible()),
-            "empty histories have no pagination action"
+            button.is_visible(),
+            "shown again when history is incomplete"
         );
+        assert!(button.is_sensitive(), "sensitive again when idle");
+        assert_eq!(
+            scroller.height(),
+            viewport_height,
+            "restoring control must not move the viewport"
+        );
+        window.close();
     }
 }

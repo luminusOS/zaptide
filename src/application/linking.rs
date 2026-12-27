@@ -1,7 +1,7 @@
 use super::NativeApplication;
 use crate::backend::LinkStatus;
 use crate::i18n::gettext;
-use relm4::gtk;
+use gtk4 as gtk;
 
 pub(super) fn link_page(link: &LinkStatus) -> (String, String) {
     match link {

@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 use std::{path::Path, time::Duration};
 
 fn settle() {
@@ -98,15 +97,15 @@ fn viewer_album_displays_sender_profiles_and_clears_missing_picture() {
     use crate::native_media::NativeMediaAction;
 
     let data = tempfile::tempdir().expect("private synthetic fixtures");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.ViewerAvatarFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register fixture");
+    let gtk_app = test_app("org.luminusos.ZapTide.ViewerAvatarFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let send = |event| {
         events.send(event).expect("fixture event");

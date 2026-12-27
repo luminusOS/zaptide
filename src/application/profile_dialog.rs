@@ -3,8 +3,9 @@
 use crate::backend::{PictureEdit, ProfileEdit};
 use crate::i18n::gettext;
 use crate::native_preferences::PreferenceChange;
-use relm4::adw::prelude::*;
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 
 /// WhatsApp's own limits, so a refusal is explained before it is sent.

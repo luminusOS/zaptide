@@ -419,11 +419,7 @@ impl ReactionChips {
         }
     }
 
-    pub(super) fn set(
-        &mut self,
-        message: &crate::model::Message,
-        sender: &ComponentSender<NativeApplication>,
-    ) {
+    pub(super) fn set(&mut self, message: &crate::model::Message, sender: &AppSender) {
         let mut counts = reaction_counts(&message.reactions);
         let rest = split_off_rest(&mut counts);
         let (halign, align) = if message.from_me {
@@ -446,12 +442,7 @@ impl ReactionChips {
     }
 
     /// Reuses the button, so an update to the message leaves its popover open.
-    fn set_more(
-        &mut self,
-        id: &str,
-        rest: Vec<(String, usize, bool)>,
-        sender: &ComponentSender<NativeApplication>,
-    ) {
+    fn set_more(&mut self, id: &str, rest: Vec<(String, usize, bool)>, sender: &AppSender) {
         if rest.is_empty() {
             if let Some(more) = self.more.take() {
                 self.strip.remove(&more);
@@ -481,11 +472,7 @@ impl ReactionChips {
     }
 }
 
-fn other_reactions(
-    id: &str,
-    rest: &[(String, usize, bool)],
-    sender: &ComponentSender<NativeApplication>,
-) -> gtk::Popover {
+fn other_reactions(id: &str, rest: &[(String, usize, bool)], sender: &AppSender) -> gtk::Popover {
     let chips = adw::WrapBox::builder()
         .child_spacing(6)
         .line_spacing(6)
@@ -522,7 +509,7 @@ fn reaction_chip(
     emoji: &str,
     count: usize,
     from_me: bool,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) -> gtk::Button {
     let button = gtk::Button::builder()
         .label(if count > 1 {
@@ -572,7 +559,7 @@ pub(super) fn reaction_bar(
     parent: &gtk::Widget,
     rect: gtk::gdk::Rectangle,
     current: Option<String>,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) -> gtk::Box {
     let bar = gtk::Box::builder()
         .spacing(2)

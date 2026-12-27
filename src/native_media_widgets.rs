@@ -2,8 +2,8 @@
 
 use std::{sync::atomic::AtomicUsize, thread};
 
-use relm4::adw;
-use relm4::gtk::{self, gdk, glib, prelude::*};
+use gtk4::{self as gtk, gdk, glib, prelude::*};
+use libadwaita as adw;
 
 pub(crate) mod text_bubble;
 

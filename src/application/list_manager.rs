@@ -1,3 +1,4 @@
+use super::AppSender;
 use super::{Input, NativeApplication, sidebar::list_display_name};
 use crate::{
     account::AccountId,
@@ -6,7 +7,8 @@ use crate::{
     model::{CustomChatList, ListChangeOutcome},
 };
 use adw::prelude::*;
-use relm4::{ComponentSender, adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
 
 #[derive(Debug)]
 pub enum ListManagerAction {
@@ -91,7 +93,7 @@ pub(super) fn rename_enabled(list: &CustomChatList) -> bool {
 }
 
 fn send_action(
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
     dialog: &gtk::glib::WeakRef<adw::Dialog>,
     action: ListManagerAction,
 ) {
@@ -115,11 +117,7 @@ pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
 }
 
 impl ListManager {
-    fn new(
-        account: AccountId,
-        origin: gtk::Widget,
-        sender: &ComponentSender<NativeApplication>,
-    ) -> Self {
+    fn new(account: AccountId, origin: gtk::Widget, sender: &AppSender) -> Self {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let error = adw::Banner::new("");
         error.set_use_markup(false);
@@ -211,7 +209,7 @@ impl ListManager {
         updating: bool,
         creating: Option<&str>,
         is_foreground: bool,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) {
         let creating = creating.map(str::to_owned);
         let rows = catalogue.map(|lists| {
@@ -389,7 +387,7 @@ impl ListManager {
         connected: bool,
         can_create: bool,
         updating: bool,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) -> adw::StatusPage {
         let status = adw::StatusPage::builder().vexpand(true).build();
         status.add_css_class("compact");
@@ -458,7 +456,7 @@ impl ListManager {
         connected: bool,
         creating: Option<&str>,
         can_create: bool,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) -> gtk::ScrolledWindow {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.set_margin_top(4);
@@ -580,7 +578,7 @@ impl ListManager {
         row: &ListRow,
         kind: RowAction,
         enabled: bool,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) -> gtk::Button {
         let (icon, template) = match kind {
             RowAction::Rename => ("document-edit-symbolic", gettext("Rename “{list}”")),
@@ -631,7 +629,7 @@ impl NativeApplication {
         &mut self,
         account: AccountId,
         origin: gtk::Widget,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if account != self.active_account || self.list_manager.is_some() {
             return;
@@ -658,7 +656,7 @@ impl NativeApplication {
         self.list_manager = Some(manager);
     }
 
-    pub(super) fn sync_list_manager(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn sync_list_manager(&mut self, sender: &AppSender) {
         if let Some(manager) = self.list_manager.as_mut() {
             manager.results.set_visible(
                 self.list_batch_completed
@@ -680,7 +678,7 @@ impl NativeApplication {
         &mut self,
         dialog: adw::Dialog,
         action: ListManagerAction,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(manager) = self
             .list_manager
@@ -744,7 +742,7 @@ impl NativeApplication {
                     backend.send(Command::RefreshCustomLists { reply });
                     let sender = sender.clone();
                     let dialog = dialog.downgrade();
-                    relm4::spawn_local(async move {
+                    gtk::glib::MainContext::default().spawn_local(async move {
                         let outcome = tokio::select! {
                             result = result.recv() => result.unwrap_or(ListRefreshOutcome::Failed),
                             () = gtk::glib::timeout_future_seconds(5) => ListRefreshOutcome::Failed,
@@ -833,7 +831,7 @@ impl NativeApplication {
         account: AccountId,
         parent: &gtk::Widget,
         action: ListResultsAction,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if account != self.active_account {
             return;
@@ -866,7 +864,7 @@ impl NativeApplication {
         id: u64,
         offset: usize,
         parent: &gtk::Widget,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         const PAGE_SIZE: usize = super::list_batch_flow::LIST_RESULTS_PAGE_SIZE;
         let Some(rows) = self.list_batch_completed.presented_rows(
@@ -959,7 +957,7 @@ impl NativeApplication {
         message: &str,
         details: &str,
         keep_editor: bool,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let label = gtk::Label::builder()
             .label(details)

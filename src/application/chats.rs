@@ -212,22 +212,8 @@ fn rebind_chat_row(
     if *item.borrow() == row {
         return;
     }
-    let id = row.id.clone();
-    *item.borrow_mut() = row;
-    let mut child = chats.view.first_child();
-    while let Some(current) = child {
-        if let Some(mut root) = current.first_child().and_downcast::<gtk::Box>()
-            && root.widget_name() == id.as_str()
-        {
-            // relm4's list factory keeps each row's widgets under this key.
-            if let Some(mut widgets) = unsafe { root.steal_data::<ChatRowWidgets>("widgets") } {
-                item.borrow_mut().bind(&mut widgets, &mut root);
-                unsafe { root.set_data("widgets", widgets) };
-            }
-            return;
-        }
-        child = current.next_sibling();
-    }
+    drop(item);
+    chats.rebind(position, row);
 }
 
 impl NativeApplication {
@@ -383,7 +369,6 @@ impl NativeApplication {
             filters: self.chat_filters,
             query: self
                 .sidebar
-                .model()
                 .current_search_text()
                 .unwrap_or_else(|| self.chat_projection.query().to_owned()),
             custom_list: self.selected_custom_list.clone(),
@@ -585,7 +570,7 @@ impl NativeApplication {
         target: ChatTarget,
         archived: bool,
         row_action: bool,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(chat) = self.targeted_chat(&target) else {
             return;
@@ -980,8 +965,6 @@ mod account_selection_tests {
     #[test]
     #[ignore = "requires an isolated graphical process"]
     fn filtered_chat_rejects_stale_menu_archive_confirmation() {
-        use relm4::ComponentController;
-
         fn settle() {
             let context = gtk::glib::MainContext::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
@@ -992,16 +975,16 @@ mod account_selection_tests {
         }
 
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.FilteredArchiveFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.FilteredArchiveFixture");
         let (mut backend, events) = Backend::detached();
         let mut commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         app.widget().present();
         let chat = "15550000002@s.whatsapp.net";
         events
@@ -1070,8 +1053,6 @@ mod account_selection_tests {
     #[test]
     #[ignore = "requires an isolated graphical process"]
     fn filtered_chat_closes_menu_and_rejects_stale_non_list_action() {
-        use relm4::ComponentController;
-
         fn settle() {
             let context = gtk::glib::MainContext::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
@@ -1082,16 +1063,16 @@ mod account_selection_tests {
         }
 
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.FilteredMenuFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.FilteredMenuFixture");
         let (mut backend, events) = Backend::detached();
         let mut commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         app.widget().present();
         let chat = "15550000002@s.whatsapp.net";
         events
@@ -1138,7 +1119,6 @@ mod account_selection_tests {
     #[test]
     #[ignore = "requires an isolated graphical process"]
     fn unrelated_chat_update_keeps_menu_open_until_target_is_removed() {
-        use relm4::ComponentController;
         fn settle() {
             let context = gtk::glib::MainContext::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
@@ -1148,15 +1128,15 @@ mod account_selection_tests {
             }
         }
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MenuUpdateFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.MenuUpdateFixture");
         let (backend, events) = Backend::detached();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         app.widget().present();
         let target = "15550000002@s.whatsapp.net";
         let other = "15550000003@s.whatsapp.net";
@@ -1201,7 +1181,6 @@ mod account_selection_tests {
     #[ignore = "requires an isolated graphical process"]
     fn filtered_out_chat_rejects_stale_list_actions() {
         use crate::model::CustomChatList;
-        use relm4::ComponentController;
         use std::sync::Arc;
         fn settle() {
             let context = gtk::glib::MainContext::default();
@@ -1212,16 +1191,16 @@ mod account_selection_tests {
             }
         }
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.FilteredListFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.FilteredListFixture");
         let (mut backend, events) = Backend::detached();
         let mut commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         app.widget().present();
         let chat = "15550000002@s.whatsapp.net";
         let list = |id: &str, name: &str, member: bool| CustomChatList {
@@ -1312,8 +1291,6 @@ mod account_selection_tests {
     #[test]
     #[ignore = "requires an isolated graphical process"]
     fn unavailable_lists_keep_a_disabled_menu_item() {
-        use relm4::ComponentController;
-
         fn settle() {
             let context = gtk::glib::MainContext::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
@@ -1324,15 +1301,15 @@ mod account_selection_tests {
         }
 
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.UnavailableListsFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.UnavailableListsFixture");
         let (backend, events) = Backend::detached();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         app.widget().present();
         let chat = "15550000002@s.whatsapp.net";
         events.send(Event::AccountKnown(true)).unwrap();
@@ -1435,7 +1412,6 @@ mod account_selection_tests {
     #[ignore = "requires an isolated graphical process"]
     fn add_to_list_offers_editable_lists_and_sends_one_command() {
         use crate::model::CustomChatList;
-        use relm4::ComponentController;
         use std::sync::Arc;
 
         fn settle() {
@@ -1448,16 +1424,16 @@ mod account_selection_tests {
         }
 
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AddToListFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.AddToListFixture");
         let (mut backend, events) = Backend::detached();
         let mut commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         let window = app.widget();
         gtk::Settings::default()
             .unwrap()
@@ -1620,8 +1596,6 @@ mod account_selection_tests {
     #[test]
     #[ignore = "requires an isolated graphical process"]
     fn sidebar_menu_actions_keep_the_target_chat_and_account() {
-        use relm4::ComponentController;
-
         fn find_widget<W: IsA<gtk::Widget>>(
             widget: &gtk::Widget,
             predicate: &impl Fn(&W) -> bool,
@@ -1680,16 +1654,16 @@ mod account_selection_tests {
         }
 
         let data = tempfile::tempdir().unwrap();
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.SidebarTimerFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.SidebarTimerFixture");
         let (mut backend, events) = Backend::detached();
         let mut commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         let window = app.widget();
         let activate = |name, target: &gtk::glib::Variant| {
             gtk::prelude::WidgetExt::activate_action(window, name, Some(target)).unwrap();

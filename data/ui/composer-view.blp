@@ -1,0 +1,252 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideComposerView : Adw.Bin {
+  visible: false;
+
+  child: Gtk.Box {
+    orientation: vertical;
+
+    Gtk.Box recording_bar {
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+      spacing: 6;
+      valign: center;
+      visible: false;
+
+      Gtk.Button recording_discard_button {
+        icon-name: "user-trash-symbolic";
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.Image recording_indicator {
+        icon-name: "media-record-symbolic";
+
+        styles ["error"]
+      }
+
+      Gtk.Label recording_time_label {
+        styles ["numeric"]
+      }
+
+      Adw.Bin recording_meter_slot {
+        hexpand: true;
+      }
+
+      Gtk.Button recording_send_button {
+        styles ["suggested-action", "circular"]
+      }
+    }
+
+    Gtk.Box context_bar {
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+      spacing: 6;
+      visible: false;
+
+      Gtk.Box {
+        orientation: vertical;
+        hexpand: true;
+
+        styles ["zaptide-quote"]
+
+        Gtk.Label context_title_label {
+          xalign: 0;
+          ellipsize: end;
+
+          styles ["heading"]
+        }
+
+        Gtk.Label context_preview_label {
+          xalign: 0;
+          ellipsize: end;
+          single-line-mode: true;
+          visible: false;
+
+          styles ["dim-label"]
+        }
+      }
+
+      Gtk.Button context_cancel_button {
+        icon-name: "window-close-symbolic";
+
+        styles ["flat", "circular"]
+      }
+    }
+
+    Gtk.Box attachments_tray {
+      orientation: vertical;
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+      spacing: 6;
+      visible: false;
+
+      styles ["zaptide-attachments"]
+
+      Gtk.Box attachments_header {
+        spacing: 6;
+        visible: false;
+
+        Gtk.Label attachments_summary_label {
+          hexpand: true;
+          xalign: 0;
+          margin-start: 2;
+
+          styles ["caption-heading", "dim-label"]
+        }
+
+        Gtk.ToggleButton hd_toggle {
+          label: "HD";
+          valign: center;
+          visible: false;
+
+          styles ["flat", "zaptide-tray-action"]
+        }
+
+        Gtk.Button remove_all_button {
+          valign: center;
+
+          styles ["flat", "zaptide-tray-action"]
+
+          child: Adw.ButtonContent remove_all_content {
+            icon-name: "edit-clear-all-symbolic";
+          };
+        }
+      }
+
+      Gtk.ScrolledWindow {
+        vscrollbar-policy: never;
+        propagate-natural-height: true;
+
+        child: Gtk.Box attachment_list {
+          spacing: 8;
+          margin-top: 2;
+          margin-bottom: 4;
+          margin-start: 2;
+          margin-end: 2;
+        };
+      }
+    }
+
+    Gtk.Box {
+      spacing: 6;
+      margin-top: 6;
+      margin-bottom: 6;
+      margin-start: 6;
+      margin-end: 6;
+
+      Gtk.MenuButton attach_button {
+        icon-name: "mail-attachment-symbolic";
+        valign: end;
+        direction: up;
+
+        styles ["flat", "circular"]
+
+        popover: Gtk.Popover attach_popover {
+          styles ["menu"]
+
+          child: Gtk.Grid {
+            column-spacing: 4;
+            row-spacing: 4;
+            column-homogeneous: true;
+
+            Gtk.Button gallery_button {
+              layout {
+                column: 0;
+                row: 0;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button files_button {
+              layout {
+                column: 1;
+                row: 0;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button poll_button {
+              layout {
+                column: 0;
+                row: 1;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button mention_button {
+              layout {
+                column: 1;
+                row: 1;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button contact_button {
+              layout {
+                column: 0;
+                row: 2;
+                column-span: 2;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+          };
+        };
+      }
+
+      Gtk.MenuButton emoji_button {
+        icon-name: "face-smile-symbolic";
+        valign: end;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.Button sticker_button {
+        icon-name: "emoji-nature-symbolic";
+        valign: end;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.ScrolledWindow {
+        hexpand: true;
+        hscrollbar-policy: never;
+        vscrollbar-policy: external;
+        propagate-natural-height: true;
+        max-content-height: 160;
+
+        styles ["zaptide-composer"]
+
+        child: Gtk.TextView composer {
+          wrap-mode: word_char;
+          top-margin: 8;
+          bottom-margin: 8;
+          left-margin: 12;
+          right-margin: 12;
+        };
+      }
+
+      Gtk.Button voice_button {
+        icon-name: "audio-input-microphone-symbolic";
+        valign: end;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.Button send_button {
+        valign: end;
+
+        styles ["circular", "suggested-action"]
+      }
+    }
+  };
+}

@@ -718,17 +718,13 @@ fn native_preference_changes_round_trip_through_existing_settings_json() {
 #[ignore = "requires an isolated graphical process"]
 fn preference_coordination_propagates_and_persists_changes() {
     use crate::native_preferences::PreferenceChange;
-    use relm4::ComponentController;
 
     let data = tempfile::tempdir().expect("private fixture");
     let dirs = AppDirs::under(data.path());
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PreferencesFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register fixture");
+    let gtk_app = test_app("dev.luminusos.ZapTide.PreferencesFixture");
     let (backend, _events, mut active_commands) = Backend::detached_with_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init { dirs: dirs.clone() });
+    let app = NativeApplication::launch(&gtk_app, Init { dirs: dirs.clone() });
     let hidden_id = crate::account::AccountId(2);
     let mut hidden = accounts::AccountSession::detached_for_tests(hidden_id);
     let mut hidden_commands = hidden.backend.as_mut().unwrap().capture_commands();
@@ -1375,11 +1371,11 @@ fn starred_indicator_sits_before_the_time_and_follows_the_star() {
 #[test]
 #[ignore = "needs a display"]
 fn arriving_row_fades_in_on_first_bind() {
-    use relm4::typed_view::list::{RelmListItem, TypedListView};
+    use crate::application::list_view::{ListRowItem, TypedListView};
     use std::time::{Duration, Instant};
 
     struct Probe(String);
-    impl RelmListItem for Probe {
+    impl ListRowItem for Probe {
         type Root = gtk::Box;
         type Widgets = ();
         fn setup(_item: &gtk::ListItem) -> (gtk::Box, ()) {
@@ -1689,7 +1685,6 @@ fn whatsapp_links_decode_text_and_require_a_valid_destination_or_message() {
 #[ignore = "requires an isolated graphical process"]
 fn tray_relaunch_and_links_bring_the_window_back() {
     use crate::native_tray::{TrayAction, TrayRequest};
-    use relm4::ComponentController;
     use std::time::{Duration, Instant};
 
     fn wait_until(mut ready: impl FnMut() -> bool, failure: &str) {
@@ -1703,20 +1698,25 @@ fn tray_relaunch_and_links_bring_the_window_back() {
     }
 
     let data = tempfile::tempdir().expect("private fixture");
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.WindowFixture");
-    let gtk_app = relm4::main_application();
+    let gtk_app = adw::Application::builder()
+        .application_id("dev.luminusos.ZapTide.WindowFixture")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
     // As in `run`: GApplication reads its flags when registering.
-    install_activate_handler(&gtk_app);
-    install_link_open_handler(&gtk_app);
+    install_activate_handler(gtk_app.upcast_ref());
+    install_link_open_handler(gtk_app.upcast_ref());
     gtk_app
         .register(None::<&gtk::gio::Cancellable>)
         .expect("register fixture");
     let (mut backend, _events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     gtk_app.add_window(&window);
     let tray = |action| {

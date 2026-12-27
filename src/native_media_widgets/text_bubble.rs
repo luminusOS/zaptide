@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
 };
 
-use relm4::gtk::{self, glib, prelude::*, subclass::prelude::*};
+use gtk4::{self as gtk, glib, prelude::*, subclass::prelude::*};
 
 #[derive(Debug, PartialEq, Eq)]
 struct LinkRange {

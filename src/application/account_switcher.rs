@@ -4,8 +4,9 @@
 
 use crate::account::AccountId;
 use crate::i18n::gettext;
-use relm4::adw::prelude::*;
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
+use libadwaita::prelude::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) enum RowState {
@@ -479,7 +480,7 @@ mod tests {
     #[test]
     #[ignore = "needs a display"]
     fn render_account_switcher() {
-        use relm4::gtk::prelude::*;
+        use gtk4::prelude::*;
         gtk::init().unwrap();
         adw::init().unwrap();
         let dir = std::path::PathBuf::from(std::env::var("RENDER_DIR").expect("RENDER_DIR"));

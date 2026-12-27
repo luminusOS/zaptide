@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use relm4::gtk;
+use gtk4 as gtk;
 
 const DATA: &str = "/org/gtk/libgtk/emoji/en.data";
 const DATA_TYPE: &str = "a(aussasasu)";

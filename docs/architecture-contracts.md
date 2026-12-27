@@ -40,7 +40,7 @@ records are not redacted, so they must not contain personal data in the first
 place. GLib and GTK messages use GLib's writer and are not redacted.
 
 Quitting shuts the backend down on a thread before calling
-`relm4::main_application().quit()`. GApplication provides single-instance
+`self.app.quit()`. GApplication provides single-instance
 activation. Notification presentation belongs in `src/native_notifications.rs`.
 Updates belong to the package manager or Flatpak remote, never an app updater.
 
@@ -481,7 +481,7 @@ Cancel pending restoration coherently on account navigation, unmap or
 adjustment replacement. Reentrant signals and old callbacks must not modify a
 newer transaction or publish to a replaced adjustment. Release Rust borrows
 before calling GTK setters that can emit signals. Selection and application state
-remain owned by Relm4; the bridge owns only widget coordinates and geometry.
+remain owned by `NativeApplication`; the bridge owns only widget coordinates and geometry.
 
 ## Archived chats
 

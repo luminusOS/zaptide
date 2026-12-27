@@ -1,5 +1,5 @@
 use super::*;
-use relm4::typed_view::list::RelmListItem;
+use crate::application::list_view::ListRowItem;
 
 mod bubble_frame;
 
@@ -19,7 +19,7 @@ pub(super) struct ChatRowWidgets {
     archived_count: gtk::Label,
 }
 
-impl RelmListItem for ChatRow {
+impl ListRowItem for ChatRow {
     type Root = gtk::Box;
     type Widgets = ChatRowWidgets;
 
@@ -576,7 +576,7 @@ fn install_touch_reply(
     drag
 }
 
-impl RelmListItem for MessageRow {
+impl ListRowItem for MessageRow {
     type Root = gtk::Box;
     type Widgets = MessageRowWidgets;
 
@@ -1212,7 +1212,7 @@ mod tests {
         gtk::init().unwrap();
         adw::init().unwrap();
         let item: gtk::ListItem = gtk::glib::Object::new();
-        let (_root, mut widgets) = <MessageRow as RelmListItem>::setup(&item);
+        let (_root, mut widgets) = <MessageRow as ListRowItem>::setup(&item);
         let mut message = super::super::tests::grouping_message("quiz", "sender", false, 1);
         message.content = crate::model::Content::Poll {
             question: "Question".into(),
@@ -1343,7 +1343,7 @@ mod tests {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
         let item: gtk::ListItem = gtk::glib::Object::new();
-        let (root, mut widgets) = <MessageRow as RelmListItem>::setup(&item);
+        let (root, mut widgets) = <MessageRow as ListRowItem>::setup(&item);
         widgets.separator.set_visible(false);
         widgets.unread_divider.set_visible(false);
         widgets.header.set_visible(false);
@@ -1421,7 +1421,7 @@ mod tests {
         let (slot, setup_count, saved_item) = (current.clone(), setups.clone(), list_item.clone());
         factory.connect_setup(move |_, item| {
             let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-            let (root, widgets) = <MessageRow as RelmListItem>::setup(item);
+            let (root, widgets) = <MessageRow as ListRowItem>::setup(item);
             item.set_child(Some(&root));
             *saved_item.borrow_mut() = Some(item.clone());
             *slot.borrow_mut() = Some(widgets);
@@ -1690,7 +1690,7 @@ mod tests {
         gtk::init().unwrap();
         adw::init().unwrap();
         let item: gtk::ListItem = gtk::glib::Object::new();
-        let (root, mut widgets) = <MessageRow as RelmListItem>::setup(&item);
+        let (root, mut widgets) = <MessageRow as ListRowItem>::setup(&item);
         let mentions = [crate::safety::MentionLabel {
             user: "123".into(),
             label: "Éva".into(),

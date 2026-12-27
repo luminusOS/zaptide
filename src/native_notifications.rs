@@ -6,8 +6,8 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use relm4::gtk;
-use relm4::gtk::prelude::*;
+use gtk4 as gtk;
+use gtk4::prelude::*;
 
 #[cfg(target_os = "linux")]
 mod adapters;

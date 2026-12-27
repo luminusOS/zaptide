@@ -1,6 +1,5 @@
 use super::*;
 use crate::backend::Command;
-use relm4::ComponentController;
 use std::time::{Duration, Instant};
 
 fn wait_until(mut ready: impl FnMut() -> bool, failure: &str) {
@@ -141,19 +140,19 @@ fn contact_avatar_preview_stays_with_its_dialog_and_account() {
     }
     std::fs::write(&corrupt, b"not an image").expect("corrupt synthetic picture");
 
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AvatarPreviewFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register application");
+    let gtk_app = test_app("dev.luminusos.ZapTide.AvatarPreviewFixture");
     gtk::Settings::default()
         .expect("GTK settings")
         .set_gtk_enable_animations(false);
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget();
     window.set_default_size(420, 480);
     window.present();

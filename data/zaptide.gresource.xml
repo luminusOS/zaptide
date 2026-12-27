@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/org/luminusos/ZapTide/ui">
+    <file>window.ui</file>
+    <file>link-page.ui</file>
+    <file>sidebar.ui</file>
+    <file>transcript-view.ui</file>
+    <file>composer-view.ui</file>
+  </gresource>
+</gresources>

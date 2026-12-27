@@ -4,15 +4,15 @@ use super::*;
 #[ignore = "needs a display"]
 fn whatsapp_link_opens_existing_chat_with_decoded_unsent_text() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.LinkFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
     send_event(
@@ -38,15 +38,15 @@ fn whatsapp_link_opens_existing_chat_with_decoded_unsent_text() {
 #[ignore = "needs a display"]
 fn whatsapp_link_asks_before_changing_an_existing_draft() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkDraftFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.LinkDraftFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     app.widget().present();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));

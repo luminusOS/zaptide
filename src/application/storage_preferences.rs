@@ -8,7 +8,7 @@ use super::*;
 impl NativeApplication {
     /// Opens a native folder picker for the download location. The result
     /// comes back asynchronously as `Input::DownloadDirectoryChosen`.
-    pub(super) fn choose_download_directory(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn choose_download_directory(&mut self, sender: &AppSender) {
         let input = sender.clone();
         let requests = self.portal_requests.clone();
         let request_id = std::rc::Rc::new(std::cell::Cell::new(None));

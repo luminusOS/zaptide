@@ -194,7 +194,7 @@ fn archive_acknowledgement_matches(
 }
 
 impl NativeApplication {
-    fn show_preferences(&mut self, sender: ComponentSender<Self>) {
+    fn show_preferences(&mut self, sender: AppSender) {
         let preferences = crate::native_preferences::NativePreferences::from(&self.settings);
         let theme_choices: Vec<_> = self
             .theme_catalog
@@ -392,7 +392,7 @@ impl NativeApplication {
         }
     }
 
-    fn resumed(&mut self, sender: ComponentSender<Self>) {
+    fn resumed(&mut self, sender: AppSender) {
         for session in self.accounts.values() {
             if let (true, Some(backend)) = (
                 super::accounts::reconnects_after_resume(&session.link),
@@ -426,11 +426,7 @@ impl NativeApplication {
         super::show_window(&self.window, token);
     }
 
-    fn handle_tray_action(
-        &mut self,
-        request: crate::native_tray::TrayRequest,
-        sender: ComponentSender<Self>,
-    ) {
+    fn handle_tray_action(&mut self, request: crate::native_tray::TrayRequest, sender: AppSender) {
         use crate::native_tray::TrayAction;
         let token = request.activation_token.as_deref();
         match request.action {
@@ -468,7 +464,7 @@ impl NativeApplication {
         }
     }
 
-    fn new_contact(&mut self, phone: String, name: Option<String>, sender: ComponentSender<Self>) {
+    fn new_contact(&mut self, phone: String, name: Option<String>, sender: AppSender) {
         let Some(digits) = normalized_phone(&phone) else {
             self.status = gettext("Enter valid phone number with country code");
             self.toast(&gettext("Enter valid phone number with country code"));
@@ -517,11 +513,11 @@ impl NativeApplication {
             .and_then(|message| self.project_voice(message));
     }
 
-    fn show_sticker_picker(&mut self, sender: ComponentSender<Self>) {
+    fn show_sticker_picker(&mut self, sender: AppSender) {
         if let Some(backend) = &self.backend {
             backend.send(crate::backend::Command::RecentStickers);
         }
-        let anchor = self.composer_view.model().sticker_button();
+        let anchor = self.composer_view.sticker_button();
         // Anchored to the button, the popover flips above it near screen edges.
         let popover = gtk::Popover::builder()
             .position(gtk::PositionType::Top)
@@ -548,7 +544,7 @@ impl NativeApplication {
         self.sticker_picker = Some((popover, stack));
     }
 
-    fn show_mention_picker(&mut self, sender: ComponentSender<Self>) {
+    fn show_mention_picker(&mut self, sender: AppSender) {
         let participants = self
             .open_chat
             .active_chat
@@ -636,7 +632,7 @@ impl NativeApplication {
         }
     }
 
-    fn show_forward(&mut self, sender: ComponentSender<Self>) {
+    fn show_forward(&mut self, sender: AppSender) {
         let mut chats: Vec<_> = self
             .chat_snapshots
             .iter()
@@ -674,7 +670,7 @@ impl NativeApplication {
         );
     }
 
-    fn confirm_delete(&mut self, everyone: bool, sender: ComponentSender<Self>) {
+    fn confirm_delete(&mut self, everyone: bool, sender: AppSender) {
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Delete message?"))
             .body(if everyone {
@@ -695,7 +691,7 @@ impl NativeApplication {
         dialog.present(Some(&self.window));
     }
 
-    fn confirm_open_chat_deletion(&self, delete_chat: bool, sender: ComponentSender<Self>) {
+    fn confirm_open_chat_deletion(&self, delete_chat: bool, sender: AppSender) {
         if let Some(chat) = &self.open_chat.active_chat {
             let target = ChatTarget::new(self.active_account, chat);
             self.confirm_chat_deletion(target, delete_chat, false, sender);
@@ -707,7 +703,7 @@ impl NativeApplication {
         target: ChatTarget,
         delete_chat: bool,
         row_action: bool,
-        sender: ComponentSender<Self>,
+        sender: AppSender,
     ) {
         let Some(chat) = self.targeted_chat(&target) else {
             return;
@@ -755,7 +751,7 @@ impl NativeApplication {
     fn handle_media_action(
         &mut self,
         action: crate::native_media::NativeMediaAction,
-        sender: ComponentSender<Self>,
+        sender: AppSender,
     ) {
         match action {
             crate::native_media::NativeMediaAction::ViewPhotos {
@@ -944,7 +940,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn handle_input(&mut self, input: Input, sender: ComponentSender<Self>) {
+    pub(super) fn handle_input(&mut self, input: Input, sender: AppSender) {
         match input {
             Input::WindowActivated => {
                 self.read_open_chat();
@@ -1617,7 +1613,7 @@ impl NativeApplication {
             Input::AttachDropped(paths) => attachments::attach_dropped(self, paths),
             Input::ClipboardImageReady { chat, pixels } => {
                 self.stage_clipboard_image(chat, pixels);
-                self.composer_view.model().focus_text_view();
+                self.composer_view.focus_text_view();
             }
             Input::OpenSelectedUri => self.open_selected_uri(&sender),
             Input::PortalUriFinished(success) => {
@@ -1927,7 +1923,7 @@ impl NativeApplication {
             Input::ShutdownComplete => {
                 self.status = gettext("Shutdown complete");
                 if self.waiting_unsaved_shared_links.is_empty() {
-                    relm4::main_application().quit();
+                    self.app.quit();
                 } else {
                     self.shutdown_started = false;
                     self.window.present();

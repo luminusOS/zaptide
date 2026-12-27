@@ -3,12 +3,12 @@
 use std::time::{Duration, Instant, SystemTime};
 use std::{cell::Cell, rc::Rc};
 
+use super::AppSender;
 use gtk::gio;
 use gtk::glib::variant::ToVariant;
 use gtk4 as gtk;
-use relm4::ComponentSender;
 
-use super::{Input, NativeApplication, slept_through};
+use super::{Input, slept_through};
 
 const LOGIN1: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
@@ -20,7 +20,7 @@ const MATCH_RULE: &str = "type='signal',sender='org.freedesktop.login1',interfac
 /// logind cannot be reached (no system bus, or a Flatpak without
 /// `--system-talk-name=org.freedesktop.login1`), a check of the two clocks
 /// every 5 s notices the jump instead.
-pub(super) fn watch(sender: ComponentSender<NativeApplication>) {
+pub(super) fn watch(sender: AppSender) {
     gtk::glib::spawn_future_local(async move {
         let Some(bus) = logind().await else {
             poll(sender, Rc::new(Cell::new(now())), Duration::from_secs(5));
@@ -125,11 +125,7 @@ fn fallback_needed(match_added: bool, closed: bool) -> bool {
     !match_added || closed
 }
 
-fn poll(
-    sender: ComponentSender<NativeApplication>,
-    last: Rc<Cell<Clocks>>,
-    interval: Duration,
-) -> gtk::glib::SourceId {
+fn poll(sender: AppSender, last: Rc<Cell<Clocks>>, interval: Duration) -> gtk::glib::SourceId {
     gtk::glib::timeout_add_local(interval, move || {
         let current = now();
         if woke_after_sleep(Some(last.replace(current)), current) {

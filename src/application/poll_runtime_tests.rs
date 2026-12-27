@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 
 fn settle() {
     let context = gtk::glib::MainContext::default();
@@ -62,16 +61,16 @@ fn inline_poll_dispatches_explicit_votes_and_preserves_retry_and_identity() {
     use crate::native_media::NativeMediaAction;
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.PollFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("org.luminusos.ZapTide.PollFixture");
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let send = |event| {
         events.send(event).unwrap();

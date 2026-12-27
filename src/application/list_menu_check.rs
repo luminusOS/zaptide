@@ -1,4 +1,4 @@
-use relm4::gtk::{self, glib, subclass::prelude::*};
+use gtk4::{self as gtk, glib, subclass::prelude::*};
 
 mod imp {
     use super::*;

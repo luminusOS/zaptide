@@ -1,0 +1,64 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideTranscriptView : Adw.Bin {
+  vexpand: true;
+
+  child: Gtk.Stack stack {
+    vexpand: true;
+
+    Gtk.StackPage {
+      name: "empty";
+
+      child: Adw.StatusPage empty_page {
+        icon-name: "chat-message-new-symbolic";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "conversation";
+
+      child: Gtk.Overlay {
+        child: Gtk.Overlay {
+          child: Gtk.ScrolledWindow message_scroller {
+            vexpand: true;
+            hscrollbar-policy: never;
+          };
+
+          [overlay]
+          Gtk.Button jump_button {
+            halign: end;
+            valign: end;
+            margin-end: 18;
+            margin-bottom: 18;
+            icon-name: "go-bottom-symbolic";
+            visible: false;
+
+            styles ["circular", "suggested-action", "zaptide-jump-button"]
+          }
+
+          [overlay]
+          Gtk.Button recent_messages_button {
+            halign: end;
+            valign: end;
+            margin-end: 18;
+            margin-bottom: 18;
+            visible: false;
+
+            styles ["pill", "suggested-action"]
+
+            child: Gtk.Box {
+              spacing: 6;
+
+              Gtk.Image {
+                icon-name: "go-bottom-symbolic";
+              }
+
+              Gtk.Label recent_messages_label {}
+            };
+          }
+        };
+      };
+    }
+  };
+}

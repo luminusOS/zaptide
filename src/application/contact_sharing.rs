@@ -18,7 +18,7 @@ impl std::fmt::Debug for ShareTarget {
 }
 
 impl NativeApplication {
-    pub(super) fn show_contact_picker(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn show_contact_picker(&mut self, sender: &AppSender) {
         if !self.can_attach() || !self.link.is_connected() {
             self.toast(&gettext(
                 "Choose a writable chat while connected to share a contact",
@@ -48,7 +48,7 @@ impl NativeApplication {
             .into_iter()
             .filter_map(|(id, name, _)| ContactCard::from_saved(&id, &name))
             .collect();
-        show_picker(&self.window, target, contacts, true, sender.input_sender());
+        show_picker(&self.window, target, contacts, true, sender);
     }
 
     fn valid_contact_target(&self, target: &ShareTarget) -> bool {
@@ -79,7 +79,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn import_contact(&mut self, target: ShareTarget, sender: &ComponentSender<Self>) {
+    pub(super) fn import_contact(&mut self, target: ShareTarget, sender: &AppSender) {
         if !self.valid_contact_target(&target) {
             return;
         }
@@ -132,20 +132,20 @@ impl NativeApplication {
         &mut self,
         target: ShareTarget,
         result: Result<Vec<ContactCard>, String>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if !self.valid_contact_target(&target) {
             return;
         }
         match result {
             Ok(contacts) => {
-                show_picker(&self.window, target, contacts, false, sender.input_sender());
+                show_picker(&self.window, target, contacts, false, sender);
             }
             Err(error) => self.toast(&error),
         }
     }
 
-    pub(super) fn open_contact(&mut self, contact: ContactCard, sender: &ComponentSender<Self>) {
+    pub(super) fn open_contact(&mut self, contact: ContactCard, sender: &AppSender) {
         if !self.portal_requests.borrow().is_empty() {
             self.toast(&gettext("Finish the active file chooser first"));
             return;
@@ -241,7 +241,7 @@ fn show_picker(
     target: ShareTarget,
     contacts: Vec<ContactCard>,
     allow_import: bool,
-    sender: &relm4::Sender<Input>,
+    sender: &AppSender,
 ) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(gettext("Share Contact"))
@@ -261,7 +261,7 @@ fn show_picker(
             if let Some(dialog) = close.upgrade() {
                 dialog.close();
             }
-            input.emit(Input::ImportContact(target.clone()));
+            input.send(Input::ImportContact(target.clone()));
         });
         button
     };
@@ -424,7 +424,7 @@ fn show_preview(
     parent: &adw::ApplicationWindow,
     target: &ShareTarget,
     contact: &ContactCard,
-    sender: &relm4::Sender<Input>,
+    sender: &AppSender,
     picker: gtk::glib::WeakRef<adw::Dialog>,
 ) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
@@ -458,7 +458,7 @@ fn show_preview(
     );
     send.connect_clicked(move |button| {
         button.set_sensitive(false);
-        input.emit(Input::SendContact {
+        input.send(Input::SendContact {
             target: target.clone(),
             contact: contact_send.clone(),
         });
@@ -567,7 +567,7 @@ mod tests {
             }
             result
         }
-        let (input, received) = relm4::channel::<Input>();
+        let (input, received) = runtime::channel::<Input>();
         let target = ShareTarget {
             chat: "15555550125@s.whatsapp.net".into(),
             name: "Fixture destination".into(),

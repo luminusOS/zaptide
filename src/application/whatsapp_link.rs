@@ -1,3 +1,5 @@
+use super::AppSender;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct WhatsAppLink {
     pub(super) phone: Option<String>,
@@ -49,7 +51,7 @@ impl super::NativeApplication {
     pub(super) fn composer_has_text(&self) -> bool {
         !self.draft.is_empty() || self.composer_buffer.char_count() != 0
     }
-    pub(super) fn process_waiting_shared_links(&mut self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn process_waiting_shared_links(&mut self, sender: &AppSender) {
         if !self.link.is_connected() || !self.link_ready_accounts.contains(&self.active_account) {
             return;
         }
@@ -66,7 +68,7 @@ impl super::NativeApplication {
         &mut self,
         phone: String,
         text: Option<String>,
-        sender: &relm4::ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if self.link_lookup.is_some() {
             self.toast(&super::gettext("The link is saved for later"));
@@ -76,7 +78,7 @@ impl super::NativeApplication {
         self.retry_link_lookup(sender);
     }
 
-    pub(super) fn retry_link_lookup(&mut self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn retry_link_lookup(&mut self, sender: &AppSender) {
         let Some((request, account, phone, _)) = &mut self.link_lookup else {
             return;
         };
@@ -106,7 +108,7 @@ impl super::NativeApplication {
         phone: String,
         request: u64,
         status: crate::backend::LinkPhoneStatus,
-        sender: &relm4::ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some((pending, account, expected, text)) = self.link_lookup.clone() else {
             return;
@@ -168,11 +170,7 @@ impl super::NativeApplication {
         dialog.present(Some(&self.window));
     }
 
-    pub(super) fn link_lookup_response(
-        &mut self,
-        response: &str,
-        sender: &relm4::ComponentSender<Self>,
-    ) {
+    pub(super) fn link_lookup_response(&mut self, response: &str, sender: &AppSender) {
         if response == "retry" {
             self.retry_link_lookup(sender);
             return;
@@ -194,7 +192,7 @@ impl super::NativeApplication {
         &mut self,
         account: crate::account::AccountId,
         uri: String,
-        sender: &relm4::ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if self
             .shared_link_saves_inflight
@@ -230,7 +228,7 @@ impl super::NativeApplication {
         uri: String,
         request: u64,
         saved: bool,
-        sender: &relm4::ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(index) = self
             .shared_link_saves_inflight
@@ -261,7 +259,7 @@ impl super::NativeApplication {
         }
     }
 
-    pub(super) fn show_unsaved_link(&mut self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn show_unsaved_link(&mut self, sender: &AppSender) {
         if self.unsaved_link_dialog_open {
             return;
         }
@@ -305,7 +303,7 @@ impl super::NativeApplication {
     pub(super) fn show_saved_shared_links(
         &mut self,
         links: Option<Vec<String>>,
-        sender: &relm4::ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         if self.saved_link_dialog_open {
             return;
@@ -403,7 +401,7 @@ impl super::NativeApplication {
         dialog.present(Some(&self.window));
     }
 
-    pub(super) fn show_link_recipient_picker(&mut self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn show_link_recipient_picker(&mut self, sender: &AppSender) {
         let Some((account, _)) = self
             .pending_link_recipients
             .iter()
@@ -496,11 +494,7 @@ impl super::NativeApplication {
         dialog.present(Some(&self.window));
     }
 
-    pub(super) fn choose_link_recipient(
-        &mut self,
-        chat: String,
-        sender: &relm4::ComponentSender<Self>,
-    ) {
+    pub(super) fn choose_link_recipient(&mut self, chat: String, sender: &AppSender) {
         let Some(index) = self
             .pending_link_recipients
             .iter()
@@ -547,7 +541,7 @@ impl super::NativeApplication {
         }
     }
 
-    pub(super) fn show_link_text_dialog(&mut self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn show_link_text_dialog(&mut self, sender: &AppSender) {
         if self.link_text_dialog_open
             || !self
                 .pending_link_texts
@@ -573,11 +567,7 @@ impl super::NativeApplication {
         dialog.present(Some(&self.window));
     }
 
-    pub(super) fn resolve_link_text(
-        &mut self,
-        response: &str,
-        sender: &relm4::ComponentSender<Self>,
-    ) {
+    pub(super) fn resolve_link_text(&mut self, response: &str, sender: &AppSender) {
         self.link_text_dialog_open = false;
         let Some(index) = self
             .pending_link_texts
@@ -618,7 +608,7 @@ impl super::NativeApplication {
         }
     }
 
-    pub(super) fn notify_pending_link_text(&self, sender: &relm4::ComponentSender<Self>) {
+    pub(super) fn notify_pending_link_text(&self, sender: &AppSender) {
         let toast = adw::Toast::builder()
             .title(super::gettext("Shared text is waiting"))
             .button_label(super::gettext("Review"))

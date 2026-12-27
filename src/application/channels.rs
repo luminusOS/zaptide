@@ -74,7 +74,7 @@ impl NativeApplication {
         self.open_channel(chat);
     }
 
-    pub(super) fn show_follow_channel(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn show_follow_channel(&mut self, sender: &AppSender) {
         let entry = gtk::Entry::builder()
             .activates_default(true)
             .placeholder_text("https://whatsapp.com/channel/…")
@@ -164,11 +164,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn confirm_unfollow_channel(
-        &mut self,
-        chat: String,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn confirm_unfollow_channel(&mut self, chat: String, sender: &AppSender) {
         let Some(known) = self.chat_snapshots.iter().find(|known| known.id == chat) else {
             return;
         };
@@ -199,7 +195,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn confirm_delete_channel(&mut self, chat: String, sender: &ComponentSender<Self>) {
+    pub(super) fn confirm_delete_channel(&mut self, chat: String, sender: &AppSender) {
         let Some(known) = self.chat_snapshots.iter().find(|known| known.id == chat) else {
             return;
         };
@@ -231,11 +227,7 @@ impl NativeApplication {
     }
 
     /// Creates a channel when `chat` is `None`, otherwise edits it.
-    pub(super) fn show_channel_editor(
-        &mut self,
-        chat: Option<String>,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn show_channel_editor(&mut self, chat: Option<String>, sender: &AppSender) {
         let known = chat
             .as_deref()
             .and_then(|id| self.chat_snapshots.iter().find(|known| known.id == id))
@@ -293,13 +285,7 @@ impl NativeApplication {
     }
 
     /// The context menu of a channel row in the Updates tab.
-    pub(super) fn show_channel_menu(
-        &mut self,
-        chat: String,
-        x: f64,
-        y: f64,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn show_channel_menu(&mut self, chat: String, x: f64, y: f64, sender: &AppSender) {
         let Some(known) = self
             .chat_snapshots
             .iter()
@@ -373,7 +359,7 @@ impl NativeApplication {
         self.channel_ui.menu = Some(menu);
     }
 
-    pub(super) fn show_channel_info(&mut self, chat: String, sender: &ComponentSender<Self>) {
+    pub(super) fn show_channel_info(&mut self, chat: String, sender: &AppSender) {
         let Some(known) = self
             .chat_snapshots
             .iter()
@@ -394,7 +380,7 @@ fn present_channel_info(
     parent: &adw::ApplicationWindow,
     chat: &crate::model::Chat,
     picture: Option<&std::path::Path>,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) -> adw::Dialog {
     let page = adw::PreferencesPage::new();
 
@@ -572,7 +558,7 @@ fn present_channel_editor(
     parent: &adw::ApplicationWindow,
     chat: Option<&crate::model::Chat>,
     picture: Option<std::path::PathBuf>,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) {
     let creating = chat.is_none();
     let old_name = chat.map(|chat| chat.name.clone()).unwrap_or_default();

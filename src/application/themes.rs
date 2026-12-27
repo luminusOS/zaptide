@@ -100,7 +100,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn prepare_themes_folder(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn prepare_themes_folder(&mut self, sender: &AppSender) {
         let Some(config_dir) = self.settings_path.parent() else {
             self.status = gettext("Could not open themes folder");
             self.toast(&gettext("Could not open themes folder"));
@@ -115,7 +115,7 @@ impl NativeApplication {
         self.status = gettext("Preparing themes folder");
     }
 
-    pub(super) fn launch_themes_folder(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn launch_themes_folder(&mut self, sender: &AppSender) {
         let Some(config_dir) = self.settings_path.parent() else {
             self.status = gettext("Could not open themes folder");
             self.toast(&gettext("Could not open themes folder"));

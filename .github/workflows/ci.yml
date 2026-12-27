@@ -59,7 +59,7 @@ jobs:
         with:
           components: clippy
       - name: System dependencies
-        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 mutter mutter-devel mesa-dri-drivers dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext blueprint-compiler gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 mutter mutter-devel mesa-dri-drivers dbus-daemon python3 cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
@@ -207,7 +207,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --no-deps
-      - name: No duplicate GTK/GLib/libadwaita/Relm4 crates
+      - name: No duplicate GTK/GLib/libadwaita crates
         shell: bash
         run: |
           python3 - <<'PY'
@@ -222,7 +222,7 @@ jobs:
           for package in metadata["packages"]:
               name = package["name"]
               if any(name == root or name.startswith(root + "-") for root in (
-                  "gtk4", "gdk4", "glib", "gio", "libadwaita", "relm4"
+                  "gtk4", "gdk4", "glib", "gio", "libadwaita"
               )):
                   packages[name].add(package["id"])
           duplicates = {name: ids for name, ids in packages.items() if len(ids) > 1}

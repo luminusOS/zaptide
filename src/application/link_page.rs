@@ -1,7 +1,14 @@
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    rc::Rc,
+};
+
+use adw::subclass::prelude::*;
+use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
+use libadwaita as adw;
+
 use crate::backend::LinkStatus;
 use crate::i18n::gettext;
-use gtk::prelude::*;
-use relm4::prelude::*;
 
 fn entering_phone(state: &LinkPageState) -> bool {
     state.phone_linking && state.pair_code().is_none()
@@ -38,38 +45,25 @@ pub(super) struct LinkPageState {
     pub(super) link: LinkStatus,
     pub(super) title: String,
     pub(super) status: String,
-    pub(super) qr_texture: Option<gtk::gdk::Texture>,
+    pub(super) qr_texture: Option<gdk::Texture>,
     pub(super) phone_linking: bool,
     pub(super) busy: bool,
     /// Another account exists to go back to.
     pub(super) can_cancel: bool,
 }
 
-pub(super) struct LinkPageInit {
-    /// Reaches the other accounts when this one cannot be used.
-    pub(super) account_button: gtk::MenuButton,
-    pub(super) state: LinkPageState,
-    pub(super) menu: gtk::gio::Menu,
-}
-
-pub(super) struct LinkPage {
-    state: LinkPageState,
-    /// Read by the Escape shortcut, which lives outside the model.
-    can_cancel: std::rc::Rc<std::cell::Cell<bool>>,
-}
-
-#[derive(Debug)]
-pub(super) enum LinkPageInput {
-    Sync(LinkPageState),
-}
-
-#[derive(Debug)]
-pub(super) enum LinkPageOutput {
-    PairWithPhone(String),
-    TogglePhoneLinking,
-    CopyPairCode,
-    Reconnect,
-    Cancel,
+impl Default for LinkPageState {
+    fn default() -> Self {
+        Self {
+            link: LinkStatus::Starting,
+            title: String::new(),
+            status: String::new(),
+            qr_texture: None,
+            phone_linking: false,
+            busy: false,
+            can_cancel: false,
+        }
+    }
 }
 
 impl LinkPageState {
@@ -94,208 +88,220 @@ impl LinkPageState {
     }
 }
 
-impl LinkPage {
-    pub(super) fn is_synced(&self, state: &LinkPageState) -> bool {
-        self.state == *state
-    }
+pub(super) struct LinkPageInit {
+    /// Reaches the other accounts when this one cannot be used.
+    pub(super) account_button: gtk::MenuButton,
+    pub(super) state: LinkPageState,
+    pub(super) menu: gio::Menu,
 }
 
-#[relm4::component(pub(super))]
-impl SimpleComponent for LinkPage {
-    type Init = LinkPageInit;
-    type Input = LinkPageInput;
-    type Output = LinkPageOutput;
+#[derive(Debug)]
+pub(super) enum LinkPageOutput {
+    PairWithPhone(String),
+    TogglePhoneLinking,
+    CopyPairCode,
+    Reconnect,
+    Cancel,
+}
 
-    view! {
-        adw::ToolbarView {
-            add_top_bar = &adw::HeaderBar {
-                set_show_title: false,
-                pack_start: &init.account_button,
-                pack_start = &gtk::Button {
-                    set_label: &gettext("Cancel"),
-                    #[watch]
-                    set_visible: model.state.can_cancel,
-                    connect_clicked[sender] => move |_| sender.output(LinkPageOutput::Cancel).unwrap(),
-                },
-                pack_end = &gtk::MenuButton {
-                    set_icon_name: "open-menu-symbolic",
-                    set_tooltip_text: Some(&gettext("Main menu")),
-                    set_menu_model: Some(&init.menu),
-                },
-            },
+type OutputCallback = Rc<dyn Fn(LinkPageOutput)>;
 
-            #[wrap(Some)]
-            set_content = &gtk::ScrolledWindow {
-                set_hscrollbar_policy: gtk::PolicyType::Never,
-                #[wrap(Some)]
-                set_child = &adw::Clamp {
-                    set_maximum_size: 420,
-                    set_valign: gtk::Align::Center,
-                    #[wrap(Some)]
-                    set_child = &gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-                        set_spacing: 18,
-                        set_margin_top: 24,
-                        set_margin_bottom: 24,
-                        set_margin_start: 24,
-                        set_margin_end: 24,
+mod imp {
+    use super::*;
 
-                        append = &gtk::Label {
-                            add_css_class: "title-1",
-                            set_wrap: true,
-                            set_justify: gtk::Justification::Center,
-                            #[watch]
-                            set_label: &page_title(&model.state),
-                        },
-                        #[name = "status_label"]
-                        append = &gtk::Label {
-                            add_css_class: "dim-label",
-                            set_wrap: true,
-                            set_justify: gtk::Justification::Center,
-                            #[watch]
-                            set_label: &page_status(&model.state),
-                        },
-                        append = &gtk::Picture {
-                            add_css_class: "zaptide-qr",
-                            set_halign: gtk::Align::Center,
-                            set_size_request: (264, 264),
-                            set_can_shrink: false,
-                            set_alternative_text: Some(&gettext("WhatsApp device-linking QR code")),
-                            #[watch]
-                            set_visible: model.state.qr_texture.is_some() && !model.state.phone_linking,
-                            #[watch]
-                            set_paintable: model.state.qr_texture.as_ref(),
-                        },
-                        append = &gtk::Box {
-                            set_halign: gtk::Align::Center,
-                            set_spacing: 12,
-                            add_css_class: "card",
-                            add_css_class: "zaptide-pair-code",
-                            #[watch]
-                            set_visible: model.state.pair_code().is_some(),
-                            append = &gtk::Label {
-                                add_css_class: "zaptide-pair-code-label",
-                                add_css_class: "monospace",
-                                set_selectable: true,
-                                #[watch]
-                                set_label: model.state.pair_code().unwrap_or_default(),
-                            },
-                            append = &gtk::Button {
-                                set_icon_name: "edit-copy-symbolic",
-                                set_tooltip_text: Some(&gettext("Copy Code")),
-                                set_valign: gtk::Align::Center,
-                                add_css_class: "flat",
-                                add_css_class: "circular",
-                                connect_clicked[sender] => move |_| sender.output(LinkPageOutput::CopyPairCode).unwrap(),
-                            },
-                        },
-                        append = &adw::Spinner {
-                            set_halign: gtk::Align::Center,
-                            set_size_request: (32, 32),
-                            #[watch]
-                            set_visible: model.state.busy,
-                        },
-                        append = &gtk::Box {
-                            set_orientation: gtk::Orientation::Vertical,
-                            set_spacing: 12,
-                            #[watch]
-                            set_visible: model.state.phone_linking && model.state.pair_code().is_none() && !model.state.pairing_requested(),
-                            append = &gtk::Box {
-                                set_spacing: 8,
-                                #[name = "country_picker"]
-                                append = &super::country_picker() -> gtk::DropDown {},
-                                #[name = "phone_entry"]
-                                append = &gtk::Entry {
-                                    set_hexpand: true,
-                                    set_placeholder_text: Some(&gettext("Phone number")),
-                                    set_input_purpose: gtk::InputPurpose::Phone,
-                                    connect_activate[sender, country_picker] => move |entry| {
-                                        let phone = super::international_phone(&country_picker, entry);
-                                        sender.output(LinkPageOutput::PairWithPhone(phone)).unwrap();
-                                    },
-                                },
-                            },
-                            append = &gtk::Button {
-                                set_label: &gettext("Get Code"),
-                                set_halign: gtk::Align::Center,
-                                add_css_class: "pill",
-                                add_css_class: "suggested-action",
-                                connect_clicked[sender, phone_entry, country_picker] => move |_| {
-                                    let phone = super::international_phone(&country_picker, &phone_entry);
-                                    sender.output(LinkPageOutput::PairWithPhone(phone)).unwrap();
-                                },
-                            },
-                        },
-                        append = &gtk::Button {
-                            set_halign: gtk::Align::Center,
-                            add_css_class: "pill",
-                            #[watch]
-                            set_visible: matches!(model.state.link, LinkStatus::Unlinked { .. }),
-                            #[watch]
-                            set_label: &toggle_label(&model.state),
-                            connect_clicked[sender] => move |_| sender.output(LinkPageOutput::TogglePhoneLinking).unwrap(),
-                        },
-                        append = &gtk::Button {
-                            set_label: &gettext("Try Again"),
-                            set_halign: gtk::Align::Center,
-                            add_css_class: "pill",
-                            add_css_class: "suggested-action",
-                            #[watch]
-                            set_visible: matches!(model.state.link, LinkStatus::Failed(_) | LinkStatus::LoggedOut | LinkStatus::Disconnected { .. }),
-                            connect_clicked[sender] => move |_| sender.output(LinkPageOutput::Reconnect).unwrap(),
-                        },
-                    },
-                },
-            },
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/org/luminusos/ZapTide/ui/link-page.ui")]
+    pub struct LinkPage {
+        #[template_child]
+        pub(super) header_bar: TemplateChild<adw::HeaderBar>,
+        #[template_child]
+        pub(super) cancel_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) menu_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub(super) title_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) status_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) qr_picture: TemplateChild<gtk::Picture>,
+        #[template_child]
+        pub(super) pair_code_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) pair_code_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) copy_code_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) busy_spinner: TemplateChild<adw::Spinner>,
+        #[template_child]
+        pub(super) phone_form: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) phone_row: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) phone_entry: TemplateChild<gtk::Entry>,
+        #[template_child]
+        pub(super) get_code_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) toggle_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) retry_button: TemplateChild<gtk::Button>,
+
+        pub(super) state: RefCell<LinkPageState>,
+        pub(super) can_cancel: Rc<Cell<bool>>,
+        pub(super) on_output: OnceCell<OutputCallback>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for LinkPage {
+        const NAME: &'static str = "ZapTideLinkPage";
+        type Type = super::LinkPage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            super::super::runtime::ensure_resources_registered();
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
         }
     }
 
-    fn init(
-        init: Self::Init,
-        root: Self::Root,
-        sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
-        let can_cancel = std::rc::Rc::new(std::cell::Cell::new(init.state.can_cancel));
-        let model = Self {
-            state: init.state,
-            can_cancel: can_cancel.clone(),
-        };
-        let widgets = view_output!();
+    impl ObjectImpl for LinkPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.cancel_button.set_label(&gettext("Cancel"));
+            self.menu_button
+                .set_tooltip_text(Some(&gettext("Main menu")));
+            self.qr_picture
+                .set_alternative_text(Some(&gettext("WhatsApp device-linking QR code")));
+            self.copy_code_button
+                .set_tooltip_text(Some(&gettext("Copy Code")));
+            self.phone_entry
+                .set_placeholder_text(Some(&gettext("Phone number")));
+            self.get_code_button.set_label(&gettext("Get Code"));
+            self.retry_button.set_label(&gettext("Try Again"));
+            self.status_label
+                .connect_notify_local(Some("label"), |widget, _| {
+                    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                        let text = label.label();
+                        if !text.is_empty() {
+                            label.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
+                        }
+                    }
+                });
+        }
+    }
+
+    impl WidgetImpl for LinkPage {}
+    impl BinImpl for LinkPage {}
+}
+
+glib::wrapper! {
+    pub struct LinkPage(ObjectSubclass<imp::LinkPage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl LinkPage {
+    pub(super) fn new(init: LinkPageInit, on_output: impl Fn(LinkPageOutput) + 'static) -> Self {
+        let page: Self = glib::Object::new();
+        let imp = page.imp();
+        let emit: OutputCallback = Rc::new(on_output);
+        let _ = imp.on_output.set(emit.clone());
+
+        imp.header_bar.remove(&*imp.cancel_button);
+        imp.header_bar.pack_start(&init.account_button);
+        imp.header_bar.pack_start(&*imp.cancel_button);
+        imp.menu_button.set_menu_model(Some(&init.menu));
+
+        let country_picker = super::country_picker();
+        imp.phone_row.prepend(&country_picker);
+
+        imp.cancel_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::Cancel)
+        });
+        imp.copy_code_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::CopyPairCode)
+        });
+        imp.phone_entry.connect_activate({
+            let emit = emit.clone();
+            let country_picker = country_picker.clone();
+            move |entry| {
+                let phone = super::international_phone(&country_picker, entry);
+                emit(LinkPageOutput::PairWithPhone(phone));
+            }
+        });
+        imp.get_code_button.connect_clicked({
+            let emit = emit.clone();
+            let phone_entry = imp.phone_entry.get();
+            move |_| {
+                let phone = super::international_phone(&country_picker, &phone_entry);
+                emit(LinkPageOutput::PairWithPhone(phone));
+            }
+        });
+        imp.toggle_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::TogglePhoneLinking)
+        });
+        imp.retry_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::Reconnect)
+        });
+
         let escape = gtk::EventControllerKey::new();
         // Bubble: a focused field or open menu uses Escape first.
         escape.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        let escape_sender = sender.clone();
+        let can_cancel = imp.can_cancel.clone();
         escape.connect_key_pressed(move |_, key, _, _| {
-            if key == gtk::gdk::Key::Escape && can_cancel.get() {
-                let _ = escape_sender.output(LinkPageOutput::Cancel);
-                return gtk::glib::Propagation::Stop;
+            if key == gdk::Key::Escape && can_cancel.get() {
+                emit(LinkPageOutput::Cancel);
+                return glib::Propagation::Stop;
             }
-            gtk::glib::Propagation::Proceed
+            glib::Propagation::Proceed
         });
-        root.add_controller(escape);
-        widgets
-            .status_label
-            .set_accessible_role(gtk::AccessibleRole::Status);
-        widgets
-            .status_label
-            .connect_notify_local(Some("label"), |widget, _| {
-                if let Some(label) = widget.downcast_ref::<gtk::Label>() {
-                    let text = label.label();
-                    if !text.is_empty() {
-                        label.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
-                    }
-                }
-            });
-        ComponentParts { model, widgets }
+        page.add_controller(escape);
+
+        page.apply_state(init.state);
+        page
     }
 
-    fn update(&mut self, input: Self::Input, _sender: ComponentSender<Self>) {
-        match input {
-            LinkPageInput::Sync(state) => {
-                self.can_cancel.set(state.can_cancel);
-                self.state = state;
-            }
+    pub(super) fn is_synced(&self, state: &LinkPageState) -> bool {
+        *self.imp().state.borrow() == *state
+    }
+
+    pub(super) fn sync(&self, state: LinkPageState) {
+        if self.is_synced(&state) {
+            return;
         }
+        self.apply_state(state);
+    }
+
+    fn apply_state(&self, state: LinkPageState) {
+        let imp = self.imp();
+        imp.can_cancel.set(state.can_cancel);
+        imp.cancel_button.set_visible(state.can_cancel);
+        imp.title_label.set_label(&page_title(&state));
+        imp.status_label.set_label(&page_status(&state));
+        imp.qr_picture
+            .set_visible(state.qr_texture.is_some() && !state.phone_linking);
+        imp.qr_picture.set_paintable(state.qr_texture.as_ref());
+        imp.pair_code_box.set_visible(state.pair_code().is_some());
+        imp.pair_code_label
+            .set_label(state.pair_code().unwrap_or_default());
+        imp.busy_spinner.set_visible(state.busy);
+        imp.phone_form.set_visible(
+            state.phone_linking && state.pair_code().is_none() && !state.pairing_requested(),
+        );
+        imp.toggle_button
+            .set_visible(matches!(state.link, LinkStatus::Unlinked { .. }));
+        imp.toggle_button.set_label(&toggle_label(&state));
+        imp.retry_button.set_visible(matches!(
+            state.link,
+            LinkStatus::Failed(_) | LinkStatus::LoggedOut | LinkStatus::Disconnected { .. }
+        ));
+        *imp.state.borrow_mut() = state;
     }
 }
 

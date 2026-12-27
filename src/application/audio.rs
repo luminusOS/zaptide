@@ -21,12 +21,7 @@ impl NativeApplication {
         crate::native_sticker_sound::project(message, self.audio.media.playback_status(&message.id))
     }
 
-    pub(super) fn toggle_sticker_sound(
-        &mut self,
-        chat: &str,
-        id: &str,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn toggle_sticker_sound(&mut self, chat: &str, id: &str, sender: &AppSender) {
         let Some(snapshot) = self
             .open_chat
             .message_snapshots
@@ -125,11 +120,7 @@ impl NativeApplication {
 
     /// Plays or stops a saved sticker sound from the picker without sending.
     /// A second press on the same tile stops immediately, like chat stickers.
-    pub(super) fn preview_sticker_sound(
-        &mut self,
-        image: &std::path::Path,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn preview_sticker_sound(&mut self, image: &std::path::Path, sender: &AppSender) {
         let Some((audio, _)) = picker_preview_audio(image) else {
             return;
         };
@@ -256,7 +247,7 @@ impl NativeApplication {
         self.pump_waveforms(&self.pointer_sender.clone());
     }
 
-    fn pump_waveforms(&mut self, sender: &ComponentSender<Self>) {
+    fn pump_waveforms(&mut self, sender: &AppSender) {
         if self.audio.waveform_busy {
             return;
         }
@@ -296,7 +287,7 @@ impl NativeApplication {
         chat: String,
         id: String,
         bars: Option<Vec<u8>>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         self.audio.waveform_busy = false;
         self.audio.waveform_cancel = None;
@@ -313,7 +304,7 @@ impl NativeApplication {
         &mut self,
         id: &str,
         intent: crate::native_voice::VoiceIntent,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(audio_message) = self
             .open_chat
@@ -488,7 +479,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn activate_voice(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn activate_voice(&mut self, sender: &AppSender) {
         let Some(action) = self
             .audio
             .selected_voice
@@ -532,7 +523,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn seek_voice(&mut self, fraction: f64, sender: &ComponentSender<Self>) {
+    pub(super) fn seek_voice(&mut self, fraction: f64, sender: &AppSender) {
         let Some(action) = self.audio.selected_voice.as_ref().and_then(|voice| {
             voice.action(crate::native_voice::VoiceIntent::Seek(fraction as f32))
         }) else {
@@ -615,7 +606,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn poll_voice(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn poll_voice(&mut self, sender: &AppSender) {
         if let Err(error) = self.audio.media.poll() {
             self.status = gettext("Audio playback could not continue.");
             if let (Some(chat), Some(id)) = (&self.open_chat.active_chat, &self.audio.playing_audio)
@@ -696,7 +687,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn schedule_voice_poll(&self, sender: &ComponentSender<Self>) {
+    pub(super) fn schedule_voice_poll(&self, sender: &AppSender) {
         if self.audio.media.is_playing() || self.audio.media.is_recording() {
             let sender = sender.clone();
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || {

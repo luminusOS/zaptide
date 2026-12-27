@@ -183,7 +183,7 @@ impl NativeApplication {
         self.open_chat.pending_edit = None;
     }
 
-    pub(super) fn draft_changed(&mut self, text: String, sender: &ComponentSender<Self>) {
+    pub(super) fn draft_changed(&mut self, text: String, sender: &AppSender) {
         self.draft = text;
         if let Some(chat) = &self.open_chat.active_chat {
             self.composer.set_draft(chat, self.draft.clone());
@@ -893,27 +893,7 @@ impl NativeApplication {
 
     /// Swaps the row at `position` and redraws its widget in place, if shown.
     fn rebind_message(&mut self, position: usize, row: MessageRow) {
-        let Some(item) = self.messages.get(position as u32) else {
-            return;
-        };
-        let id = row.id.clone();
-        *item.borrow_mut() = row;
-        let mut child = self.messages.view.first_child();
-        while let Some(current) = child {
-            if let Some(mut root) = current.first_child().and_downcast::<gtk::Box>()
-                && root.widget_name() == id.as_str()
-            {
-                // relm4's list factory keeps each row's widgets under this key.
-                if let Some(mut widgets) =
-                    unsafe { root.steal_data::<MessageRowWidgets>("widgets") }
-                {
-                    item.borrow_mut().bind(&mut widgets, &mut root);
-                    unsafe { root.set_data("widgets", widgets) };
-                }
-                return;
-            }
-            child = current.next_sibling();
-        }
+        self.messages.rebind(position as u32, row);
     }
 
     pub(super) fn copy_transcript(&mut self) {

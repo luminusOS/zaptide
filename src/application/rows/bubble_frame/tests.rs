@@ -66,7 +66,8 @@ fn wrapped_message_bubbles_fit_their_visible_lines() {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
     let item: gtk::ListItem = gtk::glib::Object::new();
-    let (root, mut widgets) = <MessageRow as RelmListItem>::setup(&item);
+    let (root, mut widgets) =
+        <MessageRow as crate::application::list_view::ListRowItem>::setup(&item);
     for widget in [
         widgets.separator.upcast_ref::<gtk::Widget>(),
         widgets.unread_divider.upcast_ref(),

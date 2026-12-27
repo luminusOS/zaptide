@@ -1,7 +1,7 @@
 use super::video_stream::VideoStream;
 use super::*;
+use crate::application::list_view::{ListRowItem, TypedListView};
 use crate::model::{Media, MediaState};
-use relm4::typed_view::list::{RelmListItem, TypedListView};
 use std::{
     cell::Cell,
     rc::Rc,
@@ -14,7 +14,7 @@ struct CachedRow {
     bound: Rc<Cell<bool>>,
 }
 
-impl RelmListItem for CachedRow {
+impl ListRowItem for CachedRow {
     type Root = gtk::Box;
     type Widgets = ();
 

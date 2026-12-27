@@ -85,7 +85,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn paste_clipboard_image(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn paste_clipboard_image(&mut self, sender: &AppSender) {
         let Some(chat) = self
             .open_chat
             .active_chat
@@ -187,7 +187,7 @@ impl NativeApplication {
         self.status = gettext("Clipboard image ready");
     }
 
-    pub(super) fn open_selected_uri(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn open_selected_uri(&mut self, sender: &AppSender) {
         let Some(uri) = self
             .selected_message()
             .and_then(|message| match &message.content {
@@ -223,7 +223,7 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn save_selected_attachment(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn save_selected_attachment(&mut self, sender: &AppSender) {
         let Some(path) = self
             .selected_message()
             .and_then(|message| message.content.media())

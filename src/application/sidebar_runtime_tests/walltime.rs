@@ -9,15 +9,15 @@ fn synthetic_ui_events_walltime() {
         "run with .github/tests/run-wayland --input"
     );
     let data = tempfile::tempdir().expect("private fixture directory");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.WalltimeFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register fixture");
+    let gtk_app = test_app("org.luminusos.ZapTide.WalltimeFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     assert_eq!(
@@ -167,7 +167,7 @@ fn synthetic_ui_events_walltime() {
         app.model().media_viewer.is_none() && !crate::media_retention::is_held(&photo)
     });
     wait_until("composer focus restored", || {
-        app.model().composer_view.model().text_view().has_focus()
+        app.model().composer_view.text_view().has_focus()
     });
     let search = find_mapped(window.upcast_ref(), &|widget| {
         widget.is::<gtk::SearchEntry>()

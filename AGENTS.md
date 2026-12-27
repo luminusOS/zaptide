@@ -3,7 +3,7 @@
 ## Scope
 
 ZapTide is a Linux-only WhatsApp client forked from ZapFast, built with Rust,
-GTK4, libadwaita, Relm4 and whatsapp-rust. Keep it a small native client: no
+GTK4, libadwaita, Blueprint and whatsapp-rust. Keep it a small native client: no
 browser engine, telemetry, hosted backend or second account system. Do not
 reimplement protocol features or claim support from a protobuf field alone.
 Keep changes within the requested task and preserve unrelated behaviour.
@@ -78,7 +78,7 @@ changing a subsystem, read its section in
 [architecture contracts](docs/architecture-contracts.md); those constraints
 remain mandatory even though they are outside this file.
 
-- Widgets send `Input`; Relm4 `update` owns application state. Signal handlers
+- Widgets send `Input`; `NativeApplication::update` owns application state. Signal handlers
   may change only their widget's value, not application state.
 - UI and worker exchange only `Command` and `Event`; each event wakes the UI
   through `Waker`. Views use model types, never protobufs. Use

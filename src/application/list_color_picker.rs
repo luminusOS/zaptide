@@ -2,7 +2,7 @@ use crate::{
     i18n::{gettext, pgettext},
     model::list_color::{LIST_COLOR_CHOICES, list_color_class, list_color_slot},
 };
-use relm4::{gtk, gtk::prelude::*};
+use gtk4::{self as gtk, prelude::*};
 use std::{
     cell::Cell,
     rc::{Rc, Weak},

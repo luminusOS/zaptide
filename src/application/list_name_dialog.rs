@@ -1,3 +1,4 @@
+use super::AppSender;
 use super::{
     ChatTarget, Input, NativeApplication, list_color_picker::ListColorPicker,
     sidebar::list_display_name,
@@ -13,7 +14,8 @@ use crate::{
     },
 };
 use adw::prelude::*;
-use relm4::{ComponentSender, adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug)]
@@ -198,7 +200,7 @@ impl ListNameDialog {
         members: ListMembers,
         existing: Vec<String>,
         initial_color: Option<usize>,
-        sender: &ComponentSender<NativeApplication>,
+        sender: &AppSender,
     ) -> Self {
         let entry = adw::EntryRow::builder()
             .title(gettext("Name"))
@@ -427,7 +429,7 @@ impl ListNameDialog {
 }
 
 fn send_action(
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
     dialog: &gtk::glib::WeakRef<adw::Dialog>,
     action: ListNameAction,
 ) {
@@ -551,11 +553,7 @@ impl NativeApplication {
 
     /// Opens the dialog for the name of a new list. `chat` is added to the
     /// list once it exists.
-    pub(super) fn open_list_name_dialog(
-        &mut self,
-        chat: Option<ChatTarget>,
-        sender: &ComponentSender<Self>,
-    ) {
+    pub(super) fn open_list_name_dialog(&mut self, chat: Option<ChatTarget>, sender: &AppSender) {
         if !self.can_create_list() || self.list_name_dialog.is_some() {
             return;
         }
@@ -581,7 +579,7 @@ impl NativeApplication {
         self.list_name_dialog = Some(dialog);
     }
 
-    pub(super) fn open_rename_list_dialog(&mut self, id: &str, sender: &ComponentSender<Self>) {
+    pub(super) fn open_rename_list_dialog(&mut self, id: &str, sender: &AppSender) {
         if self.list_name_dialog.is_some() || !self.link.is_connected() {
             return;
         }
@@ -656,7 +654,7 @@ impl NativeApplication {
         &mut self,
         dialog: adw::Dialog,
         action: ListNameAction,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let Some(open) = self
             .list_name_dialog
@@ -815,7 +813,7 @@ impl NativeApplication {
         retryable: bool,
         refresh_members: bool,
         confirmed_name: Option<String>,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         let (message, details) = feedback;
         if let Some(open) = self

@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 
 fn settle() {
     let context = gtk::glib::MainContext::default();
@@ -108,10 +107,13 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     image::RgbaImage::from_pixel(64, 48, image::Rgba([20, 120, 200, 255]))
         .save(&path)
         .unwrap();
-    let _application: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.MediaViewerTest");
-    let app = NativeApplication::builder().launch(Init {
-        dirs: crate::paths::AppDirs::under(data.path()),
-    });
+    let gtk_app = test_app("org.luminusos.ZapTide.MediaViewerTest");
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: crate::paths::AppDirs::under(data.path()),
+        },
+    );
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -175,16 +177,16 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     };
     open();
     assert!(
-        !app.widgets().main_split_view.is_collapsed(),
+        !app.window().main_split_view().is_collapsed(),
         "window allocation: {}x{}",
         window.width(),
         window.height()
     );
-    assert!(app.model().sidebar.widget().is_mapped());
+    assert!(app.model().sidebar.is_mapped());
     screenshot(&window, "integrated-photo-wide");
     window.set_default_size(420, 640);
     settle();
-    assert!(app.widgets().main_split_view.is_collapsed());
+    assert!(app.window().main_split_view().is_collapsed());
     let back = find_button(app.model().media_viewer_host.upcast_ref(), "Back").unwrap();
     assert_eq!(back.icon_name().as_deref(), Some("go-previous-symbolic"));
     assert!(
@@ -202,7 +204,7 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(!crate::media_retention::is_held(&path));
     assert!(app.model().media_viewer_host.first_child().is_none());
     assert!(
-        app.model().composer_view.model().text_view().has_focus(),
+        app.model().composer_view.text_view().has_focus(),
         "Back restores composer focus"
     );
     open();
@@ -222,7 +224,7 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     assert!(!crate::media_retention::is_held(&path));
     assert!(app.model().media_viewer_host.first_child().is_none());
     assert!(
-        app.model().composer_view.model().text_view().has_focus(),
+        app.model().composer_view.text_view().has_focus(),
         "closing the background restores composer focus"
     );
     assert!(window.is_visible());
@@ -354,10 +356,13 @@ fn deleted_message_releases_the_open_media_viewer() {
     image::RgbaImage::from_pixel(16, 16, image::Rgba([20, 120, 200, 255]))
         .save(&path)
         .unwrap();
-    let _application: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MediaExpiryTest");
-    let app = NativeApplication::builder().launch(Init {
-        dirs: crate::paths::AppDirs::under(data.path()),
-    });
+    let gtk_app = test_app("dev.luminusos.ZapTide.MediaExpiryTest");
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: crate::paths::AppDirs::under(data.path()),
+        },
+    );
     let mut message = super::tests::grouping_message("photo", "sender", false, 1);
     message.content = crate::model::Content::Image {
         caption: None,

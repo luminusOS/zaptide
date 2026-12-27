@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 
 const SECTIONS: [&str; 3] = ["chats", "status", "calls"];
 const CLICK_AND_ITS_TWO_SYNCS: usize = 3;
@@ -56,10 +55,13 @@ fn spin(duration: std::time::Duration) {
 #[ignore = "needs a display"]
 fn every_sidebar_section_switch_settles_on_the_chosen_section() {
     let data = tempfile::tempdir().unwrap();
-    let _app: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarSections");
-    let app = NativeApplication::builder().launch(Init {
-        dirs: crate::paths::AppDirs::under(data.path()),
-    });
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarSections");
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: crate::paths::AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.present();
     spin(std::time::Duration::from_millis(1000));
@@ -111,7 +113,7 @@ fn every_sidebar_section_switch_settles_on_the_chosen_section() {
     assert!(app.model().calls.showing_live);
     assert!(app.model().calls.live_view.is_mapped());
     assert_eq!(
-        app.widgets().page_stack.visible_child_name().as_deref(),
+        app.window().page_stack().visible_child_name().as_deref(),
         Some("chats")
     );
 

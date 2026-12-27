@@ -93,7 +93,7 @@ pub(super) struct HoverTarget {
     pub id: String,
     pub outgoing: bool,
     pub mine: Option<String>,
-    pub sender: ComponentSender<NativeApplication>,
+    pub sender: AppSender,
 }
 
 /// Written by a row when it binds, read when the pointer enters its bubble.

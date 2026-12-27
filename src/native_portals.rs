@@ -8,7 +8,7 @@
 use std::{cell::RefCell, collections::HashMap, io::Cursor, path::Path, rc::Rc};
 
 use gtk::{gdk, gio, prelude::*};
-use relm4::gtk;
+use gtk4 as gtk;
 
 const MAX_CLIPBOARD_IMAGE_DIMENSION: i32 = 16_384;
 const MAX_CLIPBOARD_IMAGE_PIXELS: u64 = 100_000_000;

@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 
-use relm4::gtk::{self, glib, prelude::*, subclass::prelude::*};
+use gtk4::{self as gtk, glib, prelude::*, subclass::prelude::*};
 
 use crate::native_media_widgets::text_bubble::TextBubble;
 

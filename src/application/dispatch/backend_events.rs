@@ -39,7 +39,7 @@ pub(in crate::application) fn drain_hidden(
 pub(super) fn handle_backend_ready(
     app: &mut NativeApplication,
     account: crate::account::AccountId,
-    sender: ComponentSender<NativeApplication>,
+    sender: AppSender,
 ) {
     if account != app.active_account {
         app.handle_hidden_events(account, &sender);
