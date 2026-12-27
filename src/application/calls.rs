@@ -145,11 +145,15 @@ impl CallsUi {
         let avatar = adw::Avatar::new(128, None, true);
         let name = gtk::Label::new(None);
         name.add_css_class("title-1");
-        name.set_wrap(true);
         let summary = gtk::Label::new(None);
         summary.add_css_class("title-4");
         let moment = gtk::Label::new(None);
         moment.add_css_class("dim-label");
+        for label in [&name, &summary, &moment] {
+            label.set_wrap(true);
+            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            label.set_justify(gtk::Justification::Center);
+        }
         let open_chat = gtk::Button::new();
         open_chat.set_child(Some(
             &adw::ButtonContent::builder()

@@ -87,6 +87,7 @@ checkbutton.zaptide-list-swatch check:checked, checkbutton.zaptide-list-swatch r
 .zaptide-poll-option:hover { background-color: color-mix(in srgb, currentColor 11%, transparent); }
 .zaptide-poll-option:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 .zaptide-poll-option.selected { font-weight: bold; }
+.zaptide-poll-option trough { min-width: 0; }
 .zaptide-link-thumbnail { border-radius: 8px; }
 .zaptide-sender-blue { color: var(--blue-3); }
 .zaptide-sender-green { color: var(--green-4); }

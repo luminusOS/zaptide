@@ -139,6 +139,13 @@ struct ListTag {
 /// an `@`, so no chat can take it.
 const ARCHIVED_ENTRY_ID: &str = "zaptide:archived-chats";
 
+/// Narrowest floating window, with room for three window buttons in the header.
+const MIN_WIDTH: i32 = 360;
+
+/// Narrowest maximized window. Phones maximize every window, and scaling can
+/// leave their display narrower than [`MIN_WIDTH`].
+const MIN_MAXIMIZED_WIDTH: i32 = 320;
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum ChatRowKind {
     Chat,
@@ -1247,7 +1254,15 @@ impl SimpleComponent for NativeApplication {
         adw::ApplicationWindow {
             set_title: Some("ZapTide"),
             set_default_size: (960, 640),
-            set_size_request: (360, 480),
+            set_size_request: (MIN_WIDTH, 480),
+
+            connect_maximized_notify => |window| {
+                window.set_width_request(if window.is_maximized() {
+                    MIN_MAXIMIZED_WIDTH
+                } else {
+                    MIN_WIDTH
+                });
+            },
 
             connect_map[sender] => move |_| sender.input(Input::WindowMapped),
 
@@ -1493,6 +1508,7 @@ impl SimpleComponent for NativeApplication {
                                              #[wrap(Some)]
                                              set_center_widget = &gtk::Label {
                                                  add_css_class: "heading",
+                                                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                                                  #[watch]
                                                  set_label: &selection_title(model.selected_rows()),
                                              },
@@ -1504,6 +1520,7 @@ impl SimpleComponent for NativeApplication {
                                                  set_child = &adw::ButtonContent {
                                                      set_icon_name: "mail-forward-symbolic",
                                                      set_label: &gettext("Forward"),
+                                                     set_can_shrink: true,
                                                  },
                                                  #[watch]
                                                  set_sensitive: model.message_selection.as_ref().is_some_and(|selection| !selection.is_empty()),

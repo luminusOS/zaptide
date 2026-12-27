@@ -269,6 +269,7 @@ impl SimpleComponent for ComposerView {
                     append = &gtk::Label {
                         set_hexpand: true,
                         set_xalign: 0.0,
+                        set_ellipsize: gtk::pango::EllipsizeMode::End,
                         set_margin_start: 2,
                         add_css_class: "caption-heading",
                         add_css_class: "dim-label",

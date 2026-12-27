@@ -166,9 +166,12 @@ impl SimpleComponent for LinkPage {
                             #[watch]
                             set_paintable: model.state.qr_texture.as_ref(),
                         },
-                        append = &gtk::Box {
+                        // The copy button goes below a code that fills the window.
+                        append = &adw::WrapBox {
                             set_halign: gtk::Align::Center,
-                            set_spacing: 12,
+                            set_child_spacing: 12,
+                            set_wrap_policy: adw::WrapPolicy::Minimum,
+                            set_align: 0.5,
                             add_css_class: "card",
                             add_css_class: "zaptide-pair-code",
                             #[watch]
@@ -228,6 +231,7 @@ impl SimpleComponent for LinkPage {
                         },
                         append = &gtk::Button {
                             set_halign: gtk::Align::Center,
+                            set_can_shrink: true,
                             add_css_class: "pill",
                             #[watch]
                             set_visible: matches!(model.state.link, LinkStatus::Unlinked { .. }),

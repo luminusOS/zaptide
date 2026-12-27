@@ -84,8 +84,7 @@ impl RecordingMeter {
     pub fn new() -> Self {
         let bars = std::rc::Rc::new(std::cell::RefCell::new(vec![0; crate::voice::BARS]));
         let area = gtk::DrawingArea::builder()
-            .content_width(160)
-            .content_height(32)
+            .layout_manager(&FlexibleWidth::new(160, 32))
             .hexpand(true)
             .build();
         area.update_property(&[gtk::accessible::Property::Label(&gettext(
@@ -144,14 +143,13 @@ impl AudioControls {
         voice_note: bool,
         on_action: impl Fn(crate::native_voice::VoiceIntent) + Clone + 'static,
     ) -> Self {
-        let widget = gtk::Box::builder().spacing(8).build();
-        widget.add_css_class("zaptide-audio-controls");
+        let playback = gtk::Box::builder().spacing(8).hexpand(true).build();
         let button = gtk::Button::builder()
             .css_classes(["circular", "flat"])
             .build();
         let action = on_action.clone();
         button.connect_clicked(move |_| action(crate::native_voice::VoiceIntent::Activate));
-        widget.append(&button);
+        playback.append(&button);
 
         let overlay = gtk::Overlay::new();
         overlay.set_hexpand(true);
@@ -180,11 +178,12 @@ impl AudioControls {
         });
         overlay.set_child(Some(&waveform));
         overlay.add_overlay(&seek);
-        widget.append(&overlay);
+        playback.append(&overlay);
+        let details = gtk::Box::builder().spacing(8).build();
         let time = gtk::Label::builder()
             .css_classes(["numeric", "dim-label"])
             .build();
-        widget.append(&time);
+        details.append(&time);
         let speed = gtk::Button::builder()
             .css_classes(["flat", "zaptide-audio-speed"])
             .width_request(58)
@@ -192,7 +191,16 @@ impl AudioControls {
         speed.set_visible(voice_note);
         let action = on_action;
         speed.connect_clicked(move |_| action(crate::native_voice::VoiceIntent::CycleSpeed));
-        widget.append(&speed);
+        details.append(&speed);
+        // The time and speed take a second line where the waveform has no room.
+        let widget = adw::WrapBox::builder()
+            .css_classes(["zaptide-audio-controls"])
+            .child_spacing(8)
+            .wrap_policy(adw::WrapPolicy::Minimum)
+            .align(1.0)
+            .build();
+        widget.append(&playback);
+        widget.append(&details);
         let error = gtk::Label::builder()
             .css_classes(["error", "caption"])
             .wrap(true)
