@@ -154,7 +154,7 @@ const MIN_MAXIMIZED_WIDTH: i32 = 320;
 const MIN_MAXIMIZED_HEIGHT: i32 = 90;
 
 /// Tallest window that hides the headers to show what is being typed.
-const TYPING_ONLY_HEIGHT: f64 = 160.0;
+const TYPING_ONLY_HEIGHT: i32 = 160;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum ChatRowKind {
@@ -2188,59 +2188,26 @@ impl SimpleComponent for NativeApplication {
                     content.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
                 }
             });
-        let narrow = adw::BreakpointCondition::new_length(
+        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             640.0,
             adw::LengthUnit::Sp,
+        ));
+        breakpoint.add_setter(
+            &widgets.main_split_view,
+            "collapsed",
+            Some(&true.to_value()),
         );
-        let short = adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxHeight,
-            TYPING_ONLY_HEIGHT,
-            adw::LengthUnit::Px,
+        root.add_breakpoint(breakpoint);
+        make_room_for_typing(
+            &root,
+            [
+                &widgets.conversation_view,
+                model.sidebar.widget(),
+                model.link_page.widget(),
+            ],
+            &model.sidebar.widgets().chat_section,
         );
-        let both = adw::BreakpointCondition::new_and(narrow.clone(), short.clone());
-        // Of the ones that match, only the last applies.
-        for (condition, is_narrow, is_short) in [
-            (narrow, true, false),
-            (short, false, true),
-            (both, true, true),
-        ] {
-            let breakpoint = adw::Breakpoint::new(condition);
-            if is_narrow {
-                breakpoint.add_setter(
-                    &widgets.main_split_view,
-                    "collapsed",
-                    Some(&true.to_value()),
-                );
-            }
-            if is_short {
-                for page in [
-                    &widgets.conversation_view,
-                    model.sidebar.widget(),
-                    model.link_page.widget(),
-                ] {
-                    breakpoint.add_setter(page, "reveal-top-bars", Some(&false.to_value()));
-                }
-                breakpoint.add_setter(
-                    &model.sidebar.widgets().chat_section,
-                    "visible",
-                    Some(&false.to_value()),
-                );
-                let window = root.downgrade();
-                breakpoint.connect_apply(move |_| {
-                    if let Some(window) = window.upgrade() {
-                        window.add_css_class("zaptide-typing-only");
-                    }
-                });
-                let window = root.downgrade();
-                breakpoint.connect_unapply(move |_| {
-                    if let Some(window) = window.upgrade() {
-                        window.remove_css_class("zaptide-typing-only");
-                    }
-                });
-            }
-            root.add_breakpoint(breakpoint);
-        }
         model.split_view = Some(widgets.main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
@@ -3172,6 +3139,44 @@ impl NativeApplication {
     fn add_toast(&self, toast: adw::Toast) {
         add_window_toast(&self.window, toast);
     }
+}
+
+/// Hides the headers of `pages` and `section` while the on-screen keyboard leaves
+/// `window` no taller than [`TYPING_ONLY_HEIGHT`].
+///
+/// A breakpoint would take the whole content off screen for a frame. That is
+/// enough for the text field to lose the focus, and for the keyboard to close.
+fn make_room_for_typing(
+    window: &adw::ApplicationWindow,
+    pages: [&adw::ToolbarView; 3],
+    section: &impl IsA<gtk::Widget>,
+) {
+    let pages = pages.map(|page| page.downgrade());
+    let section = section.downgrade();
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        let (window, pages, section) = (window.downgrade(), pages.clone(), section.clone());
+        surface.connect_height_notify(move |surface| {
+            let typing_only = surface.height() <= TYPING_ONLY_HEIGHT;
+            for page in pages.iter().filter_map(|page| page.upgrade()) {
+                // Over the content, the headers take no room while they slide away.
+                page.set_extend_content_to_top_edge(typing_only);
+                page.set_reveal_top_bars(!typing_only);
+            }
+            if let Some(section) = section.upgrade() {
+                section.set_visible(!typing_only);
+            }
+            if let Some(window) = window.upgrade() {
+                if typing_only {
+                    window.add_css_class("zaptide-typing-only");
+                } else {
+                    window.remove_css_class("zaptide-typing-only");
+                }
+            }
+        });
+    });
 }
 
 /// Shows plain `text` as a toast; for callbacks that only hold the window.

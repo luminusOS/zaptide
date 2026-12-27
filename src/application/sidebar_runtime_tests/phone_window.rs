@@ -337,6 +337,37 @@ fn every_page_fits_the_narrowest_window() {
     phone.other_pages_fit();
 }
 
+/// The on-screen keyboard makes the window this short. A text field that leaves
+/// the screen, even for a frame, can lose the focus and close the keyboard.
+#[test]
+#[ignore = "needs a display"]
+fn the_text_field_stays_on_screen_while_the_headers_hide() {
+    let phone = Phone::launch();
+    let window = &phone.window;
+    phone.show_chats();
+    phone.open_conversation();
+    let conversation = phone.app.widgets().conversation_view.clone();
+    let text = widgets_of::<gtk::TextView>(&conversation)
+        .into_iter()
+        .find(|text| text.is_editable())
+        .expect("text field");
+    wait_until("text field", || text.is_mapped());
+    let gone = Rc::new(Cell::new(false));
+    let unmapped = gone.clone();
+    text.connect_unmap(move |_| unmapped.set(true));
+    // Only a maximized window gets this short, and it has no shadow.
+    window.set_size_request(MIN_MAXIMIZED_WIDTH, MIN_MAXIMIZED_HEIGHT);
+    window.add_css_class("maximized");
+    for (height, headers) in [(120, false), (640, true)] {
+        window.set_default_size(960, height);
+        wait_until("window height", || {
+            window.height() == height && conversation.reveals_top_bars() == headers
+        });
+        wait_for_frames(window, 3);
+        assert!(!gone.get(), "the text field left the screen at {height}px");
+    }
+}
+
 /// Run by the coverage workflow on displays with the size of a phone.
 #[test]
 #[ignore = "needs a display the size of a phone"]
@@ -348,7 +379,7 @@ fn every_page_fits_the_display_of_a_phone() {
     wait_for_frames(window, 3);
     phone.typing_pages_fit();
     let conversation = phone.app.widgets().conversation_view.clone();
-    let typing_only = f64::from(window.height()) <= TYPING_ONLY_HEIGHT;
+    let typing_only = window.height() <= TYPING_ONLY_HEIGHT;
     assert_eq!(
         conversation.reveals_top_bars(),
         !typing_only,
