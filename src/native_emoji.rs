@@ -309,17 +309,25 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
         }
     });
     show_all();
-    popover.connect_show({
-        let (search, scroller) = (search.downgrade(), scroller.downgrade());
-        move |_| {
+    popover.connect_map({
+        let (search, scroller, grid) = (search.downgrade(), scroller.downgrade(), grid.downgrade());
+        move |popover| {
+            let (Some(search), Some(scroller), Some(grid)) =
+                (search.upgrade(), scroller.upgrade(), grid.upgrade())
+            else {
+                return;
+            };
             // Refreshes the recents too.
-            if let Some(search) = search.upgrade() {
-                search.set_text("");
-                search.grab_focus();
-            }
+            search.set_text("");
             show_all();
-            if let Some(scroller) = scroller.upgrade() {
-                scroller.vadjustment().set_value(0.0);
+            scroller.vadjustment().set_value(0.0);
+            let phone = crate::native_popover::phone_display(popover);
+            // Held sideways, a phone has no room for emoji above its keyboard.
+            search.set_visible(phone.is_none_or(|(width, height)| height > width));
+            if phone.is_some() {
+                grid.grab_focus();
+            } else {
+                search.grab_focus();
             }
         }
     });

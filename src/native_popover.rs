@@ -10,8 +10,11 @@ use std::cell::Cell;
 use relm4::adw::{self, prelude::*};
 use relm4::gtk::{self, glib, graphene, subclass::prelude::*};
 
-/// Arrow, padding and border of a popover.
-const CHROME: i32 = 32;
+/// Arrow, padding and border of a popover, and the margin of a button at the
+/// edge of the window.
+const CHROME: i32 = 40;
+/// Longest short side of the display of a phone.
+const PHONE_SIDE: i32 = 480;
 
 mod imp {
     use super::*;
@@ -68,19 +71,40 @@ glib::wrapper! {
         @extends gtk::LayoutManager;
 }
 
+/// The window of the popover, where it takes the whole display.
+fn full_window(popover: &gtk::Popover) -> Option<gtk::Window> {
+    let window = popover.root().and_downcast::<gtk::Window>()?;
+    (window.is_maximized() || window.is_fullscreen()).then_some(window)
+}
+
+/// Width and height of the display if it is that of a phone, where a focused
+/// text field brings up the on-screen keyboard.
+pub(crate) fn phone_display(popover: &gtk::Popover) -> Option<(i32, i32)> {
+    let window = full_window(popover)?;
+    let (width, height) = (window.width(), window.height());
+    (width.min(height) <= PHONE_SIDE).then_some((width, height))
+}
+
 /// Height the popover can have on the roomier side of what it points to, where
 /// it cannot leave the window.
 fn room(popover: &gtk::Popover) -> Option<i32> {
     let parent = popover.parent()?;
-    let window = parent.root().and_downcast::<gtk::Window>()?;
-    if !window.is_maximized() && !window.is_fullscreen() {
-        return None;
-    }
+    let window = full_window(popover)?;
     let (_, target) = popover.pointing_to();
     let corner = graphene::Point::new(target.x() as f32, target.y() as f32);
     let above = parent.compute_point(&window, &corner)?.y() as i32;
-    let below = window.height() - above - target.height();
-    Some(above.max(below) - CHROME)
+    Some(roomier_side(above, target.height(), window.height()) - CHROME)
+}
+
+/// Room above or below a button `above` pixels from the top of a window.
+///
+/// When the window changes its layout, as it does while the keyboard of a phone
+/// comes and goes, GTK asks halfway there. A button that is off the window by then
+/// has no more room than it will have at the edge.
+fn roomier_side(above: i32, button: i32, window: i32) -> i32 {
+    let rest = (window - button).max(0);
+    let above = above.clamp(0, rest);
+    above.max(rest - above)
 }
 
 /// Content for a popover that opens at `width` by `height`, or larger if it
@@ -114,5 +138,21 @@ pub(crate) fn scroll(popover: &gtk::Popover) {
 pub(crate) fn fit_menu(menu: &gtk::PopoverMenu) {
     if let Some(scroller) = menu.child().and_downcast::<gtk::ScrolledWindow>() {
         scroller.set_max_content_height(room(menu.upcast_ref()).unwrap_or(-1).max(-1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_button_on_its_way_asks_for_no_more_than_fits_at_the_edge() {
+        const MARGIN: i32 = 6;
+        assert_eq!(roomier_side(273, 34, 313), 273);
+        assert_eq!(roomier_side(6, 34, 313), 273);
+        for above in [290, 320, -40] {
+            assert!(roomier_side(above, 34, 313) <= 273 + MARGIN);
+        }
+        assert_eq!(roomier_side(6, 34, 20), 0);
     }
 }

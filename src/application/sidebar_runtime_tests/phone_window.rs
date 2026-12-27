@@ -94,6 +94,11 @@ impl Phone {
     fn popover_fits(&self, name: &str, popover: &gtk::Popover) {
         wait_until(name, || popover.is_mapped());
         wait_for_frames(&self.window, 5);
+        let focus = gtk::prelude::RootExt::focus(&self.window);
+        assert!(
+            !focus.is_some_and(|focus| focus.is::<gtk::Text>()),
+            "{name} opens with the keyboard over it"
+        );
         // The popover itself also counts its arrow and shadow.
         let contents = popover.first_child().unwrap();
         let bounds = contents.compute_bounds(popover).unwrap();
