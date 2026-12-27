@@ -74,6 +74,8 @@ jobs:
             native_preferences::devices::tests::camera_search_requires_a_click_and_can_retry_after_denial \
             application::sidebar_runtime_tests::spanish_dialogs::contact_details_and_forward_counts_use_spanish \
             application::tests::preference_coordination_propagates_and_persists_changes \
+            application::sidebar_runtime_tests::conversation_height::a_conversation_keeps_its_height_while_it_scrolls \
+            native_media_widgets::text_bubble::tests::a_text_knows_its_height_before_it_is_shown \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::sidebar_runtime_tests::channel_actions::channel_invites_and_management_respect_membership \
             application::sidebar_runtime_tests::channel_actions::busy_channel_posts_keep_the_header_and_jump_button_in_view \
@@ -81,8 +83,6 @@ jobs:
             application::sidebar_runtime_tests::channel_actions::an_open_channel_keeps_its_name_in_the_header_across_reconnects \
             application::sidebar_runtime_tests::channel_actions::a_crowded_post_opens_its_other_reactions_and_holds_them_still \
             application::sidebar_runtime_tests::conversation_header::the_header_shows_who_the_conversation_is_with \
-            application::sidebar_runtime_tests::conversation_height::a_conversation_keeps_its_height_while_it_scrolls \
-            native_media_widgets::text_bubble::tests::a_text_knows_its_height_before_it_is_shown \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
