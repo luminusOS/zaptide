@@ -10,8 +10,8 @@
 typedef struct {
     MetaPlugin parent;
     ClutterStage *stage;
-    ClutterVirtualInputDevice *pointer, *keyboard;
-    gboolean button_pressed;
+    ClutterVirtualInputDevice *pointer, *keyboard, *touchscreen;
+    gboolean button_pressed, touching;
     GSocketService *service;
 } InputPlugin;
 
@@ -96,7 +96,24 @@ static gboolean command(InputPlugin *plugin, char **args, int count,
             clutter_virtual_input_device_notify_button(plugin->pointer, now, 1, CLUTTER_BUTTON_STATE_RELEASED);
             plugin->button_pressed = FALSE;
         }
+        if (plugin->touching) {
+            clutter_virtual_input_device_notify_touch_up(plugin->touchscreen, now, 0);
+            plugin->touching = FALSE;
+        }
         clutter_virtual_input_device_notify_absolute_motion(plugin->pointer, now, 0, 0);
+        return TRUE;
+    }
+    if (g_str_has_prefix(action, "touch-")) {
+        gboolean down = g_str_equal(action, "touch-down"), up = g_str_equal(action, "touch-up");
+        if (down == plugin->touching)
+            return FALSE;
+        if (down)
+            clutter_virtual_input_device_notify_touch_down(plugin->touchscreen, now, 0, rect.x + x, rect.y + y);
+        else if (up)
+            clutter_virtual_input_device_notify_touch_up(plugin->touchscreen, now, 0);
+        else
+            clutter_virtual_input_device_notify_touch_motion(plugin->touchscreen, now, 0, rect.x + x, rect.y + y);
+        plugin->touching = !up;
         return TRUE;
     }
     if (!g_str_equal(args[2], "-"))
@@ -163,6 +180,7 @@ static void start(MetaPlugin *base)
     ClutterSeat *seat = clutter_backend_get_default_seat(backend);
     plugin->pointer = clutter_seat_create_virtual_device(seat, CLUTTER_POINTER_DEVICE);
     plugin->keyboard = clutter_seat_create_virtual_device(seat, CLUTTER_KEYBOARD_DEVICE);
+    plugin->touchscreen = clutter_seat_create_virtual_device(seat, CLUTTER_TOUCHSCREEN_DEVICE);
     clutter_actor_show(CLUTTER_ACTOR(plugin->stage));
     g_autofree char *path = g_build_filename(g_get_user_runtime_dir(), "input.sock", NULL);
     g_autoptr(GSocketAddress) address = g_unix_socket_address_new(path);
@@ -189,6 +207,7 @@ static void dispose(GObject *object)
     g_clear_object(&plugin->service);
     g_clear_object(&plugin->pointer);
     g_clear_object(&plugin->keyboard);
+    g_clear_object(&plugin->touchscreen);
     G_OBJECT_CLASS(input_plugin_parent_class)->dispose(object);
 }
 

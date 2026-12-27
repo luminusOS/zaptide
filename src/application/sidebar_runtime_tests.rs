@@ -41,6 +41,9 @@ mod link_drafts;
 #[path = "sidebar_runtime_tests/link_recipients.rs"]
 mod link_recipients;
 
+#[path = "sidebar_runtime_tests/message_touch.rs"]
+mod message_touch;
+
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
 mod walltime;
