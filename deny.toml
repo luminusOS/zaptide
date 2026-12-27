@@ -10,6 +10,7 @@ all-features = true
 unmaintained = "all"
 ignore = [
     { id = "RUSTSEC-2026-0372", reason = "Transitive dependency through glycin and zbus; no safe compatible upgrade is currently available. Revisit when upstream dependencies migrate to zbus 6." },
+    { id = "RUSTSEC-2026-0724", reason = "Transitive dependency through glycin-core 4.0.5 / glycin-utils 5.0.1 pinning zbus ^5.15; zaptide already uses zbus 6 directly. Revisit when glycin migrates to zbus 6." },
 ]
 
 yanked = "warn"
