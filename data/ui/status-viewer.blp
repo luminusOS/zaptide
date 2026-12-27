@@ -1,0 +1,239 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Box widget {
+  orientation: vertical;
+  hexpand: true;
+  vexpand: true;
+  focusable: true;
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 6;
+
+    styles ["zaptide-viewer"]
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 8;
+      margin-start: 12;
+      margin-end: 8;
+      margin-top: 8;
+
+      Adw.Avatar avatar {
+        size: 32;
+        show-initials: true;
+      }
+
+      Gtk.Box {
+        orientation: vertical;
+        hexpand: true;
+        valign: center;
+
+        Gtk.Label name {
+          halign: start;
+          ellipsize: end;
+
+          styles ["heading"]
+        }
+
+        Gtk.Label time {
+          halign: start;
+
+          styles ["dim-label", "caption"]
+        }
+      }
+
+      Gtk.Image pause_icon {
+        icon-name: "media-playback-pause-symbolic";
+        visible: false;
+        valign: center;
+
+        styles ["dim-label"]
+      }
+
+      Gtk.Button delete {
+        icon-name: "user-trash-symbolic";
+        focus-on-click: false;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.MenuButton menu {
+        icon-name: "view-more-symbolic";
+        focus-on-click: false;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.Button close {
+        icon-name: "window-close-symbolic";
+        focus-on-click: false;
+
+        styles ["flat", "circular"]
+      }
+    }
+
+    Gtk.Box segments {
+      orientation: horizontal;
+      spacing: 4;
+      homogeneous: true;
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 4;
+    }
+
+    Gtk.Overlay stage {
+      hexpand: true;
+      vexpand: true;
+
+      child: Gtk.Stack stack {
+        hexpand: true;
+        vexpand: true;
+        transition-type: crossfade;
+
+        Gtk.StackPage {
+          name: "text";
+
+          child: Gtk.Box {
+            orientation: vertical;
+            hexpand: true;
+            vexpand: true;
+
+            styles ["zaptide-status-text"]
+
+            Gtk.CenterBox {
+              vexpand: true;
+
+              [center]
+              Gtk.Label text_label {
+                wrap: true;
+                justify: center;
+                selectable: false;
+              }
+            }
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture picture {
+            hexpand: true;
+            vexpand: true;
+            can-shrink: true;
+            content-fit: contain;
+          };
+        }
+
+        Gtk.StackPage {
+          name: "message";
+
+          child: Gtk.Label message {
+            wrap: true;
+            halign: center;
+            valign: center;
+            hexpand: true;
+            vexpand: true;
+
+            styles ["dim-label"]
+          };
+        }
+      };
+
+      [overlay]
+      Gtk.Spinner loading {
+        halign: center;
+        valign: center;
+        width-request: 48;
+        height-request: 48;
+        can-target: false;
+        visible: false;
+      }
+
+      [overlay]
+      Gtk.Button prev {
+        icon-name: "go-previous-symbolic";
+        halign: start;
+        valign: center;
+        margin-start: 12;
+        margin-end: 12;
+        focus-on-click: false;
+
+        styles ["circular", "zaptide-viewer-nav"]
+      }
+
+      [overlay]
+      Gtk.Button next {
+        icon-name: "go-next-symbolic";
+        halign: end;
+        valign: center;
+        margin-start: 12;
+        margin-end: 12;
+        focus-on-click: false;
+
+        styles ["circular", "zaptide-viewer-nav"]
+      }
+    }
+
+    Gtk.Label caption {
+      wrap: true;
+      halign: center;
+      margin-start: 24;
+      margin-end: 24;
+      visible: false;
+    }
+
+    Gtk.Box {
+      orientation: vertical;
+      spacing: 4;
+
+      Gtk.Box reaction_row {
+        orientation: horizontal;
+        spacing: 6;
+        halign: center;
+      }
+
+      Gtk.Label seen_label {
+        halign: center;
+
+        styles ["dim-label"]
+      }
+    }
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 4;
+      margin-start: 12;
+      margin-end: 12;
+      margin-bottom: 12;
+
+      Gtk.Entry reply_entry {
+        hexpand: true;
+      }
+
+      Gtk.Button reply_send {
+        focus-on-click: false;
+
+        styles ["flat", "circular"]
+      }
+
+      Gtk.Button like_button {
+        focus-on-click: false;
+
+        styles ["flat", "circular", "zaptide-status-like"]
+
+        child: Gtk.Image {
+          icon-name: "emote-love-symbolic";
+        };
+      }
+
+      Gtk.MenuButton emoji_button {
+        icon-name: "face-smile-symbolic";
+        focus-on-click: false;
+
+        styles ["flat", "circular"]
+      }
+    }
+  }
+}

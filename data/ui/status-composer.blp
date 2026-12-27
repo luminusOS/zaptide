@@ -1,0 +1,289 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 480;
+  content-height: 700;
+  default-widget: share;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel {}
+
+      title-widget: Adw.ViewSwitcher switcher {
+        stack: stack;
+        policy: wide;
+      };
+
+      [end]
+      Gtk.Button share {
+        styles ["suggested-action"]
+      }
+    }
+
+    content: Adw.ToastOverlay toasts {
+      child: Gtk.Box {
+        orientation: vertical;
+
+        Adw.ViewStack stack {
+          vexpand: true;
+
+          Adw.ViewStackPage text_stack_page {
+            name: "text";
+            icon-name: "text-editor-symbolic";
+
+            child: Gtk.Box {
+              orientation: vertical;
+
+              Gtk.Overlay canvas {
+                vexpand: true;
+
+                styles ["zaptide-compose-text"]
+
+                child: Gtk.TextView text_view {
+                  wrap-mode: word_char;
+                  justification: center;
+                  valign: fill;
+                  hexpand: true;
+                  vexpand: true;
+                  left-margin: 32;
+                  right-margin: 32;
+
+                  styles ["zaptide-compose-entry"]
+                };
+
+                [overlay]
+                Gtk.Label hint {
+                  can-target: false;
+                  halign: center;
+                  valign: center;
+
+                  styles ["zaptide-compose-hint"]
+                }
+
+                [overlay]
+                Gtk.Label counter {
+                  halign: end;
+                  valign: end;
+                  margin-end: 12;
+                  margin-bottom: 8;
+                  can-target: false;
+
+                  styles ["zaptide-compose-counter"]
+                }
+
+                [overlay]
+                Gtk.DrawingArea probe {
+                  can-target: false;
+                }
+              }
+
+              Gtk.ScrolledWindow {
+                hscrollbar-policy: automatic;
+                vscrollbar-policy: never;
+                margin-top: 6;
+                margin-bottom: 6;
+
+                child: Gtk.Box swatches {
+                  orientation: horizontal;
+                  spacing: 8;
+                  halign: center;
+                  margin-start: 10;
+                  margin-end: 10;
+                  margin-top: 6;
+                  margin-bottom: 6;
+                };
+              }
+            };
+          }
+
+          Adw.ViewStackPage media_stack_page {
+            name: "media";
+            icon-name: "image-x-generic-symbolic";
+
+            child: Gtk.Box {
+              orientation: vertical;
+              spacing: 8;
+              margin-top: 8;
+
+              Gtk.Stack media_stack {
+                vexpand: true;
+
+                Gtk.StackPage {
+                  name: "empty";
+
+                  child: Adw.StatusPage empty {
+                    icon-name: "image-x-generic-symbolic";
+                    vexpand: true;
+
+                    child: Gtk.Button pick {
+                      halign: center;
+
+                      styles ["pill", "suggested-action"]
+                    };
+                  };
+                }
+
+                Gtk.StackPage {
+                  name: "photo";
+
+                  child: Adw.Bin photo_slot {};
+                }
+
+                Gtk.StackPage {
+                  name: "video";
+
+                  child: Gtk.Box {
+                    orientation: vertical;
+                    spacing: 8;
+
+                    Gtk.Video video {
+                      autoplay: true;
+                      vexpand: true;
+                    }
+
+                    Gtk.Box {
+                      orientation: horizontal;
+                      spacing: 8;
+                      margin-start: 12;
+                      margin-end: 12;
+
+                      Gtk.Label video_info {
+                        hexpand: true;
+                        xalign: 0;
+
+                        styles ["dim-label"]
+                      }
+
+                      Gtk.ToggleButton mute_button {
+                        icon-name: "audio-volume-high-symbolic";
+                        valign: center;
+
+                        styles ["flat", "circular"]
+                      }
+                    }
+
+                    Gtk.Box trimmer {
+                      orientation: vertical;
+                      spacing: 4;
+                      margin-start: 12;
+                      margin-end: 12;
+
+                      Gtk.Label trim_label {
+                        styles ["heading"]
+                      }
+
+                      Gtk.DrawingArea timeline {
+                        content-height: 22;
+                        hexpand: true;
+                      }
+
+                      Gtk.Box {
+                        orientation: horizontal;
+                        spacing: 12;
+
+                        Gtk.Label start_label {
+                          width-chars: 6;
+                          xalign: 0;
+                        }
+
+                        Gtk.Scale start_scale {
+                          orientation: horizontal;
+                          draw-value: false;
+                          hexpand: true;
+
+                          adjustment: Gtk.Adjustment {
+                            lower: 0.0;
+                            upper: 1.0;
+                            step-increment: 0.1;
+                          };
+                        }
+                      }
+
+                      Gtk.Box {
+                        orientation: horizontal;
+                        spacing: 12;
+
+                        Gtk.Label end_label {
+                          width-chars: 6;
+                          xalign: 0;
+                        }
+
+                        Gtk.Scale end_scale {
+                          orientation: horizontal;
+                          draw-value: false;
+                          hexpand: true;
+
+                          adjustment: Gtk.Adjustment {
+                            lower: 0.0;
+                            upper: 1.0;
+                            step-increment: 0.1;
+                          };
+                        }
+                      }
+                    }
+                  };
+                }
+              }
+
+              Gtk.Box media_controls {
+                orientation: vertical;
+                spacing: 8;
+                margin-start: 12;
+                margin-end: 12;
+                margin-bottom: 12;
+                visible: false;
+
+                Gtk.ListBox {
+                  selection-mode: none;
+
+                  styles ["boxed-list"]
+
+                  Adw.EntryRow caption {}
+                }
+
+                Gtk.Button another {
+                  halign: center;
+
+                  styles ["flat"]
+                }
+              }
+            };
+          }
+        }
+
+        Gtk.Box progress_box {
+          orientation: vertical;
+          spacing: 6;
+          margin-start: 12;
+          margin-end: 12;
+          margin-top: 8;
+          visible: false;
+
+          Gtk.Label progress_label {}
+
+          Gtk.ProgressBar progress_bar {
+            show-text: true;
+          }
+        }
+
+        Gtk.Button privacy_button {
+          halign: center;
+          margin-top: 4;
+          margin-bottom: 8;
+
+          styles ["flat"]
+
+          child: Adw.ButtonContent privacy_content {
+            icon-name: "system-users-symbolic";
+          };
+        }
+      };
+    };
+  };
+}

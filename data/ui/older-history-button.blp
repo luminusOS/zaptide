@@ -1,0 +1,36 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Button button {
+  styles ["zaptide-load-older"]
+
+  child: Gtk.Box {
+    orientation: horizontal;
+    spacing: 6;
+
+    Gtk.Stack stack {
+      hhomogeneous: true;
+      vhomogeneous: true;
+
+      Gtk.StackPage {
+        name: "ready";
+
+        child: Gtk.Image {
+          icon-name: "go-up-symbolic";
+          pixel-size: 16;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "loading";
+
+        child: Adw.Spinner {
+          width-request: 16;
+          height-request: 16;
+        };
+      }
+    }
+
+    Gtk.Label label {}
+  };
+}

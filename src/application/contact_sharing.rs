@@ -243,19 +243,21 @@ fn show_picker(
     allow_import: bool,
     sender: &AppSender,
 ) -> adw::Dialog {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Share Contact"))
-        .content_width(400)
-        .content_height(540)
-        .build();
-    let header = adw::HeaderBar::builder()
-        .title_widget(&adw::WindowTitle::new(
-            "Share Contact",
-            &format!("To {}", target.name),
-        ))
-        .build();
-    let import_button = |label: &str| {
-        let button = gtk::Button::with_label(label);
+    let builder = runtime::ui_builder("contact-picker-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let view: adw::ToolbarView = runtime::ui_object(&builder, "view");
+    let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
+    let import_header: gtk::Button = runtime::ui_object(&builder, "import_header_button");
+    let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
+    let stack: gtk::Stack = runtime::ui_object(&builder, "stack");
+    let list: gtk::ListBox = runtime::ui_object(&builder, "list");
+    let no_contacts: adw::StatusPage = runtime::ui_object(&builder, "no_contacts");
+    let no_results: adw::StatusPage = runtime::ui_object(&builder, "no_results");
+
+    dialog.set_title(&gettext("Share Contact"));
+    window_title.set_title("Share Contact");
+    window_title.set_subtitle(&format!("To {}", target.name));
+    let wire_import = |button: &gtk::Button| {
         let (input, target, close) = (sender.clone(), target.clone(), dialog.downgrade());
         button.connect_clicked(move |_| {
             if let Some(dialog) = close.upgrade() {
@@ -263,56 +265,32 @@ fn show_picker(
             }
             input.send(Input::ImportContact(target.clone()));
         });
-        button
     };
     if allow_import && !contacts.is_empty() {
-        let import = import_button("");
-        import.set_icon_name("document-open-symbolic");
-        import.set_tooltip_text(Some(&gettext("Import vCard File…")));
-        import.update_property(&[gtk::accessible::Property::Label(&gettext(
-            "Import vCard File…",
-        ))]);
-        header.pack_start(&import);
+        let import_label = gettext("Import vCard File…");
+        import_header.set_tooltip_text(Some(&import_label));
+        import_header.update_property(&[gtk::accessible::Property::Label(&import_label)]);
+        wire_import(&import_header);
+        import_header.set_visible(true);
     }
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search names or phone numbers"))
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .visible(!contacts.is_empty())
-        .build();
+    search.set_placeholder_text(Some(&gettext("Search names or phone numbers")));
+    search.set_visible(!contacts.is_empty());
     search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search contacts",
     ))]);
-    let no_contacts = adw::StatusPage::builder()
-        .icon_name("avatar-default-symbolic")
-        .title(gettext("No Saved Contacts"))
-        .description(gettext(
-            "Saved contacts appear here after syncing with your phone.",
-        ))
-        .css_classes(["compact"])
-        .build();
+    no_contacts.set_title(&gettext("No Saved Contacts"));
+    no_contacts.set_description(Some(&gettext(
+        "Saved contacts appear here after syncing with your phone.",
+    )));
     if allow_import {
-        let import = import_button("Import vCard File…");
+        let import = gtk::Button::with_label("Import vCard File…");
         import.set_halign(gtk::Align::Center);
         import.add_css_class("pill");
+        wire_import(&import);
         no_contacts.set_child(Some(&import));
     }
-    let no_results = adw::StatusPage::builder()
-        .icon_name("edit-find-symbolic")
-        .title(gettext("No Results Found"))
-        .description(gettext("Try a different name or phone number."))
-        .css_classes(["compact"])
-        .build();
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .valign(gtk::Align::Start)
-        .margin_start(12)
-        .margin_end(12)
-        .margin_top(6)
-        .margin_bottom(12)
-        .css_classes(["boxed-list"])
-        .build();
+    no_results.set_title(&gettext("No Results Found"));
+    no_results.set_description(Some(&gettext("Try a different name or phone number.")));
     let has_contacts = !contacts.is_empty();
     for contact in contacts {
         let subtitle = contact
@@ -345,14 +323,6 @@ fn show_picker(
     let query = Rc::new(RefCell::new(String::new()));
     let filter_query = query.clone();
     list.set_filter_func(move |row| row_matches(row, &filter_query.borrow()));
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&adw::Clamp::builder().child(&list).build())
-        .build();
-    let stack = gtk::Stack::builder().vexpand(true).build();
-    stack.add_named(&scroll, Some("list"));
-    stack.add_named(&no_contacts, Some("no-contacts"));
-    stack.add_named(&no_results, Some("no-results"));
     stack.set_visible_child_name(if has_contacts { "list" } else { "no-contacts" });
     let (filtered, pages) = (list.downgrade(), stack.downgrade());
     search.connect_changed(move |entry| {
@@ -384,11 +354,6 @@ fn show_picker(
             }
         }
     });
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.add_top_bar(&search);
-    view.set_content(Some(&stack));
-    dialog.set_child(Some(&view));
     search.set_key_capture_widget(Some(&view));
     if has_contacts {
         dialog.set_focus(Some(&search));

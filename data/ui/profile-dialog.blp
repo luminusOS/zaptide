@@ -1,0 +1,85 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 440;
+  content-height: 520;
+  default-widget: save;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Gtk.ScrolledWindow scroller {
+      hscrollbar-policy: never;
+      vexpand: true;
+
+      child: Adw.Clamp {
+        maximum-size: 420;
+
+        child: Gtk.Box page {
+          orientation: vertical;
+          spacing: 18;
+          margin-top: 12;
+          margin-bottom: 24;
+          margin-start: 18;
+          margin-end: 18;
+
+          Adw.Avatar avatar {
+            size: 96;
+            show-initials: true;
+            halign: center;
+          }
+
+          Gtk.Box {
+            spacing: 12;
+            halign: center;
+
+            Gtk.Button change {
+              styles ["pill"]
+            }
+
+            Gtk.Button remove {
+              visible: false;
+
+              styles ["pill", "destructive-action"]
+            }
+          }
+
+          Adw.PreferencesGroup {
+            Adw.EntryRow name {}
+
+            Adw.EntryRow about {}
+          }
+
+          Gtk.Label hint {
+            xalign: 0;
+            wrap: true;
+
+            styles ["dim-label", "caption"]
+          }
+
+          Gtk.Button save {
+            halign: center;
+            sensitive: false;
+
+            styles ["suggested-action", "pill"]
+          }
+
+          Adw.PreferencesGroup lists_group {
+            Adw.ActionRow manage_lists {
+              activatable: true;
+
+              [suffix]
+              Gtk.Image {
+                icon-name: "go-next-symbolic";
+
+                styles ["dim-label"]
+              }
+            }
+          }
+        };
+      };
+    };
+  };
+}

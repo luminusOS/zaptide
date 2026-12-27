@@ -1,0 +1,99 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  default-widget: submit;
+  focus-widget: entry;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel {}
+
+      [end]
+      Gtk.Button submit {
+        sensitive: false;
+
+        styles ["suggested-action"]
+      }
+    }
+
+    content: Gtk.Box content {
+      orientation: vertical;
+      spacing: 8;
+      margin-top: 4;
+      margin-bottom: 12;
+      margin-start: 12;
+      margin-end: 12;
+
+      Gtk.ListBox {
+        selection-mode: none;
+
+        styles ["boxed-list"]
+
+        Adw.EntryRow entry {
+          activates-default: true;
+
+          [suffix]
+          Gtk.Label counter {
+            valign: center;
+
+            styles ["dim-label", "numeric"]
+          }
+        }
+      }
+
+      Gtk.Label message {
+        halign: start;
+        wrap: true;
+        xalign: 0;
+        margin-start: 12;
+        margin-end: 12;
+        visible: false;
+
+        styles ["caption"]
+      }
+
+      Adw.Bin picker_slot {}
+
+      Gtk.Label chats_label {
+        xalign: 0;
+        margin-top: 8;
+
+        styles ["heading"]
+      }
+
+      Gtk.ListBox {
+        selection-mode: none;
+
+        styles ["boxed-list"]
+
+        Adw.ActionRow members_row {
+          activatable: true;
+
+          [suffix]
+          Gtk.Image {
+            icon-name: "go-next-symbolic";
+            accessible-role: presentation;
+          }
+        }
+      }
+
+      Gtk.Label hint {
+        halign: start;
+        wrap: true;
+        xalign: 0;
+        margin-start: 12;
+        margin-end: 12;
+        visible: false;
+
+        styles ["caption", "dim-label"]
+      }
+    };
+  };
+}

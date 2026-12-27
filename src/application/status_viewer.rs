@@ -129,69 +129,41 @@ impl StatusViewer {
     pub(super) fn new(thread: &StatusThread, actions: StatusViewerActions) -> Rc<Self> {
         let actions = Rc::new(actions);
 
-        let avatar = adw::Avatar::new(32, None, true);
-        let name = gtk::Label::new(None);
-        name.set_halign(gtk::Align::Start);
-        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        name.add_css_class("heading");
-        let time = gtk::Label::new(None);
-        time.add_css_class("dim-label");
-        time.add_css_class("caption");
-        time.set_halign(gtk::Align::Start);
-        let identity = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        identity.set_hexpand(true);
-        identity.set_valign(gtk::Align::Center);
-        identity.append(&name);
-        identity.append(&time);
-        let menu = gtk::MenuButton::builder()
-            .icon_name("view-more-symbolic")
-            .tooltip_text(gettext("Status options"))
-            .css_classes(["flat", "circular"])
-            .build();
-        menu.update_property(&[gtk::accessible::Property::Label(&gettext("Status options"))]);
-        let pause_icon = gtk::Image::from_icon_name("media-playback-pause-symbolic");
-        pause_icon.add_css_class("dim-label");
-        pause_icon.set_visible(false);
-        pause_icon.set_valign(gtk::Align::Center);
-        // Our own updates get a visible delete button, not only a menu entry.
-        let delete = gtk::Button::builder()
-            .icon_name("user-trash-symbolic")
-            .tooltip_text(gettext("Delete status"))
-            .css_classes(["flat", "circular"])
-            .visible(thread.from_me)
-            .build();
-        delete.update_property(&[gtk::accessible::Property::Label(&gettext("Delete status"))]);
-        let close = gtk::Button::builder()
-            .icon_name("window-close-symbolic")
-            .tooltip_text(gettext("Close status"))
-            .css_classes(["flat", "circular"])
-            .build();
-        close.update_property(&[gtk::accessible::Property::Label(&gettext("Close status"))]);
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        header.set_margin_start(12);
-        header.set_margin_end(8);
-        header.set_margin_top(8);
-        header.append(&avatar);
-        header.append(&identity);
-        header.append(&pause_icon);
-        header.append(&delete);
-        header.append(&menu);
-        header.append(&close);
+        let builder = super::runtime::ui_builder("status-viewer");
+        let widget: gtk::Box = super::runtime::ui_object(&builder, "widget");
+        let avatar: adw::Avatar = super::runtime::ui_object(&builder, "avatar");
+        let name: gtk::Label = super::runtime::ui_object(&builder, "name");
+        let time: gtk::Label = super::runtime::ui_object(&builder, "time");
+        let pause_icon: gtk::Image = super::runtime::ui_object(&builder, "pause_icon");
+        let delete: gtk::Button = super::runtime::ui_object(&builder, "delete");
+        let menu: gtk::MenuButton = super::runtime::ui_object(&builder, "menu");
+        let close: gtk::Button = super::runtime::ui_object(&builder, "close");
+        let segments: gtk::Box = super::runtime::ui_object(&builder, "segments");
+        let stack: gtk::Stack = super::runtime::ui_object(&builder, "stack");
+        let text_label: gtk::Label = super::runtime::ui_object(&builder, "text_label");
+        let picture: gtk::Picture = super::runtime::ui_object(&builder, "picture");
+        let message: gtk::Label = super::runtime::ui_object(&builder, "message");
+        let loading: gtk::Spinner = super::runtime::ui_object(&builder, "loading");
+        let prev: gtk::Button = super::runtime::ui_object(&builder, "prev");
+        let next: gtk::Button = super::runtime::ui_object(&builder, "next");
+        let caption: gtk::Label = super::runtime::ui_object(&builder, "caption");
+        let reaction_row: gtk::Box = super::runtime::ui_object(&builder, "reaction_row");
+        let seen_label: gtk::Label = super::runtime::ui_object(&builder, "seen_label");
+        let reply_entry: gtk::Entry = super::runtime::ui_object(&builder, "reply_entry");
+        let reply_send: gtk::Button = super::runtime::ui_object(&builder, "reply_send");
+        let like_button: gtk::Button = super::runtime::ui_object(&builder, "like_button");
+        let emoji_button: gtk::MenuButton = super::runtime::ui_object(&builder, "emoji_button");
 
-        let segments = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        segments.set_homogeneous(true);
-        segments.set_margin_start(12);
-        segments.set_margin_end(12);
-        segments.set_margin_top(4);
-
-        let text_label = gtk::Label::new(None);
-        text_label.set_wrap(true);
-        text_label.set_justify(gtk::Justification::Center);
-        text_label.set_selectable(false);
-        let text_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        text_area.set_hexpand(true);
-        text_area.set_vexpand(true);
-        text_area.add_css_class("zaptide-status-text");
+        let menu_label = gettext("Status options");
+        menu.set_tooltip_text(Some(&menu_label));
+        menu.update_property(&[gtk::accessible::Property::Label(&menu_label)]);
+        let delete_label = gettext("Delete status");
+        delete.set_tooltip_text(Some(&delete_label));
+        delete.set_visible(thread.from_me);
+        delete.update_property(&[gtk::accessible::Property::Label(&delete_label)]);
+        let close_label = gettext("Close status");
+        close.set_tooltip_text(Some(&close_label));
+        close.update_property(&[gtk::accessible::Property::Label(&close_label)]);
         let text_css = gtk::CssProvider::new();
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
@@ -200,134 +172,26 @@ impl StatusViewer {
                 gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
             );
         }
-        let text_center = gtk::CenterBox::new();
-        text_center.set_center_widget(Some(&text_label));
-        text_center.set_vexpand(true);
-        text_area.append(&text_center);
-
-        let picture = gtk::Picture::new();
-        picture.set_hexpand(true);
-        picture.set_vexpand(true);
-        picture.set_can_shrink(true);
-        picture.set_content_fit(gtk::ContentFit::Contain);
-
-        let message = gtk::Label::new(None);
-        message.add_css_class("dim-label");
-        message.set_wrap(true);
-        message.set_halign(gtk::Align::Center);
-        message.set_valign(gtk::Align::Center);
-        message.set_hexpand(true);
-        message.set_vexpand(true);
-
-        let stack = gtk::Stack::new();
-        stack.set_hexpand(true);
-        stack.set_vexpand(true);
-        stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-        stack.add_named(&text_area, Some("text"));
-        stack.add_named(&picture, Some("picture"));
-        stack.add_named(&message, Some("message"));
-
-        let loading = gtk::Spinner::new();
-        loading.set_halign(gtk::Align::Center);
-        loading.set_valign(gtk::Align::Center);
-        loading.set_size_request(48, 48);
-        loading.set_can_target(false);
-        loading.set_visible(false);
         loading.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Loading status…",
         ))]);
-
-        let caption = gtk::Label::new(None);
-        caption.set_wrap(true);
-        caption.set_halign(gtk::Align::Center);
-        caption.set_margin_start(24);
-        caption.set_margin_end(24);
-        caption.set_visible(false);
-
-        let reaction_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        reaction_row.set_halign(gtk::Align::Center);
-        let seen_label = gtk::Label::new(None);
-        seen_label.add_css_class("dim-label");
-        seen_label.set_halign(gtk::Align::Center);
-        let info_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        info_box.append(&reaction_row);
-        info_box.append(&seen_label);
-
-        let reply_entry = gtk::Entry::new();
-        reply_entry.set_hexpand(true);
         reply_entry.set_placeholder_text(Some(&gettext("Reply…")));
-        let reply_send = gtk::Button::new();
         reply_send.set_child(Some(&super::paper_plane_icon()));
-        reply_send.set_tooltip_text(Some(&gettext("Send reply")));
-        reply_send.update_property(&[gtk::accessible::Property::Label(&gettext("Send reply"))]);
-        reply_send.add_css_class("flat");
-        reply_send.add_css_class("circular");
-        let like_icon = gtk::Image::from_icon_name("emote-love-symbolic");
-        let like_button = gtk::Button::builder()
-            .tooltip_text(gettext("Like"))
-            .css_classes(["flat", "circular", "zaptide-status-like"])
-            .child(&like_icon)
-            .build();
-        like_button.update_property(&[gtk::accessible::Property::Label(&gettext("Like"))]);
-        let emoji_button = gtk::MenuButton::builder()
-            .icon_name("face-smile-symbolic")
-            .tooltip_text(gettext("React"))
-            .css_classes(["flat", "circular"])
-            .build();
-        emoji_button.update_property(&[gtk::accessible::Property::Label(&gettext("React"))]);
-        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        footer.set_margin_start(12);
-        footer.set_margin_end(12);
-        footer.set_margin_bottom(12);
-        footer.append(&reply_entry);
-        footer.append(&reply_send);
-        footer.append(&like_button);
-        footer.append(&emoji_button);
-
-        // Previous and next arrows over the media's edges, like the desktop
-        // client. The header, caption and reply bar stay clear of them.
-        let prev = nav_button(
-            "go-previous-symbolic",
-            &gettext("Previous update"),
-            gtk::Align::Start,
-        );
-        let next = nav_button("go-next-symbolic", &gettext("Next update"), gtk::Align::End);
-        // Clicking must not move the keyboard to a button, or Space would stop
-        // pausing afterwards.
-        for button in [
-            delete.upcast_ref::<gtk::Widget>(),
-            menu.upcast_ref(),
-            close.upcast_ref(),
-            reply_send.upcast_ref(),
-            like_button.upcast_ref(),
-            emoji_button.upcast_ref(),
-            prev.upcast_ref(),
-            next.upcast_ref(),
-        ] {
-            button.set_focus_on_click(false);
-        }
-        let stage = gtk::Overlay::new();
-        stage.set_hexpand(true);
-        stage.set_vexpand(true);
-        stage.set_child(Some(&stack));
-        stage.add_overlay(&loading);
-        stage.add_overlay(&prev);
-        stage.add_overlay(&next);
-
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        content.add_css_class("zaptide-viewer");
-        content.append(&header);
-        content.append(&segments);
-        content.append(&stage);
-        content.append(&caption);
-        content.append(&info_box);
-        content.append(&footer);
-
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        widget.set_hexpand(true);
-        widget.set_vexpand(true);
-        widget.set_focusable(true);
-        widget.append(&content);
+        let send_label = gettext("Send reply");
+        reply_send.set_tooltip_text(Some(&send_label));
+        reply_send.update_property(&[gtk::accessible::Property::Label(&send_label)]);
+        let like_label = gettext("Like");
+        like_button.set_tooltip_text(Some(&like_label));
+        like_button.update_property(&[gtk::accessible::Property::Label(&like_label)]);
+        let react_label = gettext("React");
+        emoji_button.set_tooltip_text(Some(&react_label));
+        emoji_button.update_property(&[gtk::accessible::Property::Label(&react_label)]);
+        let prev_label = gettext("Previous update");
+        prev.set_tooltip_text(Some(&prev_label));
+        prev.update_property(&[gtk::accessible::Property::Label(&prev_label)]);
+        let next_label = gettext("Next update");
+        next.set_tooltip_text(Some(&next_label));
+        next.update_property(&[gtk::accessible::Property::Label(&next_label)]);
 
         let close_actions = Rc::clone(&actions);
         close.connect_clicked(move |_| (close_actions.on_close)());
@@ -1234,21 +1098,6 @@ impl Drop for StatusViewer {
             gtk::style_context_remove_provider_for_display(&display, &self.text_css);
         }
     }
-}
-
-/// A round, translucent arrow over the media's edge.
-fn nav_button(icon: &str, label: &str, side: gtk::Align) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .icon_name(icon)
-        .tooltip_text(label)
-        .halign(side)
-        .valign(gtk::Align::Center)
-        .margin_start(12)
-        .margin_end(12)
-        .css_classes(["circular", "zaptide-viewer-nav"])
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(label)]);
-    button
 }
 
 /// Display time for a video of `duration_micros`, bounded so a stream that

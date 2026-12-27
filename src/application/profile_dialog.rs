@@ -37,39 +37,46 @@ fn privacy_group(
     init: &ProfileInit,
     on_setting: Rc<dyn Fn(PreferenceChange)>,
 ) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder()
-        .title(gettext("Privacy"))
-        .build();
-    type Switch = (String, String, bool, fn(bool) -> PreferenceChange);
+    let builder = super::runtime::ui_builder("profile-privacy-group");
+    let group: adw::PreferencesGroup = super::runtime::ui_object(&builder, "group");
+    group.set_title(&gettext("Privacy"));
+    type Switch = (
+        &'static str,
+        String,
+        String,
+        bool,
+        fn(bool) -> PreferenceChange,
+    );
     let switches: [Switch; 3] = [
         (
+            "read_receipts",
             gettext("Send read receipts"),
             gettext("Let contacts know when messages are read"),
             init.send_read_receipts,
             PreferenceChange::SetSendReadReceipts,
         ),
         (
+            "typing_status",
             gettext("Send typing status"),
             gettext("Let contacts know while you are typing"),
             init.send_typing,
             PreferenceChange::SetSendTyping,
         ),
         (
+            "link_previews",
             gettext("Link previews"),
             gettext("Show a preview of the links you send"),
             init.link_previews,
             PreferenceChange::SetLinkPreviews,
         ),
     ];
-    for (title, subtitle, active, change) in switches {
-        let row = adw::SwitchRow::builder()
-            .title(title)
-            .subtitle(subtitle)
-            .active(active)
-            .build();
+    for (id, title, subtitle, active, change) in switches {
+        let row: adw::SwitchRow = super::runtime::ui_object(&builder, id);
+        row.set_title(&title);
+        row.set_subtitle(&subtitle);
+        row.set_active(active);
         let on_setting = on_setting.clone();
         row.connect_active_notify(move |row| on_setting(change(row.is_active())));
-        group.add(&row);
     }
 
     group
@@ -124,95 +131,42 @@ impl ProfileDialog {
             about_loaded: false,
             picture: PictureEdit::Keep,
         }));
-        let avatar = adw::Avatar::new(96, Some(&init.name), true);
-        avatar.set_halign(gtk::Align::Center);
+        let builder = super::runtime::ui_builder("profile-dialog");
+        let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+        let scroller: gtk::ScrolledWindow = super::runtime::ui_object(&builder, "scroller");
+        let page: gtk::Box = super::runtime::ui_object(&builder, "page");
+        let avatar: adw::Avatar = super::runtime::ui_object(&builder, "avatar");
+        let change: gtk::Button = super::runtime::ui_object(&builder, "change");
+        let remove: gtk::Button = super::runtime::ui_object(&builder, "remove");
+        let name: adw::EntryRow = super::runtime::ui_object(&builder, "name");
+        let about: adw::EntryRow = super::runtime::ui_object(&builder, "about");
+        let hint: gtk::Label = super::runtime::ui_object(&builder, "hint");
+        let save: gtk::Button = super::runtime::ui_object(&builder, "save");
+        let lists_group: adw::PreferencesGroup = super::runtime::ui_object(&builder, "lists_group");
+        let manage_lists: adw::ActionRow = super::runtime::ui_object(&builder, "manage_lists");
+
+        dialog.set_title(&gettext("Profile"));
+        avatar.set_text(Some(&init.name));
         avatar.set_custom_image(
             init.picture
                 .as_deref()
                 .and_then(crate::native_media_widgets::avatar_texture)
                 .as_ref(),
         );
-        let change = gtk::Button::builder()
-            .label(gettext("Change Photo…"))
-            .css_classes(["pill"])
-            .build();
-        let remove = gtk::Button::builder()
-            .label(gettext("Remove"))
-            .css_classes(["pill", "destructive-action"])
-            .visible(init.picture.is_some())
-            .build();
-        let photo_buttons = gtk::Box::builder()
-            .spacing(12)
-            .halign(gtk::Align::Center)
-            .build();
-        photo_buttons.append(&change);
-        photo_buttons.append(&remove);
-
-        let name = adw::EntryRow::builder().title(gettext("Name")).build();
+        change.set_label(&gettext("Change Photo…"));
+        remove.set_label(&gettext("Remove"));
+        remove.set_visible(init.picture.is_some());
+        name.set_title(&gettext("Name"));
         name.set_text(&init.name);
-        let about = adw::EntryRow::builder().title(gettext("About")).build();
-        let group = adw::PreferencesGroup::new();
-        group.add(&name);
-        group.add(&about);
-        let hint = gtk::Label::builder()
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dim-label", "caption"])
-            .label(gettext(
-                "Your name and About text are visible to your contacts.",
-            ))
-            .build();
-
-        let save = gtk::Button::builder()
-            .label(gettext("Save"))
-            .css_classes(["suggested-action", "pill"])
-            .halign(gtk::Align::Center)
-            .sensitive(false)
-            .build();
-        let page = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(12)
-            .margin_bottom(24)
-            .margin_start(18)
-            .margin_end(18)
-            .build();
-        page.append(&avatar);
-        page.append(&photo_buttons);
-        page.append(&group);
-        page.append(&hint);
-        page.append(&save);
-        let lists = adw::PreferencesGroup::builder()
-            .title(gettext("Lists"))
-            .build();
-        let manage_lists = adw::ActionRow::builder()
-            .title(gettext("Manage lists"))
-            .subtitle(lists_subtitle(init.list_count, init.lists_updating))
-            .activatable(true)
-            .build();
-        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
-        arrow.add_css_class("dim-label");
-        manage_lists.add_suffix(&arrow);
-        lists.add(&manage_lists);
-        page.append(&lists);
+        about.set_title(&gettext("About"));
+        hint.set_label(&gettext(
+            "Your name and About text are visible to your contacts.",
+        ));
+        save.set_label(&gettext("Save"));
+        lists_group.set_title(&gettext("Lists"));
+        manage_lists.set_title(&gettext("Manage lists"));
+        manage_lists.set_subtitle(&lists_subtitle(init.list_count, init.lists_updating));
         page.append(&privacy_group(&init, on_setting));
-        let scroller = gtk::ScrolledWindow::builder()
-            .child(&adw::Clamp::builder().maximum_size(420).child(&page).build())
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .build();
-
-        let header = adw::HeaderBar::new();
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&scroller));
-        let dialog = adw::Dialog::builder()
-            .title(gettext("Profile"))
-            .content_width(440)
-            .content_height(520)
-            .child(&toolbar)
-            .default_widget(&save)
-            .build();
         let profile = dialog.downgrade();
         manage_lists.connect_activated(move |row| {
             if let Some(profile) = profile.upgrade() {

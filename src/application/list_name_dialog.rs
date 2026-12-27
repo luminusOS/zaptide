@@ -202,75 +202,39 @@ impl ListNameDialog {
         initial_color: Option<usize>,
         sender: &AppSender,
     ) -> Self {
-        let entry = adw::EntryRow::builder()
-            .title(gettext("Name"))
-            .activates_default(true)
-            .build();
+        let builder = super::runtime::ui_builder("list-name-dialog");
+        let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+        let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
+        let submit: gtk::Button = super::runtime::ui_object(&builder, "submit");
+        let entry: adw::EntryRow = super::runtime::ui_object(&builder, "entry");
+        let counter: gtk::Label = super::runtime::ui_object(&builder, "counter");
+        let message: gtk::Label = super::runtime::ui_object(&builder, "message");
+        let picker_slot: adw::Bin = super::runtime::ui_object(&builder, "picker_slot");
+        let chats_label: gtk::Label = super::runtime::ui_object(&builder, "chats_label");
+        let members_row: adw::ActionRow = super::runtime::ui_object(&builder, "members_row");
+        let hint_label: gtk::Label = super::runtime::ui_object(&builder, "hint");
+
         let rename = target.list_id().is_some();
+        dialog.set_title(&if rename {
+            gettext("Rename list")
+        } else {
+            gettext("New list")
+        });
+        entry.set_title(&gettext("Name"));
         if let Some(name) = target.original_name() {
             entry.set_text(name);
             entry.select_region(0, -1);
         }
-        let counter = gtk::Label::new(None);
-        counter.add_css_class("dim-label");
-        counter.add_css_class("numeric");
-        counter.set_valign(gtk::Align::Center);
-        entry.add_suffix(&counter);
-        let message = gtk::Label::builder()
-            .halign(gtk::Align::Start)
-            .wrap(true)
-            .xalign(0.0)
-            .margin_start(12)
-            .margin_end(12)
-            .visible(false)
-            .build();
-        message.add_css_class("caption");
-        let submit = gtk::Button::with_label(&if rename {
+        submit.set_label(&if rename {
             gettext("Save")
         } else {
             gettext("Create")
         });
-        submit.add_css_class("suggested-action");
-        submit.set_sensitive(false);
-        let cancel = gtk::Button::with_label(&gettext("Cancel"));
-        let header = adw::HeaderBar::new();
-        header.set_show_start_title_buttons(false);
-        header.set_show_end_title_buttons(false);
-        header.pack_start(&cancel);
-        header.pack_end(&submit);
-
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        content.set_margin_top(4);
-        content.set_margin_bottom(12);
-        content.set_margin_start(12);
-        content.set_margin_end(12);
-        let fields = gtk::ListBox::new();
-        fields.set_selection_mode(gtk::SelectionMode::None);
-        fields.add_css_class("boxed-list");
-        fields.append(&entry);
-        content.append(&fields);
-        content.append(&message);
+        cancel.set_label(&gettext("Cancel"));
         let picker = ListColorPicker::new(initial_color);
-        content.append(picker.widget());
-        let chats_label = gtk::Label::builder()
-            .label(gettext("Chats"))
-            .xalign(0.0)
-            .margin_top(8)
-            .build();
-        chats_label.add_css_class("heading");
-        content.append(&chats_label);
-        let members_box = gtk::ListBox::new();
-        members_box.set_selection_mode(gtk::SelectionMode::None);
-        members_box.add_css_class("boxed-list");
-        let members_row = adw::ActionRow::builder()
-            .title(gettext("Add chats and groups"))
-            .activatable(true)
-            .build();
-        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
-        arrow.set_accessible_role(gtk::AccessibleRole::Presentation);
-        members_row.add_suffix(&arrow);
-        members_box.append(&members_row);
-        content.append(&members_box);
+        picker_slot.set_child(Some(picker.widget()));
+        chats_label.set_label(&gettext("Chats"));
+        members_row.set_title(&gettext("Add chats and groups"));
         let tab_keys = gtk::EventControllerKey::new();
         tab_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let next = members_row.downgrade();
@@ -300,35 +264,7 @@ impl ListNameDialog {
             gtk::glib::Propagation::Proceed
         });
         picker.widget().add_controller(tab_keys);
-        let hint = if rename {
-            None
-        } else {
-            let hint = gtk::Label::builder()
-                .halign(gtk::Align::Start)
-                .wrap(true)
-                .xalign(0.0)
-                .margin_start(12)
-                .margin_end(12)
-                .build();
-            hint.add_css_class("caption");
-            hint.add_css_class("dim-label");
-            content.append(&hint);
-            Some(hint)
-        };
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&content));
-        let dialog = adw::Dialog::builder()
-            .title(if rename {
-                gettext("Rename list")
-            } else {
-                gettext("New list")
-            })
-            .content_width(400)
-            .child(&toolbar)
-            .default_widget(&submit)
-            .focus_widget(&entry)
-            .build();
+        let hint = (!rename).then_some(hint_label);
 
         let form = Rc::new(NameForm {
             entry: entry.clone(),

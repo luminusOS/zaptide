@@ -168,12 +168,51 @@ pub(super) fn show_status_composer(
 ) {
     install_swatch_styles();
 
-    let dialog = adw::Dialog::builder()
-        .title(gettext("New status"))
-        .content_width(480)
-        .content_height(700)
-        .build();
-    let toasts = adw::ToastOverlay::new();
+    let builder = super::runtime::ui_builder("status-composer");
+    let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+    let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
+    let switcher: adw::ViewSwitcher = super::runtime::ui_object(&builder, "switcher");
+    let share: gtk::Button = super::runtime::ui_object(&builder, "share");
+    let toasts: adw::ToastOverlay = super::runtime::ui_object(&builder, "toasts");
+    let stack: adw::ViewStack = super::runtime::ui_object(&builder, "stack");
+    let text_stack_page: adw::ViewStackPage =
+        super::runtime::ui_object(&builder, "text_stack_page");
+    let media_stack_page: adw::ViewStackPage =
+        super::runtime::ui_object(&builder, "media_stack_page");
+    let canvas: gtk::Overlay = super::runtime::ui_object(&builder, "canvas");
+    let text_view: gtk::TextView = super::runtime::ui_object(&builder, "text_view");
+    let hint: gtk::Label = super::runtime::ui_object(&builder, "hint");
+    let counter: gtk::Label = super::runtime::ui_object(&builder, "counter");
+    let probe: gtk::DrawingArea = super::runtime::ui_object(&builder, "probe");
+    let swatches: gtk::Box = super::runtime::ui_object(&builder, "swatches");
+    let media_stack: gtk::Stack = super::runtime::ui_object(&builder, "media_stack");
+    let empty: adw::StatusPage = super::runtime::ui_object(&builder, "empty");
+    let pick: gtk::Button = super::runtime::ui_object(&builder, "pick");
+    let photo_slot: adw::Bin = super::runtime::ui_object(&builder, "photo_slot");
+    let video: gtk::Video = super::runtime::ui_object(&builder, "video");
+    let video_info: gtk::Label = super::runtime::ui_object(&builder, "video_info");
+    let mute_button: gtk::ToggleButton = super::runtime::ui_object(&builder, "mute_button");
+    let trim_label: gtk::Label = super::runtime::ui_object(&builder, "trim_label");
+    let timeline: gtk::DrawingArea = super::runtime::ui_object(&builder, "timeline");
+    let start_label: gtk::Label = super::runtime::ui_object(&builder, "start_label");
+    let start_scale: gtk::Scale = super::runtime::ui_object(&builder, "start_scale");
+    let end_label: gtk::Label = super::runtime::ui_object(&builder, "end_label");
+    let end_scale: gtk::Scale = super::runtime::ui_object(&builder, "end_scale");
+    let media_controls: gtk::Box = super::runtime::ui_object(&builder, "media_controls");
+    let caption: adw::EntryRow = super::runtime::ui_object(&builder, "caption");
+    let another: gtk::Button = super::runtime::ui_object(&builder, "another");
+    let progress_box: gtk::Box = super::runtime::ui_object(&builder, "progress_box");
+    let progress_label: gtk::Label = super::runtime::ui_object(&builder, "progress_label");
+    let progress_bar: gtk::ProgressBar = super::runtime::ui_object(&builder, "progress_bar");
+    let privacy_button: gtk::Button = super::runtime::ui_object(&builder, "privacy_button");
+    let privacy_content: adw::ButtonContent =
+        super::runtime::ui_object(&builder, "privacy_content");
+
+    dialog.set_title(&gettext("New status"));
+    cancel.set_label(&gettext("Cancel"));
+    share.set_label(&gettext("Share"));
+    text_stack_page.set_title(Some(&gettext("Text")));
+    media_stack_page.set_title(Some(&gettext("Photo or video")));
     let toast = {
         let toasts = toasts.downgrade();
         Rc::new(move |message: String| {
@@ -185,35 +224,10 @@ pub(super) fn show_status_composer(
 
     // Text page: the message on a coloured background.
     let background = Rc::new(Cell::new(TEXT_BACKGROUNDS[0]));
-    let canvas = gtk::Overlay::new();
-    canvas.add_css_class("zaptide-compose-text");
     canvas.add_css_class(&format!("zaptide-swatch-{:08X}", TEXT_BACKGROUNDS[0]));
-    canvas.set_vexpand(true);
-    let text_view = gtk::TextView::new();
-    text_view.set_wrap_mode(gtk::WrapMode::WordChar);
-    text_view.set_justification(gtk::Justification::Center);
-    text_view.set_valign(gtk::Align::Fill);
-    text_view.set_hexpand(true);
-    text_view.set_vexpand(true);
-    text_view.set_left_margin(32);
-    text_view.set_right_margin(32);
-    text_view.add_css_class("zaptide-compose-entry");
-    text_view.update_property(&[gtk::accessible::Property::Label(&gettext("Type a status"))]);
-    let hint = gtk::Label::new(Some(&gettext("Type a status")));
-    hint.add_css_class("zaptide-compose-hint");
-    hint.set_can_target(false);
-    hint.set_halign(gtk::Align::Center);
-    hint.set_valign(gtk::Align::Center);
-    let counter = gtk::Label::new(None);
-    counter.add_css_class("zaptide-compose-counter");
-    counter.set_halign(gtk::Align::End);
-    counter.set_valign(gtk::Align::End);
-    counter.set_margin_end(12);
-    counter.set_margin_bottom(8);
-    counter.set_can_target(false);
-    canvas.set_child(Some(&text_view));
-    canvas.add_overlay(&hint);
-    canvas.add_overlay(&counter);
+    let type_hint = gettext("Type a status");
+    text_view.update_property(&[gtk::accessible::Property::Label(&type_hint)]);
+    hint.set_label(&type_hint);
 
     // The text sits in the middle of the canvas, whatever its length, while
     // the whole canvas stays a place to click and type.
@@ -240,10 +254,6 @@ pub(super) fn show_status_composer(
         })
     };
     {
-        // An invisible overlay as large as the canvas reports its new sizes.
-        let probe = gtk::DrawingArea::new();
-        probe.set_can_target(false);
-        canvas.add_overlay(&probe);
         let center = Rc::clone(&center);
         probe.connect_resize(move |_, _, _| {
             let center = Rc::clone(&center);
@@ -256,13 +266,6 @@ pub(super) fn show_status_composer(
         text_view.buffer().connect_changed(move |_| center());
     }
 
-    let swatches = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    swatches.set_halign(gtk::Align::Center);
-    // Room for the ring around the chosen colour, which the scroller would clip.
-    swatches.set_margin_start(10);
-    swatches.set_margin_end(10);
-    swatches.set_margin_top(6);
-    swatches.set_margin_bottom(6);
     let mut group: Option<gtk::ToggleButton> = None;
     for (color, name) in TEXT_BACKGROUNDS.into_iter().zip(background_names()) {
         let swatch = gtk::ToggleButton::new();
@@ -292,58 +295,27 @@ pub(super) fn show_status_composer(
         });
         swatches.append(&swatch);
     }
-    let swatch_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .child(&swatches)
-        .build();
-    swatch_scroll.set_margin_top(6);
-    swatch_scroll.set_margin_bottom(6);
-    let text_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    text_page.append(&canvas);
-    text_page.append(&swatch_scroll);
 
     // Media page: pick a file, then edit the photo or preview the video.
     let chosen: Rc<RefCell<Chosen>> = Rc::new(RefCell::new(Chosen::Nothing));
     let ticket = Rc::new(Cell::new(0u32));
     let decode = DecodeToken::default();
     let editor = PhotoEditor::new(context.stickers);
+    photo_slot.set_child(Some(editor.widget()));
 
-    let empty = adw::StatusPage::builder()
-        .icon_name("image-x-generic-symbolic")
-        .title(gettext("Photo or video"))
-        .description(
-            gettext(
-                "Videos of up to {seconds} seconds fit in a status; longer ones can be trimmed",
-            )
+    empty.set_title(&gettext("Photo or video"));
+    empty.set_description(Some(
+        &gettext("Videos of up to {seconds} seconds fit in a status; longer ones can be trimmed")
             .replace("{seconds}", &STATUS_VIDEO_MAX_SECONDS.to_string()),
-        )
-        .vexpand(true)
-        .build();
-    let pick = gtk::Button::builder()
-        .label(gettext("Choose photo or video"))
-        .halign(gtk::Align::Center)
-        .css_classes(["pill", "suggested-action"])
-        .build();
-    empty.set_child(Some(&pick));
+    ));
+    pick.set_label(&gettext("Choose photo or video"));
 
-    let video = gtk::Video::new();
-    video.set_autoplay(true);
-    video.set_vexpand(true);
-    let video_info = gtk::Label::new(None);
-    video_info.add_css_class("dim-label");
     let duration = Rc::new(Cell::new(0.0f64));
     let range = Rc::new(Cell::new((0.0f64, 0.0f64)));
     let syncing = Rc::new(Cell::new(false));
-    let trim_label = gtk::Label::new(None);
-    trim_label.add_css_class("heading");
     // The whole clip as a bar: the part that will be sent is highlighted and
     // a line follows the preview.
     let playhead = Rc::new(Cell::new(0.0f64));
-    let timeline = gtk::DrawingArea::builder()
-        .content_height(22)
-        .hexpand(true)
-        .build();
     timeline.update_property(&[gtk::accessible::Property::Label(&gettext("Video timeline"))]);
     {
         let (duration, range, playhead) = (
@@ -396,15 +368,9 @@ pub(super) fn show_status_composer(
     }
     // Sending the clip without its sound, as the official client allows.
     let muted = Rc::new(Cell::new(false));
-    let mute_button = gtk::ToggleButton::builder()
-        .icon_name("audio-volume-high-symbolic")
-        .tooltip_text(gettext("Send without sound"))
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular"])
-        .build();
-    mute_button.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Send without sound",
-    ))]);
+    let mute_label = gettext("Send without sound");
+    mute_button.set_tooltip_text(Some(&mute_label));
+    mute_button.update_property(&[gtk::accessible::Property::Label(&mute_label)]);
     {
         let (muted, video) = (Rc::clone(&muted), video.downgrade());
         mute_button.connect_toggled(move |button| {
@@ -419,41 +385,12 @@ pub(super) fn show_status_composer(
             }
         });
     }
-    let start_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1);
-    let end_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1);
-    for scale in [&start_scale, &end_scale] {
-        scale.set_draw_value(false);
-        scale.set_hexpand(true);
-    }
-    start_scale.update_property(&[gtk::accessible::Property::Label(&gettext("Start"))]);
-    end_scale.update_property(&[gtk::accessible::Property::Label(&gettext("End"))]);
-    let trim_row = |title: String, scale: &gtk::Scale| {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let label = gtk::Label::new(Some(&title));
-        label.set_width_chars(6);
-        label.set_xalign(0.0);
-        row.append(&label);
-        row.append(scale);
-        row
-    };
-    let trimmer = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    trimmer.set_margin_start(12);
-    trimmer.set_margin_end(12);
-    trimmer.append(&trim_label);
-    trimmer.append(&timeline);
-    trimmer.append(&trim_row(gettext("Start"), &start_scale));
-    trimmer.append(&trim_row(gettext("End"), &end_scale));
-    let video_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let info_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    info_row.set_margin_start(12);
-    info_row.set_margin_end(12);
-    video_info.set_hexpand(true);
-    video_info.set_xalign(0.0);
-    info_row.append(&video_info);
-    info_row.append(&mute_button);
-    video_page.append(&video);
-    video_page.append(&info_row);
-    video_page.append(&trimmer);
+    let start_text = gettext("Start");
+    let end_text = gettext("End");
+    start_label.set_label(&start_text);
+    end_label.set_label(&end_text);
+    start_scale.update_property(&[gtk::accessible::Property::Label(&start_text)]);
+    end_scale.update_property(&[gtk::accessible::Property::Label(&end_text)]);
 
     // Moves the clip's ends; the longest clip WhatsApp takes is the limit.
     let apply: Rc<dyn Fn(f64, f64)> = {
@@ -548,105 +485,17 @@ pub(super) fn show_status_composer(
         });
     }
 
-    let media_stack = gtk::Stack::new();
-    media_stack.set_vexpand(true);
-    media_stack.add_named(&empty, Some("empty"));
-    media_stack.add_named(editor.widget(), Some("photo"));
-    media_stack.add_named(&video_page, Some("video"));
-
-    let caption = adw::EntryRow::builder()
-        .title(gettext("Status caption"))
-        .build();
-    let caption_list = gtk::ListBox::new();
-    caption_list.add_css_class("boxed-list");
-    caption_list.set_selection_mode(gtk::SelectionMode::None);
-    caption_list.append(&caption);
-    let another = gtk::Button::builder()
-        .label(gettext("Choose another file"))
-        .halign(gtk::Align::Center)
-        .css_classes(["flat"])
-        .build();
-    let media_controls = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    media_controls.set_margin_start(12);
-    media_controls.set_margin_end(12);
-    media_controls.set_margin_bottom(12);
-    media_controls.set_visible(false);
-    media_controls.append(&caption_list);
-    media_controls.append(&another);
-    let media_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    media_page.set_margin_top(8);
-    media_page.append(&media_stack);
-    media_page.append(&media_controls);
+    caption.set_title(&gettext("Status caption"));
+    another.set_label(&gettext("Choose another file"));
 
     let privacy = Rc::new(RefCell::new(context.privacy));
     let contacts = Rc::new(context.contacts);
 
-    // Header: cancel, the two modes, share.
-    let stack = adw::ViewStack::new();
-    stack.set_vexpand(true);
-    stack.add_titled_with_icon(
-        &text_page,
-        Some("text"),
-        &gettext("Text"),
-        "text-editor-symbolic",
-    );
-    stack.add_titled_with_icon(
-        &media_page,
-        Some("media"),
-        &gettext("Photo or video"),
-        "image-x-generic-symbolic",
-    );
-    let switcher = adw::ViewSwitcher::builder()
-        .stack(&stack)
-        .policy(adw::ViewSwitcherPolicy::Wide)
-        .build();
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&switcher));
-    header.set_show_start_title_buttons(false);
-    header.set_show_end_title_buttons(false);
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
-    let share = gtk::Button::builder()
-        .label(gettext("Share"))
-        .css_classes(["suggested-action"])
-        .build();
-    header.pack_start(&cancel);
-    header.pack_end(&share);
-
-    let privacy_content = adw::ButtonContent::builder()
-        .icon_name("system-users-symbolic")
-        .label(summary(&privacy.borrow()))
-        .build();
-    let privacy_button = gtk::Button::builder()
-        .child(&privacy_content)
-        .halign(gtk::Align::Center)
-        .css_classes(["flat"])
-        .tooltip_text(gettext("Status privacy"))
-        .build();
-    privacy_button.set_margin_top(4);
-    privacy_button.set_margin_bottom(8);
-    let progress_label = gtk::Label::new(Some(&gettext("Transcoding video…")));
-    let progress_bar = gtk::ProgressBar::new();
-    progress_bar.set_show_text(true);
-    progress_bar.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Transcoding video…",
-    ))]);
-    let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    progress_box.set_margin_start(12);
-    progress_box.set_margin_end(12);
-    progress_box.set_margin_top(8);
-    progress_box.append(&progress_label);
-    progress_box.append(&progress_bar);
-    progress_box.set_visible(false);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    body.append(&stack);
-    body.append(&progress_box);
-    body.append(&privacy_button);
-    toasts.set_child(Some(&body));
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&toasts));
-    dialog.set_child(Some(&toolbar));
-    dialog.set_default_widget(Some(&share));
+    privacy_content.set_label(&summary(&privacy.borrow()));
+    privacy_button.set_tooltip_text(Some(&gettext("Status privacy")));
+    let transcoding = gettext("Transcoding video…");
+    progress_label.set_label(&transcoding);
+    progress_bar.update_property(&[gtk::accessible::Property::Label(&transcoding)]);
 
     // Share stays disabled until the open page holds something to post.
     let refresh: Rc<dyn Fn()> = {

@@ -30,15 +30,18 @@ pub(super) fn show_status_privacy(
     choice: StatusPrivacy,
     on_done: impl Fn(StatusPrivacy) + 'static,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Status privacy"))
-        .content_width(420)
-        .content_height(560)
-        .build();
-    let navigation = adw::NavigationView::new();
+    let builder = super::runtime::ui_builder("status-privacy-dialog");
+    let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+    let navigation: adw::NavigationView = super::runtime::ui_object(&builder, "navigation");
+    let root_page: adw::NavigationPage = super::runtime::ui_object(&builder, "root_page");
+    let done: gtk::Button = super::runtime::ui_object(&builder, "done");
+    let group: adw::PreferencesGroup = super::runtime::ui_object(&builder, "group");
+    let title = gettext("Status privacy");
+    dialog.set_title(&title);
+    root_page.set_title(&title);
+    done.set_label(&gettext("Done"));
     let state = Rc::new(RefCell::new(choice));
 
-    let group = adw::PreferencesGroup::new();
     group.set_description(Some(&gettext("Choose who can see your status updates")));
     let first = gtk::CheckButton::new();
 
@@ -160,26 +163,6 @@ pub(super) fn show_status_privacy(
     }
     refresh();
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.append(&group);
-
-    let done = gtk::Button::builder()
-        .label(gettext("Done"))
-        .css_classes(["suggested-action"])
-        .build();
-    let header = adw::HeaderBar::new();
-    header.pack_end(&done);
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&content));
-    let root = adw::NavigationPage::new(&toolbar, &gettext("Status privacy"));
-    navigation.add(&root);
-    dialog.set_child(Some(&navigation));
-
     {
         let dialog = dialog.downgrade();
         done.connect_clicked(move |_| {
@@ -208,12 +191,17 @@ fn picker_page(
     selected: Vec<String>,
     changed: impl Fn(Vec<String>) + 'static,
 ) -> adw::NavigationPage {
+    let builder = super::runtime::ui_builder("status-privacy-picker");
+    let page: adw::NavigationPage = super::runtime::ui_object(&builder, "page");
+    let title_label: gtk::Label = super::runtime::ui_object(&builder, "title_label");
+    let search: gtk::SearchEntry = super::runtime::ui_object(&builder, "search");
+    let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
+    page.set_title(title);
+    title_label.set_label(title);
+    search.set_placeholder_text(Some(&gettext("Search contacts")));
     let chosen: Rc<RefCell<HashSet<String>>> =
         Rc::new(RefCell::new(selected.into_iter().collect()));
     let changed = Rc::new(changed);
-    let list = gtk::ListBox::new();
-    list.add_css_class("boxed-list");
-    list.set_selection_mode(gtk::SelectionMode::None);
     for (id, name) in contacts {
         let check = gtk::CheckButton::new();
         check.set_valign(gtk::Align::Center);
@@ -245,10 +233,6 @@ fn picker_page(
         list.append(&row);
     }
 
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search contacts"))
-        .hexpand(true)
-        .build();
     let query = Rc::new(RefCell::new(String::new()));
     {
         let (list, query) = (list.downgrade(), Rc::clone(&query));
@@ -266,28 +250,7 @@ fn picker_page(
             query.is_empty() || row.widget_name().contains(query.as_str())
         });
     }
-
-    let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&list)
-        .build();
-    list.set_margin_start(12);
-    list.set_margin_end(12);
-    list.set_margin_top(6);
-    list.set_margin_bottom(12);
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&gtk::Label::new(Some(title))));
-    toolbar.add_top_bar(&header);
-    let search_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    search_bar.set_margin_start(12);
-    search_bar.set_margin_end(12);
-    search_bar.set_margin_top(6);
-    search_bar.append(&search);
-    toolbar.add_top_bar(&search_bar);
-    toolbar.set_content(Some(&scroller));
-    adw::NavigationPage::new(&toolbar, title)
+    page
 }
 
 /// Titles are plain text, but ActionRow reads markup.

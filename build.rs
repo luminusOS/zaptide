@@ -4,24 +4,31 @@ use std::{
     process::Command,
 };
 
-const BLUEPRINTS: &[&str] = &[
-    "data/ui/window.blp",
-    "data/ui/link-page.blp",
-    "data/ui/sidebar.blp",
-    "data/ui/transcript-view.blp",
-    "data/ui/composer-view.blp",
-];
-
+const UI_DIR: &str = "data/ui";
 const GRESOURCE_XML: &str = "data/zaptide.gresource.xml";
 
+fn discover_blueprints() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(UI_DIR)
+        .expect("read data/ui directory")
+        .filter_map(|entry| {
+            let path = entry.expect("read data/ui entry").path();
+            (path.extension().and_then(|ext| ext.to_str()) == Some("blp")).then_some(path)
+        })
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty(), "no .blp templates found under {UI_DIR}");
+    paths
+}
+
 fn main() {
+    let blueprints = discover_blueprints();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={GRESOURCE_XML}");
-    println!("cargo:rerun-if-changed=data/ui");
+    println!("cargo:rerun-if-changed={UI_DIR}");
     println!("cargo:rerun-if-env-changed=BLUEPRINT_COMPILER");
     println!("cargo:rerun-if-env-changed=GLIB_COMPILE_RESOURCES");
-    for path in BLUEPRINTS {
-        println!("cargo:rerun-if-changed={path}");
+    for path in &blueprints {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR set by Cargo"));
@@ -33,8 +40,8 @@ fn main() {
     let status = Command::new(&blueprint_compiler)
         .arg("batch-compile")
         .arg(&ui_dir)
-        .arg("data/ui")
-        .args(BLUEPRINTS)
+        .arg(UI_DIR)
+        .args(&blueprints)
         .status()
         .unwrap_or_else(|error| {
             panic!(

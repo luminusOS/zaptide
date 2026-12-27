@@ -1,0 +1,136 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideMessageRow : Gtk.Box {
+  orientation: vertical;
+  margin-start: 12;
+  margin-end: 12;
+  focusable: true;
+
+  styles ["zaptide-message-item"]
+
+  Gtk.Label separator {
+    halign: center;
+    justify: center;
+    margin-top: 12;
+    margin-bottom: 6;
+
+    styles ["dim-label", "caption-heading"]
+  }
+
+  Gtk.Label unread_divider {
+    halign: center;
+    margin-top: 6;
+    margin-bottom: 8;
+    visible: false;
+
+    styles ["zaptide-unread-divider"]
+  }
+
+  Gtk.Box {
+    orientation: horizontal;
+    spacing: 8;
+
+    styles ["zaptide-message-row"]
+
+    Gtk.CheckButton check {
+      valign: center;
+      can-target: false;
+      can-focus: false;
+      visible: false;
+
+      styles ["selection-mode"]
+    }
+
+    Gtk.Box leading_space {
+      orientation: horizontal;
+      hexpand: true;
+    }
+
+    Adw.Avatar avatar {
+      size: 36;
+      show-initials: true;
+      valign: start;
+    }
+
+    Gtk.Button reply_before {
+      icon-name: "mail-reply-sender-symbolic";
+      valign: center;
+      visible: false;
+
+      styles ["flat", "circular", "zaptide-quick-reply"]
+    }
+
+    Adw.Clamp {
+      maximum-size: 480;
+      tightening-threshold: 480;
+      hexpand: false;
+
+      child: Gtk.Box column {
+        orientation: vertical;
+      };
+    }
+
+    Gtk.Button reply_after {
+      icon-name: "mail-reply-sender-symbolic";
+      valign: center;
+      visible: false;
+
+      styles ["flat", "circular", "zaptide-quick-reply"]
+    }
+
+    Gtk.Box trailing_space {
+      orientation: horizontal;
+      hexpand: true;
+    }
+  }
+}
+
+Gtk.Box bubble {
+  orientation: vertical;
+  spacing: 2;
+
+  styles ["zaptide-bubble"]
+
+  Gtk.Box header {
+    spacing: 6;
+
+    Gtk.Label name {
+      xalign: 0;
+      ellipsize: end;
+
+      styles ["heading"]
+    }
+  }
+
+  Gtk.Label quote {
+    xalign: 0;
+    wrap: true;
+    wrap-mode: word_char;
+    max-width-chars: 52;
+
+    styles ["zaptide-quote"]
+  }
+
+  Gtk.Overlay media_overlay {
+    child: Gtk.Box media {
+      orientation: vertical;
+    };
+  }
+
+  Gtk.Button hd {
+    halign: start;
+    visible: false;
+
+    styles ["flat", "caption"]
+  }
+
+  Gtk.Box audio {
+    orientation: vertical;
+  }
+
+  Gtk.Box footer_row {
+    spacing: 4;
+    halign: end;
+  }
+}

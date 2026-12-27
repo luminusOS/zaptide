@@ -118,43 +118,20 @@ pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
 
 impl ListManager {
     fn new(account: AccountId, origin: gtk::Widget, sender: &AppSender) -> Self {
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let error = adw::Banner::new("");
-        error.set_use_markup(false);
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let refresh_status = gtk::Label::builder()
-            .visible(false)
-            .wrap(true)
-            .margin_top(8)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        content.append(&error);
-        content.append(&refresh_status);
-        content.append(&body);
-        let toolbar = adw::ToolbarView::new();
-        let header = adw::HeaderBar::new();
-        let results = gtk::Button::with_label(&gettext("View Last Results"));
-        results.set_visible(false);
-        header.pack_start(&results);
-        let focus_anchor = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        let title = gtk::Label::new(Some(&gettext("Lists")));
-        title.add_css_class("title");
-        focus_anchor.append(&title);
-        focus_anchor.set_accessible_role(gtk::AccessibleRole::Heading);
-        focus_anchor.update_property(&[gtk::accessible::Property::Label(&gettext("Lists"))]);
-        focus_anchor.set_focusable(true);
-        header.set_title_widget(Some(&focus_anchor));
-        toolbar.add_top_bar(&header);
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&content));
-        toolbar.set_content(Some(&toasts));
-        let dialog = adw::Dialog::builder()
-            .title(gettext("Lists"))
-            .content_width(400)
-            .content_height(560)
-            .child(&toolbar)
-            .build();
+        let builder = super::runtime::ui_builder("list-manager-dialog");
+        let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+        let results: gtk::Button = super::runtime::ui_object(&builder, "results");
+        let focus_anchor: gtk::Box = super::runtime::ui_object(&builder, "focus_anchor");
+        let title_label: gtk::Label = super::runtime::ui_object(&builder, "title_label");
+        let toasts: adw::ToastOverlay = super::runtime::ui_object(&builder, "toasts");
+        let error: adw::Banner = super::runtime::ui_object(&builder, "error");
+        let refresh_status: gtk::Label = super::runtime::ui_object(&builder, "refresh_status");
+        let body: gtk::Box = super::runtime::ui_object(&builder, "body");
+        let lists = gettext("Lists");
+        dialog.set_title(&lists);
+        title_label.set_label(&lists);
+        focus_anchor.update_property(&[gtk::accessible::Property::Label(&lists)]);
+        results.set_label(&gettext("View Last Results"));
         let focus_dialog = dialog.downgrade();
         let focus_sender = sender.clone();
         focus_anchor.connect_has_focus_notify(move |anchor| {

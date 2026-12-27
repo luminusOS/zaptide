@@ -21,6 +21,12 @@ template $ZapTideWindow : Adw.ApplicationWindow {
       transition-type: crossfade;
 
       Gtk.StackPage {
+        name: "link";
+
+        child: Adw.Bin link_slot {};
+      }
+
+      Gtk.StackPage {
         name: "chats";
 
         child: Adw.NavigationSplitView main_split_view {
@@ -28,8 +34,40 @@ template $ZapTideWindow : Adw.ApplicationWindow {
           max-sidebar-width: 360;
           sidebar-width-fraction: 0.3;
 
+          sidebar: Adw.NavigationPage sidebar_page {
+            title: "Chats";
+          };
+
           content: Adw.NavigationPage content_page {
             child: Gtk.Stack content_stack {
+              Gtk.StackPage {
+                name: "media-viewer";
+
+                child: Gtk.Box media_viewer_host {
+                  orientation: vertical;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "status-viewer";
+
+                child: Gtk.Box status_viewer_host {
+                  orientation: vertical;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "live-call";
+
+                child: Adw.Bin live_call_slot {};
+              }
+
+              Gtk.StackPage {
+                name: "calls";
+
+                child: Adw.Bin calls_slot {};
+              }
+
               Gtk.StackPage {
                 name: "chat";
 

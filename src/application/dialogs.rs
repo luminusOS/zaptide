@@ -22,23 +22,13 @@ pub(super) enum DialogAction {
 }
 
 pub(super) fn attach_tile(icon: &str, label: &str, tone: &str) -> gtk::Box {
-    let tile = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .build();
-    let image = gtk::Image::builder()
-        .icon_name(icon)
-        .pixel_size(20)
-        .halign(gtk::Align::Center)
-        .css_classes(["zaptide-attach-icon", tone])
-        .build();
-    tile.append(&image);
-    tile.append(
-        &gtk::Label::builder()
-            .label(label)
-            .css_classes(["caption"])
-            .build(),
-    );
+    let builder = runtime::ui_builder("attach-tile");
+    let tile: gtk::Box = runtime::ui_object(&builder, "tile");
+    let image: gtk::Image = runtime::ui_object(&builder, "image");
+    let text: gtk::Label = runtime::ui_object(&builder, "label");
+    image.set_icon_name(Some(icon));
+    image.add_css_class(tone);
+    text.set_label(label);
     tile
 }
 
@@ -152,36 +142,25 @@ pub(super) fn show_status_deletion_confirmation(
 pub(super) fn show_poll_dialog(parent: &adw::ApplicationWindow, on_action: &DialogActionCallback) {
     use std::{cell::RefCell, rc::Rc};
     const MAX_OPTIONS: usize = 12;
-    let dialog = adw::Dialog::builder()
-        .title(gettext("New Poll"))
-        .content_width(420)
-        .content_height(560)
-        .build();
-    let question = adw::EntryRow::builder()
-        .title(gettext("Question"))
-        .activates_default(true)
-        .build();
-    let options_list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    let add = adw::ButtonRow::builder()
-        .title(gettext("Add Option"))
-        .start_icon_name("list-add-symbolic")
-        .build();
-    options_list.append(&add);
-    let multiple = adw::SwitchRow::builder()
-        .title(gettext("Allow Multiple Answers"))
-        .build();
-    let quiz = adw::SwitchRow::builder()
-        .title(gettext("Quiz"))
-        .subtitle(gettext("Choose the correct answer"))
-        .build();
-    let create = gtk::Button::builder()
-        .label(gettext("Create"))
-        .css_classes(["suggested-action"])
-        .sensitive(false)
-        .build();
+    let builder = runtime::ui_builder("poll-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let cancel: gtk::Button = runtime::ui_object(&builder, "cancel");
+    let create: gtk::Button = runtime::ui_object(&builder, "create");
+    let question: adw::EntryRow = runtime::ui_object(&builder, "question");
+    let options_group: adw::PreferencesGroup = runtime::ui_object(&builder, "options_group");
+    let options_list: gtk::ListBox = runtime::ui_object(&builder, "options_list");
+    let add: adw::ButtonRow = runtime::ui_object(&builder, "add");
+    let multiple: adw::SwitchRow = runtime::ui_object(&builder, "multiple");
+    let quiz: adw::SwitchRow = runtime::ui_object(&builder, "quiz");
+    dialog.set_title(&gettext("New Poll"));
+    cancel.set_label(&gettext("Cancel"));
+    create.set_label(&gettext("Create"));
+    question.set_title(&gettext("Question"));
+    options_group.set_title(&gettext("Options"));
+    add.set_title(&gettext("Add Option"));
+    multiple.set_title(&gettext("Allow Multiple Answers"));
+    quiz.set_title(&gettext("Quiz"));
+    quiz.set_subtitle(&gettext("Choose the correct answer"));
     let options: Rc<RefCell<Vec<(adw::EntryRow, gtk::Button, gtk::CheckButton)>>> = Rc::default();
 
     // Closures below hold widgets weakly and `options` is emptied when the
@@ -323,21 +302,6 @@ pub(super) fn show_poll_dialog(parent: &adw::ApplicationWindow, on_action: &Dial
     let refresh_quiz = refresh.clone();
     quiz.connect_active_notify(move |_| refresh_quiz());
 
-    let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::new();
-    group.add(&question);
-    page.add(&group);
-    let group = adw::PreferencesGroup::builder()
-        .title(gettext("Options"))
-        .build();
-    group.add(&options_list);
-    page.add(&group);
-    let group = adw::PreferencesGroup::new();
-    group.add(&multiple);
-    group.add(&quiz);
-    page.add(&group);
-
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let close = dialog.downgrade();
     cancel.connect_clicked(move |_| {
         if let Some(close) = close.upgrade() {
@@ -357,18 +321,6 @@ pub(super) fn show_poll_dialog(parent: &adw::ApplicationWindow, on_action: &Dial
         let rows = std::mem::take(&mut *options.borrow_mut());
         drop(rows);
     });
-    let header = adw::HeaderBar::builder()
-        .show_start_title_buttons(false)
-        .show_end_title_buttons(false)
-        .build();
-    header.pack_start(&cancel);
-    header.pack_end(&create);
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&page));
-    dialog.set_child(Some(&view));
-    dialog.set_default_widget(Some(&create));
-    dialog.set_focus(Some(&question));
     dialog.present(Some(parent));
 }
 
@@ -378,37 +330,21 @@ pub(super) fn show_new_chat_dialog(
     contacts: Vec<(String, String, String)>,
     contact_country: Option<usize>,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("New Chat"))
-        .content_width(400)
-        .content_height(560)
-        .build();
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search contacts"))
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(18)
-        .margin_top(6)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-
-    let actions = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    let add = adw::ActionRow::builder()
-        .title(gettext("New Contact"))
-        .subtitle(gettext("Message a phone number"))
-        .activatable(true)
-        .build();
-    add.add_prefix(&gtk::Image::from_icon_name("contact-new-symbolic"));
-    add.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let builder = runtime::ui_builder("new-chat-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
+    let add: adw::ActionRow = runtime::ui_object(&builder, "add");
+    let list: gtk::ListBox = runtime::ui_object(&builder, "list");
+    let placeholder: gtk::Label = runtime::ui_object(&builder, "placeholder");
+    dialog.set_title(&gettext("New Chat"));
+    search.set_placeholder_text(Some(&gettext("Search contacts")));
+    add.set_title(&gettext("New Contact"));
+    add.set_subtitle(&gettext("Message a phone number"));
+    placeholder.set_label(&if contacts.is_empty() {
+        gettext("Contacts from your phone appear here once they sync.")
+    } else {
+        gettext("No contacts match this search.")
+    });
     let (close, window, contact_action) =
         (dialog.downgrade(), parent.downgrade(), on_action.clone());
     add.connect_activated(move |_| {
@@ -417,27 +353,6 @@ pub(super) fn show_new_chat_dialog(
             new_contact_dialog(&window, &contact_action, contact_country).present(Some(&window));
         }
     });
-    actions.append(&add);
-    content.append(&actions);
-
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    let placeholder = gtk::Label::builder()
-        .label(&if contacts.is_empty() {
-            gettext("Contacts from your phone appear here once they sync.")
-        } else {
-            gettext("No contacts match this search.")
-        })
-        .wrap(true)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(12)
-        .margin_end(12)
-        .css_classes(["dim-label"])
-        .build();
-    list.set_placeholder(Some(&placeholder));
     let rows = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     for (id, name, phone) in contacts {
         let row = adw::ActionRow::builder()
@@ -471,19 +386,6 @@ pub(super) fn show_new_chat_dialog(
             row.set_visible(needle.is_empty() || key.contains(&needle));
         }
     });
-    content.append(&list);
-
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&content)
-        .build();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.add_top_bar(&search);
-    view.set_content(Some(&scroll));
-    dialog.set_child(Some(&view));
-    dialog.set_focus(Some(&search));
     dialog.present(Some(parent));
 }
 
@@ -492,66 +394,26 @@ fn new_contact_dialog(
     on_action: &DialogActionCallback,
     contact_country: Option<usize>,
 ) -> adw::Dialog {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("New contact"))
-        .content_width(440)
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
-        .build();
+    let builder = runtime::ui_builder("new-contact-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let country: adw::ComboRow = runtime::ui_object(&builder, "country");
+    let phone: adw::EntryRow = runtime::ui_object(&builder, "phone");
+    let name: adw::EntryRow = runtime::ui_object(&builder, "name");
+    let preview: gtk::Label = runtime::ui_object(&builder, "preview");
+    let add: gtk::Button = runtime::ui_object(&builder, "add");
+    dialog.set_title(&gettext("New contact"));
     let picker = country_picker();
-    let country = adw::ComboRow::builder()
-        .title(gettext("Country"))
-        .model(&picker.model().unwrap())
-        .expression(gtk::PropertyExpression::new(
-            gtk::StringObject::static_type(),
-            None::<gtk::Expression>,
-            "string",
-        ))
-        .enable_search(true)
-        .search_match_mode(gtk::StringFilterMatchMode::Substring)
-        .selected(contact_country.map_or(picker.selected(), |position| position as u32))
-        .build();
-    let phone = adw::EntryRow::builder()
-        .title(gettext("Phone number"))
-        .input_purpose(gtk::InputPurpose::Phone)
-        .activates_default(true)
-        .build();
-    let preview = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .visible(false)
-        .build();
-    let name = adw::EntryRow::builder()
-        .title(gettext("Name (optional)"))
-        .activates_default(true)
-        .build();
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    let add = gtk::Button::with_label(&gettext("Open Chat"));
-    add.add_css_class("suggested-action");
-    add.add_css_class("pill");
-    add.set_halign(gtk::Align::Center);
-    add.set_sensitive(false);
-    let header = adw::HeaderBar::new();
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    list.append(&country);
-    list.append(&phone);
-    list.append(&name);
-    content.append(&list);
-    content.append(&preview);
-    content.append(&add);
-    toolbar.set_content(Some(&content));
-    dialog.set_child(Some(&toolbar));
-    dialog.set_default_widget(Some(&add));
+    country.set_title(&gettext("Country"));
+    country.set_model(picker.model().as_ref());
+    country.set_expression(Some(gtk::PropertyExpression::new(
+        gtk::StringObject::static_type(),
+        None::<gtk::Expression>,
+        "string",
+    )));
+    country.set_selected(contact_country.map_or(picker.selected(), |position| position as u32));
+    phone.set_title(&gettext("Phone number"));
+    name.set_title(&gettext("Name (optional)"));
+    add.set_label(&gettext("Open Chat"));
     let current_number = |country: &adw::ComboRow, phone: &adw::EntryRow| {
         let region = crate::countries::COUNTRIES.get(country.selected() as usize)?;
         new_contact_phone(&phone.text(), region.iso)
@@ -624,34 +486,14 @@ pub(super) fn show_mention_dialog(
     people: Vec<(String, String, Option<String>)>,
     avatars: &std::collections::HashMap<String, std::path::PathBuf>,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Mention"))
-        .content_width(380)
-        .content_height(520)
-        .build();
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search participants"))
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .build();
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .margin_top(6)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .valign(gtk::Align::Start)
-        .build();
-    list.set_placeholder(Some(
-        &gtk::Label::builder()
-            .label(gettext("No participants match this search."))
-            .margin_top(18)
-            .margin_bottom(18)
-            .css_classes(["dim-label"])
-            .build(),
-    ));
+    let builder = runtime::ui_builder("mention-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
+    let list: gtk::ListBox = runtime::ui_object(&builder, "list");
+    let placeholder: gtk::Label = runtime::ui_object(&builder, "placeholder");
+    dialog.set_title(&gettext("Mention"));
+    search.set_placeholder_text(Some(&gettext("Search participants")));
+    placeholder.set_label(&gettext("No participants match this search."));
     let rows = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     // Photos are decoded in small idle batches so a large group opens at once.
     let mut photos = Vec::new();
@@ -695,17 +537,6 @@ pub(super) fn show_mention_dialog(
             child = widget.next_sibling();
         }
     });
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&list)
-        .build();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.add_top_bar(&search);
-    view.set_content(Some(&scroll));
-    dialog.set_child(Some(&view));
-    dialog.set_focus(Some(&search));
     dialog.present(Some(parent));
     photos.reverse();
     gtk::glib::idle_add_local(move || {
@@ -773,82 +604,34 @@ pub(super) fn show_forward_dialog(
     chats: Vec<std::rc::Rc<crate::model::Chat>>,
     avatars: &std::collections::HashMap<String, std::path::PathBuf>,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Forward To"))
-        .content_width(400)
-        .content_height(560)
-        .build();
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search chats"))
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(6)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
+    let builder = runtime::ui_builder("forward-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
+    let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
+    let summary_frame: gtk::Frame = runtime::ui_object(&builder, "summary_frame");
+    let summary_heading: gtk::Label = runtime::ui_object(&builder, "summary_heading");
+    let summary_label: gtk::Label = runtime::ui_object(&builder, "summary_label");
+    let list: gtk::ListBox = runtime::ui_object(&builder, "list");
+    let placeholder: gtk::Label = runtime::ui_object(&builder, "placeholder");
+    let send: gtk::Button = runtime::ui_object(&builder, "send");
+    let title = gettext("Forward To");
+    dialog.set_title(&title);
+    window_title.set_title(&title);
+    window_title.set_subtitle(
+        &gettext("Choose up to {limit} chats").replace("{limit}", &FORWARD_LIMIT.to_string()),
+    );
+    search.set_placeholder_text(Some(&gettext("Search chats")));
     if !summary.is_empty() {
-        let card = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(3)
-            .margin_top(9)
-            .margin_bottom(9)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        card.append(
-            &gtk::Label::builder()
-                .label(gettext("Forwarding"))
-                .xalign(0.0)
-                .css_classes(["caption-heading", "dim-label"])
-                .build(),
-        );
-        card.append(
-            &gtk::Label::builder()
-                .label(summary)
-                .xalign(0.0)
-                .lines(2)
-                .wrap(true)
-                .ellipsize(gtk::pango::EllipsizeMode::End)
-                .build(),
-        );
-        content.append(
-            &gtk::Frame::builder()
-                .child(&card)
-                .css_classes(["card"])
-                .build(),
-        );
+        summary_heading.set_label(&gettext("Forwarding"));
+        summary_label.set_label(summary);
+        summary_frame.set_visible(true);
     }
-
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    list.set_placeholder(Some(
-        &gtk::Label::builder()
-            .label(&if chats.is_empty() {
-                gettext("No chats to forward to.")
-            } else {
-                gettext("No chats match this search.")
-            })
-            .wrap(true)
-            .margin_top(18)
-            .margin_bottom(18)
-            .css_classes(["dim-label"])
-            .build(),
-    ));
-    // Destinations are ticked, then sent together from the header button.
-    let send = gtk::Button::builder()
-        .label(gettext("Forward"))
-        .sensitive(false)
-        .halign(gtk::Align::Center)
-        .css_classes(["pill", "suggested-action"])
-        .build();
+    placeholder.set_label(&if chats.is_empty() {
+        gettext("No chats to forward to.")
+    } else {
+        gettext("No chats match this search.")
+    });
+    send.set_label(&gettext("Forward"));
     let picked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let rows = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     for chat in chats {
@@ -920,35 +703,6 @@ pub(super) fn show_forward_dialog(
             check.set_active(true);
         }
     });
-    content.append(&list);
-
-    let header = adw::HeaderBar::builder()
-        .title_widget(&adw::WindowTitle::new(
-            &gettext("Forward To"),
-            &gettext("Choose up to {limit} chats").replace("{limit}", &FORWARD_LIMIT.to_string()),
-        ))
-        .build();
-    let actions = gtk::Box::builder()
-        .halign(gtk::Align::Center)
-        .margin_top(12)
-        .margin_bottom(12)
-        .build();
-    actions.append(&send);
-    let view = adw::ToolbarView::builder()
-        .bottom_bar_style(adw::ToolbarStyle::Raised)
-        .build();
-    view.add_top_bar(&header);
-    view.add_bottom_bar(&actions);
-    view.add_top_bar(&search);
-    view.set_content(Some(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&content)
-            .build(),
-    ));
-    dialog.set_child(Some(&view));
-    dialog.set_focus(Some(&search));
     dialog.present(Some(parent));
 }
 

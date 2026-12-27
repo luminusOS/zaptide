@@ -2,7 +2,7 @@
 
 use std::sync::Once;
 
-use gtk4::{gio, glib};
+use gtk4::{self as gtk, gio, glib, prelude::*};
 
 /// Registers the compiled Blueprint UI resource bundle once per process.
 pub(crate) fn ensure_resources_registered() {
@@ -15,6 +15,19 @@ pub(crate) fn ensure_resources_registered() {
         let resource = gio::Resource::from_data(&bytes).expect("valid compiled gresource");
         gio::resources_register(&resource);
     });
+}
+
+/// Loads a compiled Blueprint `.ui` template from the embedded GResource bundle.
+pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
+    ensure_resources_registered();
+    gtk::Builder::from_resource(&format!("/org/luminusos/ZapTide/ui/{name}.ui"))
+}
+
+/// Extracts a typed widget or object from a Blueprint [`gtk::Builder`].
+pub(crate) fn ui_object<T: IsA<glib::Object>>(builder: &gtk::Builder, id: &str) -> T {
+    builder
+        .object::<T>(id)
+        .unwrap_or_else(|| panic!("missing Blueprint object `{id}`"))
 }
 
 /// Non-blocking, thread-safe sender for delivering messages to the GTK loop.

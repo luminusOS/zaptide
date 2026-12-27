@@ -67,24 +67,33 @@ pub(super) fn present(
     color_slot: Option<u8>,
     apply: impl Fn(Vec<(String, bool)>) + 'static,
 ) -> MembersPicker {
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search chats and groups"))
-        .build();
-    search.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Search chats and groups",
-    ))]);
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.set_valign(gtk::Align::Start);
-    list.add_css_class("boxed-list");
+    let builder = super::runtime::ui_builder("list-members-picker");
+    let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+    let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
+    let done: gtk::Button = super::runtime::ui_object(&builder, "done");
+    let heading: gtk::Label = super::runtime::ui_object(&builder, "heading");
+    let context: gtk::Box = super::runtime::ui_object(&builder, "context");
+    let subtitle: gtk::Label = super::runtime::ui_object(&builder, "subtitle");
+    let search: gtk::SearchEntry = super::runtime::ui_object(&builder, "search");
+    let stack: gtk::Stack = super::runtime::ui_object(&builder, "stack");
+    let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
+    let empty: adw::StatusPage = super::runtime::ui_object(&builder, "empty");
+    let no_results: adw::StatusPage = super::runtime::ui_object(&builder, "no_results");
+
+    dialog.set_title(&gettext("Add chats and groups"));
+    cancel.set_label(&gettext("Cancel"));
+    done.set_label(&gettext("Done"));
+    heading.set_label(&gettext("Add chats"));
+    let search_label = gettext("Search chats and groups");
+    search.set_placeholder_text(Some(&search_label));
+    search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
+    empty.set_title(&gettext("No Chats Available"));
+    no_results.set_title(&gettext("No Results Found"));
+    no_results.set_description(Some(&gettext("Try a different search")));
     let mut checks = Vec::new();
     let touched = Rc::new(RefCell::new(HashSet::new()));
     let updating = Rc::new(Cell::new(false));
     let count = Rc::new(Cell::new(selected.count()));
-    let subtitle = gtk::Label::new(None);
-    subtitle.add_css_class("zaptide-list-selection-count");
-    subtitle.add_css_class("caption");
-    subtitle.add_css_class("dim-label");
     set_count(&subtitle, count.get());
     for id in snapshot {
         let Some(chat) = chats
@@ -145,25 +154,6 @@ pub(super) fn present(
         checks.push((chat.id.clone(), chat.name.to_lowercase(), row, check));
     }
     let checks = Rc::new(checks);
-    let empty = adw::StatusPage::builder()
-        .icon_name("chat-message-new-symbolic")
-        .title(gettext("No Chats Available"))
-        .build();
-    let no_results = adw::StatusPage::builder()
-        .icon_name("system-search-symbolic")
-        .title(gettext("No Results Found"))
-        .description(gettext("Try a different search"))
-        .build();
-    let scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&list)
-        .build();
-    let stack = gtk::Stack::new();
-    stack.set_vexpand(true);
-    stack.add_named(&scroll, Some("chats"));
-    stack.add_named(&empty, Some("empty"));
-    stack.add_named(&no_results, Some("no-results"));
     stack.set_visible_child_name(if checks.is_empty() { "empty" } else { "chats" });
     let filtered = checks.clone();
     let search_stack = stack.clone();
@@ -183,58 +173,24 @@ pub(super) fn present(
             "no-results"
         });
     });
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.append(&search);
-    content.append(&stack);
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
-    let done = gtk::Button::with_label(&gettext("Done"));
-    done.add_css_class("suggested-action");
-    let header = adw::HeaderBar::new();
-    header.set_show_start_title_buttons(false);
-    header.set_show_end_title_buttons(false);
-    header.pack_start(&cancel);
-    header.pack_end(&done);
-    let heading = gtk::Label::new(Some(&gettext("Add chats")));
-    heading.add_css_class("heading");
-    let context = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    context.set_halign(gtk::Align::Center);
     if let Some(name) = list_name.filter(|name| !name.trim().is_empty()) {
-        let dot = gtk::Image::from_icon_name("media-record-symbolic");
-        dot.set_pixel_size(10);
-        dot.add_css_class("zaptide-list-dot");
-        dot.add_css_class(crate::model::list_color::list_color_class(color_slot));
-        dot.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let separator = gtk::Label::new(Some("·"));
+        separator.add_css_class("dim-label");
+        separator.set_accessible_role(gtk::AccessibleRole::Presentation);
         let name = gtk::Label::new(Some(name));
         name.add_css_class("caption");
         name.add_css_class("dim-label");
         name.set_ellipsize(gtk::pango::EllipsizeMode::End);
         name.set_max_width_chars(20);
-        context.append(&dot);
-        context.append(&name);
-        let separator = gtk::Label::new(Some("·"));
-        separator.add_css_class("dim-label");
-        separator.set_accessible_role(gtk::AccessibleRole::Presentation);
-        context.append(&separator);
+        let dot = gtk::Image::from_icon_name("media-record-symbolic");
+        dot.set_pixel_size(10);
+        dot.add_css_class("zaptide-list-dot");
+        dot.add_css_class(crate::model::list_color::list_color_class(color_slot));
+        dot.set_accessible_role(gtk::AccessibleRole::Presentation);
+        context.prepend(&separator);
+        context.prepend(&name);
+        context.prepend(&dot);
     }
-    context.append(&subtitle);
-    let title = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    title.append(&heading);
-    title.append(&context);
-    header.set_title_widget(Some(&title));
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&content));
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Add chats and groups"))
-        .content_width(340)
-        .content_height(520)
-        .child(&toolbar)
-        .focus_widget(&search)
-        .build();
     let picker = MembersPicker {
         dialog: dialog.downgrade(),
         checks: checks.clone(),

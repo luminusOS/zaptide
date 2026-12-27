@@ -202,46 +202,21 @@ fn avatar_preview_button(
     id: String,
     on_action: DialogActionCallback,
 ) -> (gtk::MenuButton, crate::native_media::DecodeToken) {
+    let builder = runtime::ui_builder("avatar-preview-button");
+    let button: gtk::MenuButton = runtime::ui_object(&builder, "button");
+    let popover: gtk::Popover = runtime::ui_object(&builder, "popover");
+    let viewport: gtk::ScrolledWindow = runtime::ui_object(&builder, "viewport");
+    let picture: gtk::Picture = runtime::ui_object(&builder, "picture");
+    let spinner: gtk::Spinner = runtime::ui_object(&builder, "spinner");
+    let status: gtk::Label = runtime::ui_object(&builder, "status");
+    let close: gtk::Button = runtime::ui_object(&builder, "close");
+
     let label = gettext("View larger picture");
-    let button = gtk::MenuButton::builder()
-        .halign(gtk::Align::Center)
-        .tooltip_text(&label)
-        .css_classes(["flat", "circular"])
-        .build();
+    button.set_tooltip_text(Some(&label));
     button.set_child(Some(avatar));
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
-    let popover = gtk::Popover::builder()
-        .autohide(true)
-        .position(gtk::PositionType::Bottom)
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .margin_top(6)
-        .margin_bottom(6)
-        .margin_start(6)
-        .margin_end(6)
-        .build();
-    let picture = gtk::Picture::builder()
-        .alternative_text(gettext("Profile picture"))
-        .can_shrink(true)
-        .content_fit(gtk::ContentFit::Contain)
-        .build();
-    // A size request alone is only a minimum; the viewport drops the texture's natural size.
-    let viewport = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .focusable(false)
-        .propagate_natural_width(false)
-        .propagate_natural_height(false)
-        .child(&picture)
-        .build();
-    let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).build();
-    let status = gtk::Label::builder().wrap(true).build();
-    let close = gtk::Button::builder()
-        .label(gettext("Close"))
-        .halign(gtk::Align::Center)
-        .build();
+    picture.set_alternative_text(Some(&gettext("Profile picture")));
+    close.set_label(&gettext("Close"));
     let close_popover = popover.downgrade();
     let avatar_button = button.downgrade();
     close.connect_clicked(move |_| {
@@ -252,12 +227,6 @@ fn avatar_preview_button(
             button.grab_focus();
         }
     });
-    content.append(&viewport);
-    content.append(&spinner);
-    content.append(&status);
-    content.append(&close);
-    popover.set_child(Some(&content));
-    button.set_popover(Some(&popover));
 
     let owner_token = crate::native_media::DecodeToken::default();
     let token = owner_token.clone();

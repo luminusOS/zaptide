@@ -1,0 +1,72 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 540;
+
+  child: Adw.ToolbarView view {
+    [top]
+    Adw.HeaderBar header {
+      title-widget: Adw.WindowTitle window_title {};
+
+      [start]
+      Gtk.Button import_header_button {
+        icon-name: "document-open-symbolic";
+        visible: false;
+      }
+    }
+
+    [top]
+    Gtk.SearchEntry search {
+      margin-start: 12;
+      margin-end: 12;
+      margin-bottom: 6;
+    }
+
+    content: Gtk.Stack stack {
+      vexpand: true;
+
+      Gtk.StackPage {
+        name: "list";
+
+        child: Gtk.ScrolledWindow {
+          hscrollbar-policy: never;
+
+          child: Adw.Clamp {
+            child: Gtk.ListBox list {
+              selection-mode: none;
+              valign: start;
+              margin-start: 12;
+              margin-end: 12;
+              margin-top: 6;
+              margin-bottom: 12;
+
+              styles ["boxed-list"]
+            };
+          };
+        };
+      }
+
+      Gtk.StackPage {
+        name: "no-contacts";
+
+        child: Adw.StatusPage no_contacts {
+          icon-name: "avatar-default-symbolic";
+
+          styles ["compact"]
+        };
+      }
+
+      Gtk.StackPage {
+        name: "no-results";
+
+        child: Adw.StatusPage no_results {
+          icon-name: "edit-find-symbolic";
+
+          styles ["compact"]
+        };
+      }
+    };
+  };
+}

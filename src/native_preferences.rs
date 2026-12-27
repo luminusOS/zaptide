@@ -433,12 +433,12 @@ impl NativePreferencesDialog {
         theme_choices: &[String],
         on_change: impl Fn() + 'static,
     ) -> Self {
+        use crate::application::runtime::{ui_builder, ui_object};
         use libadwaita::prelude::*;
 
-        let dialog = libadwaita::PreferencesDialog::new();
+        let builder = ui_builder("preferences-dialog");
+        let dialog: libadwaita::PreferencesDialog = ui_object(&builder, "dialog");
         dialog.set_title(&gettext("Preferences"));
-        dialog.set_can_close(true);
-        dialog.set_search_enabled(true);
         let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let errors = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let on_change: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(on_change);
@@ -447,15 +447,14 @@ impl NativePreferencesDialog {
             errors: errors.clone(),
             on_change: on_change.clone(),
         };
-        let appearance = libadwaita::PreferencesPage::new();
-        appearance.set_title(&gettext("Appearance"));
-        appearance.set_icon_name(Some("preferences-desktop-appearance-symbolic"));
-        let appearance_group = libadwaita::PreferencesGroup::new();
-        appearance_group.set_title(&gettext("Display and input"));
-        appearance.add(&appearance_group);
-        dialog.add(&appearance);
 
-        let language_row = libadwaita::ComboRow::new();
+        let appearance_page: libadwaita::PreferencesPage = ui_object(&builder, "appearance_page");
+        appearance_page.set_title(&gettext("Appearance"));
+        let appearance_group: libadwaita::PreferencesGroup =
+            ui_object(&builder, "appearance_group");
+        appearance_group.set_title(&gettext("Display and input"));
+
+        let language_row: libadwaita::ComboRow = ui_object(&builder, "language_row");
         language_row.set_title(&gettext("Language"));
         language_row.set_subtitle(&gettext("Quit and reopen ZapTide to apply the language"));
         let languages = [
@@ -483,9 +482,8 @@ impl NativePreferencesDialog {
                 }
             });
         }
-        appearance_group.add(&language_row);
 
-        let theme_row = libadwaita::ComboRow::new();
+        let theme_row: libadwaita::ComboRow = ui_object(&builder, "theme_row");
         theme_row.set_title(&gettext("Theme"));
         theme_row.set_subtitle(&gettext("Choose how ZapTide looks"));
         let themes = gtk4::StringList::new(&[
@@ -510,9 +508,8 @@ impl NativePreferencesDialog {
                 change_sink.push(PreferenceChange::SetTheme(value));
             });
         }
-        appearance_group.add(&theme_row);
 
-        let custom_theme_row = libadwaita::ComboRow::new();
+        let custom_theme_row: libadwaita::ComboRow = ui_object(&builder, "custom_theme_row");
         custom_theme_row.set_title(&gettext("Custom palette"));
         custom_theme_row.set_subtitle(&gettext("Choose a palette from the themes folder"));
         let custom_theme_choices =
@@ -543,51 +540,48 @@ impl NativePreferencesDialog {
                 .and_then(|index| choice_names.borrow().get(index as usize).cloned());
             choice_sink.push(PreferenceChange::SetCustomTheme(value));
         });
-        appearance_group.add(&custom_theme_row);
 
-        let open_themes_folder = gtk4::Button::builder()
-            .icon_name("folder-open-symbolic")
-            .tooltip_text(gettext("Open Themes Folder"))
-            .valign(gtk4::Align::Center)
-            .css_classes(["flat"])
-            .build();
-        set_accessible_label(&open_themes_folder, &gettext("Open Themes Folder"));
-        custom_theme_row.add_suffix(&open_themes_folder);
+        let open_themes_folder: gtk4::Button = ui_object(&builder, "open_themes_folder");
+        let open_themes_label = gettext("Open Themes Folder");
+        open_themes_folder.set_tooltip_text(Some(&open_themes_label));
+        set_accessible_label(&open_themes_folder, &open_themes_label);
 
-        add_numeric_row(
-            &appearance_group,
-            &gettext("Zoom"),
-            &gettext("UI scale, from 0.6× to 2.0×"),
-            (f64::from(preferences.appearance.zoom), 0.6, 2.0, 0.05, 2),
-            change_sink.clone(),
-            PreferenceChange::SetZoom,
-        );
-        add_switch(
-            &appearance_group,
+        let zoom_row: libadwaita::SpinRow = ui_object(&builder, "zoom_row");
+        zoom_row.set_title(&gettext("Zoom"));
+        zoom_row.set_subtitle(&gettext("UI scale, from 0.6× to 2.0×"));
+        zoom_row.set_value(f64::from(preferences.appearance.zoom));
+        {
+            let change_sink = change_sink.clone();
+            zoom_row.connect_value_notify(move |row| {
+                change_sink.push(PreferenceChange::SetZoom(row.value() as f32));
+            });
+        }
+        bind_switch(
+            &ui_object(&builder, "enter_sends_row"),
             &gettext("Send messages with Enter"),
             &gettext("Shift+Enter inserts a new line"),
             preferences.appearance.enter_sends,
             change_sink.clone(),
             PreferenceChange::SetEnterSends,
         );
-        add_switch(
-            &appearance_group,
+        bind_switch(
+            &ui_object(&builder, "show_sender_pictures_row"),
             &gettext("Show sender pictures"),
             &gettext("Show avatars next to messages"),
             preferences.appearance.show_sender_pictures,
             change_sink.clone(),
             PreferenceChange::SetShowSenderPictures,
         );
-        add_switch(
-            &appearance_group,
+        bind_switch(
+            &ui_object(&builder, "show_shortcut_hints_row"),
             &gettext("Show shortcut hints"),
             &gettext("Show keyboard shortcut hints"),
             preferences.appearance.show_shortcut_hints,
             change_sink.clone(),
             PreferenceChange::SetShowShortcutHints,
         );
-        add_switch(
-            &appearance_group,
+        bind_switch(
+            &ui_object(&builder, "translucent_sidebar_row"),
             &gettext("Translucent sidebar"),
             &gettext(
                 "Blur the desktop behind the chat list. Needs a compositor that supports background blur",
@@ -597,23 +591,20 @@ impl NativePreferencesDialog {
             PreferenceChange::SetTranslucentSidebar,
         );
 
-        let account_page = libadwaita::PreferencesPage::new();
+        let account_page: libadwaita::PreferencesPage = ui_object(&builder, "account_page");
         account_page.set_title(&gettext("Account"));
-        account_page.set_icon_name(Some("avatar-default-symbolic"));
-        let account_group = libadwaita::PreferencesGroup::new();
+        let account_group: libadwaita::PreferencesGroup = ui_object(&builder, "account_group");
         account_group.set_title(&gettext("Contacts"));
-        account_page.add(&account_group);
-        dialog.add(&account_page);
-        add_switch(
-            &account_group,
+        bind_switch(
+            &ui_object(&builder, "names_from_contacts_row"),
             &gettext("Prefer contact names"),
             &gettext("Use address-book names instead of profile names"),
             preferences.account.names_from_contacts,
             change_sink.clone(),
             PreferenceChange::SetNamesFromContacts,
         );
-        add_switch(
-            &account_group,
+        bind_switch(
+            &ui_object(&builder, "save_contacts_to_phone_row"),
             &gettext("Save contacts to phone"),
             &gettext("Also add saved contacts to the device address book"),
             preferences.account.save_contacts_to_phone,
@@ -621,44 +612,39 @@ impl NativePreferencesDialog {
             PreferenceChange::SetSaveContactsToPhone,
         );
 
-        let notifications_page = libadwaita::PreferencesPage::new();
+        let notifications_page: libadwaita::PreferencesPage =
+            ui_object(&builder, "notifications_page");
         notifications_page.set_title(&gettext("Notifications"));
-        notifications_page.set_icon_name(Some("preferences-system-notifications-symbolic"));
-        let notifications_group = libadwaita::PreferencesGroup::new();
+        let notifications_group: libadwaita::PreferencesGroup =
+            ui_object(&builder, "notifications_group");
         notifications_group.set_title(&gettext("Notifications"));
-        notifications_page.add(&notifications_group);
-        dialog.add(&notifications_page);
-        add_switch(
-            &notifications_group,
+        bind_switch(
+            &ui_object(&builder, "notifications_enabled_row"),
             &gettext("Desktop notifications"),
             &gettext("Notify when messages arrive while away"),
             preferences.notifications.enabled,
             change_sink.clone(),
             PreferenceChange::SetNotifications,
         );
-        add_switch(
-            &notifications_group,
+        bind_switch(
+            &ui_object(&builder, "notification_previews_row"),
             &gettext("Show previews"),
             &gettext("Include the sender and message text"),
             preferences.notifications.previews,
             change_sink.clone(),
             PreferenceChange::SetNotificationPreviews,
         );
-        let sound_row = libadwaita::SwitchRow::new();
-        sound_row.set_title(&gettext("Notification sound"));
-        sound_row.set_subtitle(&gettext(
-            "Play a short sound with notifications, where the desktop supports it",
-        ));
-        sound_row.set_active(preferences.notifications.sound);
-        {
-            let change_sink = change_sink.clone();
-            sound_row.connect_active_notify(move |row| {
-                change_sink.push(PreferenceChange::SetNotificationSound(row.is_active()));
-            });
-        }
-        notifications_group.add(&sound_row);
+        let sound_row: libadwaita::SwitchRow = ui_object(&builder, "sound_row");
+        bind_switch(
+            &sound_row,
+            &gettext("Notification sound"),
+            &gettext("Play a short sound with notifications, where the desktop supports it"),
+            preferences.notifications.sound,
+            change_sink.clone(),
+            PreferenceChange::SetNotificationSound,
+        );
 
-        let interval_row = libadwaita::ComboRow::new();
+        let interval_row: libadwaita::ComboRow = ui_object(&builder, "interval_row");
         interval_row.set_title(&gettext("Pause between sounds"));
         interval_row.set_subtitle(&gettext("Messages that arrive sooner stay silent"));
         interval_row.set_model(Some(&gtk4::StringList::new(&[
@@ -689,49 +675,96 @@ impl NativePreferencesDialog {
             .bind_property("active", &interval_row, "sensitive")
             .sync_create()
             .build();
-        notifications_group.add(&interval_row);
-        add_online_status(
-            &notifications_page,
-            &preferences.notifications,
+
+        let online_status_group: libadwaita::PreferencesGroup =
+            ui_object(&builder, "online_status_group");
+        online_status_group.set_title(&gettext("Online status"));
+        online_status_group.set_description(Some(&gettext(
+            "While ZapTide shows you as online, your phone does not receive notifications.",
+        )));
+        bind_offline_row(
+            &ui_object(&builder, "offline_leaving_row"),
+            (
+                &gettext("Go offline when I leave ZapTide"),
+                &gettext("Switch to another app or lock the screen"),
+            ),
+            &[
+                (&gettext("After 10 seconds"), 10),
+                (&gettext("After 1 minute"), 60),
+                (&gettext("After 5 minutes"), 300),
+                (&gettext("Never"), 0),
+            ],
+            preferences.notifications.offline_after_leaving_seconds,
             &change_sink,
+            PreferenceChange::SetOfflineAfterLeavingSeconds,
+        );
+        bind_offline_row(
+            &ui_object(&builder, "offline_inactive_row"),
+            (
+                &gettext("Go offline when inactive"),
+                &gettext("No typing, clicks or pointer movement in ZapTide"),
+            ),
+            &[
+                (&gettext("After 1 minute"), 60),
+                (&gettext("After 5 minutes"), 300),
+                (&gettext("After 15 minutes"), 900),
+                (&gettext("Never"), 0),
+            ],
+            preferences.notifications.offline_after_inactive_seconds,
+            &change_sink,
+            PreferenceChange::SetOfflineAfterInactiveSeconds,
         );
 
-        let storage_page = libadwaita::PreferencesPage::new();
+        let storage_page: libadwaita::PreferencesPage = ui_object(&builder, "storage_page");
         storage_page.set_title(&gettext("Storage"));
-        storage_page.set_icon_name(Some("drive-harddisk-symbolic"));
-        let storage_group = libadwaita::PreferencesGroup::new();
+        let storage_group: libadwaita::PreferencesGroup = ui_object(&builder, "storage_group");
         storage_group.set_title(&gettext("Downloads"));
-        storage_page.add(&storage_group);
-        dialog.add(&storage_page);
-        let auto_download_row = add_switch(
-            &storage_group,
+        let auto_download_row: libadwaita::SwitchRow = ui_object(&builder, "auto_download_row");
+        bind_switch(
+            &auto_download_row,
             &gettext("Automatically download attachments"),
             &gettext("Download attachments when they enter view"),
             preferences.storage.auto_download,
             change_sink.clone(),
             PreferenceChange::SetAutoDownload,
         );
-        add_attachment_type_switches(
-            &storage_page,
+        bind_attachment_type_switches(
+            &builder,
             &preferences.storage,
             &auto_download_row,
             &change_sink,
         );
-        let (download_dir_row, choose_download_dir, restore_download_dir) = add_download_location(
-            &storage_page,
+
+        let download_location_group: libadwaita::PreferencesGroup =
+            ui_object(&builder, "download_location_group");
+        download_location_group.set_title(&gettext("Download location"));
+        download_location_group.set_description(Some(&gettext(
+            "Where ZapTide saves newly downloaded photos, videos, audio and files",
+        )));
+        let download_dir_row: libadwaita::ActionRow = ui_object(&builder, "download_dir_row");
+        download_dir_row.set_title(&gettext("Folder"));
+        download_dir_row.set_subtitle(&download_directory_subtitle(
             preferences.storage.download_directory.as_deref(),
+        ));
+        let choose_download_dir: gtk4::Button = ui_object(&builder, "choose_download_dir");
+        choose_download_dir.set_tooltip_text(Some(&gettext("Choose a Folder")));
+        set_accessible_label(&choose_download_dir, &gettext("Choose a download folder"));
+        let restore_download_dir: gtk4::Button = ui_object(&builder, "restore_download_dir");
+        restore_download_dir.set_tooltip_text(Some(&gettext("Restore Default Location")));
+        restore_download_dir.set_visible(preferences.storage.download_directory.is_some());
+        set_accessible_label(
+            &restore_download_dir,
+            &gettext("Restore the default download location"),
         );
         add_media_retention(&storage_page, &preferences.storage, &change_sink);
 
-        let background_page = libadwaita::PreferencesPage::new();
+        let background_page: libadwaita::PreferencesPage = ui_object(&builder, "background_page");
         background_page.set_title(&gettext("Background"));
-        background_page.set_icon_name(Some("preferences-system-time-symbolic"));
-        let background_group = libadwaita::PreferencesGroup::new();
+        let background_group: libadwaita::PreferencesGroup =
+            ui_object(&builder, "background_group");
         background_group.set_title(&gettext("Background and updates"));
-        background_page.add(&background_group);
-        dialog.add(&background_page);
-        add_switch(
-            &background_group,
+        bind_switch(
+            &ui_object(&builder, "keep_running_row"),
             &gettext("Keep running in background"),
             &gettext("Keep ZapTide available after closing its window"),
             preferences.background.keep_running,
@@ -739,14 +772,11 @@ impl NativePreferencesDialog {
             PreferenceChange::SetKeepRunningInBackground,
         );
 
-        let protocol_page = libadwaita::PreferencesPage::new();
+        let protocol_page: libadwaita::PreferencesPage = ui_object(&builder, "protocol_page");
         protocol_page.set_title(&gettext("Messaging"));
-        protocol_page.set_icon_name(Some("mail-send-symbolic"));
-        let protocol_group = libadwaita::PreferencesGroup::new();
+        let protocol_group: libadwaita::PreferencesGroup = ui_object(&builder, "protocol_group");
         protocol_group.set_title(&gettext("Messaging and media"));
-        protocol_page.add(&protocol_group);
-        dialog.add(&protocol_page);
-        let voice_row = libadwaita::ComboRow::new();
+        let voice_row: libadwaita::ComboRow = ui_object(&builder, "voice_row");
         voice_row.set_title(&gettext("Voice playback speed"));
         voice_row.set_model(Some(&gtk4::StringList::new(&["1×", "1.5×", "2×"])));
         voice_row.set_selected(match preferences.protocol.voice_speed {
@@ -764,7 +794,6 @@ impl NativePreferencesDialog {
                 change_sink.push(PreferenceChange::SetVoiceSpeed(value));
             });
         }
-        protocol_group.add(&voice_row);
         devices::add(&protocol_page, &preferences.call_devices, &change_sink);
 
         Self {
@@ -910,51 +939,57 @@ fn push_change(
 /// One switch per attachment category, each sensitive only while
 /// `master` (the overall "automatically download" switch) is on. Turning a
 /// category off never blocks downloading it manually from its message.
-fn add_attachment_type_switches(
-    page: &libadwaita::PreferencesPage,
+fn bind_attachment_type_switches(
+    builder: &gtk4::Builder,
     preferences: &StoragePreferences,
     master: &libadwaita::SwitchRow,
     change_sink: &PreferenceChangeSink,
 ) {
+    use crate::application::runtime::ui_object;
     use libadwaita::prelude::*;
-    let group = libadwaita::PreferencesGroup::new();
+
+    let group: libadwaita::PreferencesGroup = ui_object(builder, "attachment_types_group");
     group.set_title(&gettext("Download automatically"));
     group.set_description(Some(&gettext(
         "Turn off a category to keep its attachments from downloading until you open them",
     )));
-    page.add(&group);
 
-    type PreferenceRow = (String, bool, fn(bool) -> PreferenceChange);
+    type PreferenceRow = (&'static str, String, bool, fn(bool) -> PreferenceChange);
     let rows: [PreferenceRow; 5] = [
         (
+            "auto_download_images_row",
             gettext("Images"),
             preferences.auto_download_images,
             PreferenceChange::SetAutoDownloadImages,
         ),
         (
+            "auto_download_videos_row",
             gettext("Videos"),
             preferences.auto_download_videos,
             PreferenceChange::SetAutoDownloadVideos,
         ),
         (
+            "auto_download_audio_row",
             gettext("Audio and voice messages"),
             preferences.auto_download_audio,
             PreferenceChange::SetAutoDownloadAudio,
         ),
         (
+            "auto_download_documents_row",
             gettext("Documents"),
             preferences.auto_download_documents,
             PreferenceChange::SetAutoDownloadDocuments,
         ),
         (
+            "auto_download_other_row",
             gettext("Other files"),
             preferences.auto_download_other,
             PreferenceChange::SetAutoDownloadOther,
         ),
     ];
     let mut images_row = None;
-    for (title, active, make_change) in rows {
-        let row = libadwaita::SwitchRow::new();
+    for (id, title, active, make_change) in rows {
+        let row: libadwaita::SwitchRow = ui_object(builder, id);
         row.set_title(&title);
         row.set_active(active);
         row.set_sensitive(preferences.auto_download);
@@ -964,10 +999,9 @@ fn add_attachment_type_switches(
             .build();
         let sink = change_sink.clone();
         row.connect_active_notify(move |row| sink.push(make_change(row.is_active())));
-        group.add(&row);
         images_row.get_or_insert(row);
     }
-    let hd = libadwaita::SwitchRow::new();
+    let hd: libadwaita::SwitchRow = ui_object(builder, "auto_download_hd_row");
     hd.set_title(&gettext("Always download photos in HD"));
     hd.set_subtitle(&gettext(
         "When a photo has an HD copy, download it as well. Uses more data and storage",
@@ -988,7 +1022,6 @@ fn add_attachment_type_switches(
     hd.connect_active_notify(move |row| {
         sink.push(PreferenceChange::SetAutoDownloadHd(row.is_active()))
     });
-    group.add(&hd);
 }
 
 /// Text for the current folder: the chosen path, or a note that attachments
@@ -1000,50 +1033,6 @@ fn download_directory_subtitle(current: Option<&str>) -> String {
     )
 }
 
-/// Folder row with buttons to choose a custom download location or restore
-/// the default one. The actual folder picker runs outside this module
-/// (it needs the portal and the parent window); callers wire the returned
-/// buttons and report the result back through
-/// [`NativePreferencesDialog::apply_download_directory_choice`].
-fn add_download_location(
-    page: &libadwaita::PreferencesPage,
-    current: Option<&str>,
-) -> (libadwaita::ActionRow, gtk4::Button, gtk4::Button) {
-    use libadwaita::prelude::*;
-    let group = libadwaita::PreferencesGroup::new();
-    group.set_title(&gettext("Download location"));
-    group.set_description(Some(&gettext(
-        "Where ZapTide saves newly downloaded photos, videos, audio and files",
-    )));
-    page.add(&group);
-
-    let row = libadwaita::ActionRow::new();
-    row.set_title(&gettext("Folder"));
-    row.set_subtitle(&download_directory_subtitle(current));
-
-    let choose = gtk4::Button::builder()
-        .icon_name("folder-open-symbolic")
-        .valign(gtk4::Align::Center)
-        .tooltip_text(gettext("Choose a Folder"))
-        .css_classes(["flat"])
-        .build();
-    set_accessible_label(&choose, &gettext("Choose a download folder"));
-    row.add_suffix(&choose);
-
-    let restore = gtk4::Button::builder()
-        .icon_name("edit-undo-symbolic")
-        .valign(gtk4::Align::Center)
-        .tooltip_text(gettext("Restore Default Location"))
-        .css_classes(["flat"])
-        .visible(current.is_some())
-        .build();
-    set_accessible_label(&restore, &gettext("Restore the default download location"));
-    row.add_suffix(&restore);
-
-    group.add(&row);
-    (row, choose, restore)
-}
-
 const RETENTION_CHOICES: [u32; 5] = [30, 60, 90, 180, 365];
 
 fn add_media_retention(
@@ -1051,15 +1040,18 @@ fn add_media_retention(
     preferences: &StoragePreferences,
     change_sink: &PreferenceChangeSink,
 ) -> (libadwaita::SwitchRow, libadwaita::ComboRow) {
+    use crate::application::runtime::{ui_builder, ui_object};
     use libadwaita::prelude::*;
-    let group = libadwaita::PreferencesGroup::new();
+
+    let builder = ui_builder("preferences-retention-group");
+    let group: libadwaita::PreferencesGroup = ui_object(&builder, "group");
     group.set_title(&gettext("Free up space"));
     group.set_description(Some(&gettext(
         "Messages stay. A removed file downloads again when you open it, if WhatsApp still has it. Files you can't download again from WhatsApp are lost.",
     )));
     page.add(&group);
 
-    let switch = libadwaita::SwitchRow::new();
+    let switch: libadwaita::SwitchRow = ui_object(&builder, "switch_row");
     switch.set_title(&gettext("Delete old downloads"));
     switch.set_subtitle(&gettext(
         "Remove photos, videos, audio and files from this computer after a while",
@@ -1069,9 +1061,8 @@ fn add_media_retention(
     switch.connect_active_notify(move |row| {
         sink.push(PreferenceChange::SetMediaRetention(row.is_active()))
     });
-    group.add(&switch);
 
-    let row = libadwaita::ComboRow::new();
+    let row: libadwaita::ComboRow = ui_object(&builder, "days_row");
     row.set_title(&gettext("Keep downloads for"));
     let (labels, values, selected) = retention_choices(preferences.media_retention_days);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -1081,7 +1072,6 @@ fn add_media_retention(
         .bind_property("active", &row, "sensitive")
         .sync_create()
         .build();
-    group.add(&row);
     let sink = change_sink.clone();
     row.connect_selected_notify(move |row| {
         if let Some(days) = values.get(row.selected() as usize) {
@@ -1114,55 +1104,9 @@ fn retention_choices(current: u32) -> (Vec<String>, Vec<u32>, usize) {
     (labels, values, selected.unwrap_or(0))
 }
 
-fn add_online_status(
-    page: &libadwaita::PreferencesPage,
-    preferences: &NotificationPreferences,
-    change_sink: &PreferenceChangeSink,
-) {
-    use libadwaita::prelude::*;
-    let group = libadwaita::PreferencesGroup::new();
-    group.set_title(&gettext("Online status"));
-    group.set_description(Some(&gettext(
-        "While ZapTide shows you as online, your phone does not receive notifications.",
-    )));
-    page.add(&group);
-    add_offline_row(
-        &group,
-        (
-            &gettext("Go offline when I leave ZapTide"),
-            &gettext("Switch to another app or lock the screen"),
-        ),
-        &[
-            (&gettext("After 10 seconds"), 10),
-            (&gettext("After 1 minute"), 60),
-            (&gettext("After 5 minutes"), 300),
-            (&gettext("Never"), 0),
-        ],
-        preferences.offline_after_leaving_seconds,
-        change_sink,
-        PreferenceChange::SetOfflineAfterLeavingSeconds,
-    );
-    add_offline_row(
-        &group,
-        (
-            &gettext("Go offline when inactive"),
-            &gettext("No typing, clicks or pointer movement in ZapTide"),
-        ),
-        &[
-            (&gettext("After 1 minute"), 60),
-            (&gettext("After 5 minutes"), 300),
-            (&gettext("After 15 minutes"), 900),
-            (&gettext("Never"), 0),
-        ],
-        preferences.offline_after_inactive_seconds,
-        change_sink,
-        PreferenceChange::SetOfflineAfterInactiveSeconds,
-    );
-}
-
 /// A row that chooses one of `choices`; a value of 0 means never.
-fn add_offline_row(
-    group: &libadwaita::PreferencesGroup,
+fn bind_offline_row(
+    row: &libadwaita::ComboRow,
     (title, subtitle): (&str, &str),
     choices: &[(&str, u32)],
     current: u32,
@@ -1170,14 +1114,12 @@ fn add_offline_row(
     change: fn(u32) -> PreferenceChange,
 ) {
     use libadwaita::prelude::*;
-    let row = libadwaita::ComboRow::new();
     row.set_title(title);
     row.set_subtitle(subtitle);
     let (labels, values, selected) = offline_choices(choices, current);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     row.set_model(Some(&gtk4::StringList::new(&labels)));
     row.set_selected(selected as u32);
-    group.add(&row);
     let sink = change_sink.clone();
     row.connect_selected_notify(move |row| {
         if let Some(value) = values.get(row.selected() as usize) {
@@ -1203,22 +1145,19 @@ fn offline_choices(choices: &[(&str, u32)], current: u32) -> (Vec<String>, Vec<u
     (labels, values, selected.unwrap_or(0))
 }
 
-fn add_switch(
-    group: &libadwaita::PreferencesGroup,
+fn bind_switch(
+    row: &libadwaita::SwitchRow,
     title: &str,
     subtitle: &str,
     active: bool,
     change_sink: PreferenceChangeSink,
     make_change: fn(bool) -> PreferenceChange,
-) -> libadwaita::SwitchRow {
+) {
     use libadwaita::prelude::*;
-    let row = libadwaita::SwitchRow::new();
     row.set_title(title);
     row.set_subtitle(subtitle);
     row.set_active(active);
     row.connect_active_notify(move |row| change_sink.push(make_change(row.is_active())));
-    group.add(&row);
-    row
 }
 
 pub(crate) fn set_accessible_label(
@@ -1227,26 +1166,6 @@ pub(crate) fn set_accessible_label(
 ) {
     use gtk4::prelude::*;
     widget.update_property(&[gtk4::accessible::Property::Label(label)]);
-}
-
-fn add_numeric_row(
-    group: &libadwaita::PreferencesGroup,
-    title: &str,
-    subtitle: &str,
-    // Value, minimum, maximum, step, and decimal places shown.
-    range: (f64, f64, f64, f64, u32),
-    change_sink: PreferenceChangeSink,
-    make_change: fn(f32) -> PreferenceChange,
-) {
-    use libadwaita::prelude::*;
-    let (value, min, max, step, digits) = range;
-    let adjustment = gtk4::Adjustment::new(value, min, max, step, step * 10.0, 0.0);
-    let row = libadwaita::SpinRow::new(Some(&adjustment), step, digits);
-    row.set_title(title);
-    row.set_subtitle(subtitle);
-    row.set_numeric(true);
-    row.connect_value_notify(move |row| change_sink.push(make_change(row.value() as f32)));
-    group.add(&row);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

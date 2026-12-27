@@ -8,7 +8,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 const NARROW_BELOW_PX: f64 = 400.0;
-const MIN_WIDTH_PX: i32 = 320;
 
 type OnAction = Rc<dyn Fn(CallAction)>;
 
@@ -205,23 +204,6 @@ struct Ui {
     focused: Cell<Option<CallAction>>,
 }
 
-fn label(css: &[&str]) -> gtk::Label {
-    let label = gtk::Label::new(None);
-    label.set_wrap(true);
-    label.set_justify(gtk::Justification::Center);
-    for class in css {
-        label.add_css_class(class);
-    }
-    label
-}
-
-fn card_text(css: &[&str]) -> gtk::Label {
-    let label = label(css);
-    label.set_justify(gtk::Justification::Left);
-    label.set_xalign(0.0);
-    label
-}
-
 impl Ui {
     fn place_controls(&self) {
         let narrow = self.narrow.get();
@@ -405,183 +387,57 @@ pub(super) struct CallWindow {
 
 impl CallWindow {
     pub(super) fn new(on_action: OnAction) -> Self {
-        let root = adw::BreakpointBin::new();
-        root.add_css_class("zaptide-call-window");
-        root.set_size_request(MIN_WIDTH_PX, 360);
-        root.set_hexpand(true);
-        root.set_vexpand(true);
-
-        let title = adw::WindowTitle::new("", "");
-        let header = adw::HeaderBar::new();
-        header.add_css_class("flat");
-        header.set_title_widget(Some(&title));
-
-        let remote = gtk::Picture::new();
-        remote.set_content_fit(gtk::ContentFit::Contain);
-        remote.set_hexpand(true);
-        remote.set_vexpand(true);
-        remote.set_visible(false);
-        remote.add_css_class("zaptide-call-remote");
-        let scrim = |class: &str, align| {
-            let scrim = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            scrim.add_css_class(class);
-            scrim.set_valign(align);
-            scrim.set_can_target(false);
-            scrim.set_visible(false);
-            scrim
-        };
-        let top_scrim = scrim("call-scrim-top", gtk::Align::Start);
-        let bottom_scrim = scrim("call-scrim-bottom", gtk::Align::End);
-
-        let avatar = adw::Avatar::new(avatar_size(false, false), None, true);
-        let badge = gtk::Image::from_icon_name("dialog-warning-symbolic");
-        badge.set_pixel_size(20);
-        badge.add_css_class("call-badge");
-        badge.set_halign(gtk::Align::End);
-        badge.set_valign(gtk::Align::End);
-        badge.set_visible(false);
-        let inner_ring = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        inner_ring.add_css_class("call-ring-inner");
-        inner_ring.append(&avatar);
-        let rings = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        rings.add_css_class("call-ring-outer");
-        rings.append(&inner_ring);
-        let face = gtk::Overlay::new();
-        face.set_halign(gtk::Align::Center);
-        face.set_child(Some(&rings));
-        face.add_overlay(&badge);
-
-        let name = label(&["call-name"]);
-        let status = label(&["call-status"]);
-        status.set_accessible_role(gtk::AccessibleRole::Status);
-        let detail = label(&["call-detail"]);
-        detail.set_visible(false);
-        let identity = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        identity.set_vexpand(true);
-        identity.set_valign(gtk::Align::Center);
-        identity.set_margin_start(24);
-        identity.set_margin_end(24);
-        for child in [
-            face.upcast_ref::<gtk::Widget>(),
-            name.upcast_ref(),
-            status.upcast_ref(),
-            detail.upcast_ref(),
-        ] {
-            identity.append(child);
-        }
-        let filler = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        filler.set_vexpand(true);
-        filler.set_visible(false);
-
-        let preview = gtk::Picture::new();
-        preview.set_content_fit(gtk::ContentFit::Cover);
+        let builder = crate::application::runtime::ui_builder("call-view");
+        let root: adw::BreakpointBin = crate::application::runtime::ui_object(&builder, "root");
+        let toolbar: adw::ToolbarView = crate::application::runtime::ui_object(&builder, "toolbar");
+        let title: adw::WindowTitle = crate::application::runtime::ui_object(&builder, "title");
+        let stage: gtk::Overlay = crate::application::runtime::ui_object(&builder, "stage");
+        let column: gtk::Box = crate::application::runtime::ui_object(&builder, "column");
+        stage.set_measure_overlay(&column, true);
+        let remote: gtk::Picture = crate::application::runtime::ui_object(&builder, "remote");
+        let top_scrim: gtk::Box = crate::application::runtime::ui_object(&builder, "top_scrim");
+        let bottom_scrim: gtk::Box =
+            crate::application::runtime::ui_object(&builder, "bottom_scrim");
+        let top: gtk::Box = crate::application::runtime::ui_object(&builder, "top");
+        let pip: gtk::Overlay = crate::application::runtime::ui_object(&builder, "pip");
+        let pip_width: adw::Clamp = crate::application::runtime::ui_object(&builder, "pip_width");
+        let pip_height: adw::Clamp = crate::application::runtime::ui_object(&builder, "pip_height");
+        let pip_stack: gtk::Stack = crate::application::runtime::ui_object(&builder, "pip_stack");
+        let preview: gtk::Picture = crate::application::runtime::ui_object(&builder, "preview");
         preview.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Your camera preview",
         ))]);
-        let off_avatar = adw::Avatar::new(32, None, false);
-        let off_icon = gtk::Image::from_icon_name("camera-disabled-symbolic");
-        let off_label = label(&[]);
+        let off_label: gtk::Label = crate::application::runtime::ui_object(&builder, "off_label");
         off_label.set_label(&gettext("Camera off"));
-        let off = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        off.add_css_class("call-pip-off");
-        off.set_halign(gtk::Align::Center);
-        off.set_valign(gtk::Align::Start);
-        off.set_margin_top(10);
-        off.append(&off_avatar);
-        off.append(&off_icon);
-        off.append(&off_label);
-        let pip_stack = gtk::Stack::new();
-        pip_stack.set_hhomogeneous(false);
-        pip_stack.set_vhomogeneous(false);
-        pip_stack.add_named(&preview, Some("preview"));
-        pip_stack.add_named(&off, Some("off"));
-        let chip = gtk::Label::new(Some(&gettext("You")));
-        chip.add_css_class("call-pip-chip");
-        chip.set_halign(gtk::Align::Start);
-        chip.set_valign(gtk::Align::End);
-        chip.set_margin_start(6);
-        chip.set_margin_bottom(6);
-        let pip = gtk::Overlay::new();
-        pip.add_css_class("call-pip");
-        pip.set_overflow(gtk::Overflow::Hidden);
-        let pip_height = adw::Clamp::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .child(&pip_stack)
-            .build();
-        let pip_width = adw::Clamp::builder().child(&pip_height).build();
-        pip.set_child(Some(&pip_width));
-        pip.add_overlay(&chip);
-        pip.set_halign(gtk::Align::End);
-        pip.set_valign(gtk::Align::Start);
-        pip.set_margin_end(14);
-        pip.set_margin_top(8);
-        pip.set_can_target(false);
-        pip.set_visible(false);
-
-        let notice_icon = gtk::Image::from_icon_name("camera-disabled-symbolic");
-        notice_icon.set_pixel_size(24);
-        let notice_title = card_text(&["heading"]);
-        let notice_body = card_text(&["call-card-hint"]);
-        let notice_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        notice_text.append(&notice_title);
-        notice_text.append(&notice_body);
-        let notice = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        notice.add_css_class("call-card");
-        notice.set_visible(false);
-        notice.set_accessible_role(gtk::AccessibleRole::Group);
-        notice.append(&notice_icon);
-        notice.append(&notice_text);
-
-        let waiting_avatar = adw::Avatar::new(44, None, true);
-        let waiting_title = card_text(&["heading"]);
-        let waiting_hint = card_text(&["call-card-hint"]);
-        let waiting_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        waiting_text.set_hexpand(true);
-        waiting_text.set_valign(gtk::Align::Center);
-        waiting_text.append(&waiting_title);
-        waiting_text.append(&waiting_hint);
-        let waiting_who = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        waiting_who.append(&waiting_avatar);
-        waiting_who.append(&waiting_text);
-        let waiting_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let waiting_root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        waiting_root.add_css_class("call-card");
-        waiting_root.set_visible(false);
-        waiting_root.set_accessible_role(gtk::AccessibleRole::Group);
-        waiting_root.append(&waiting_who);
-        waiting_root.append(&waiting_buttons);
-
-        let top = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        top.set_margin_top(12);
-        for card in [&waiting_root, &notice] {
-            card.set_margin_start(12);
-            card.set_margin_end(12);
-        }
-        top.append(&pip);
-        top.append(&waiting_root);
-        top.append(&notice);
-
-        let rows = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        rows.add_css_class("call-controls");
-        rows.set_halign(gtk::Align::Fill);
-
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        column.append(&top);
-        column.append(&identity);
-        column.append(&filler);
-        column.append(&rows);
-
-        let stage = gtk::Overlay::new();
-        stage.set_child(Some(&remote));
-        stage.add_overlay(&top_scrim);
-        stage.add_overlay(&bottom_scrim);
-        stage.add_overlay(&column);
-        stage.set_measure_overlay(&column, true);
-
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&stage));
-        root.set_child(Some(&toolbar));
+        let pip_chip: gtk::Label = crate::application::runtime::ui_object(&builder, "pip_chip");
+        pip_chip.set_label(&gettext("You"));
+        let waiting_root: gtk::Box =
+            crate::application::runtime::ui_object(&builder, "waiting_root");
+        let waiting_avatar: adw::Avatar =
+            crate::application::runtime::ui_object(&builder, "waiting_avatar");
+        let waiting_title: gtk::Label =
+            crate::application::runtime::ui_object(&builder, "waiting_title");
+        let waiting_hint: gtk::Label =
+            crate::application::runtime::ui_object(&builder, "waiting_hint");
+        let waiting_buttons: gtk::Box =
+            crate::application::runtime::ui_object(&builder, "waiting_buttons");
+        let notice: gtk::Box = crate::application::runtime::ui_object(&builder, "notice");
+        let notice_icon: gtk::Image =
+            crate::application::runtime::ui_object(&builder, "notice_icon");
+        let notice_title: gtk::Label =
+            crate::application::runtime::ui_object(&builder, "notice_title");
+        let notice_body: gtk::Label =
+            crate::application::runtime::ui_object(&builder, "notice_body");
+        let identity: gtk::Box = crate::application::runtime::ui_object(&builder, "identity");
+        let rings: gtk::Box = crate::application::runtime::ui_object(&builder, "rings");
+        let avatar: adw::Avatar = crate::application::runtime::ui_object(&builder, "avatar");
+        avatar.set_size(avatar_size(false, false));
+        let badge: gtk::Image = crate::application::runtime::ui_object(&builder, "badge");
+        let name: gtk::Label = crate::application::runtime::ui_object(&builder, "name");
+        let status: gtk::Label = crate::application::runtime::ui_object(&builder, "status");
+        let detail: gtk::Label = crate::application::runtime::ui_object(&builder, "detail");
+        let filler: gtk::Box = crate::application::runtime::ui_object(&builder, "filler");
+        let rows: gtk::Box = crate::application::runtime::ui_object(&builder, "rows");
 
         let ui = Rc::new(Ui {
             root: root.clone(),

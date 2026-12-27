@@ -149,50 +149,18 @@ impl AccountSwitcher {
         on_add: impl Fn() + 'static,
         on_profile: impl Fn() + 'static,
     ) -> Self {
-        let avatar = adw::Avatar::new(24, None, true);
-        let dot = gtk::Box::builder()
-            .halign(gtk::Align::End)
-            .valign(gtk::Align::Start)
-            // Keeps the dot and its ring inside the button's round hover.
-            .margin_top(1)
-            .margin_end(1)
-            .can_target(false)
-            .visible(false)
-            .build();
-        dot.add_css_class("zaptide-account-dot");
-        let overlay = gtk::Overlay::builder()
-            .child(&avatar)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .build();
-        overlay.add_overlay(&dot);
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .build();
-        list.add_css_class("navigation-sidebar");
+        let builder = super::runtime::ui_builder("account-switcher");
+        let button: gtk::MenuButton = super::runtime::ui_object(&builder, "button");
+        let avatar: adw::Avatar = super::runtime::ui_object(&builder, "avatar");
+        let dot: gtk::Box = super::runtime::ui_object(&builder, "dot");
+        let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
+        let popover: gtk::Popover = super::runtime::ui_object(&builder, "popover");
         list.set_header_func(|row, _| {
             let separator = row
                 .has_css_class("zaptide-add-account")
                 .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
             row.set_header(separator.as_ref());
         });
-        let scroller = gtk::ScrolledWindow::builder()
-            .child(&list)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .max_content_height(360)
-            .width_request(300)
-            .build();
-        let popover = gtk::Popover::builder().child(&scroller).build();
-        let button = gtk::MenuButton::builder()
-            .child(&overlay)
-            .popover(&popover)
-            .build();
-        button.add_css_class("zaptide-account-button");
-        button.set_halign(gtk::Align::Center);
-        button.set_valign(gtk::Align::Center);
-        button.add_css_class("circular");
-        button.add_css_class("image-button");
         let widgets = std::rc::Rc::new(Widgets {
             button: button.clone(),
             avatar,

@@ -1,0 +1,54 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 440;
+  default-widget: add;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Gtk.Box {
+      orientation: vertical;
+      spacing: 12;
+      margin-top: 18;
+      margin-bottom: 18;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.ListBox {
+        selection-mode: none;
+
+        styles ["boxed-list"]
+
+        Adw.ComboRow country {
+          enable-search: true;
+          search-match-mode: substring;
+        }
+
+        Adw.EntryRow phone {
+          input-purpose: phone;
+          activates-default: true;
+        }
+
+        Adw.EntryRow name {
+          activates-default: true;
+        }
+      }
+
+      Gtk.Label preview {
+        xalign: 0;
+        wrap: true;
+        visible: false;
+      }
+
+      Gtk.Button add {
+        halign: center;
+        sensitive: false;
+
+        styles ["suggested-action", "pill"]
+      }
+    };
+  };
+}

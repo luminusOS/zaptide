@@ -1,0 +1,136 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesDialog dialog {
+  can-close: true;
+  search-enabled: true;
+
+  Adw.PreferencesPage appearance_page {
+    icon-name: "preferences-desktop-appearance-symbolic";
+
+    Adw.PreferencesGroup appearance_group {
+      Adw.ComboRow language_row {}
+
+      Adw.ComboRow theme_row {}
+
+      Adw.ComboRow custom_theme_row {
+        [suffix]
+        Gtk.Button open_themes_folder {
+          icon-name: "folder-open-symbolic";
+          valign: center;
+
+          styles ["flat"]
+        }
+      }
+
+      Adw.SpinRow zoom_row {
+        numeric: true;
+        digits: 2;
+
+        adjustment: Gtk.Adjustment {
+          lower: 0.6;
+          upper: 2.0;
+          step-increment: 0.05;
+          page-increment: 0.5;
+          value: 1.0;
+        };
+      }
+
+      Adw.SwitchRow enter_sends_row {}
+
+      Adw.SwitchRow show_sender_pictures_row {}
+
+      Adw.SwitchRow show_shortcut_hints_row {}
+
+      Adw.SwitchRow translucent_sidebar_row {}
+    }
+  }
+
+  Adw.PreferencesPage account_page {
+    icon-name: "avatar-default-symbolic";
+
+    Adw.PreferencesGroup account_group {
+      Adw.SwitchRow names_from_contacts_row {}
+
+      Adw.SwitchRow save_contacts_to_phone_row {}
+    }
+  }
+
+  Adw.PreferencesPage notifications_page {
+    icon-name: "preferences-system-notifications-symbolic";
+
+    Adw.PreferencesGroup notifications_group {
+      Adw.SwitchRow notifications_enabled_row {}
+
+      Adw.SwitchRow notification_previews_row {}
+
+      Adw.SwitchRow sound_row {}
+
+      Adw.ComboRow interval_row {}
+    }
+
+    Adw.PreferencesGroup online_status_group {
+      Adw.ComboRow offline_leaving_row {}
+
+      Adw.ComboRow offline_inactive_row {}
+    }
+  }
+
+  Adw.PreferencesPage storage_page {
+    icon-name: "drive-harddisk-symbolic";
+
+    Adw.PreferencesGroup storage_group {
+      Adw.SwitchRow auto_download_row {}
+    }
+
+    Adw.PreferencesGroup attachment_types_group {
+      Adw.SwitchRow auto_download_images_row {}
+
+      Adw.SwitchRow auto_download_videos_row {}
+
+      Adw.SwitchRow auto_download_audio_row {}
+
+      Adw.SwitchRow auto_download_documents_row {}
+
+      Adw.SwitchRow auto_download_other_row {}
+
+      Adw.SwitchRow auto_download_hd_row {}
+    }
+
+    Adw.PreferencesGroup download_location_group {
+      Adw.ActionRow download_dir_row {
+        [suffix]
+        Gtk.Button choose_download_dir {
+          icon-name: "folder-open-symbolic";
+          valign: center;
+
+          styles ["flat"]
+        }
+
+        [suffix]
+        Gtk.Button restore_download_dir {
+          icon-name: "edit-undo-symbolic";
+          valign: center;
+
+          styles ["flat"]
+        }
+      }
+    }
+  }
+
+  Adw.PreferencesPage background_page {
+    icon-name: "preferences-system-time-symbolic";
+
+    Adw.PreferencesGroup background_group {
+      Adw.SwitchRow keep_running_row {}
+    }
+  }
+
+  Adw.PreferencesPage protocol_page {
+    icon-name: "mail-send-symbolic";
+
+    Adw.PreferencesGroup protocol_group {
+      Adw.ComboRow voice_row {}
+    }
+  }
+}

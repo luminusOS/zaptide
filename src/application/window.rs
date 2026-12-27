@@ -15,11 +15,23 @@ mod imp {
         #[template_child]
         pub(super) page_stack: TemplateChild<gtk::Stack>,
         #[template_child]
+        pub(super) link_slot: TemplateChild<adw::Bin>,
+        #[template_child]
         pub(super) main_split_view: TemplateChild<adw::NavigationSplitView>,
+        #[template_child]
+        pub(super) sidebar_page: TemplateChild<adw::NavigationPage>,
         #[template_child]
         pub(super) content_page: TemplateChild<adw::NavigationPage>,
         #[template_child]
         pub(super) content_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub(super) media_viewer_host: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) status_viewer_host: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) live_call_slot: TemplateChild<adw::Bin>,
+        #[template_child]
+        pub(super) calls_slot: TemplateChild<adw::Bin>,
         #[template_child]
         pub(super) conversation_title: TemplateChild<gtk::Button>,
         #[template_child]
@@ -154,12 +166,36 @@ impl ZapTideWindow {
         self.imp().page_stack.get()
     }
 
+    pub(super) fn link_slot(&self) -> adw::Bin {
+        self.imp().link_slot.get()
+    }
+
     pub(super) fn main_split_view(&self) -> adw::NavigationSplitView {
         self.imp().main_split_view.get()
     }
 
+    pub(super) fn sidebar_page(&self) -> adw::NavigationPage {
+        self.imp().sidebar_page.get()
+    }
+
     pub(super) fn content_stack(&self) -> gtk::Stack {
         self.imp().content_stack.get()
+    }
+
+    pub(super) fn media_viewer_host(&self) -> gtk::Box {
+        self.imp().media_viewer_host.get()
+    }
+
+    pub(super) fn status_viewer_host(&self) -> gtk::Box {
+        self.imp().status_viewer_host.get()
+    }
+
+    pub(super) fn live_call_slot(&self) -> adw::Bin {
+        self.imp().live_call_slot.get()
+    }
+
+    pub(super) fn calls_slot(&self) -> adw::Bin {
+        self.imp().calls_slot.get()
     }
 
     pub(super) fn conversation_title(&self) -> gtk::Button {

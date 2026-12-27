@@ -1,0 +1,38 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage page {
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Gtk.Label title_label {};
+    }
+
+    [top]
+    Gtk.Box {
+      orientation: horizontal;
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+
+      Gtk.SearchEntry search {
+        hexpand: true;
+      }
+    }
+
+    content: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      vexpand: true;
+
+      child: Gtk.ListBox list {
+        selection-mode: none;
+        margin-start: 12;
+        margin-end: 12;
+        margin-top: 6;
+        margin-bottom: 12;
+
+        styles ["boxed-list"]
+      };
+    };
+  };
+}
