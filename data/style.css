@@ -253,7 +253,7 @@ image.zaptide-call-missed-icon { color: var(--error-color); -gtk-icon-palette: e
 .zaptide-status-segment trough { min-width: 0; min-height: 3px; border-radius: 9999px; background-color: rgba(255, 255, 255, 0.3); }
 .zaptide-status-segment highlight { min-width: 0; border-radius: 9999px; background-color: #ffffff; }
 .zaptide-status-chip { padding: 2px 10px; border-radius: 9999px; color: white; background-color: color-mix(in srgb, black 55%, transparent); }
-.zaptide-status-text label { color: white; padding: 24px 40px; }
+.zaptide-status-text label { color: white; padding: 24px 64px; }
 .zaptide-compose-text { margin: 0 12px; border-radius: 12px; }
 .zaptide-compose-text textview, .zaptide-compose-text textview text { background: transparent; color: white; caret-color: white; font-size: 28px; font-weight: 700; }
 .zaptide-compose-hint { color: rgba(255, 255, 255, 0.6); font-size: 28px; font-weight: 700; }
