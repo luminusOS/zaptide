@@ -521,7 +521,7 @@ impl NativeApplication {
         if let Some(backend) = &self.backend {
             backend.send(crate::backend::Command::RecentStickers);
         }
-        let anchor = self.composer_view.model().sticker_button();
+        let anchor = self.composer_view.model().sticker_anchor();
         // Anchored to the button, the popover flips above it near screen edges.
         let popover = gtk::Popover::builder()
             .position(gtk::PositionType::Top)

@@ -2157,20 +2157,28 @@ impl SimpleComponent for NativeApplication {
                     content.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
                 }
             });
-        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            640.0,
-            adw::LengthUnit::Sp,
-        ));
-        breakpoint.add_setter(
-            &widgets.main_split_view,
-            "collapsed",
-            Some(&true.to_value()),
-        );
+        let one_page_at = |width| {
+            let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+                adw::BreakpointConditionLengthType::MaxWidth,
+                width,
+                adw::LengthUnit::Sp,
+            ));
+            breakpoint.add_setter(
+                &widgets.main_split_view,
+                "collapsed",
+                Some(&true.to_value()),
+            );
+            breakpoint
+        };
+        let breakpoint = one_page_at(640.0);
         root.add_breakpoint(breakpoint);
         model.split_view = Some(widgets.main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
+        // Of the breakpoints that match, only the last applies.
+        let phone = one_page_at(480.0);
+        model.composer_view.widgets().compact_at(&phone);
+        root.add_breakpoint(phone);
         let split_sender = sender.clone();
         widgets
             .main_split_view

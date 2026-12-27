@@ -75,6 +75,7 @@ pub(super) struct ComposerView {
     state: ComposerState,
     buffer: gtk::TextBuffer,
     text_view: Option<gtk::TextView>,
+    attach_button: Option<gtk::MenuButton>,
     sticker_button: Option<gtk::Button>,
     attachment_list: Option<gtk::Box>,
     mention_popover: gtk::Popover,
@@ -148,11 +149,20 @@ impl ComposerView {
             .filter(|preview| crate::link_preview::matches_text(text, preview))
     }
 
-    pub(super) fn sticker_button(&self) -> gtk::Button {
-        self.sticker_button
+    /// The button that leads to the stickers.
+    pub(super) fn sticker_anchor(&self) -> gtk::Widget {
+        let button = self
+            .sticker_button
             .as_ref()
-            .expect("composer sticker button initialized")
+            .expect("composer sticker button initialized");
+        if button.is_visible() {
+            return button.clone().upcast();
+        }
+        self.attach_button
+            .as_ref()
+            .expect("composer attach button initialized")
             .clone()
+            .upcast()
     }
 }
 
@@ -331,7 +341,7 @@ impl SimpleComponent for ComposerView {
                 set_margin_start: 6,
                 set_margin_end: 6,
 
-                #[name = "emoji_button"]
+                #[name = "attach_button"]
                 append = &gtk::MenuButton {
                     set_focus_on_click: false,
                     set_icon_name: "mail-attachment-symbolic",
@@ -349,7 +359,28 @@ impl SimpleComponent for ComposerView {
                             set_column_spacing: 4,
                             set_row_spacing: 4,
                             set_column_homogeneous: true,
+                            #[name = "emoji_tile"]
                             attach[0, 0, 1, 1] = &gtk::Button {
+                                set_visible: false,
+                                set_child: Some(&super::attach_tile("face-smile-symbolic", &gettext("Emoji"), "emoji")),
+                                add_css_class: "flat",
+                                add_css_class: "zaptide-attach-tile",
+                                connect_clicked[sender, attach_popover, attach_button] => move |_| {
+                                    attach_popover.popdown();
+                                    show_emoji_picker(&attach_button, &sender);
+                                },
+                            },
+                            #[name = "sticker_tile"]
+                            attach[1, 0, 1, 1] = &gtk::Button {
+                                set_visible: false,
+                                set_child: Some(&super::attach_tile("emoji-nature-symbolic", &gettext("Sticker"), "sticker")),
+                                add_css_class: "flat",
+                                add_css_class: "zaptide-attach-tile",
+                                #[watch]
+                                set_sensitive: model.state.can_attach,
+                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowStickerPicker).unwrap() },
+                            },
+                            attach[0, 1, 1, 1] = &gtk::Button {
                                 set_child: Some(&super::attach_tile("image-x-generic-symbolic", &gettext("Gallery"), "gallery")),
                                 set_tooltip_text: Some(&gettext("Send photos and videos")),
                                 add_css_class: "flat",
@@ -358,7 +389,7 @@ impl SimpleComponent for ComposerView {
                                 set_sensitive: model.state.can_attach,
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: true }).unwrap() },
                             },
-                            attach[1, 0, 1, 1] = &gtk::Button {
+                            attach[1, 1, 1, 1] = &gtk::Button {
                                 set_child: Some(&super::attach_tile("text-x-generic-symbolic", &gettext("Files"), "files")),
                                 set_tooltip_text: Some(&gettext("Send any file as a document")),
                                 add_css_class: "flat",
@@ -367,7 +398,7 @@ impl SimpleComponent for ComposerView {
                                 set_sensitive: model.state.can_attach,
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: false }).unwrap() },
                             },
-                            attach[0, 1, 1, 1] = &gtk::Button {
+                            attach[0, 2, 1, 1] = &gtk::Button {
                                 set_child: Some(&super::attach_tile("view-list-bullet-symbolic", &gettext("Poll"), "poll")),
                                 set_tooltip_text: Some(&gettext("Create a poll")),
                                 add_css_class: "flat",
@@ -376,7 +407,7 @@ impl SimpleComponent for ComposerView {
                                 set_sensitive: model.state.can_poll,
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowPollCreator).unwrap() },
                             },
-                            attach[1, 1, 1, 1] = &gtk::Button {
+                            attach[1, 2, 1, 1] = &gtk::Button {
                                 set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Mention"), "mention")),
                                 set_tooltip_text: Some(&gettext("Mention a participant")),
                                 add_css_class: "flat",
@@ -385,7 +416,7 @@ impl SimpleComponent for ComposerView {
                                 set_sensitive: model.state.can_mention,
                                 connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::InsertMention).unwrap() },
                             },
-                            attach[0, 2, 2, 1] = &gtk::Button {
+                            attach[0, 3, 2, 1] = &gtk::Button {
                                 set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Contact"), "contact")),
                                 set_tooltip_text: Some(&gettext("Share a contact")),
                                 update_property: &[gtk::accessible::Property::Label(&gettext("Share a contact"))],
@@ -399,6 +430,7 @@ impl SimpleComponent for ComposerView {
                     },
                 },
 
+                #[name = "emoji_button"]
                 append = &gtk::MenuButton {
                     set_focus_on_click: false,
                     set_icon_name: "face-smile-symbolic",
@@ -406,12 +438,7 @@ impl SimpleComponent for ComposerView {
                     set_valign: gtk::Align::End,
                     add_css_class: "flat",
                     add_css_class: "circular",
-                    set_popover: Some(&{
-                        let emoji_sender = sender.clone();
-                        crate::native_emoji::picker(move |emoji| {
-                            emoji_sender.input(ComposerViewInput::InsertEmoji(emoji.to_owned()));
-                        })
-                    }),
+                    set_popover: Some(&emoji_picker(&sender)),
                 },
 
                 #[name = "sticker_button"]
@@ -536,6 +563,7 @@ impl SimpleComponent for ComposerView {
             state: init.state,
             buffer: init.buffer,
             text_view: None,
+            attach_button: None,
             sticker_button: None,
             attachment_list: None,
             mention_popover,
@@ -742,6 +770,7 @@ impl SimpleComponent for ComposerView {
         widgets.composer.add_controller(focus);
         widgets.composer.add_controller(composer_keys);
         model.text_view = Some(widgets.composer.clone());
+        model.attach_button = Some(widgets.attach_button.clone());
         model.sticker_button = Some(widgets.sticker_button.clone());
         model.attachment_list = Some(widgets.attachment_list.clone());
         model.mention_popover.set_parent(&widgets.composer);
@@ -828,6 +857,41 @@ impl SimpleComponent for ComposerView {
     fn shutdown(&mut self, _widgets: &mut Self::Widgets, _output: relm4::Sender<Self::Output>) {
         self.mention_popover.unparent();
     }
+}
+
+impl ComposerViewWidgets {
+    /// Leaves more room for the text at `breakpoint`: emoji and stickers move
+    /// into the attachment menu.
+    pub(super) fn compact_at(&self, breakpoint: &adw::Breakpoint) {
+        let buttons: [&gtk::Widget; 2] = [
+            self.emoji_button.upcast_ref(),
+            self.sticker_button.upcast_ref(),
+        ];
+        for button in buttons {
+            breakpoint.add_setter(button, "visible", Some(&false.to_value()));
+        }
+        for tile in [&self.emoji_tile, &self.sticker_tile] {
+            breakpoint.add_setter(tile, "visible", Some(&true.to_value()));
+        }
+    }
+}
+
+fn emoji_picker(sender: &ComponentSender<ComposerView>) -> gtk::Popover {
+    let sender = sender.clone();
+    crate::native_emoji::picker(move |emoji| {
+        sender.input(ComposerViewInput::InsertEmoji(emoji.to_owned()));
+    })
+}
+
+fn show_emoji_picker(anchor: &gtk::MenuButton, sender: &ComponentSender<ComposerView>) {
+    let picker = emoji_picker(sender);
+    picker.set_position(gtk::PositionType::Top);
+    picker.set_parent(anchor);
+    picker.connect_closed(|picker| {
+        let picker = picker.clone();
+        gtk::glib::idle_add_local_once(move || picker.unparent());
+    });
+    picker.popup();
 }
 
 const CARD_EDGE: i32 = 72;

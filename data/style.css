@@ -148,6 +148,8 @@ button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
 .zaptide-account-dot { min-width: 8px; min-height: 8px; border-radius: 9999px; background: var(--accent-bg-color); box-shadow: 0 0 0 2px var(--headerbar-bg-color); }
 .zaptide-attach-tile { padding: 10px 6px 8px; border-radius: 12px; min-width: 72px; }
 .zaptide-attach-icon { min-width: 44px; min-height: 44px; border-radius: 9999px; color: white; }
+.zaptide-attach-icon.emoji { background-color: var(--accent-yellow); }
+.zaptide-attach-icon.sticker { background-color: var(--accent-pink); }
 .zaptide-attach-icon.gallery { background-color: var(--accent-purple); }
 .zaptide-attach-icon.files { background-color: var(--accent-blue); }
 .zaptide-attach-icon.poll { background-color: var(--accent-orange); }
