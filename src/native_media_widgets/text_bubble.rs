@@ -30,6 +30,11 @@ thread_local! {
     };
 }
 
+/// Rounds to the nearest pixel, as GtkTextView does.
+fn pixels(units: i32) -> i32 {
+    (units + gtk::pango::SCALE / 2) / gtk::pango::SCALE
+}
+
 fn unescape_attribute(value: &str) -> String {
     value
         .replace("&quot;", "\"")
@@ -362,11 +367,11 @@ mod imp {
                     nat_baseline,
                 );
             }
-            if orientation == gtk::Orientation::Vertical && minimum == 0 {
-                let (_, line_height) = view.create_pango_layout(Some("Mg")).pixel_size();
-                return (line_height, natural.max(line_height), -1, -1);
-            }
-            (minimum, natural.max(minimum), min_baseline, nat_baseline)
+            // The view only knows the height for the width it was last given. A message
+            // that was never on screen would claim to be many times taller than it is,
+            // and the conversation would jump once it appeared.
+            let height = self.obj().wrapped_size(for_size).1;
+            (height, height, -1, -1)
         }
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
@@ -445,12 +450,19 @@ impl TextBubble {
     }
 
     pub(crate) fn wrapped_width(&self, available: i32) -> i32 {
+        self.wrapped_size(available).0
+    }
+
+    /// Size of the text once wrapped to fit `available`, or left on its own lines if
+    /// that is negative.
+    fn wrapped_size(&self, available: i32) -> (i32, i32) {
+        let available = if available < 0 { i32::MAX } else { available };
         let view = self.view();
         let buffer = view.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
         let margins = view.left_margin() + view.right_margin() + CURSOR_SPACE;
         let mut start = 0;
-        let paragraphs: Vec<_> = text
+        let mut paragraphs: Vec<_> = text
             .split_inclusive('\n')
             .map(|paragraph| {
                 let range = start..start + paragraph.len();
@@ -458,6 +470,9 @@ impl TextBubble {
                 (range, gtk::pango::AttrList::new())
             })
             .collect();
+        if text.is_empty() || text.ends_with('\n') {
+            paragraphs.push((start..start, gtk::pango::AttrList::new()));
+        }
         if let Some(attributes) = self.imp().width_attributes.borrow().as_ref() {
             for attribute in attributes.attributes() {
                 let start = attribute.start_index() as usize;
@@ -480,6 +495,7 @@ impl TextBubble {
         let mut blocks = blocks.iter().peekable();
         let mut offset = 0;
         let mut widest = 0;
+        let (mut height, mut end) = (0, 0);
         for (range, attributes) in paragraphs {
             let paragraph = &text[range];
             let layout = view.create_pango_layout(Some(paragraph.trim_end_matches('\n')));
@@ -488,12 +504,22 @@ impl TextBubble {
                 let indent = view.create_pango_layout(Some(marker)).pixel_size().0;
                 layout.set_indent(-indent * gtk::pango::SCALE);
             }
-            layout.set_width((available - margins).max(1) * gtk::pango::SCALE);
+            layout.set_width(
+                (available - margins)
+                    .max(1)
+                    .saturating_mul(gtk::pango::SCALE),
+            );
             layout.set_wrap(gtk::pango::WrapMode::WordChar);
             widest = widest.max(layout.pixel_size().0);
+            let cursor = layout.index_to_pos(layout.text().len() as i32);
+            end = height + pixels(cursor.y()) + pixels(cursor.height());
+            height += pixels(layout.size().1);
             offset += paragraph.chars().count() as i32;
         }
-        (widest + margins).min(available)
+        (
+            (widest + margins).min(available),
+            view.top_margin() + height.max(end) + view.bottom_margin(),
+        )
     }
 
     fn schedule_metrics_refresh(&self) {
@@ -1092,6 +1118,36 @@ mod tests {
         layout.set_attributes(Some(&attrs));
         let (_, natural, _, _) = bubble.measure(gtk::Orientation::Horizontal, -1);
         assert!(natural >= layout.pixel_size().0);
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn a_text_knows_its_height_before_it_is_shown() {
+        gtk::init().unwrap();
+        let link = format!("https://example.com/{}", "synthetic".repeat(12));
+        for text in [
+            "Good morning",
+            "A synthetic message that needs several lines in most of the widths",
+            "First line\n\nThird line after a blank one\n",
+            "*bold* _it_ ~strike~ `é😀` ```mono```",
+            "- bullet that needs more than one line to show its words\n1. first\n> quote",
+            &link,
+            "😀😀😀",
+            "",
+        ] {
+            let bubble = TextBubble::new();
+            bubble.set_formatted(text, &[]);
+            let window = gtk::Window::new();
+            window.set_child(Some(&bubble));
+            for width in [90, 240, 420] {
+                let expected = bubble.measure(gtk::Orientation::Vertical, width).1;
+                bubble.allocate(width, expected, -1, None);
+                bubble.queue_resize();
+                let shown = bubble.measure(gtk::Orientation::Vertical, width).1;
+                assert_eq!(expected, shown, "{text:?} at {width}px");
+            }
+            window.destroy();
+        }
     }
 
     #[test]
