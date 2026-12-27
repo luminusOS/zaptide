@@ -177,6 +177,10 @@ impl SimpleComponent for ComposerView {
                 #[watch]
                 set_visible: model.state.recording,
                 append = &gtk::Button {
+                    // Every button here leaves the focus in the text. Without it
+                    // the on-screen keyboard closes, and the button moves away
+                    // from the finger before the tap ends.
+                    set_focus_on_click: false,
                     set_icon_name: "user-trash-symbolic",
                     set_tooltip_text: Some(&gettext("Discard recording")),
                     add_css_class: "flat",
@@ -198,6 +202,7 @@ impl SimpleComponent for ComposerView {
                 #[local_ref]
                 recording_meter_area -> gtk::DrawingArea {},
                 append = &gtk::Button {
+                    set_focus_on_click: false,
                     #[wrap(Some)]
                     set_child = &super::paper_plane_icon() -> gtk::DrawingArea {},
                     set_tooltip_text: Some(&gettext("Send voice message")),
@@ -240,6 +245,7 @@ impl SimpleComponent for ComposerView {
                     },
                 },
                 append = &gtk::Button {
+                    set_focus_on_click: false,
                     set_icon_name: "window-close-symbolic",
                     set_tooltip_text: Some(&gettext("Cancel")),
                     add_css_class: "flat",
@@ -276,6 +282,7 @@ impl SimpleComponent for ComposerView {
                         set_label: &super::attachment_summary(&[], model.state.attachment_count),
                     },
                     append = &gtk::ToggleButton {
+                        set_focus_on_click: false,
                         set_label: "HD",
                         set_tooltip_text: Some(&gettext("Send photos and videos in HD")),
                         set_valign: gtk::Align::Center,
@@ -290,6 +297,7 @@ impl SimpleComponent for ComposerView {
                         },
                     },
                     append = &gtk::Button {
+                        set_focus_on_click: false,
                         #[wrap(Some)]
                         set_child = &libadwaita::ButtonContent {
                             set_icon_name: "edit-clear-all-symbolic",
@@ -325,6 +333,7 @@ impl SimpleComponent for ComposerView {
 
                 #[name = "emoji_button"]
                 append = &gtk::MenuButton {
+                    set_focus_on_click: false,
                     set_icon_name: "mail-attachment-symbolic",
                     set_tooltip_text: Some(&gettext("Attach")),
                     set_valign: gtk::Align::End,
@@ -391,6 +400,7 @@ impl SimpleComponent for ComposerView {
                 },
 
                 append = &gtk::MenuButton {
+                    set_focus_on_click: false,
                     set_icon_name: "face-smile-symbolic",
                     set_tooltip_text: Some(&gettext("Emoji")),
                     set_valign: gtk::Align::End,
@@ -406,6 +416,7 @@ impl SimpleComponent for ComposerView {
 
                 #[name = "sticker_button"]
                 append = &gtk::Button {
+                    set_focus_on_click: false,
                     set_icon_name: "emoji-nature-symbolic",
                     set_tooltip_text: Some(&gettext("Sticker")),
                     set_valign: gtk::Align::End,
@@ -448,6 +459,7 @@ impl SimpleComponent for ComposerView {
                 },
 
                 append = &gtk::Button {
+                    set_focus_on_click: false,
                     set_icon_name: "audio-input-microphone-symbolic",
                     set_tooltip_text: Some(&gettext("Record voice message")),
                     set_valign: gtk::Align::End,
@@ -461,6 +473,7 @@ impl SimpleComponent for ComposerView {
                 },
 
                 append = &gtk::Button {
+                    set_focus_on_click: false,
                     #[wrap(Some)]
                     set_child = &super::paper_plane_icon() -> gtk::DrawingArea {},
                     set_valign: gtk::Align::End,
@@ -1033,6 +1046,7 @@ fn attachment_card(
         .margin_top(4)
         .margin_end(4)
         .css_classes(["circular", "osd", "zaptide-attachment-remove"])
+        .focus_on_click(false)
         .build();
     remove.update_property(&[gtk::accessible::Property::Label(&label)]);
     let sender = sender.clone();
