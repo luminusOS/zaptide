@@ -121,6 +121,8 @@ GSETTINGS_BACKEND=memory cargo test --locked --lib TEST_NAME -- --ignored
 For UI changes, check keyboard focus, narrow windows, light/dark appearance, and
 accessibility where relevant. Report exactly what was tested and what was not.
 Do not equate compilation with visual verification. Use synthetic screenshots.
+To try a change on a phone,
+[run the app in a phone shell](docs/wayland-setup.md#try-the-app-in-a-phone-shell).
 
 The `demo` feature produces them: it replaces the backend with invented
 chats and saves two PNGs of the window, so no archive is opened and no chat
