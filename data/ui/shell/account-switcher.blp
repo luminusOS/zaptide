@@ -1,0 +1,46 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.MenuButton button {
+  halign: center;
+  valign: center;
+
+  styles ["zaptide-account-button", "circular", "image-button"]
+
+  child: Gtk.Overlay {
+    halign: center;
+    valign: center;
+
+    child: Adw.Avatar avatar {
+      size: 24;
+      show-initials: true;
+    };
+
+    [overlay]
+    Gtk.Box dot {
+      halign: end;
+      valign: start;
+      margin-top: 1;
+      margin-end: 1;
+      can-target: false;
+      visible: false;
+
+      styles ["zaptide-account-dot"]
+    }
+  };
+
+  popover: Gtk.Popover popover {
+    child: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      propagate-natural-height: true;
+      max-content-height: 360;
+      width-request: 300;
+
+      child: Gtk.ListBox list {
+        selection-mode: none;
+
+        styles ["navigation-sidebar"]
+      };
+    };
+  };
+}

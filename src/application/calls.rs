@@ -127,88 +127,35 @@ impl CallsUi {
         on_open_chat: impl Fn() + 'static,
         on_call_back: impl Fn() + 'static,
     ) -> Self {
-        let list = gtk::ListBox::new();
-        list.add_css_class("navigation-sidebar");
-        list.set_selection_mode(gtk::SelectionMode::Single);
-        list.set_activate_on_single_click(true);
+        let builder = runtime::ui_builder("calls/details");
+        let list: gtk::ListBox = runtime::ui_object(&builder, "calls_list");
+        let details: adw::ToolbarView = runtime::ui_object(&builder, "details");
+        let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
+        let stack: gtk::Stack = runtime::ui_object(&builder, "stack");
+        let empty: adw::StatusPage = runtime::ui_object(&builder, "empty_page");
+        let avatar: adw::Avatar = runtime::ui_object(&builder, "avatar");
+        let name: gtk::Label = runtime::ui_object(&builder, "name");
+        let summary: gtk::Label = runtime::ui_object(&builder, "summary");
+        let moment: gtk::Label = runtime::ui_object(&builder, "moment");
+        let call_back: gtk::Button = runtime::ui_object(&builder, "call_back");
+        let call_back_content: adw::ButtonContent =
+            runtime::ui_object(&builder, "call_back_content");
+        let open_chat: gtk::Button = runtime::ui_object(&builder, "open_chat");
+        let open_chat_content: adw::ButtonContent =
+            runtime::ui_object(&builder, "open_chat_content");
+
         list.connect_row_activated(move |_, row| {
             if let Ok(index) = usize::try_from(row.index()) {
                 on_select(index);
             }
         });
-
-        let empty = adw::StatusPage::new();
-        empty.set_icon_name(Some("call-start-symbolic"));
+        window_title.set_title(&gettext("Call details"));
         empty.set_title(&gettext("No Call Selected"));
         empty.set_description(Some(&gettext("Pick a call to see its details")));
-
-        let avatar = adw::Avatar::new(128, None, true);
-        let name = gtk::Label::new(None);
-        name.add_css_class("title-1");
-        let summary = gtk::Label::new(None);
-        summary.add_css_class("title-4");
-        let moment = gtk::Label::new(None);
-        moment.add_css_class("dim-label");
-        for label in [&name, &summary, &moment] {
-            label.set_wrap(true);
-            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-            label.set_justify(gtk::Justification::Center);
-        }
-        let open_chat = gtk::Button::new();
-        open_chat.set_child(Some(
-            &adw::ButtonContent::builder()
-                .icon_name("chat-message-new-symbolic")
-                .label(gettext("Open chat"))
-                .build(),
-        ));
-        open_chat.add_css_class("pill");
-        let call_back = gtk::Button::new();
-        call_back.set_child(Some(
-            &adw::ButtonContent::builder()
-                .icon_name("call-start-symbolic")
-                .label(gettext("Call back"))
-                .build(),
-        ));
-        call_back.add_css_class("pill");
-        call_back.add_css_class("suggested-action");
-        call_back.add_css_class("call-primary");
+        call_back_content.set_label(&gettext("Call back"));
+        open_chat_content.set_label(&gettext("Open chat"));
         open_chat.connect_clicked(move |_| on_open_chat());
         call_back.connect_clicked(move |_| on_call_back());
-        let actions = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        actions.set_halign(gtk::Align::Center);
-        actions.set_margin_top(12);
-        actions.set_size_request(184, -1);
-        actions.append(&call_back);
-        actions.append(&open_chat);
-        let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        page.set_valign(gtk::Align::Center);
-        page.set_margin_top(12);
-        page.set_margin_bottom(12);
-        page.set_margin_start(24);
-        page.set_margin_end(24);
-        for child in [
-            avatar.upcast_ref::<gtk::Widget>(),
-            name.upcast_ref(),
-            summary.upcast_ref(),
-            moment.upcast_ref(),
-            actions.upcast_ref(),
-        ] {
-            page.append(child);
-        }
-
-        let scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&page)
-            .build();
-
-        let stack = gtk::Stack::new();
-        stack.add_named(&empty, Some("empty"));
-        stack.add_named(&scroll, Some("detail"));
-        let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&adw::WindowTitle::new(&gettext("Call details"), "")));
-        let details = adw::ToolbarView::new();
-        details.add_top_bar(&header);
-        details.set_content(Some(&stack));
 
         Self {
             list,
@@ -595,7 +542,7 @@ impl NativeApplication {
         &mut self,
         account: AccountId,
         event: Event,
-        sender: &ComponentSender<Self>,
+        sender: &AppSender,
     ) {
         match event {
             Event::CallVideo(slots) => {
@@ -630,12 +577,7 @@ impl NativeApplication {
         }
     }
 
-    fn call_changed(
-        &mut self,
-        account: AccountId,
-        session: CallSession,
-        sender: &ComponentSender<Self>,
-    ) {
+    fn call_changed(&mut self, account: AccountId, session: CallSession, sender: &AppSender) {
         if session.phase != CallPhase::Ringing {
             self.notifications.clear_call(account, &session.id);
         }
@@ -658,12 +600,7 @@ impl NativeApplication {
         self.calls.ringer.set(tone);
     }
 
-    fn apply_call_change(
-        &mut self,
-        account: AccountId,
-        session: CallSession,
-        sender: &ComponentSender<Self>,
-    ) {
+    fn apply_call_change(&mut self, account: AccountId, session: CallSession, sender: &AppSender) {
         if session.phase.is_finished()
             && account != self.active_account
             && let Some(backend) = self.call_backend(account)
@@ -869,12 +806,12 @@ impl NativeApplication {
         }
     }
 
-    pub(super) fn call_action(&mut self, action: CallAction, sender: &ComponentSender<Self>) {
+    pub(super) fn call_action(&mut self, action: CallAction, sender: &AppSender) {
         self.run_call_action(action, sender);
         self.sync_ring();
     }
 
-    fn run_call_action(&mut self, action: CallAction, sender: &ComponentSender<Self>) {
+    fn run_call_action(&mut self, action: CallAction, sender: &AppSender) {
         let Some(live) = &self.calls.live else {
             return;
         };

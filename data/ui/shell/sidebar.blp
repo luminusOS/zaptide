@@ -1,0 +1,299 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideSidebar : Adw.Bin {
+  child: Adw.ToolbarView toolbar_view {
+    [top]
+    Gtk.Stack header_stack {
+      Gtk.StackPage {
+        name: "chats";
+
+        child: Adw.HeaderBar chats_header {
+          title-widget: Gtk.Box {};
+
+          [start]
+          Adw.Spinner refreshing_spinner {
+            visible: false;
+          }
+
+          [end]
+          Gtk.MenuButton primary_menu_button {
+            icon-name: "open-menu-symbolic";
+            primary: true;
+          }
+
+          [end]
+          Gtk.Button new_chat_button {
+            icon-name: "chat-message-new-symbolic";
+          }
+        };
+      }
+
+      Gtk.StackPage {
+        name: "archived";
+
+        child: Adw.HeaderBar {
+          title-widget: Adw.WindowTitle archived_title {};
+
+          [start]
+          Gtk.Button archived_back_button {
+            icon-name: "go-previous-symbolic";
+          }
+        };
+      }
+    }
+
+    [top]
+    Gtk.Button live_call_button {
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+      margin-bottom: 6;
+      visible: false;
+
+      child: Gtk.Box {
+        halign: center;
+        spacing: 6;
+
+        Gtk.Image {
+          icon-name: "call-start-symbolic";
+        }
+
+        Gtk.Label live_call_label {}
+      };
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+
+      Gtk.Box search_bar {
+        margin-start: 12;
+        margin-end: 12;
+        margin-bottom: 6;
+
+        styles ["linked"]
+
+        Gtk.SearchEntry search_entry {
+          hexpand: true;
+        }
+
+        Gtk.MenuButton filters_button {
+          styles ["zaptide-filter-button"]
+
+          popover: Gtk.Popover filters_popover {
+            child: Gtk.Box {
+              orientation: vertical;
+              spacing: 12;
+              margin-top: 12;
+              margin-bottom: 12;
+              margin-start: 12;
+              margin-end: 12;
+
+              Gtk.Label chat_type_heading {
+                halign: start;
+
+                styles ["heading"]
+              }
+
+              Adw.WrapBox {
+                justify: fill;
+                justify-last-line: false;
+                child-spacing: 6;
+                line-spacing: 6;
+                natural-line-length: 320;
+
+                Gtk.ToggleButton all_filter {
+                  child: Adw.ButtonContent all_filter_content {
+                    icon-name: "view-list-bullet-symbolic";
+                  };
+                }
+
+                Gtk.ToggleButton private_filter {
+                  group: all_filter;
+
+                  child: Adw.ButtonContent private_filter_content {
+                    icon-name: "avatar-default-symbolic";
+                  };
+                }
+
+                Gtk.ToggleButton groups_filter {
+                  group: all_filter;
+
+                  child: Adw.ButtonContent groups_filter_content {
+                    icon-name: "system-users-symbolic";
+                  };
+                }
+              }
+
+              Gtk.Label show_only_heading {
+                halign: start;
+
+                styles ["heading"]
+              }
+
+              Adw.WrapBox {
+                justify: fill;
+                justify-last-line: false;
+                child-spacing: 6;
+                line-spacing: 6;
+                natural-line-length: 320;
+
+                Gtk.ToggleButton unread_filter {
+                  child: Adw.ButtonContent unread_filter_content {
+                    icon-name: "mail-unread-symbolic";
+                  };
+                }
+
+                Gtk.ToggleButton pinned_filter {
+                  child: Adw.ButtonContent pinned_filter_content {
+                    icon-name: "view-pin-symbolic";
+                  };
+                }
+
+                Gtk.ToggleButton muted_filter {
+                  child: Adw.ButtonContent muted_filter_content {
+                    icon-name: "notifications-disabled-symbolic";
+                  };
+                }
+              }
+
+              Gtk.Label lists_heading {
+                halign: start;
+
+                styles ["heading"]
+              }
+
+              Gtk.ScrolledWindow list_filter_scroller {
+                max-content-height: 180;
+                propagate-natural-height: true;
+                hscrollbar-policy: never;
+                visible: false;
+
+                child: Adw.WrapBox list_filter {
+                  child-spacing: 8;
+                  line-spacing: 8;
+                  natural-line-length: 320;
+                };
+              }
+
+              Gtk.Label lists_empty_label {
+                halign: start;
+                wrap: true;
+                visible: false;
+
+                styles ["dim-label"]
+              }
+
+              Gtk.Label lists_updating_label {
+                halign: start;
+                wrap: true;
+                visible: false;
+
+                styles ["dim-label"]
+              }
+
+              Gtk.Label lists_unavailable_label {
+                halign: start;
+                wrap: true;
+                visible: false;
+
+                styles ["dim-label"]
+              }
+            };
+          };
+        }
+      }
+
+      Gtk.Box section_bar {
+        spacing: 4;
+        margin-start: 12;
+        margin-end: 12;
+        margin-bottom: 6;
+
+        Adw.ToggleGroup chat_section {
+          hexpand: true;
+          homogeneous: true;
+
+          styles ["flat"]
+
+          Adw.Toggle chats_toggle {
+            name: "chats";
+            icon-name: "user-available-symbolic";
+          }
+
+          Adw.Toggle status_toggle {
+            name: "status";
+
+            child: Gtk.Box {
+              spacing: 6;
+              halign: center;
+
+              Gtk.Image {
+                icon-name: "camera-photo-symbolic";
+              }
+
+              Gtk.Label status_unseen_label {
+                valign: center;
+                visible: false;
+
+                styles ["zaptide-unread-pill", "compact"]
+              }
+            };
+          }
+
+          Adw.Toggle calls_toggle {
+            name: "calls";
+
+            child: Gtk.Box {
+              spacing: 6;
+              halign: center;
+
+              Gtk.Image {
+                icon-name: "call-start-symbolic";
+              }
+
+              Gtk.Label calls_unseen_label {
+                valign: center;
+                visible: false;
+
+                styles ["zaptide-unread-pill", "compact"]
+              }
+            };
+          }
+        }
+      }
+
+      Gtk.ScrolledWindow chats_scroller {
+        vexpand: true;
+        hscrollbar-policy: never;
+        visible: false;
+      }
+
+      Adw.StatusPage chats_empty_page {
+        vexpand: true;
+
+        styles ["compact"]
+      }
+
+      Gtk.ScrolledWindow status_scroller {
+        vexpand: true;
+        hscrollbar-policy: never;
+        visible: false;
+      }
+
+      Gtk.ScrolledWindow calls_scroller {
+        vexpand: true;
+        hscrollbar-policy: never;
+        visible: false;
+      }
+
+      Adw.StatusPage calls_empty_page {
+        vexpand: true;
+        icon-name: "call-start-symbolic";
+        visible: false;
+
+        styles ["compact"]
+      }
+    };
+  };
+}

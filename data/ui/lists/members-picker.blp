@@ -1,0 +1,89 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 340;
+  content-height: 520;
+  focus-widget: search;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel {}
+
+      title-widget: Gtk.Box {
+        orientation: vertical;
+
+        Gtk.Label heading {
+          styles ["heading"]
+        }
+
+        Gtk.Box context {
+          orientation: horizontal;
+          spacing: 4;
+          halign: center;
+
+          Gtk.Label subtitle {
+            styles ["zaptide-list-selection-count", "caption", "dim-label"]
+          }
+        }
+      };
+
+      [end]
+      Gtk.Button done {
+        styles ["suggested-action"]
+      }
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+      spacing: 12;
+      margin-top: 12;
+      margin-bottom: 12;
+      margin-start: 12;
+      margin-end: 12;
+
+      Gtk.SearchEntry search {}
+
+      Gtk.Stack stack {
+        vexpand: true;
+
+        Gtk.StackPage {
+          name: "chats";
+
+          child: Gtk.ScrolledWindow {
+            vexpand: true;
+            hscrollbar-policy: never;
+
+            child: Gtk.ListBox list {
+              selection-mode: none;
+              valign: start;
+
+              styles ["boxed-list"]
+            };
+          };
+        }
+
+        Gtk.StackPage {
+          name: "empty";
+
+          child: Adw.StatusPage empty {
+            icon-name: "chat-message-new-symbolic";
+          };
+        }
+
+        Gtk.StackPage {
+          name: "no-results";
+
+          child: Adw.StatusPage no_results {
+            icon-name: "system-search-symbolic";
+          };
+        }
+      }
+    };
+  };
+}

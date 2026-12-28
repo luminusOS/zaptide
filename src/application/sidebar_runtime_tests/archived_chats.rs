@@ -104,10 +104,7 @@ fn send(events: &std::sync::mpsc::Sender<Event>, notifier: &EventNotifier, event
     settle();
 }
 
-fn archive_state_of(
-    app: &relm4::component::Connector<NativeApplication>,
-    id: &str,
-) -> Option<bool> {
+fn archive_state_of(app: &AppHandle, id: &str) -> Option<bool> {
     app.model()
         .chat_snapshots
         .iter()
@@ -167,10 +164,7 @@ fn the_archived_row_id_cannot_be_a_chat_id() {
 #[ignore = "needs a display"]
 fn archived_chats_flow() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ArchivedChatsFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ArchivedChatsFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -178,9 +172,12 @@ fn archived_chats_flow() {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.set_title(Some("ZapTide Archived Chats Fixture"));

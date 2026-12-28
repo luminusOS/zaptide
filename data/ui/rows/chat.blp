@@ -1,0 +1,106 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideChatRow : Gtk.Box {
+  orientation: horizontal;
+  spacing: 10;
+
+  styles ["zaptide-chat-item"]
+
+  Adw.Avatar avatar {
+    size: 40;
+    show-initials: true;
+  }
+
+  Gtk.Box details {
+    orientation: vertical;
+    spacing: 3;
+    hexpand: true;
+    valign: center;
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 6;
+
+      Gtk.Label name {
+        ellipsize: end;
+        halign: start;
+        hexpand: true;
+
+        styles ["heading"]
+      }
+
+      Gtk.Image muted {
+        icon-name: "notifications-disabled-symbolic";
+        tooltip-text: "Muted";
+        visible: false;
+
+        styles ["dim-label"]
+      }
+
+      Gtk.Image pinned {
+        icon-name: "view-pin-symbolic";
+        tooltip-text: "Pinned";
+        visible: false;
+
+        styles ["dim-label"]
+      }
+
+      Gtk.Label unread {
+        visible: false;
+        valign: center;
+
+        styles ["zaptide-unread-pill"]
+      }
+    }
+
+    Gtk.Box preview_row {
+      spacing: 4;
+
+      Gtk.Image status_icon {
+        pixel-size: 12;
+        visible: false;
+      }
+
+      Gtk.Label preview {
+        ellipsize: end;
+        halign: start;
+        xalign: 0;
+        hexpand: true;
+
+        styles ["dim-label", "caption"]
+      }
+    }
+
+    Adw.WrapBox list_labels {
+      child-spacing: 4;
+      line-spacing: 3;
+      visible: false;
+    }
+  }
+
+  Gtk.Box archived_entry {
+    orientation: horizontal;
+    spacing: 10;
+    hexpand: true;
+    valign: center;
+    visible: false;
+
+    Gtk.Image {
+      icon-name: "package-x-generic-symbolic";
+      width-request: 40;
+      accessible-role: presentation;
+    }
+
+    Gtk.Label archived_label {
+      halign: start;
+      hexpand: true;
+    }
+
+    Gtk.Label archived_count {
+      valign: center;
+
+      styles ["zaptide-unread-pill", "muted", "compact"]
+    }
+  }
+}

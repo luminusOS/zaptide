@@ -50,18 +50,18 @@ fn submit_editor(dialog: &adw::Dialog, creating: bool) {
 #[ignore = "needs a display"]
 fn channel_invites_and_management_respect_membership() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ChannelActionsFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ChannelActionsFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events, mut commands) = Backend::detached_with_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.present();
@@ -262,13 +262,13 @@ fn scroll_by_hand(adjustment: &gtk::Adjustment, value: f64) {
 }
 
 struct OpenChannel {
-    app: relm4::component::Connector<NativeApplication>,
+    app: AppHandle,
     window: adw::ApplicationWindow,
     title: gtk::Button,
     name: gtk::Label,
     events: mpsc::Sender<Event>,
     commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    _relm: RelmApp<Input>,
+    _app: adw::Application,
     data: tempfile::TempDir,
 }
 
@@ -277,18 +277,18 @@ impl OpenChannel {
 
     fn launch(app_id: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
-        let relm = RelmApp::new(app_id);
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app(app_id);
         gtk::Settings::default()
             .unwrap()
             .set_gtk_enable_animations(false);
         let (backend, events, commands) = Backend::detached_with_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         let window = app.widget().clone();
         window.set_default_size(960, 640);
         window.present();
@@ -304,8 +304,8 @@ impl OpenChannel {
         wait_until("channel request", || {
             app.model().transcript_requests.initial.is_some()
         });
-        let title = app.widgets().conversation_title.clone();
-        let name = app.widgets().conversation_name.clone();
+        let title = app.window().conversation_title();
+        let name = app.window().conversation_name();
         assert!(name.is_mapped() && name.label() == "City news");
         Self {
             app,
@@ -314,7 +314,7 @@ impl OpenChannel {
             name,
             events,
             commands,
-            _relm: relm,
+            _app: gtk_app,
             data,
         }
     }

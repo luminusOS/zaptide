@@ -1,0 +1,21 @@
+using Gtk 4.0;
+
+Gtk.Box content {
+  orientation: vertical;
+
+  Gtk.Stack stack {
+    vexpand: true;
+    transition-type: crossfade;
+  }
+
+  Gtk.ScrolledWindow {
+    vscrollbar-policy: never;
+
+    child: Gtk.StackSwitcher {
+      stack: stack;
+      halign: center;
+      margin-top: 6;
+      margin-bottom: 6;
+    };
+  }
+}

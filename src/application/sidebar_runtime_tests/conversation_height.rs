@@ -9,18 +9,18 @@ const CONTACT: &str = "15550000101@s.whatsapp.net";
 #[ignore = "needs a display"]
 fn a_conversation_keeps_its_height_while_it_scrolls() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ConversationHeightFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ConversationHeightFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(360, 640);
     window.present();

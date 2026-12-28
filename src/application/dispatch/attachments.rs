@@ -42,7 +42,7 @@ pub(super) fn attach_dropped(application: &mut NativeApplication, paths: Vec<std
 pub(super) fn pick_attachments(
     application: &mut NativeApplication,
     gallery: bool,
-    sender: &ComponentSender<NativeApplication>,
+    sender: &AppSender,
 ) {
     let Some(chat) = application
         .open_chat

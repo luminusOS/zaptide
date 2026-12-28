@@ -1600,9 +1600,9 @@ mod tests {
 mod adapter;
 mod formatting;
 mod mention_index;
-#[cfg(test)]
-pub(crate) use formatting::BlockRanges;
-pub(crate) use formatting::{FormattingKind, FormattingSpan, block_ranges, formatting_spans};
+#[cfg(any(test, feature = "benchmarks"))]
+pub use formatting::BlockRanges;
+pub use formatting::{FormattingKind, FormattingSpan, block_ranges, formatting_spans};
 #[cfg(test)]
 mod differential;
 #[cfg(test)]

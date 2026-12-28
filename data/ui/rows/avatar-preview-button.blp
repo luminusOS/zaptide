@@ -1,0 +1,46 @@
+using Gtk 4.0;
+
+Gtk.MenuButton button {
+  halign: center;
+
+  styles ["flat", "circular"]
+
+  popover: Gtk.Popover popover {
+    autohide: true;
+    position: bottom;
+
+    child: Gtk.Box {
+      orientation: vertical;
+      spacing: 6;
+      margin-top: 6;
+      margin-bottom: 6;
+      margin-start: 6;
+      margin-end: 6;
+
+      Gtk.ScrolledWindow viewport {
+        hscrollbar-policy: never;
+        vscrollbar-policy: never;
+        focusable: false;
+        propagate-natural-width: false;
+        propagate-natural-height: false;
+
+        child: Gtk.Picture picture {
+          can-shrink: true;
+          content-fit: contain;
+        };
+      }
+
+      Gtk.Spinner spinner {
+        halign: center;
+      }
+
+      Gtk.Label status {
+        wrap: true;
+      }
+
+      Gtk.Button close {
+        halign: center;
+      }
+    };
+  };
+}

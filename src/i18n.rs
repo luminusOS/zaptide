@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "compile the catalogues with just locale first"]
+    #[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
     fn explicit_languages_use_their_own_catalogues() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
         assert!(selected_catalog(&dir, Language::System).unwrap().is_none());

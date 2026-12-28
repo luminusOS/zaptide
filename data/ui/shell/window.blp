@@ -1,0 +1,291 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideWindow : Adw.ApplicationWindow {
+  title: "ZapTide";
+  default-width: 960;
+  default-height: 640;
+  width-request: 360;
+  height-request: 290;
+
+  content: Adw.ToastOverlay toast_overlay {
+    child: Gtk.Stack page_stack {
+      transition-type: crossfade;
+
+      Gtk.StackPage {
+        name: "link";
+
+        child: Adw.Bin link_slot {};
+      }
+
+      Gtk.StackPage {
+        name: "chats";
+
+        child: Adw.NavigationSplitView main_split_view {
+          min-sidebar-width: 260;
+          max-sidebar-width: 360;
+          sidebar-width-fraction: 0.3;
+
+          sidebar: Adw.NavigationPage sidebar_page {
+            title: "Chats";
+          };
+
+          content: Adw.NavigationPage content_page {
+            child: Gtk.Stack content_stack {
+              vhomogeneous: false;
+
+              Gtk.StackPage {
+                name: "media-viewer";
+
+                child: Gtk.Box media_viewer_host {
+                  orientation: vertical;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "status-viewer";
+
+                child: Gtk.Box status_viewer_host {
+                  orientation: vertical;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "live-call";
+
+                child: Adw.Bin live_call_slot {};
+              }
+
+              Gtk.StackPage {
+                name: "calls";
+
+                child: Adw.Bin calls_slot {};
+              }
+
+              Gtk.StackPage {
+                name: "chat";
+
+                child: Adw.ToolbarView conversation_view {
+                  [top]
+                  Adw.HeaderBar {
+                    show-title: false;
+
+                    [start]
+                    Gtk.Button conversation_title {
+                      visible: false;
+
+                      styles ["flat", "zaptide-conversation-title"]
+
+                      child: Gtk.Box {
+                        spacing: 8;
+
+                        Adw.Avatar conversation_avatar {
+                          size: 32;
+                          show-initials: true;
+                          accessible-role: presentation;
+                        }
+
+                        Gtk.Box {
+                          orientation: vertical;
+                          valign: center;
+                          margin-end: 10;
+
+                          Gtk.Label conversation_name {
+                            halign: start;
+                            ellipsize: end;
+                            single-line-mode: true;
+
+                            styles ["heading"]
+                          }
+
+                          Gtk.Label conversation_subtitle {
+                            halign: start;
+                            ellipsize: end;
+                            single-line-mode: true;
+                            visible: false;
+
+                            styles ["caption", "dim-label"]
+                          }
+                        }
+                      };
+                    }
+
+                    [end]
+                    Gtk.MenuButton chat_menu_button {
+                      icon-name: "view-more-symbolic";
+                      visible: false;
+                    }
+
+                    [end]
+                    Gtk.Button video_call_button {
+                      icon-name: "camera-video-symbolic";
+                      visible: false;
+                    }
+
+                    [end]
+                    Gtk.Button voice_call_button {
+                      icon-name: "call-start-symbolic";
+                      visible: false;
+                    }
+                  }
+
+                  [top]
+                  Adw.Banner connection_banner {
+                    button-label: "Reconnect";
+                  }
+
+                  content: Gtk.Overlay {
+                    child: Gtk.Box conversation_body {
+                      orientation: vertical;
+
+                      styles ["zaptide-conversation"]
+
+                      Gtk.Button pinned_bar {
+                        visible: false;
+
+                        styles ["flat", "zaptide-pinned-bar"]
+
+                        child: Gtk.Box {
+                          spacing: 8;
+
+                          Gtk.Image {
+                            icon-name: "view-pin-symbolic";
+                          }
+
+                          Gtk.Label pinned_label {
+                            hexpand: true;
+                            xalign: 0;
+                            single-line-mode: true;
+                            ellipsize: end;
+                          }
+                        };
+                      }
+
+                      Adw.Bin transcript_slot {
+                        vexpand: true;
+                      }
+
+                      Gtk.Revealer typing_revealer {
+                        transition-type: crossfade;
+                        margin-start: 18;
+                        margin-top: 2;
+                        margin-bottom: 6;
+                        halign: start;
+                        visible: false;
+
+                        child: Gtk.Box {
+                          spacing: 8;
+
+                          Adw.Avatar typing_avatar {
+                            size: 36;
+                            show-initials: true;
+                            valign: end;
+                          }
+
+                          Gtk.Box typing_bubble {
+                            spacing: 4;
+                            accessible-role: status;
+
+                            styles ["zaptide-bubble", "incoming", "zaptide-typing-bubble"]
+
+                            Gtk.Box {
+                              valign: center;
+
+                              styles ["zaptide-typing-dot"]
+                            }
+
+                            Gtk.Box {
+                              valign: center;
+
+                              styles ["zaptide-typing-dot"]
+                            }
+
+                            Gtk.Box {
+                              valign: center;
+
+                              styles ["zaptide-typing-dot"]
+                            }
+                          }
+                        };
+                      }
+
+                      Adw.Bin composer_slot {}
+
+                      Gtk.CenterBox channel_follow_bar {
+                        margin-start: 6;
+                        margin-end: 6;
+                        margin-top: 6;
+                        margin-bottom: 6;
+                        visible: false;
+
+                        styles ["toolbar"]
+
+                        [center]
+                        Gtk.Button channel_follow_button {
+                          styles ["pill", "suggested-action"]
+                        }
+                      }
+
+                      Gtk.CenterBox selection_bar {
+                        margin-start: 6;
+                        margin-end: 6;
+                        margin-top: 6;
+                        margin-bottom: 6;
+                        visible: false;
+
+                        styles ["toolbar"]
+
+                        [start]
+                        Gtk.Button selection_cancel_button {
+                          styles ["flat"]
+                        }
+
+                        [center]
+                        Gtk.Label selection_label {
+                          ellipsize: end;
+                          styles ["heading"]
+                        }
+
+                        [end]
+                        Gtk.Button selection_forward_button {
+                          styles ["suggested-action"]
+
+                          child: Adw.ButtonContent selection_forward_content {
+                            icon-name: "mail-forward-symbolic";
+                            can-shrink: true;
+                          };
+                        }
+                      }
+                    };
+
+                    [overlay]
+                    Gtk.Revealer drop_hint {
+                      transition-type: crossfade;
+                      can-target: false;
+
+                      child: Gtk.Box {
+                        styles ["zaptide-drop-scrim"]
+
+                        Adw.Clamp {
+                          maximum-size: 400;
+                          hexpand: true;
+                          valign: center;
+
+                          child: Adw.StatusPage drop_status_page {
+                            icon-name: "mail-attachment-symbolic";
+
+                            styles ["compact", "zaptide-drop-card"]
+                          };
+                        }
+                      };
+                    }
+                  };
+                };
+              }
+            };
+          };
+        };
+      }
+    };
+  };
+}

@@ -7,9 +7,7 @@ use crate::model::{Chat, Contact};
 fn contact_details_and_forward_counts_use_spanish() {
     let locale = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
     crate::i18n::select_catalog_for_test(&locale, crate::settings::Language::Spanish);
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.SpanishDialogs");
-    let app = relm4::main_application();
-    app.register(None::<&gtk::gio::Cancellable>).unwrap();
+    let app = test_app("dev.luminusos.ZapTide.SpanishDialogs");
     let window = adw::ApplicationWindow::builder().application(&app).build();
     window.present();
     let callback: dialogs::DialogActionCallback = Rc::new(|_| panic!("unexpected action"));

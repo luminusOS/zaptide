@@ -1,0 +1,130 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ZapTideLinkPage : Adw.Bin {
+  child: Adw.ToolbarView toolbar_view {
+    [top]
+    Adw.HeaderBar header_bar {
+      show-title: false;
+
+      [start]
+      Gtk.Button cancel_button {
+        visible: false;
+      }
+
+      [end]
+      Gtk.MenuButton menu_button {
+        icon-name: "open-menu-symbolic";
+      }
+    }
+
+    content: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+
+      child: Adw.Clamp {
+        maximum-size: 420;
+        valign: center;
+
+        child: Gtk.Box {
+          orientation: vertical;
+          spacing: 18;
+          margin-top: 24;
+          margin-bottom: 24;
+          margin-start: 24;
+          margin-end: 24;
+
+          Gtk.Label title_label {
+            wrap: true;
+            justify: center;
+
+            styles ["title-1"]
+          }
+
+          Gtk.Label status_label {
+            wrap: true;
+            justify: center;
+            accessible-role: status;
+
+            styles ["dim-label"]
+          }
+
+          Gtk.Picture qr_picture {
+            halign: center;
+            width-request: 264;
+            height-request: 264;
+            can-shrink: false;
+            visible: false;
+
+            styles ["zaptide-qr"]
+          }
+
+          Adw.WrapBox pair_code_box {
+            halign: center;
+            child-spacing: 12;
+            wrap-policy: minimum;
+            align: 0.5;
+            visible: false;
+
+            styles ["card", "zaptide-pair-code"]
+
+            Gtk.Label pair_code_label {
+              selectable: true;
+
+              styles ["zaptide-pair-code-label", "monospace"]
+            }
+
+            Gtk.Button copy_code_button {
+              icon-name: "edit-copy-symbolic";
+              valign: center;
+
+              styles ["flat", "circular"]
+            }
+          }
+
+          Adw.Spinner busy_spinner {
+            halign: center;
+            width-request: 32;
+            height-request: 32;
+            visible: false;
+          }
+
+          Gtk.Box phone_form {
+            orientation: vertical;
+            spacing: 12;
+            visible: false;
+
+            Gtk.Box phone_row {
+              spacing: 8;
+
+              Gtk.Entry phone_entry {
+                hexpand: true;
+                input-purpose: phone;
+              }
+            }
+
+            Gtk.Button get_code_button {
+              halign: center;
+
+              styles ["pill", "suggested-action"]
+            }
+          }
+
+          Gtk.Button toggle_button {
+            halign: center;
+            can-shrink: true;
+            visible: false;
+
+            styles ["pill"]
+          }
+
+          Gtk.Button retry_button {
+            halign: center;
+            visible: false;
+
+            styles ["pill", "suggested-action"]
+          }
+        };
+      };
+    };
+  };
+}

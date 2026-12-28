@@ -1,0 +1,129 @@
+using Gtk 4.0;
+
+Gtk.Box root {
+  orientation: vertical;
+  spacing: 8;
+
+  Gtk.AspectFrame frame {
+    xalign: 0.5;
+    yalign: 0.5;
+    ratio: 1.0;
+    obey-child: false;
+    halign: center;
+    valign: center;
+    hexpand: true;
+    vexpand: true;
+
+    styles ["zaptide-editor-canvas"]
+
+    child: Gtk.Overlay {
+      overflow: hidden;
+
+      child: Gtk.Picture picture {
+        content-fit: fill;
+        can-shrink: true;
+      };
+
+      [overlay]
+      Gtk.DrawingArea ink {
+        can-target: false;
+      }
+
+      [overlay]
+      Gtk.Fixed stickers {}
+    };
+  }
+
+  Gtk.Box colors {
+    orientation: horizontal;
+    spacing: 6;
+    halign: center;
+    visible: false;
+  }
+
+  Gtk.Box item_controls {
+    orientation: horizontal;
+    spacing: 4;
+    halign: center;
+    visible: false;
+
+    Gtk.Button turn_left {
+      icon-name: "object-rotate-left-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Scale size {
+      orientation: horizontal;
+      width-request: 160;
+      draw-value: false;
+
+      adjustment: Gtk.Adjustment {
+        lower: 0.3;
+        upper: 4.0;
+        step-increment: 0.05;
+        value: 1.0;
+      };
+    }
+
+    Gtk.Button turn_right {
+      icon-name: "object-rotate-right-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Button delete_item {
+      icon-name: "user-trash-symbolic";
+
+      styles ["flat"]
+    }
+  }
+
+  Gtk.Box {
+    orientation: horizontal;
+    spacing: 4;
+    halign: center;
+
+    Gtk.ToggleButton draw_button {
+      icon-name: "document-edit-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Button text_button {
+      icon-name: "insert-text-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.MenuButton emoji_button {
+      icon-name: "face-smile-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.MenuButton sticker_button {
+      icon-name: "emoji-nature-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Button rotate_left {
+      icon-name: "object-rotate-left-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Button rotate_right {
+      icon-name: "object-rotate-right-symbolic";
+
+      styles ["flat"]
+    }
+
+    Gtk.Button undo_button {
+      icon-name: "edit-undo-symbolic";
+
+      styles ["flat"]
+    }
+  }
+}

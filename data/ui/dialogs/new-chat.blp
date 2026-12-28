@@ -1,0 +1,71 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 560;
+  focus-widget: search;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    [top]
+    Gtk.SearchEntry search {
+      margin-start: 12;
+      margin-end: 12;
+      margin-bottom: 6;
+    }
+
+    content: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      vexpand: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 18;
+        margin-top: 6;
+        margin-bottom: 12;
+        margin-start: 12;
+        margin-end: 12;
+
+        Gtk.ListBox {
+          selection-mode: none;
+
+          styles ["boxed-list"]
+
+          Adw.ActionRow add {
+            activatable: true;
+
+            [prefix]
+            Gtk.Image {
+              icon-name: "contact-new-symbolic";
+            }
+
+            [suffix]
+            Gtk.Image {
+              icon-name: "go-next-symbolic";
+            }
+          }
+        }
+
+        Gtk.ListBox list {
+          selection-mode: none;
+
+          styles ["boxed-list"]
+
+          [placeholder]
+          Gtk.Label placeholder {
+            wrap: true;
+            margin-top: 18;
+            margin-bottom: 18;
+            margin-start: 12;
+            margin-end: 12;
+
+            styles ["dim-label"]
+          }
+        }
+      };
+    };
+  };
+}

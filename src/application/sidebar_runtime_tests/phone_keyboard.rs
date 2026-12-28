@@ -31,10 +31,7 @@ fn large_text_does_not_turn_a_laptop_into_a_phone() {
 #[ignore = "requires a private Wayland test session"]
 fn a_phone_opens_its_keyboard_only_for_someone_who_writes() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PhoneKeyboardFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.PhoneKeyboardFixture");
     let settings = gtk::Settings::default().unwrap();
     settings.set_gtk_enable_animations(false);
     // Every touch is a single tap, however slow or fast the test host is.
@@ -42,9 +39,12 @@ fn a_phone_opens_its_keyboard_only_for_someone_who_writes() {
     settings.set_gtk_double_click_time(0);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_title(Some("ZapTide phone keyboard fixture"));
     window.maximize();
@@ -55,12 +55,12 @@ fn a_phone_opens_its_keyboard_only_for_someone_who_writes() {
     let desktop = area.width().min(area.height()) > 480;
 
     let (list, text, split, link, calls, details) = {
-        let (model, widgets) = (app.model(), app.widgets());
+        let model = app.model();
         (
             model.chats.view.clone(),
-            model.composer_view.model().text_view(),
-            widgets.main_split_view.clone(),
-            model.link_page.widget().clone(),
+            model.composer_view.text_view(),
+            app.window().main_split_view(),
+            model.link_page.clone(),
             model.calls.list.clone(),
             model.calls.details.clone(),
         )

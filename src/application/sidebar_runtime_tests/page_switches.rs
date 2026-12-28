@@ -5,18 +5,18 @@ use crate::model::call::{CallEntry, CallOutcome};
 #[ignore = "needs a display"]
 fn queued_page_switches_settle_on_the_last_one() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PageSwitchFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.PageSwitchFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.present();
     let notifier = app.model().notifier.clone();
@@ -35,7 +35,7 @@ fn queued_page_switches_settle_on_the_last_one() {
         seen_at: 100,
     });
     wait_until("calls", || !app.model().calls.is_empty());
-    let split = app.widgets().main_split_view.clone();
+    let split = app.window().main_split_view();
     let switches = Rc::new(Cell::new(0));
     let counted = switches.clone();
     split.connect_show_content_notify(move |_| {

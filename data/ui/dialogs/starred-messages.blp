@@ -1,0 +1,48 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 440;
+  content-height: 560;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Gtk.Box heading {
+        spacing: 6;
+        halign: center;
+
+        Gtk.Label title_label {
+          styles ["title"]
+        }
+      };
+    }
+
+    content: Gtk.Stack content_stack {
+      Gtk.StackPage {
+        name: "empty";
+        child: Adw.StatusPage empty_page {
+          icon-name: "starred-symbolic";
+          vexpand: true;
+          styles ["zaptide-starred-empty"]
+        };
+      }
+
+      Gtk.StackPage {
+        name: "list";
+        child: Gtk.ScrolledWindow {
+          hscrollbar-policy: never;
+
+          child: Gtk.ListBox list {
+            selection-mode: none;
+            margin-top: 6;
+            margin-bottom: 12;
+            margin-start: 12;
+            margin-end: 12;
+            styles ["boxed-list"]
+          };
+        };
+      }
+    };
+  };
+}

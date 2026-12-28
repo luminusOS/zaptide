@@ -1,5 +1,6 @@
 use gtk::prelude::*;
-use relm4::{adw, gtk};
+use gtk4 as gtk;
+use libadwaita as adw;
 use std::{cell::RefCell, rc::Rc};
 
 use super::{tests::message, widget::build_media_widget_with_action};

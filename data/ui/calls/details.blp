@@ -1,0 +1,89 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.ListBox calls_list {
+  selection-mode: single;
+  activate-on-single-click: true;
+  styles ["navigation-sidebar"]
+}
+
+Adw.ToolbarView details {
+  [top]
+  Adw.HeaderBar {
+    title-widget: Adw.WindowTitle window_title {};
+  }
+
+  content: Gtk.Stack stack {
+    Gtk.StackPage {
+      name: "empty";
+      child: Adw.StatusPage empty_page {
+        icon-name: "call-start-symbolic";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "detail";
+      child: Gtk.ScrolledWindow {
+        hscrollbar-policy: never;
+
+        child: Gtk.Box {
+          orientation: vertical;
+          spacing: 12;
+          valign: center;
+          margin-top: 12;
+          margin-bottom: 12;
+          margin-start: 24;
+          margin-end: 24;
+
+          Adw.Avatar avatar {
+            size: 128;
+            show-initials: true;
+          }
+
+          Gtk.Label name {
+            wrap: true;
+            wrap-mode: word_char;
+            justify: center;
+            styles ["title-1"]
+          }
+
+          Gtk.Label summary {
+            wrap: true;
+            wrap-mode: word_char;
+            justify: center;
+            styles ["title-4"]
+          }
+
+          Gtk.Label moment {
+            wrap: true;
+            wrap-mode: word_char;
+            justify: center;
+            styles ["dim-label"]
+          }
+
+          Gtk.Box {
+            orientation: vertical;
+            spacing: 12;
+            halign: center;
+            margin-top: 12;
+            width-request: 184;
+
+            Gtk.Button call_back {
+              styles ["pill", "suggested-action", "call-primary"]
+              child: Adw.ButtonContent call_back_content {
+                icon-name: "call-start-symbolic";
+              };
+            }
+
+            Gtk.Button open_chat {
+              styles ["pill"]
+              child: Adw.ButtonContent open_chat_content {
+                icon-name: "chat-message-new-symbolic";
+              };
+            }
+          }
+        };
+      };
+    }
+  };
+}

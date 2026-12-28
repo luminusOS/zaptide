@@ -54,18 +54,18 @@ fn choose(composer: &gtk::Box, name: &str) {
 #[ignore = "needs a display"]
 fn a_phone_finds_emoji_and_stickers_in_the_attachment_menu() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CompactComposerFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.CompactComposerFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.present();
@@ -80,8 +80,13 @@ fn a_phone_finds_emoji_and_stickers_in_the_attachment_menu() {
         app.model().is_linked() && !app.model().chat_snapshots.is_empty()
     });
     app.emit(Input::OpenChatId(CONTACT.into()));
-    let composer = app.model().composer_view.widget().clone();
-    let text = app.model().composer_view.model().text_view();
+    let composer = app
+        .model()
+        .composer_view
+        .child()
+        .and_downcast::<gtk::Box>()
+        .unwrap();
+    let text = app.model().composer_view.text_view();
     wait_until("conversation", || text.is_mapped());
 
     let buttons = ["Attach", "Emoji", "Sticker", "Write a message"];

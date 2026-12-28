@@ -1,6 +1,6 @@
 # ZapTide architecture
 
-ZapTide uses Rust, GTK4, libadwaita and Relm4. The WhatsApp protocol comes from
+ZapTide uses Rust, GTK4, libadwaita and Blueprint. The WhatsApp protocol comes from
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
 [AGENTS.md](AGENTS.md) sets agent policy;
 [architecture contracts](docs/architecture-contracts.md) record the invariants
@@ -14,7 +14,7 @@ The interface and protocol run on separate threads:
 ```mermaid
 flowchart LR
     subgraph gtk["GTK thread"]
-        app["application.rs<br/>(Relm4)"]
+        app["application.rs<br/>(GTK4 + Blueprint)"]
     end
     subgraph tokio["Tokio thread"]
         worker["backend/worker.rs"]
@@ -26,9 +26,9 @@ flowchart LR
     worker --> archive
 ```
 
-Widgets send `Input`s to Relm4's `update`. The worker owns the connection,
+Widgets send `Input`s to the application's `update` loop. The worker owns the connection,
 archive, downloads and profile pictures; each emitted event wakes the window
-through `Waker`. The window shows one account while `application/accounts.rs`
+through `Waker`. The window shows one account while `application/shell/accounts.rs`
 keeps inactive accounts updated through their own backends.
 
 The worker converts protobufs into model types in `classify()` and
@@ -39,7 +39,7 @@ strings: known privacy IDs (`@lid`) resolve to phone-number IDs.
 
 | Path | Responsibility |
 | --- | --- |
-| `src/application.rs`, `src/application/` | Relm4 root, sidebar, transcript, composer, dialogs and accounts. `dispatch.rs` handles focused input; the root keeps the update entry point. |
+| `src/application.rs`, `src/application/` | GTK4/Adwaita Blueprint window and view widgets, sidebar, transcript, composer, dialogs and accounts. `dispatch.rs` handles focused input; the root keeps the update entry point. |
 | `src/backend.rs`, `src/backend/worker.rs` | Commands, events, shared worker state, batch invariants and orchestration. |
 | `src/backend/worker/` | History, identity, downloads, outbound sends, calls and maintenance operations. |
 | `src/archive.rs`, `src/archive/` | Encrypted SQLite archive, contacts, privacy-ID mappings, polls and receipts. |
@@ -50,7 +50,7 @@ strings: known privacy IDs (`@lid`) resolve to phone-number IDs.
 | `src/portal.rs` | Shared Tokio runtime for ashpd calls; its session bus connection lives as long as the runtime. |
 | `src/account.rs`, `src/paths.rs`, `src/settings.rs` | Account registry, data paths and saved settings. |
 | `src/shared_resource.rs` | Independent resource counters and RAII permits with poisoned-mutex recovery. |
-| `data/`, `assets/`, `po/` | CSS, desktop integration, icons, bundled themes/sounds and translations. |
+| `data/`, `assets/`, `po/` | Blueprint UI templates (`data/ui/**/*.blp`, packaged into a GResource bundle by `build.rs`), CSS, desktop integration, icons, bundled themes/sounds and translations. |
 | `packaging/`, `tests/` | Distribution build files and integration tests. |
 
 ## Themes and translations
@@ -62,9 +62,10 @@ thread, cached in settings and reloaded by filesystem notifications. Bundled
 defaults share Spotifast palettes. `reload-themes` uses the single-instance
 channel without opening a window.
 
-UI strings use gettext through `src/i18n.rs`. `just pot` refreshes
-`po/zaptide.pot` and merges languages in `po/LINGUAS`; `just run` compiles them
-into `target/locale`. Flatpak installs catalogues under `/app/share/locale`.
+UI strings use gettext through `src/i18n.rs`. Refresh `po/zaptide.pot` with
+`xgettext`, merge languages in `po/LINGUAS` with `msgmerge`, and compile them
+with `msgfmt` into `target/locale` for local runs (`ZAPTIDE_LOCALEDIR=target/locale`).
+Flatpak installs catalogues under `/app/share/locale`.
 AppImages bundle the catalogues under `usr/share/locale`. The shared language
 preference takes effect before GTK starts. The system default follows the
 desktop locale. Some strings still lack gettext calls.
@@ -72,7 +73,6 @@ desktop locale. Some strings still lack gettext calls.
 ## Building
 
 Use the pinned Rust toolchain with the native dependencies in
-[PACKAGING.md](PACKAGING.md#build-dependencies). `just check` runs fmt, Clippy
-and tests; rustdoc is a separate check. See
+[PACKAGING.md](PACKAGING.md#build-dependencies). See
 [CONTRIBUTING.md](CONTRIBUTING.md#verify-your-change) for the full validation
-procedure. `just run` compiles translations and launches the app.
+procedure (`cargo fmt`, Clippy, tests and rustdoc).

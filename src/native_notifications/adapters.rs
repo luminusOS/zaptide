@@ -15,7 +15,7 @@ use crate::i18n::gettext;
 use crate::notification_sound::SoundRequest;
 use gtk::glib::variant::ToVariant;
 use gtk::prelude::*;
-use relm4::gtk;
+use gtk4 as gtk;
 
 /// Edge, in pixels, of the picture sent as `image-data`. The raw RGBA crosses
 /// D-Bus with every notification, and servers draw it far smaller.

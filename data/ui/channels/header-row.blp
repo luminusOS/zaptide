@@ -1,0 +1,75 @@
+using Gtk 4.0;
+
+Gtk.Popover menu_popover {
+  child: Gtk.Box {
+    orientation: vertical;
+    spacing: 2;
+    margin-top: 4;
+    margin-bottom: 4;
+    margin-start: 4;
+    margin-end: 4;
+
+    Gtk.Button follow_button {
+      accessible-role: menu_item;
+      styles ["flat", "zaptide-list-menu-new"]
+
+      child: Gtk.Box {
+        spacing: 8;
+
+        Gtk.Image {
+          icon-name: "insert-link-symbolic";
+          accessible-role: presentation;
+        }
+
+        Gtk.Label follow_label {
+          xalign: 0;
+        }
+      };
+    }
+
+    Gtk.Button create_button {
+      accessible-role: menu_item;
+      styles ["flat", "zaptide-list-menu-new"]
+
+      child: Gtk.Box {
+        spacing: 8;
+
+        Gtk.Image {
+          icon-name: "list-add-symbolic";
+          accessible-role: presentation;
+        }
+
+        Gtk.Label create_label {
+          xalign: 0;
+        }
+      };
+    }
+  };
+}
+
+Gtk.ListBoxRow row {
+  activatable: false;
+  selectable: false;
+
+  child: Gtk.Box {
+    spacing: 6;
+    margin-start: 12;
+    margin-end: 8;
+    margin-top: 14;
+    margin-bottom: 2;
+
+    Gtk.Label heading_label {
+      halign: start;
+      valign: center;
+      hexpand: true;
+      styles ["caption-heading", "dim-label"]
+    }
+
+    Gtk.MenuButton add_button {
+      icon-name: "list-add-symbolic";
+      valign: center;
+      popover: menu_popover;
+      styles ["flat", "circular"]
+    }
+  };
+}

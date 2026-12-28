@@ -12,17 +12,17 @@ fn touch(action: &str, title: &str, x: f32, y: f32) {
 #[ignore = "requires a private Wayland test session"]
 fn touch_and_hold_opens_the_message_menu() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MessageTouchFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.MessageTouchFixture");
     let settings = gtk::Settings::default().unwrap();
     settings.set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.set_title(Some(TITLE));

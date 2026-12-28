@@ -1,0 +1,67 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 440;
+  content-height: 560;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage page {
+      Adw.PreferencesGroup {
+        Gtk.Box {
+          orientation: vertical;
+          spacing: 6;
+
+          Adw.Avatar avatar {
+            size: 96;
+            show-initials: true;
+            margin-bottom: 6;
+          }
+
+          Gtk.Box {
+            spacing: 6;
+            halign: center;
+
+            Gtk.Label name {
+              wrap: true;
+              justify: center;
+
+              styles ["title-2"]
+            }
+
+            Gtk.Image verified {
+              icon-name: "emblem-ok-symbolic";
+              visible: false;
+
+              styles ["accent"]
+            }
+          }
+
+          Gtk.Label summary {
+            styles ["dim-label"]
+          }
+        }
+      }
+
+      Adw.PreferencesGroup description_group {
+        visible: false;
+
+        Gtk.Label description_label {
+          wrap: true;
+          wrap-mode: word_char;
+          xalign: 0;
+          selectable: true;
+
+          styles ["body"]
+        }
+      }
+
+      Adw.PreferencesGroup details_group {}
+
+      Adw.PreferencesGroup actions_group {}
+    };
+  };
+}

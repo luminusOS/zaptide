@@ -1,5 +1,4 @@
 use super::*;
-use relm4::ComponentController;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -70,15 +69,15 @@ mod walltime;
 #[ignore = "needs a display"]
 fn saved_link_waits_for_chat_snapshot_and_connection() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkStartupFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.LinkStartupFixture");
     let (backend, events, _commands) = Backend::detached_with_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     app.emit(Input::OpenExternalWhatsAppLink(
         "whatsapp://send?phone=12025550137&text=Shared".into(),
@@ -117,15 +116,15 @@ fn saved_link_waits_for_chat_snapshot_and_connection() {
 #[ignore = "needs a display"]
 fn unknown_number_offers_to_copy_shared_text() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.MissingLinkFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.MissingLinkFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     app.widget().present();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
@@ -164,15 +163,15 @@ fn unknown_number_offers_to_copy_shared_text() {
 #[ignore = "needs a display"]
 fn consecutive_links_do_not_replace_the_first_text() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ConsecutiveLinksFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ConsecutiveLinksFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     app.widget().present();
     send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
@@ -214,15 +213,15 @@ fn consecutive_links_do_not_replace_the_first_text() {
 #[ignore = "needs a display"]
 fn failed_shared_text_save_is_retained_and_blocks_quit_until_copied() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.UnsavedLinkFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.UnsavedLinkFixture");
     let (backend, _events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     app.widget().present();
     app.emit(Input::OpenExternalWhatsAppLink(
         "whatsapp://send?text=Unsaved".into(),
@@ -270,10 +269,7 @@ fn shared_link_reaches_composer_and_survives_encrypted_archive_reopen() {
     let dirs = AppDirs::under(data.path());
     dirs.ensure().unwrap();
     let archive_path = data.path().join("synthetic-shared-links.db");
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.EncryptedSharedLinkFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.EncryptedSharedLinkFixture");
     let notifier_slot = Arc::new(OnceLock::new());
     let backend = Backend::spawn_shared_link_fixture(
         dirs.clone(),
@@ -285,7 +281,7 @@ fn shared_link_reaches_composer_and_survives_encrypted_archive_reopen() {
         )],
     );
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init { dirs });
+    let app = NativeApplication::launch(&gtk_app, Init { dirs });
     assert!(notifier_slot.set(app.model().notifier.clone()).is_ok());
     app.widget().present();
     wait_until("fixture backend", || {
@@ -308,15 +304,15 @@ fn shared_link_reaches_composer_and_survives_encrypted_archive_reopen() {
 #[ignore = "needs a display"]
 fn switching_accounts_requeues_the_pending_number_lookup() {
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.LinkSwitchFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.LinkSwitchFixture");
     let (backend, _events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let (first, second) = {
         let mut state = app.state().get_mut();
         let model = &mut state.model;
@@ -371,15 +367,15 @@ fn profile_list_manager_fixture(width: i32) {
     }
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ProfileListsTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ProfileListsTest");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(width, 640);
     window.present();
@@ -769,10 +765,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         .await;
         (db, store, other_store, processor, other_processor)
     });
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListWorkerTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.CustomListWorkerTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -786,7 +779,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         chats.clone(),
     );
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init { dirs });
+    let app = NativeApplication::launch(&gtk_app, Init { dirs });
     assert!(notifier_slot.set(app.model().notifier.clone()).is_ok());
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -796,7 +789,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         app.model().link.is_connected() && app.model().chats.len() == 5
     });
     wait_until("wide layout maps the transcript and sidebar", || {
-        app.model().transcript_view.widget().is_mapped() && app.model().chats.view.is_mapped()
+        app.model().transcript_view.is_mapped() && app.model().chats.view.is_mapped()
     });
     assert!(app.model().custom_lists.is_none());
 
@@ -807,7 +800,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
         Some(LIST),
         &[MEMBER, "15550000003@s.whatsapp.net"],
     ));
-    let combo = app.model().sidebar.model().list_filter_widget();
+    let combo = app.model().sidebar.list_filter_widget();
     wait_until("watch delivers SQLite list to dropdown", || {
         list_filter_buttons(&combo).len() == 1
     });
@@ -919,7 +912,7 @@ fn custom_list_sqlite_worker_reaches_gtk_through_sdk_label_events() {
             drain,
             gtk::glib::MainContext::default(),
             move || {
-                let _ = sender.send(Input::BackendReady(id));
+                sender.send(Input::BackendReady(id));
             },
         ));
         session.notifier = notifier;
@@ -1025,15 +1018,15 @@ fn list_addition_toast_replaces_previous_result_and_leaves_with_account() {
     crate::i18n::select_catalog_for_test(&locale, language);
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListAdditionToastTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListAdditionToastTest");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(1100, 760);
@@ -1226,18 +1219,18 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
         );
     }
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListFilterTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.CustomListFilterTest");
     if std::env::var_os("ZAPTIDE_TEST_FILTER_RTL").is_some() {
         gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
     }
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     if let Ok(theme) = std::env::var("ZAPTIDE_TEST_FILTER_THEME") {
         let scheme = match theme.as_str() {
             "light" => adw::ColorScheme::ForceLight,
@@ -1291,7 +1284,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
                 .collect(),
         )),
     );
-    let combo = app.model().sidebar.model().list_filter_widget();
+    let combo = app.model().sidebar.list_filter_widget();
     wait_until("four list pills", || list_filter_buttons(&combo).len() == 4);
     for (index, (_, name, _)) in board_lists.iter().enumerate() {
         let button = &list_filter_buttons(&combo)[index];
@@ -1808,7 +1801,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             ..Default::default()
         }])),
     );
-    let combo = app.model().sidebar.model().list_filter_widget();
+    let combo = app.model().sidebar.list_filter_widget();
     assert!(
         !combo.upcast_ref::<gtk::Widget>().is::<adw::ComboRow>(),
         "list filters must use pills instead of a ComboRow"
@@ -2043,10 +2036,7 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
         );
     }
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ManageListsTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ManageListsTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -2054,9 +2044,12 @@ fn manage_lists_deletes_only_after_confirmation_and_synced_catalogue() {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -2708,18 +2701,18 @@ fn pending_first_list_does_not_block_keyboard_navigation_to_next_list() {
         None
     }
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListKeyboardTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListKeyboardTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_title(Some("ZapTide List Keyboard Fixture"));
     window.set_default_size(960, 640);
@@ -2865,10 +2858,7 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
         }
     }
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.RenameListTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.RenameListTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -2876,9 +2866,12 @@ fn rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id() {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -3518,10 +3511,7 @@ fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
     assert_eq!(super::list_color_picker::color_names(), names);
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListColorPickerTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListColorPickerTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -3530,9 +3520,12 @@ fn list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes() {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -4190,10 +4183,7 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
         }
     }
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.NewListTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.NewListTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
@@ -4201,9 +4191,12 @@ fn new_list_dialog_creates_from_the_manager_and_the_chat_menu() {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -4899,7 +4892,7 @@ fn accessible_label_is(label: &gtk::Label, expected: &str) -> bool {
 }
 
 #[test]
-#[ignore = "requires a display and a dedicated test process; localized runs require just locale"]
+#[ignore = "requires a display and a dedicated test process; localized runs require compiled catalogues in target/locale"]
 fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
     use crate::{model::CustomChatList, settings::Language};
     use std::sync::Arc;
@@ -4935,15 +4928,15 @@ fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
     crate::i18n::select_catalog_for_test(&dir, language);
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.CustomListSidebarTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.CustomListSidebarTest");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -4952,7 +4945,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
     let chats: Vec<_> = fixture_chats().into_iter().take(2).collect();
     let member = chats[0].id.clone();
     send_event(&events, &notifier, Event::Chats(chats));
-    let sidebar = app.model().sidebar.widget().clone();
+    let sidebar = app.model().sidebar.clone();
     wait_until("unfiltered sidebar with no catalogue", || {
         sidebar.is_mapped() && app.model().custom_lists.is_none() && app.model().chats.len() == 2
     });
@@ -5011,7 +5004,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
             ..Default::default()
         }])),
     );
-    let combo = app.model().sidebar.model().list_filter_widget();
+    let combo = app.model().sidebar.list_filter_widget();
     wait_until("custom list is selectable", || {
         list_filter_buttons(&combo).len() == 1
     });
@@ -5081,7 +5074,7 @@ fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
         "conversation open while the custom list remains selected",
         || {
             let model = app.model();
-            let transcript = model.transcript_view.widget();
+            let transcript = &model.transcript_view;
             model.open_chat.active_chat.as_deref() == Some(member.as_str())
                 && model.selected_custom_list.as_deref() == Some("synthetic-list")
                 && transcript.is_mapped()
@@ -5151,19 +5144,19 @@ fn list_colors_follow_catalogue_and_rebind_without_stale_classes() {
     }
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListColorsFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListColorsFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -5332,18 +5325,18 @@ fn recycled_chat_row_does_not_leak_list_tag_to_another_chat() {
     }
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.RecycledListFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.RecycledListFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(960, 640);
@@ -5444,18 +5437,18 @@ fn list_tag_contrast_after_real_application_theme_transitions() {
     }
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListContrastFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListContrastFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.present();
@@ -5734,7 +5727,7 @@ fn native_cancel_reference(
     control: &mut TypedListView<ChatRow, gtk::SingleSelection>,
     control_window: &gtk::Window,
     control_scroller: &gtk::ScrolledWindow,
-    app: &relm4::component::Connector<NativeApplication>,
+    app: &AppHandle,
     final_ids: &[String],
     real: &gtk::Adjustment,
     unmap: bool,
@@ -5855,15 +5848,15 @@ fn quick_reply_targets_the_clicked_message_and_preserves_the_draft() {
     }
     const CHAT: &str = "15550001001@s.whatsapp.net";
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.QuickReplyFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.QuickReplyFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.present();
@@ -5964,15 +5957,15 @@ fn identity_merge_redirect_fixture(edit: bool, mixed_attachments: bool) {
     const ALIAS: &str = "900001@lid";
     const PHONE: &str = "15550001001@s.whatsapp.net";
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.IdentityFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("org.luminusos.ZapTide.IdentityFixture");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.present();
@@ -6272,18 +6265,18 @@ fn animated_native_wheel_survives_backend_reorder() {
 
 fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     let data = tempfile::tempdir().expect("private fixture directory");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarNativeInputTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register test application");
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarNativeInputTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(animations);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(1100, 760);
@@ -6684,11 +6677,7 @@ fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
 #[ignore = "requires a display and a dedicated test process"]
 fn backend_reorder_preserves_the_first_snapshot_and_open_chat() {
     let data = tempfile::tempdir().expect("private fixture directory");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarRuntimeTest");
-    let application = relm4::main_application();
-    application
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register test application");
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarRuntimeTest");
     gtk::Settings::default()
         .expect("GTK settings")
         .set_gtk_enable_animations(false);
@@ -6699,9 +6688,12 @@ fn backend_reorder_preserves_the_first_snapshot_and_open_chat() {
             "test backend slot is occupied"
         );
     });
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     TEST_BACKEND.with_borrow(|slot| assert!(slot.is_none(), "fixture backend was not consumed"));
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
@@ -6851,18 +6843,18 @@ fn backend_reorder_preserves_the_first_snapshot_and_open_chat() {
 #[ignore = "requires a display and a dedicated test process"]
 fn logout_and_account_switch_cancel_pending_restore() {
     let data = tempfile::tempdir().expect("private fixture directory");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarLifecycleTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarLifecycleTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(1100, 760);
@@ -6983,7 +6975,7 @@ fn logout_and_account_switch_cancel_pending_restore() {
             drain,
             gtk::glib::MainContext::default(),
             move || {
-                let _ = sender.send(Input::BackendReady(new_account));
+                sender.send(Input::BackendReady(new_account));
             },
         ));
         model.accounts.insert(new_account, session);
@@ -7045,15 +7037,15 @@ fn logout_and_account_switch_cancel_pending_restore() {
 #[ignore = "requires a private Wayland test session"]
 fn opening_a_chat_keeps_the_sidebar_position() {
     let data = tempfile::tempdir().expect("private fixture directory");
-    let _relm: RelmApp<Input> = RelmApp::new("org.luminusos.ZapTide.SidebarOpenTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .expect("register test application");
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarOpenTest");
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_title(Some("ZapTide sidebar open fixture"));
@@ -7213,10 +7205,7 @@ fn list_context_menu_fixture(touch_only: bool) {
     use std::sync::Arc;
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ListMenuBoardFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ListMenuBoardFixture");
     if std::env::var_os("ZAPTIDE_TEST_MENU_RTL").is_some() {
         gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
     }
@@ -7241,9 +7230,12 @@ fn list_context_menu_fixture(touch_only: bool) {
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_title(Some("ZapTide list board fixture"));
@@ -7949,19 +7941,19 @@ fn add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state() {
     crate::i18n::select_catalog_for_test(&dir, language);
 
     let data = tempfile::tempdir().unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.AddToListKeyboardTest");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.AddToListKeyboardTest");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (mut backend, events) = Backend::detached();
     let mut commands = backend.capture_commands();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let notifier = app.model().notifier.clone();
     let window = app.widget().clone();
     window.set_default_size(1100, 760);
@@ -8722,9 +8714,9 @@ fn member_operation(
 }
 
 struct ChatsSection {
-    _relm: RelmApp<Input>,
+    _app: adw::Application,
     data: tempfile::TempDir,
-    app: relm4::component::Connector<NativeApplication>,
+    app: AppHandle,
     window: adw::ApplicationWindow,
     events: mpsc::Sender<Event>,
     notifier: EventNotifier,
@@ -8741,10 +8733,7 @@ impl ChatsSection {
             assert_translated(&lang, msgid);
         }
         let data = tempfile::tempdir().unwrap();
-        let relm: RelmApp<Input> = RelmApp::new(app_id);
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app(app_id);
         gtk::Settings::default()
             .unwrap()
             .set_gtk_enable_animations(false);
@@ -8752,16 +8741,19 @@ impl ChatsSection {
         let (mut backend, events) = Backend::detached();
         let commands = backend.capture_commands();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         let notifier = app.model().notifier.clone();
         let window = app.widget().clone();
         window.set_default_size(960, 640);
         window.set_title(Some("ZapTide Chats Section Fixture"));
         window.present();
         let section = Self {
-            _relm: relm,
+            _app: gtk_app,
             data,
             app,
             window,
@@ -11047,7 +11039,7 @@ fn chats_section_selection_alone_enables_save() {
 }
 
 #[test]
-#[ignore = "compile the catalogues with just locale first"]
+#[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
 fn chats_section_texts_are_translated_with_their_placeholders() {
     let (lang, language) = chats_section_language();
     let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");

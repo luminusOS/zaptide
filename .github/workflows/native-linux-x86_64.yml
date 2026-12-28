@@ -27,7 +27,7 @@ jobs:
       - name: Install GUI build dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            gcc gcc-c++ git gtk4-devel libadwaita-devel \
+            gcc gcc-c++ git blueprint-compiler gtk4-devel libadwaita-devel \
             gstreamer1-devel gstreamer1-plugins-base-devel \
             cmake libseccomp-devel fontconfig-devel \
             perl make tar zstd

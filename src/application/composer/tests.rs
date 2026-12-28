@@ -11,8 +11,8 @@ fn native_composer_ime_preedit_and_commit() {
     libadwaita::init().unwrap();
     let buffer = gtk::TextBuffer::new(None);
     buffer.set_enable_undo(true);
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -22,16 +22,17 @@ fn native_composer_ime_preedit_and_commit() {
             buffer: buffer.clone(),
             enter_sends: Default::default(),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(|_, _| {});
+        },
+        |_| {},
+    );
     let window = gtk::Window::builder()
         .title("Markdown IME Fixture")
         .default_width(500)
         .default_height(160)
-        .child(controller.widget())
+        .child(&controller)
         .build();
     window.present();
-    let view = controller.model().text_view();
+    let view = controller.text_view();
     let preedit = Rc::new(RefCell::new(Vec::<String>::new()));
     let observed = preedit.clone();
     view.connect_preedit_changed(move |_, value| observed.borrow_mut().push(value.to_owned()));
@@ -105,8 +106,8 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     buffer.set_enable_undo(true);
     let drafts = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = drafts.clone();
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -116,12 +117,13 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
             buffer: buffer.clone(),
             enter_sends: Default::default(),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(move |_, output| {
+        },
+        move |output| {
             if let ComposerViewOutput::DraftChanged(text) = output {
                 sink.borrow_mut().push(text);
             }
-        });
+        },
+    );
     let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)
@@ -167,7 +169,7 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     root.append(&gtk::Label::new(Some("Synthetic interactive card")));
     root.append(&card.widget);
     root.append(&gtk::Label::new(Some("Composer, raw Markdown")));
-    root.append(controller.widget());
+    root.append(&controller);
     let window = gtk::Window::builder()
         .title("Markdown Synthetic Fixture")
         .default_width(620)
@@ -186,7 +188,7 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
         }
     };
     buffer.set_text(raw);
-    let view = controller.model().text_view();
+    let view = controller.text_view();
     view.grab_focus();
     buffer.place_cursor(&buffer.end_iter());
     view.emit_by_name::<()>("insert-at-cursor", &[&" Ω"]);
@@ -259,7 +261,7 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     view.scroll_to_iter(&mut buffer.end_iter(), 0.0, false, 0.0, 0.0);
     settle(Duration::from_millis(200));
     capture("synthetic-composer-end.png");
-    controller.widget().set_visible(false);
+    controller.set_visible(false);
     bubble.set_visible(true);
     rtl.set_visible(true);
     card.widget.set_visible(true);
@@ -270,7 +272,7 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     bubble.set_visible(false);
     rtl.set_visible(false);
     card.widget.set_visible(false);
-    controller.widget().set_visible(true);
+    controller.set_visible(true);
     buffer.select_range(&buffer.iter_at_offset(1), &buffer.iter_at_offset(5));
     settle(Duration::from_millis(300));
     let script = std::env::var("ZMD_ATSPI_SCRIPT").unwrap();
@@ -326,8 +328,8 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
         }
     }
     libadwaita::init().unwrap();
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 recording: true,
@@ -345,18 +347,19 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
             buffer: gtk::TextBuffer::new(None),
             enter_sends: std::rc::Rc::new(std::cell::Cell::new(true)),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .detach();
-    let window = gtk::Window::builder().child(controller.widget()).build();
+        },
+        |_| {},
+    );
+    let window = gtk::Window::builder().child(&controller).build();
     window.present();
-    let text = controller.model().text_view();
+    let text = controller.text_view();
     let context = gtk::glib::MainContext::default();
     while !text.is_mapped() {
         context.iteration(true);
     }
     assert!(text.grab_focus());
     let mut shown = Vec::new();
-    buttons(controller.widget().upcast_ref(), &mut shown);
+    buttons(controller.upcast_ref(), &mut shown);
     assert_eq!(shown.len(), 11, "{shown:?}");
     for button in shown {
         let controllers = button.observe_controllers();
@@ -378,8 +381,8 @@ fn selecting_emoji_restores_composer_focus() {
     let inserted = buffer.clone();
     let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sent_messages = sent.clone();
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -389,18 +392,19 @@ fn selecting_emoji_restores_composer_focus() {
             buffer: buffer.clone(),
             enter_sends: std::rc::Rc::new(std::cell::Cell::new(true)),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(move |_, output| match output {
+        },
+        move |output| match output {
             ComposerViewOutput::InsertEmoji(emoji) => {
                 inserted.insert(&mut inserted.end_iter(), &emoji)
             }
             ComposerViewOutput::SendText { text, .. } => sent_messages.borrow_mut().push(text),
             _ => {}
-        });
+        },
+    );
     let window = gtk::Window::builder()
         .default_width(600)
         .default_height(400)
-        .child(controller.widget())
+        .child(&controller)
         .build();
     window.present();
     let settle = || {
@@ -429,9 +433,9 @@ fn selecting_emoji_restores_composer_focus() {
         None
     }
     settle();
-    let view = controller.model().text_view();
+    let view = controller.text_view();
     view.grab_focus();
-    let button = find(controller.widget().upcast_ref()).unwrap();
+    let button = find(controller.upcast_ref()).unwrap();
     button.popup();
     settle();
     let popover = button.popover().unwrap();
@@ -492,8 +496,8 @@ fn pasted_wrapped_link_keeps_vertical_insets() {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
     let buffer = gtk::TextBuffer::new(None);
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -503,18 +507,19 @@ fn pasted_wrapped_link_keeps_vertical_insets() {
             buffer: buffer.clone(),
             enter_sends: Default::default(),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(|_, _| {});
+        },
+        |_| {},
+    );
     let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
     layout.append(&gtk::Box::builder().vexpand(true).build());
-    layout.append(controller.widget());
+    layout.append(&controller);
     let window = gtk::Window::builder()
         .default_width(600)
         .default_height(300)
         .child(&layout)
         .build();
     window.present();
-    let view = controller.model().text_view();
+    let view = controller.text_view();
     view.grab_focus();
     let settle = || {
         let context = gtk::glib::MainContext::default();

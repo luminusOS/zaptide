@@ -163,7 +163,7 @@ impl NativeApplication {
     /// The call in the window ended: a waiting call of another account, which
     /// its own worker keeps ringing, takes the window. One of the same account
     /// is brought up by its worker.
-    pub(super) fn promote_waiting(&mut self, ended: AccountId, sender: &ComponentSender<Self>) {
+    pub(super) fn promote_waiting(&mut self, ended: AccountId, sender: &AppSender) {
         if self.calls.in_call()
             || self
                 .calls

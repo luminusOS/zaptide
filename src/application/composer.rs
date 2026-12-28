@@ -1,6 +1,13 @@
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    rc::Rc,
+};
+
+use adw::{prelude::*, subclass::prelude::*};
+use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
+use libadwaita as adw;
+
 use crate::i18n::gettext;
-use gtk::prelude::*;
-use relm4::prelude::*;
 
 mod link_preview;
 
@@ -19,7 +26,7 @@ pub(super) struct ComposerState {
     pub(super) context: Option<(String, String)>,
     pub(super) attachment_count: usize,
     pub(super) attachment_paths: Vec<std::path::PathBuf>,
-    pub(super) clipboard_preview: Option<gtk::gdk::Texture>,
+    pub(super) clipboard_preview: Option<gdk::Texture>,
     pub(super) can_attach: bool,
     /// Polls also go to channels, which accept no uploaded files.
     pub(super) can_poll: bool,
@@ -67,38 +74,8 @@ impl Default for ComposerState {
 pub(super) struct ComposerViewInit {
     pub(super) state: ComposerState,
     pub(super) buffer: gtk::TextBuffer,
-    pub(super) enter_sends: std::rc::Rc<std::cell::Cell<bool>>,
+    pub(super) enter_sends: Rc<Cell<bool>>,
     pub(super) recording_meter_area: gtk::DrawingArea,
-}
-
-pub(super) struct ComposerView {
-    state: ComposerState,
-    buffer: gtk::TextBuffer,
-    text_view: Option<gtk::TextView>,
-    attach_button: Option<gtk::MenuButton>,
-    sticker_button: Option<gtk::Button>,
-    attachment_list: Option<gtk::Box>,
-    mention_popover: gtk::Popover,
-    mention_list: gtk::ListBox,
-    preview: PreviewState,
-}
-
-#[derive(Debug)]
-pub(super) enum ComposerViewInput {
-    Sync(ComposerState),
-    DraftChanged(String),
-    LoadPreview {
-        generation: u64,
-        url: String,
-    },
-    PreviewLoaded {
-        generation: u64,
-        url: String,
-        preview: Option<crate::link_preview::Preview>,
-    },
-    Send(String),
-    InsertEmoji(String),
-    RemoveLinkPreview,
 }
 
 #[derive(Debug)]
@@ -125,417 +102,216 @@ pub(super) enum ComposerViewOutput {
     InsertEmoji(String),
 }
 
-impl ComposerView {
-    pub(super) fn is_synced(&self, state: &ComposerState) -> bool {
-        self.state == *state
+type OutputCallback = Rc<dyn Fn(ComposerViewOutput)>;
+
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/composer-view.ui")]
+    pub struct ComposerView {
+        #[template_child]
+        pub(super) recording_bar: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) recording_discard_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) recording_indicator: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub(super) recording_time_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) recording_meter_slot: TemplateChild<adw::Bin>,
+        #[template_child]
+        pub(super) recording_send_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) context_bar: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) context_title_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) context_preview_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) context_cancel_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) attachments_tray: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) attachments_header: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) attachments_summary_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) hd_toggle: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub(super) remove_all_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) remove_all_content: TemplateChild<adw::ButtonContent>,
+        #[template_child]
+        pub(super) attachment_list: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) attach_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub(super) attach_popover: TemplateChild<gtk::Popover>,
+        #[template_child]
+        pub(super) emoji_tile: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) sticker_tile: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) gallery_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) files_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) poll_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) mention_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) contact_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) emoji_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub(super) sticker_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) composer: TemplateChild<gtk::TextView>,
+        #[template_child]
+        pub(super) voice_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) send_button: TemplateChild<gtk::Button>,
+
+        pub(super) state: RefCell<ComposerState>,
+        pub(super) buffer: OnceCell<gtk::TextBuffer>,
+        pub(super) mention_popover: OnceCell<gtk::Popover>,
+        pub(super) mention_list: OnceCell<gtk::ListBox>,
+        pub(super) preview: RefCell<PreviewState>,
+        pub(super) on_output: OnceCell<OutputCallback>,
+        pub(super) hd_handler: OnceCell<glib::SignalHandlerId>,
     }
 
-    pub(super) fn text_view(&self) -> gtk::TextView {
-        self.text_view
-            .as_ref()
-            .expect("composer text view initialized")
-            .clone()
-    }
+    #[glib::object_subclass]
+    impl ObjectSubclass for ComposerView {
+        const NAME: &'static str = "ZapTideComposerView";
+        type Type = super::ComposerView;
+        type ParentType = adw::Bin;
 
-    pub(super) fn focus_text_view(&self) {
-        let _ = self.text_view().grab_focus();
-    }
-
-    fn preview_for(&self, text: &str) -> Option<crate::model::LinkPreview> {
-        self.state
-            .link_previews
-            .then(|| self.preview.loaded.clone())
-            .flatten()
-            .filter(|preview| crate::link_preview::matches_text(text, preview))
-    }
-
-    /// The button that leads to the stickers.
-    pub(super) fn sticker_anchor(&self) -> gtk::Widget {
-        let button = self
-            .sticker_button
-            .as_ref()
-            .expect("composer sticker button initialized");
-        if button.is_visible() {
-            return button.clone().upcast();
+        fn class_init(klass: &mut Self::Class) {
+            super::super::runtime::ensure_resources_registered();
+            klass.bind_template();
         }
-        self.attach_button
-            .as_ref()
-            .expect("composer attach button initialized")
-            .clone()
-            .upcast()
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
     }
+
+    impl ObjectImpl for ComposerView {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.recording_discard_button
+                .set_tooltip_text(Some(&gettext("Discard recording")));
+            self.recording_indicator
+                .update_property(&[gtk::accessible::Property::Label(&gettext("Recording"))]);
+            self.recording_send_button
+                .set_child(Some(&super::super::paper_plane_icon()));
+            let send_voice = gettext("Send voice message");
+            self.recording_send_button
+                .set_tooltip_text(Some(&send_voice));
+            self.recording_send_button
+                .update_property(&[gtk::accessible::Property::Label(&send_voice)]);
+            self.context_cancel_button
+                .set_tooltip_text(Some(&gettext("Cancel")));
+            self.hd_toggle
+                .set_tooltip_text(Some(&gettext("Send photos and videos in HD")));
+            self.remove_all_content.set_label(&gettext("Remove All"));
+            self.attach_button
+                .set_tooltip_text(Some(&gettext("Attach")));
+            self.emoji_tile.set_child(Some(&super::super::attach_tile(
+                "face-smile-symbolic",
+                &gettext("Emoji"),
+                "emoji",
+            )));
+            self.sticker_tile.set_child(Some(&super::super::attach_tile(
+                "emoji-nature-symbolic",
+                &gettext("Sticker"),
+                "sticker",
+            )));
+            self.gallery_button
+                .set_child(Some(&super::super::attach_tile(
+                    "image-x-generic-symbolic",
+                    &gettext("Gallery"),
+                    "gallery",
+                )));
+            self.gallery_button
+                .set_tooltip_text(Some(&gettext("Send photos and videos")));
+            self.files_button.set_child(Some(&super::super::attach_tile(
+                "text-x-generic-symbolic",
+                &gettext("Files"),
+                "files",
+            )));
+            self.files_button
+                .set_tooltip_text(Some(&gettext("Send any file as a document")));
+            self.poll_button.set_child(Some(&super::super::attach_tile(
+                "view-list-bullet-symbolic",
+                &gettext("Poll"),
+                "poll",
+            )));
+            self.poll_button
+                .set_tooltip_text(Some(&gettext("Create a poll")));
+            self.mention_button
+                .set_child(Some(&super::super::attach_tile(
+                    "avatar-default-symbolic",
+                    &gettext("Mention"),
+                    "mention",
+                )));
+            self.mention_button
+                .set_tooltip_text(Some(&gettext("Mention a participant")));
+            self.contact_button
+                .set_child(Some(&super::super::attach_tile(
+                    "avatar-default-symbolic",
+                    &gettext("Contact"),
+                    "contact",
+                )));
+            let share_contact = gettext("Share a contact");
+            self.contact_button.set_tooltip_text(Some(&share_contact));
+            self.contact_button
+                .update_property(&[gtk::accessible::Property::Label(&share_contact)]);
+            self.emoji_button.set_tooltip_text(Some(&gettext("Emoji")));
+            self.sticker_button
+                .set_tooltip_text(Some(&gettext("Sticker")));
+            self.composer.update_property(&[
+                gtk::accessible::Property::Label(&gettext("Message composer")),
+                gtk::accessible::Property::Description(&gettext(
+                    "Write a message. Return inserts a line; use Send to submit when using IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection.",
+                )),
+            ]);
+            self.voice_button
+                .set_tooltip_text(Some(&gettext("Record voice message")));
+            self.send_button
+                .set_child(Some(&super::super::paper_plane_icon()));
+        }
+
+        fn dispose(&self) {
+            if let Some(popover) = self.mention_popover.get() {
+                popover.unparent();
+            }
+        }
+    }
+
+    impl WidgetImpl for ComposerView {}
+    impl BinImpl for ComposerView {}
 }
 
-#[relm4::component(pub(super))]
-impl SimpleComponent for ComposerView {
-    type Init = ComposerViewInit;
-    type Input = ComposerViewInput;
-    type Output = ComposerViewOutput;
+glib::wrapper! {
+    pub struct ComposerView(ObjectSubclass<imp::ComposerView>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
 
-    view! {
-        gtk::Box {
-            set_orientation: gtk::Orientation::Vertical,
-            #[watch]
-            set_visible: model.state.active,
+impl ComposerView {
+    pub(super) fn new(
+        init: ComposerViewInit,
+        on_output: impl Fn(ComposerViewOutput) + 'static,
+    ) -> Self {
+        let view: Self = glib::Object::new();
+        let imp = view.imp();
+        let emit: OutputCallback = Rc::new(on_output);
+        let _ = imp.on_output.set(emit.clone());
+        let _ = imp.buffer.set(init.buffer.clone());
 
-            append = &gtk::Box {
-                set_margin_start: 12,
-                set_margin_end: 12,
-                set_margin_top: 6,
-                set_spacing: 6,
-                set_valign: gtk::Align::Center,
-                #[watch]
-                set_visible: model.state.recording,
-                append = &gtk::Button {
-                    // Every button here leaves the focus in the text. Without it
-                    // the on-screen keyboard closes, and the button moves away
-                    // from the finger before the tap ends.
-                    set_focus_on_click: false,
-                    set_icon_name: "user-trash-symbolic",
-                    set_tooltip_text: Some(&gettext("Discard recording")),
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::Recording(crate::native_voice::RecordingIntent::Cancel)).unwrap(),
-                },
-                append = &gtk::Image {
-                    set_icon_name: Some("media-record-symbolic"),
-                    update_property: &[gtk::accessible::Property::Label(&gettext("Recording"))],
-                    add_css_class: "error",
-                    #[watch]
-                    set_opacity: model.state.recording_blink,
-                },
-                append = &gtk::Label {
-                    add_css_class: "numeric",
-                    #[watch]
-                    set_label: &model.state.recording_time,
-                },
-                #[local_ref]
-                recording_meter_area -> gtk::DrawingArea {},
-                append = &gtk::Button {
-                    set_focus_on_click: false,
-                    #[wrap(Some)]
-                    set_child = &super::paper_plane_icon() -> gtk::DrawingArea {},
-                    set_tooltip_text: Some(&gettext("Send voice message")),
-                    update_property: &[gtk::accessible::Property::Label(&gettext("Send voice message"))],
-                    add_css_class: "suggested-action",
-                    add_css_class: "circular",
-                    #[watch]
-                    set_sensitive: model.state.recording_send_enabled,
-                    connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::Recording(crate::native_voice::RecordingIntent::Send)).unwrap(),
-                },
-            },
-
-            append = &gtk::Box {
-                set_margin_start: 12,
-                set_margin_end: 12,
-                set_margin_top: 6,
-                set_spacing: 6,
-                #[watch]
-                set_visible: model.state.context.is_some(),
-                append = &gtk::Box {
-                    set_orientation: gtk::Orientation::Vertical,
-                    add_css_class: "zaptide-quote",
-                    set_hexpand: true,
-                    append = &gtk::Label {
-                        add_css_class: "heading",
-                        set_xalign: 0.0,
-                        set_ellipsize: gtk::pango::EllipsizeMode::End,
-                        #[watch]
-                        set_label: model.state.context.as_ref().map_or("", |context| &context.0),
-                    },
-                    append = &gtk::Label {
-                        add_css_class: "dim-label",
-                        set_xalign: 0.0,
-                        set_ellipsize: gtk::pango::EllipsizeMode::End,
-                        set_single_line_mode: true,
-                        #[watch]
-                        set_label: model.state.context.as_ref().map_or("", |context| &context.1),
-                        #[watch]
-                        set_visible: model.state.context.as_ref().is_some_and(|context| !context.1.is_empty()),
-                    },
-                },
-                append = &gtk::Button {
-                    set_focus_on_click: false,
-                    set_icon_name: "window-close-symbolic",
-                    set_tooltip_text: Some(&gettext("Cancel")),
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    connect_clicked[sender] => move |_| {
-                        sender.output(ComposerViewOutput::CancelReply).unwrap();
-                        sender.output(ComposerViewOutput::CancelEdit).unwrap();
-                    },
-                },
-            },
-
-            append = &gtk::Box {
-                set_orientation: gtk::Orientation::Vertical,
-                set_margin_start: 12,
-                set_margin_end: 12,
-                set_margin_top: 6,
-                set_spacing: 6,
-                add_css_class: "zaptide-attachments",
-                #[watch]
-                set_visible: model.state.attachment_count > 0
-                    || model.preview.loading
-                    || model.preview.loaded.is_some(),
-                append = &gtk::Box {
-                    set_spacing: 6,
-                    #[watch]
-                    set_visible: model.state.attachment_count > 0,
-                    append = &gtk::Label {
-                        set_hexpand: true,
-                        set_xalign: 0.0,
-                        set_ellipsize: gtk::pango::EllipsizeMode::End,
-                        set_margin_start: 2,
-                        add_css_class: "caption-heading",
-                        add_css_class: "dim-label",
-                        #[watch]
-                        set_label: &super::attachment_summary(&[], model.state.attachment_count),
-                    },
-                    append = &gtk::ToggleButton {
-                        set_focus_on_click: false,
-                        set_label: "HD",
-                        set_tooltip_text: Some(&gettext("Send photos and videos in HD")),
-                        set_valign: gtk::Align::Center,
-                        add_css_class: "flat",
-                        add_css_class: "zaptide-tray-action",
-                        #[watch]
-                        set_visible: model.state.hd_offered,
-                        #[watch]
-                        set_active: model.state.hd,
-                        connect_clicked[sender] => move |button| {
-                            sender.output(ComposerViewOutput::SetHd(button.is_active())).unwrap();
-                        },
-                    },
-                    append = &gtk::Button {
-                        set_focus_on_click: false,
-                        #[wrap(Some)]
-                        set_child = &libadwaita::ButtonContent {
-                            set_icon_name: "edit-clear-all-symbolic",
-                            set_label: &gettext("Remove All"),
-                        },
-                        set_valign: gtk::Align::Center,
-                        add_css_class: "flat",
-                        add_css_class: "zaptide-tray-action",
-                        connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::ClearAttachments).unwrap(),
-                    },
-                },
-                append = &gtk::ScrolledWindow {
-                    set_vscrollbar_policy: gtk::PolicyType::Never,
-                    set_propagate_natural_height: true,
-                    #[name = "attachment_list"]
-                    #[wrap(Some)]
-                    set_child = &gtk::Box {
-                        set_spacing: 8,
-                        set_margin_top: 2,
-                        set_margin_bottom: 4,
-                        set_margin_start: 2,
-                        set_margin_end: 2,
-                    },
-                },
-            },
-
-            append = &gtk::Box {
-                set_spacing: 6,
-                set_margin_top: 6,
-                set_margin_bottom: 6,
-                set_margin_start: 6,
-                set_margin_end: 6,
-
-                #[name = "attach_button"]
-                append = &gtk::MenuButton {
-                    set_focus_on_click: false,
-                    set_icon_name: "mail-attachment-symbolic",
-                    set_tooltip_text: Some(&gettext("Attach")),
-                    set_valign: gtk::Align::End,
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    set_direction: gtk::ArrowType::Up,
-                    #[wrap(Some)]
-                    #[name = "attach_popover"]
-                    set_popover = &gtk::Popover {
-                        add_css_class: "menu",
-                        #[wrap(Some)]
-                        set_child = &gtk::Grid {
-                            set_column_spacing: 4,
-                            set_row_spacing: 4,
-                            set_column_homogeneous: true,
-                            #[name = "emoji_tile"]
-                            attach[0, 0, 1, 1] = &gtk::Button {
-                                set_visible: false,
-                                set_child: Some(&super::attach_tile("face-smile-symbolic", &gettext("Emoji"), "emoji")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                connect_clicked[sender, attach_popover, attach_button] => move |_| {
-                                    attach_popover.popdown();
-                                    show_emoji_picker(&attach_button, &sender);
-                                },
-                            },
-                            #[name = "sticker_tile"]
-                            attach[1, 0, 1, 1] = &gtk::Button {
-                                set_visible: false,
-                                set_child: Some(&super::attach_tile("emoji-nature-symbolic", &gettext("Sticker"), "sticker")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_attach,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowStickerPicker).unwrap() },
-                            },
-                            attach[0, 1, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("image-x-generic-symbolic", &gettext("Gallery"), "gallery")),
-                                set_tooltip_text: Some(&gettext("Send photos and videos")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_attach,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: true }).unwrap() },
-                            },
-                            attach[1, 1, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("text-x-generic-symbolic", &gettext("Files"), "files")),
-                                set_tooltip_text: Some(&gettext("Send any file as a document")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_attach,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::PickAttachments { gallery: false }).unwrap() },
-                            },
-                            attach[0, 2, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("view-list-bullet-symbolic", &gettext("Poll"), "poll")),
-                                set_tooltip_text: Some(&gettext("Create a poll")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_poll,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowPollCreator).unwrap() },
-                            },
-                            attach[1, 2, 1, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Mention"), "mention")),
-                                set_tooltip_text: Some(&gettext("Mention a participant")),
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_mention,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::InsertMention).unwrap() },
-                            },
-                            attach[0, 3, 2, 1] = &gtk::Button {
-                                set_child: Some(&super::attach_tile("avatar-default-symbolic", &gettext("Contact"), "contact")),
-                                set_tooltip_text: Some(&gettext("Share a contact")),
-                                update_property: &[gtk::accessible::Property::Label(&gettext("Share a contact"))],
-                                add_css_class: "flat",
-                                add_css_class: "zaptide-attach-tile",
-                                #[watch]
-                                set_sensitive: model.state.can_attach,
-                                connect_clicked[sender, attach_popover] => move |_| { attach_popover.popdown(); sender.output(ComposerViewOutput::ShowContactPicker).unwrap() },
-                            },
-                        },
-                    },
-                },
-
-                #[name = "emoji_button"]
-                append = &gtk::MenuButton {
-                    set_focus_on_click: false,
-                    set_icon_name: "face-smile-symbolic",
-                    set_tooltip_text: Some(&gettext("Emoji")),
-                    set_valign: gtk::Align::End,
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    set_popover: Some(&emoji_picker(&sender)),
-                },
-
-                #[name = "sticker_button"]
-                append = &gtk::Button {
-                    set_focus_on_click: false,
-                    set_icon_name: "emoji-nature-symbolic",
-                    set_tooltip_text: Some(&gettext("Sticker")),
-                    set_valign: gtk::Align::End,
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    #[watch]
-                    set_sensitive: model.state.can_attach,
-                    connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::ShowStickerPicker).unwrap(),
-                },
-
-                append = &gtk::ScrolledWindow {
-                    add_css_class: "zaptide-composer",
-                    set_hexpand: true,
-                    set_hscrollbar_policy: gtk::PolicyType::Never,
-                    // An automatic scrollbar reserves its own minimum height,
-                    // which made the empty box about twice the buttons' height.
-                    set_vscrollbar_policy: gtk::PolicyType::External,
-                    set_propagate_natural_height: true,
-                    set_max_content_height: 160,
-                    #[name = "composer"]
-                    #[wrap(Some)]
-                    set_child = &gtk::TextView {
-                        set_wrap_mode: gtk::WrapMode::WordChar,
-                        set_top_margin: 8,
-                        set_bottom_margin: 8,
-                        set_left_margin: 12,
-                        set_right_margin: 12,
-                        set_buffer: Some(&model.buffer),
-                        update_property: &[gtk::accessible::Property::Label(&gettext("Message composer"))],
-                        update_property: &[gtk::accessible::Property::Description(&gettext("Write a message. Return inserts a line; use Send to submit when using IME. Ctrl+B, Ctrl+I and Ctrl+U format the selection."))],
-                        #[watch]
-                        set_editable: model.state.editable,
-                        #[watch]
-                        set_tooltip_text: Some(&(if model.state.editing {
-                            gettext("Edit message")
-                        } else {
-                            gettext("Write a message")
-                        })),
-                    },
-                },
-
-                append = &gtk::Button {
-                    set_focus_on_click: false,
-                    set_icon_name: "audio-input-microphone-symbolic",
-                    set_tooltip_text: Some(&gettext("Record voice message")),
-                    set_valign: gtk::Align::End,
-                    add_css_class: "flat",
-                    add_css_class: "circular",
-                    #[watch]
-                    set_visible: model.state.draft_empty && !model.state.editing,
-                    #[watch]
-                    set_sensitive: model.state.can_send_voice,
-                    connect_clicked[sender] => move |_| sender.output(ComposerViewOutput::Recording(crate::native_voice::RecordingIntent::Start)).unwrap(),
-                },
-
-                append = &gtk::Button {
-                    set_focus_on_click: false,
-                    #[wrap(Some)]
-                    set_child = &super::paper_plane_icon() -> gtk::DrawingArea {},
-                    set_valign: gtk::Align::End,
-                    add_css_class: "circular",
-                    add_css_class: "suggested-action",
-                    #[watch]
-                    set_tooltip_text: Some(&(if model.state.editing {
-                            gettext("Save edit")
-                        } else {
-                            gettext("Send")
-                        })),
-                    #[watch]
-                    update_property: &[gtk::accessible::Property::Label(&(if model.state.editing {
-                                gettext("Save edit")
-                            } else {
-                                gettext("Send")
-                            }))],
-                    #[watch]
-                    set_sensitive: model.state.can_send,
-                    connect_clicked[sender, composer] => move |_| {
-                        let buffer = composer.buffer();
-                        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
-                        sender.input(ComposerViewInput::Send(text));
-                    },
-                },
-            },
-        }
-    }
-
-    fn init(
-        init: Self::Init,
-        _root: Self::Root,
-        sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
         let mention_scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
@@ -560,168 +336,177 @@ impl SimpleComponent for ComposerView {
             .build();
         mention_scroll.set_child(Some(&mention_list));
         mention_list.set_adjustment(Some(&mention_scroll.vadjustment()));
-        let mut model = Self {
-            state: init.state,
-            buffer: init.buffer,
-            text_view: None,
-            attach_button: None,
-            sticker_button: None,
-            attachment_list: None,
-            mention_popover,
-            mention_list,
-            preview: PreviewState::default(),
-        };
-        let enter_setting = init.enter_sends;
-        let input = sender.clone();
-        let component_input = sender.clone();
-        model.buffer.tag_table().add(
+        mention_popover.set_parent(&*imp.composer);
+        let _ = imp.mention_popover.set(mention_popover.clone());
+        let _ = imp.mention_list.set(mention_list.clone());
+
+        imp.recording_meter_slot
+            .set_child(Some(&init.recording_meter_area));
+        imp.composer.set_buffer(Some(&init.buffer));
+
+        init.buffer.tag_table().add(
             &gtk::TextTag::builder()
                 .name(LINK_TAG)
                 .underline(gtk::pango::Underline::Single)
-                .foreground_rgba(&libadwaita::StyleManager::default().accent_color_rgba())
+                .foreground_rgba(&adw::StyleManager::default().accent_color_rgba())
                 .build(),
         );
-        crate::native_composer::formatting::install(&model.buffer);
-        crate::native_composer::formatting::refresh(&model.buffer);
-        model.buffer.connect_changed(move |buffer| {
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::changed(true);
-            highlight_links(buffer);
-            crate::native_composer::formatting::refresh(buffer);
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::event("draft_copy_enter", 0);
-            let text = buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), true)
-                .to_string();
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::event("draft_copy_exit", text.len());
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::event("draft_send_enter", 0);
-            component_input.input(ComposerViewInput::DraftChanged(text.clone()));
-            input
-                .output(ComposerViewOutput::DraftChanged(text))
-                .unwrap();
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::event("draft_send_exit", 0);
-            #[cfg(test)]
-            crate::native_composer::formatting::probe::changed(false);
+        crate::native_composer::formatting::install(&init.buffer);
+        crate::native_composer::formatting::refresh(&init.buffer);
+        init.buffer.connect_changed({
+            let weak_view = view.downgrade();
+            let emit = emit.clone();
+            move |buffer| {
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::changed(true);
+                highlight_links(buffer);
+                crate::native_composer::formatting::refresh(buffer);
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::event("draft_copy_enter", 0);
+                let text = buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string();
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::event("draft_copy_exit", text.len());
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::event("draft_send_enter", 0);
+                if let Some(view) = weak_view.upgrade() {
+                    view.draft_changed(&text);
+                }
+                emit(ComposerViewOutput::DraftChanged(text));
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::event("draft_send_exit", 0);
+                #[cfg(test)]
+                crate::native_composer::formatting::probe::changed(false);
+            }
         });
-        let enter_buffer = model.buffer.clone();
-        let send_sender = sender.clone();
-        let (key_popover, key_list) = (model.mention_popover.clone(), model.mention_list.clone());
+
         // Escape hides suggestions until the text before the caret changes.
-        let dismissed = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-        let key_dismissed = dismissed.clone();
-        // Capture phase: the text view would otherwise take arrows and Return.
-        let mention_buffer = model.buffer.clone();
+        let dismissed = Rc::new(RefCell::new(None::<String>));
         let mention_keys = gtk::EventControllerKey::new();
         mention_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        mention_keys.connect_key_pressed(move |controller, key, _, modifiers| {
-            let cursor = mention_buffer.iter_at_mark(&mention_buffer.get_insert());
-            let before = mention_buffer
-                .text(&mention_buffer.start_iter(), &cursor, true)
-                .to_string();
-            if key_popover.is_visible()
-                && modifiers
-                    .difference(gtk::gdk::ModifierType::LOCK_MASK)
-                    .is_empty()
-                && crate::native_composer::active_mention_query(&before).is_some()
-            {
-                let selected = key_list.selected_row().map_or(0, |row| row.index());
-                match key {
-                    gtk::gdk::Key::Up | gtk::gdk::Key::Down => {
-                        let step = if key == gtk::gdk::Key::Up { -1 } else { 1 };
-                        if let Some(row) = key_list.row_at_index(selected + step) {
-                            key_list.select_row(Some(&row));
-                            if let Some(view) = controller.widget() {
-                                view.update_relation(&[
-                                    gtk::accessible::Relation::ActiveDescendant(row.upcast_ref()),
-                                ]);
+        mention_keys.connect_key_pressed({
+            let mention_buffer = init.buffer.clone();
+            let key_popover = mention_popover.clone();
+            let key_list = mention_list.clone();
+            let key_dismissed = dismissed.clone();
+            move |controller, key, _, modifiers| {
+                let cursor = mention_buffer.iter_at_mark(&mention_buffer.get_insert());
+                let before = mention_buffer
+                    .text(&mention_buffer.start_iter(), &cursor, true)
+                    .to_string();
+                if key_popover.is_visible()
+                    && modifiers
+                        .difference(gdk::ModifierType::LOCK_MASK)
+                        .is_empty()
+                    && crate::native_composer::active_mention_query(&before).is_some()
+                {
+                    let selected = key_list.selected_row().map_or(0, |row| row.index());
+                    match key {
+                        gdk::Key::Up | gdk::Key::Down => {
+                            let step = if key == gdk::Key::Up { -1 } else { 1 };
+                            if let Some(row) = key_list.row_at_index(selected + step) {
+                                key_list.select_row(Some(&row));
+                                if let Some(widget) = controller.widget() {
+                                    widget.update_relation(&[
+                                        gtk::accessible::Relation::ActiveDescendant(
+                                            row.upcast_ref(),
+                                        ),
+                                    ]);
+                                }
+                                if let Some(bounds) = row.compute_bounds(&key_list)
+                                    && let Some(adjustment) = key_list.adjustment()
+                                {
+                                    adjustment.clamp_page(
+                                        f64::from(bounds.y()),
+                                        f64::from(bounds.y() + bounds.height()),
+                                    );
+                                }
                             }
-                            if let Some(bounds) = row.compute_bounds(&key_list)
-                                && let Some(adjustment) = key_list.adjustment()
+                            return glib::Propagation::Stop;
+                        }
+                        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab => {
+                            if let Some(row) = key_list
+                                .row_at_index(selected)
+                                .and_downcast::<adw::ActionRow>()
                             {
-                                adjustment.clamp_page(
-                                    f64::from(bounds.y()),
-                                    f64::from(bounds.y() + bounds.height()),
-                                );
+                                adw::prelude::ActionRowExt::activate(&row);
                             }
+                            return glib::Propagation::Stop;
                         }
-                        return gtk::glib::Propagation::Stop;
-                    }
-                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::Tab => {
-                        if let Some(row) = key_list
-                            .row_at_index(selected)
-                            .and_downcast::<adw::ActionRow>()
-                        {
-                            adw::prelude::ActionRowExt::activate(&row);
+                        gdk::Key::Escape => {
+                            key_dismissed.replace(Some(before));
+                            key_popover.popdown();
+                            return glib::Propagation::Stop;
                         }
-                        return gtk::glib::Propagation::Stop;
+                        _ => {}
                     }
-                    gtk::gdk::Key::Escape => {
-                        key_dismissed.replace(Some(before));
-                        key_popover.popdown();
-                        return gtk::glib::Propagation::Stop;
-                    }
-                    _ => {}
                 }
+                glib::Propagation::Proceed
             }
-            gtk::glib::Propagation::Proceed
         });
+        imp.composer.add_controller(mention_keys);
+
         let composer_keys = gtk::EventControllerKey::new();
         composer_keys.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        composer_keys.connect_key_pressed(move |controller, key, _, modifiers| {
-            if !controller
-                .widget()
-                .and_downcast::<gtk::TextView>()
-                .is_some_and(|view| view.is_editable())
-            {
-                return gtk::glib::Propagation::Proceed;
-            }
-            // Typing a space just before a closing marker leaves the
-            // formatted word instead of trapping the cursor between the
-            // markers; the space is then inserted after the marker.
-            let modifiers = modifiers.difference(gtk::gdk::ModifierType::LOCK_MASK);
-            if key == gtk::gdk::Key::space && modifiers.is_empty() {
-                skip_closing_marker(&enter_buffer);
-            }
-            // WhatsApp formatting shortcuts. The raw markers stay in the
-            // buffer; the formatting tags only preview them.
-            if modifiers == gtk::gdk::ModifierType::CONTROL_MASK {
-                let marker = match key {
-                    gtk::gdk::Key::b | gtk::gdk::Key::B => Some("*"),
-                    gtk::gdk::Key::i | gtk::gdk::Key::I => Some("_"),
-                    gtk::gdk::Key::u | gtk::gdk::Key::U => Some("~"),
-                    _ => None,
-                };
-                if let Some(marker) = marker
-                    && wrap_selection(&enter_buffer, marker)
+        composer_keys.connect_key_pressed({
+            let enter_buffer = init.buffer.clone();
+            let enter_setting = init.enter_sends;
+            let weak_view = view.downgrade();
+            move |controller, key, _, modifiers| {
+                if !controller
+                    .widget()
+                    .and_downcast::<gtk::TextView>()
+                    .is_some_and(|view| view.is_editable())
                 {
-                    return gtk::glib::Propagation::Stop;
+                    return glib::Propagation::Proceed;
                 }
+                // Typing a space just before a closing marker leaves the
+                // formatted word instead of trapping the cursor between the
+                // markers; the space is then inserted after the marker.
+                let modifiers = modifiers.difference(gdk::ModifierType::LOCK_MASK);
+                if key == gdk::Key::space && modifiers.is_empty() {
+                    skip_closing_marker(&enter_buffer);
+                }
+                // WhatsApp formatting shortcuts. The raw markers stay in the
+                // buffer; the formatting tags only preview them.
+                if modifiers == gdk::ModifierType::CONTROL_MASK {
+                    let marker = match key {
+                        gdk::Key::b | gdk::Key::B => Some("*"),
+                        gdk::Key::i | gdk::Key::I => Some("_"),
+                        gdk::Key::u | gdk::Key::U => Some("~"),
+                        _ => None,
+                    };
+                    if let Some(marker) = marker
+                        && wrap_selection(&enter_buffer, marker)
+                    {
+                        return glib::Propagation::Stop;
+                    }
+                }
+                if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
+                    && super::should_send_on_enter(
+                        enter_setting.get(),
+                        modifiers.contains(gdk::ModifierType::CONTROL_MASK),
+                        modifiers.contains(gdk::ModifierType::SHIFT_MASK),
+                    )
+                {
+                    let text = enter_buffer
+                        .text(&enter_buffer.start_iter(), &enter_buffer.end_iter(), true)
+                        .to_string();
+                    if let Some(view) = weak_view.upgrade() {
+                        view.send_draft(text);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
             }
-            if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
-                && super::should_send_on_enter(
-                    enter_setting.get(),
-                    modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK),
-                    modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK),
-                )
-            {
-                let text = enter_buffer
-                    .text(&enter_buffer.start_iter(), &enter_buffer.end_iter(), true)
-                    .to_string();
-                send_sender.input(ComposerViewInput::Send(text));
-                return gtk::glib::Propagation::Stop;
-            }
-            gtk::glib::Propagation::Proceed
         });
-        let recording_meter_area = &init.recording_meter_area;
-        let widgets = view_output!();
-        crate::native_popover::scroll(&widgets.attach_popover);
-        let composer = widgets.composer.downgrade();
+        imp.composer.add_controller(composer_keys);
+
         // GTK skips viewport adjustment during animated scrolling. Reallocate after its
         // final value change if wrapping resized the viewport while it was animating.
-        if let Some(adjustment) = widgets.composer.vadjustment() {
+        if let Some(adjustment) = imp.composer.vadjustment() {
+            let composer = imp.composer.downgrade();
             adjustment.connect_value_changed(move |adjustment| {
                 if let Some(composer) = composer.upgrade() {
                     let height = f64::from(composer.visible_rect().height());
@@ -731,15 +516,13 @@ impl SimpleComponent for ComposerView {
                 }
             });
         }
-        widgets.composer.add_controller(mention_keys);
+
         // Suggestions follow the caret and close once it leaves the `@query`
         // or the composer loses focus.
-        let follow_caret = {
-            let (popover, list, view) = (
-                model.mention_popover.clone(),
-                model.mention_list.clone(),
-                widgets.composer.clone(),
-            );
+        let follow_caret = Rc::new({
+            let popover = mention_popover.clone();
+            let list = mention_list.clone();
+            let text_view = imp.composer.get();
             let dismissed = dismissed.clone();
             move |buffer: &gtk::TextBuffer, caret: &gtk::TextIter| {
                 let before = buffer.text(&buffer.start_iter(), caret, true).to_string();
@@ -748,198 +531,423 @@ impl SimpleComponent for ComposerView {
                 } else if list.row_at_index(0).is_some()
                     && dismissed.borrow().as_deref() != Some(before.as_str())
                 {
-                    point_at_caret(&popover, &view, caret);
+                    point_at_caret(&popover, &text_view, caret);
                     popover.popup();
                 }
             }
-        };
-        let caret_follow = follow_caret.clone();
-        model.buffer.connect_mark_set(move |buffer, iter, mark| {
-            if mark == &buffer.get_insert() {
-                caret_follow(buffer, iter);
+        });
+        init.buffer.connect_mark_set({
+            let follow_caret = follow_caret.clone();
+            move |buffer, iter, mark| {
+                if mark == &buffer.get_insert() {
+                    follow_caret(buffer, iter);
+                }
             }
         });
         let focus = gtk::EventControllerFocus::new();
-        let focus_popover = model.mention_popover.clone();
-        focus.connect_leave(move |_| focus_popover.popdown());
-        let focus_buffer = model.buffer.clone();
-        focus.connect_enter(move |_| {
-            follow_caret(
-                &focus_buffer,
-                &focus_buffer.iter_at_mark(&focus_buffer.get_insert()),
-            );
+        focus.connect_leave({
+            let focus_popover = mention_popover.clone();
+            move |_| focus_popover.popdown()
         });
-        widgets.composer.add_controller(focus);
-        widgets.composer.add_controller(composer_keys);
-        model.text_view = Some(widgets.composer.clone());
-        model.attach_button = Some(widgets.attach_button.clone());
-        model.sticker_button = Some(widgets.sticker_button.clone());
-        model.attachment_list = Some(widgets.attachment_list.clone());
-        model.mention_popover.set_parent(&widgets.composer);
-        model.rebuild_attachments(&sender);
-        ComponentParts { model, widgets }
+        focus.connect_enter({
+            let focus_buffer = init.buffer;
+            move |_| {
+                follow_caret(
+                    &focus_buffer,
+                    &focus_buffer.iter_at_mark(&focus_buffer.get_insert()),
+                );
+            }
+        });
+        imp.composer.add_controller(focus);
+
+        imp.recording_discard_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| {
+                emit(ComposerViewOutput::Recording(
+                    crate::native_voice::RecordingIntent::Cancel,
+                ));
+            }
+        });
+        imp.recording_send_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| {
+                emit(ComposerViewOutput::Recording(
+                    crate::native_voice::RecordingIntent::Send,
+                ));
+            }
+        });
+        imp.context_cancel_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| {
+                emit(ComposerViewOutput::CancelReply);
+                emit(ComposerViewOutput::CancelEdit);
+            }
+        });
+        let hd_handler = imp.hd_toggle.connect_clicked({
+            let emit = emit.clone();
+            move |button| emit(ComposerViewOutput::SetHd(button.is_active()))
+        });
+        let _ = imp.hd_handler.set(hd_handler);
+        imp.remove_all_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(ComposerViewOutput::ClearAttachments)
+        });
+
+        let popover = imp.attach_popover.get();
+        crate::native_popover::scroll(&popover);
+        imp.emoji_tile.connect_clicked({
+            let weak_view = view.downgrade();
+            let emit = emit.clone();
+            let popover = popover.clone();
+            let attach_button = imp.attach_button.get();
+            move |_| {
+                popover.popdown();
+                if let Some(view) = weak_view.upgrade() {
+                    show_emoji_picker(&attach_button, &view, &emit);
+                }
+            }
+        });
+        imp.sticker_tile.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::ShowStickerPicker);
+            }
+        });
+        imp.gallery_button.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::PickAttachments { gallery: true });
+            }
+        });
+        imp.files_button.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::PickAttachments { gallery: false });
+            }
+        });
+        imp.poll_button.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::ShowPollCreator);
+            }
+        });
+        imp.mention_button.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::InsertMention);
+            }
+        });
+        imp.contact_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::ShowContactPicker);
+            }
+        });
+
+        imp.emoji_button
+            .set_popover(Some(&emoji_picker(&view, &emit)));
+
+        imp.sticker_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(ComposerViewOutput::ShowStickerPicker)
+        });
+        imp.voice_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| {
+                emit(ComposerViewOutput::Recording(
+                    crate::native_voice::RecordingIntent::Start,
+                ));
+            }
+        });
+        imp.send_button.connect_clicked({
+            let weak_view = view.downgrade();
+            let composer = imp.composer.get();
+            move |_| {
+                let buffer = composer.buffer();
+                let text = buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string();
+                if let Some(view) = weak_view.upgrade() {
+                    view.send_draft(text);
+                }
+            }
+        });
+
+        view.apply_state(init.state, true);
+        view
     }
 
-    fn update(&mut self, input: Self::Input, sender: ComponentSender<Self>) {
-        match input {
-            ComposerViewInput::Sync(state) => {
-                let staged_changed = state.attachment_paths != self.state.attachment_paths
-                    || state.clipboard_preview != self.state.clipboard_preview;
-                let mentions_changed = state.mention_candidates != self.state.mention_candidates;
-                let previews_changed = state.link_previews != self.state.link_previews;
-                self.state = state;
-                if staged_changed {
-                    self.rebuild_attachments(&sender);
-                }
-                if previews_changed {
-                    let text = self
-                        .buffer
-                        .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
-                        .to_string();
-                    self.draft_changed(text, &sender);
-                }
-                if mentions_changed {
-                    self.rebuild_mentions(&sender);
-                }
-            }
-            ComposerViewInput::DraftChanged(text) => self.draft_changed(text, &sender),
-            ComposerViewInput::LoadPreview { generation, url } => {
-                if self.preview.generation == generation
-                    && self.preview.url.as_deref() == Some(url.as_str())
-                    && self.preview.loading
-                {
-                    let input = sender.clone();
-                    std::thread::spawn(move || {
-                        let preview = crate::link_preview::fetch(&url);
-                        input.input(ComposerViewInput::PreviewLoaded {
-                            generation,
-                            url,
-                            preview,
-                        });
-                    });
-                }
-            }
-            ComposerViewInput::PreviewLoaded {
-                generation,
-                url,
-                preview,
-            } => {
-                if self.preview.generation == generation
-                    && self.preview.url.as_deref() == Some(url.as_str())
-                {
-                    self.preview.loading = false;
-                    self.preview.loaded = preview.map(|preview| crate::model::LinkPreview {
-                        url,
-                        title: preview.title,
-                        description: preview.description,
-                        thumbnail: preview.thumbnail,
-                    });
-                    self.rebuild_attachments(&sender);
-                }
-            }
-            ComposerViewInput::Send(text) => {
-                let link_preview = self.preview_for(&text);
-                sender
-                    .output(ComposerViewOutput::SendText { text, link_preview })
-                    .unwrap();
-            }
-            ComposerViewInput::InsertEmoji(emoji) => {
-                sender
-                    .output(ComposerViewOutput::InsertEmoji(emoji))
-                    .unwrap();
-                self.focus_text_view();
-            }
-            ComposerViewInput::RemoveLinkPreview => {
-                self.preview.dismiss();
-                self.rebuild_attachments(&sender);
-            }
+    pub(super) fn is_synced(&self, state: &ComposerState) -> bool {
+        *self.imp().state.borrow() == *state
+    }
+
+    pub(super) fn sync(&self, state: ComposerState) {
+        if self.is_synced(&state) {
+            return;
         }
+        self.apply_state(state, false);
     }
 
-    fn shutdown(&mut self, _widgets: &mut Self::Widgets, _output: relm4::Sender<Self::Output>) {
-        self.mention_popover.unparent();
+    pub(super) fn text_view(&self) -> gtk::TextView {
+        self.imp().composer.get()
     }
-}
 
-impl ComposerViewWidgets {
-    /// Leaves more room for the text at `breakpoint`: emoji and stickers move
-    /// into the attachment menu.
+    pub(super) fn focus_text_view(&self) {
+        let _ = self.text_view().grab_focus();
+    }
+
     pub(super) fn compact_at(&self, breakpoint: &adw::Breakpoint) {
+        let imp = self.imp();
         let buttons: [&gtk::Widget; 2] = [
-            self.emoji_button.upcast_ref(),
-            self.sticker_button.upcast_ref(),
+            imp.emoji_button.upcast_ref(),
+            imp.sticker_button.upcast_ref(),
         ];
         for button in buttons {
             breakpoint.add_setter(button, "visible", Some(&false.to_value()));
         }
-        for tile in [&self.emoji_tile, &self.sticker_tile] {
+        for tile in [&*imp.emoji_tile, &*imp.sticker_tile] {
             breakpoint.add_setter(tile, "visible", Some(&true.to_value()));
         }
     }
-}
 
-fn emoji_picker(sender: &ComponentSender<ComposerView>) -> gtk::Popover {
-    let sender = sender.clone();
-    crate::native_emoji::picker(move |emoji| {
-        sender.input(ComposerViewInput::InsertEmoji(emoji.to_owned()));
-    })
-}
-
-fn show_emoji_picker(anchor: &gtk::MenuButton, sender: &ComponentSender<ComposerView>) {
-    let picker = emoji_picker(sender);
-    picker.set_position(gtk::PositionType::Top);
-    picker.set_parent(anchor);
-    picker.connect_closed(|picker| {
-        let picker = picker.clone();
-        gtk::glib::idle_add_local_once(move || picker.unparent());
-    });
-    picker.popup();
-}
-
-const CARD_EDGE: i32 = 72;
-
-// ponytail: re-presented on caret moves only; a window resize while the
-// popover is open keeps the old position until the next keystroke.
-fn point_at_caret(popover: &gtk::Popover, view: &gtk::TextView, caret: &gtk::TextIter) {
-    let rect = view.iter_location(caret);
-    let (x, y) = view.buffer_to_window_coords(gtk::TextWindowType::Widget, rect.x(), rect.y());
-    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x, y, 1, rect.height())));
-    if popover.is_visible() {
-        popover.present();
+    pub(super) fn sticker_anchor(&self) -> gtk::Widget {
+        let imp = self.imp();
+        if imp.sticker_button.is_visible() {
+            imp.sticker_button.get().upcast()
+        } else {
+            imp.attach_button.get().upcast()
+        }
     }
-}
 
-impl ComposerView {
-    fn draft_changed(&mut self, text: String, sender: &ComponentSender<Self>) {
-        let url = self
+    fn preview_for(&self, text: &str) -> Option<crate::model::LinkPreview> {
+        self.imp()
             .state
+            .borrow()
             .link_previews
-            .then(|| crate::link_preview::first_url(&text))
+            .then(|| self.imp().preview.borrow().loaded.clone())
+            .flatten()
+            .filter(|preview| crate::link_preview::matches_text(text, preview))
+    }
+
+    fn send_draft(&self, text: String) {
+        let link_preview = self.preview_for(&text);
+        if let Some(emit) = self.imp().on_output.get() {
+            emit(ComposerViewOutput::SendText { text, link_preview });
+        }
+    }
+
+    fn apply_state(&self, state: ComposerState, initial: bool) {
+        let imp = self.imp();
+        let (staged_changed, mentions_changed, previews_changed) = {
+            let prev = imp.state.borrow();
+            (
+                initial
+                    || state.attachment_paths != prev.attachment_paths
+                    || state.clipboard_preview != prev.clipboard_preview,
+                initial || state.mention_candidates != prev.mention_candidates,
+                !initial && state.link_previews != prev.link_previews,
+            )
+        };
+
+        self.set_visible(state.active);
+        imp.recording_bar.set_visible(state.recording);
+        imp.recording_indicator.set_opacity(state.recording_blink);
+        imp.recording_time_label.set_label(&state.recording_time);
+        imp.recording_send_button
+            .set_sensitive(state.recording_send_enabled);
+
+        imp.context_bar.set_visible(state.context.is_some());
+        imp.context_title_label
+            .set_label(state.context.as_ref().map_or("", |context| &context.0));
+        imp.context_preview_label
+            .set_label(state.context.as_ref().map_or("", |context| &context.1));
+        imp.context_preview_label
+            .set_visible(state.context.as_ref().is_some_and(|c| !c.1.is_empty()));
+
+        imp.attachments_header
+            .set_visible(state.attachment_count > 0);
+        imp.attachments_summary_label
+            .set_label(&super::attachment_summary(&[], state.attachment_count));
+        imp.hd_toggle.set_visible(state.hd_offered);
+        if let Some(handler) = imp.hd_handler.get() {
+            glib::signal_handler_block(&*imp.hd_toggle, handler);
+            imp.hd_toggle.set_active(state.hd);
+            glib::signal_handler_unblock(&*imp.hd_toggle, handler);
+        } else {
+            imp.hd_toggle.set_active(state.hd);
+        }
+
+        imp.gallery_button.set_sensitive(state.can_attach);
+        imp.files_button.set_sensitive(state.can_attach);
+        imp.poll_button.set_sensitive(state.can_poll);
+        imp.mention_button.set_sensitive(state.can_mention);
+        imp.contact_button.set_sensitive(state.can_attach);
+        imp.sticker_button.set_sensitive(state.can_attach);
+        imp.sticker_tile.set_sensitive(state.can_attach);
+
+        imp.composer.set_editable(state.editable);
+        imp.composer.set_tooltip_text(Some(
+            &(if state.editing {
+                gettext("Edit message")
+            } else {
+                gettext("Write a message")
+            }),
+        ));
+        imp.voice_button
+            .set_visible(state.draft_empty && !state.editing);
+        imp.voice_button.set_sensitive(state.can_send_voice);
+        let send_label = if state.editing {
+            gettext("Save edit")
+        } else {
+            gettext("Send")
+        };
+        imp.send_button.set_tooltip_text(Some(&send_label));
+        imp.send_button
+            .update_property(&[gtk::accessible::Property::Label(&send_label)]);
+        imp.send_button.set_sensitive(state.can_send);
+
+        *imp.state.borrow_mut() = state;
+
+        if staged_changed {
+            self.rebuild_attachments();
+        }
+        if previews_changed && let Some(buffer) = imp.buffer.get() {
+            let text = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .to_string();
+            self.draft_changed(&text);
+        }
+        if mentions_changed {
+            self.rebuild_mentions();
+        }
+        self.sync_attachments_tray_visibility();
+    }
+
+    fn sync_attachments_tray_visibility(&self) {
+        let imp = self.imp();
+        let count = imp.state.borrow().attachment_count;
+        let preview = imp.preview.borrow();
+        imp.attachments_tray
+            .set_visible(count > 0 || preview.loading || preview.loaded.is_some());
+    }
+
+    fn draft_changed(&self, text: &str) {
+        let url = self
+            .imp()
+            .state
+            .borrow()
+            .link_previews
+            .then(|| crate::link_preview::first_url(text))
             .flatten();
-        if !self.preview.set_url(url.clone()) {
+        let changed = self.imp().preview.borrow_mut().set_url(url.clone());
+        if !changed {
             return;
         }
-        self.rebuild_attachments(sender);
+        self.rebuild_attachments();
+        self.sync_attachments_tray_visibility();
         let Some(url) = url else {
             return;
         };
-        let generation = self.preview.generation;
-        let input = sender.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
-            input.input(ComposerViewInput::LoadPreview { generation, url });
+        let generation = self.imp().preview.borrow().generation;
+        let weak_view = self.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+            let Some(view) = weak_view.upgrade() else {
+                return;
+            };
+            view.load_preview(generation, url);
         });
     }
 
+    fn load_preview(&self, generation: u64, url: String) {
+        let should_fetch = {
+            let preview = self.imp().preview.borrow();
+            preview.generation == generation
+                && preview.url.as_deref() == Some(url.as_str())
+                && preview.loading
+        };
+        if !should_fetch {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        let fetch_url = url.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(crate::link_preview::fetch(&fetch_url));
+        });
+        let weak_view = self.downgrade();
+        glib::MainContext::default().spawn_local(async move {
+            let Ok(fetched) = rx.recv().await else {
+                return;
+            };
+            let Some(view) = weak_view.upgrade() else {
+                return;
+            };
+            view.preview_loaded(generation, url, fetched);
+        });
+    }
+
+    fn preview_loaded(
+        &self,
+        generation: u64,
+        url: String,
+        fetched: Option<crate::link_preview::Preview>,
+    ) {
+        let matched = {
+            let mut preview = self.imp().preview.borrow_mut();
+            if preview.generation == generation && preview.url.as_deref() == Some(url.as_str()) {
+                preview.loading = false;
+                preview.loaded = fetched.map(|preview| crate::model::LinkPreview {
+                    url,
+                    title: preview.title,
+                    description: preview.description,
+                    thumbnail: preview.thumbnail,
+                });
+                true
+            } else {
+                false
+            }
+        };
+        if matched {
+            self.rebuild_attachments();
+            self.sync_attachments_tray_visibility();
+        }
+    }
+
+    fn dismiss_link_preview(&self) {
+        self.imp().preview.borrow_mut().dismiss();
+        self.rebuild_attachments();
+        self.sync_attachments_tray_visibility();
+    }
+
     /// Suggestion popover anchored at the caret, reusing the mention dialog rows.
-    fn rebuild_mentions(&self, sender: &ComponentSender<Self>) {
-        let list = &self.mention_list;
-        list.remove_all();
-        let candidates = &self.state.mention_candidates;
-        let Some(text_view) = self.text_view.as_ref().filter(|_| !candidates.is_empty()) else {
-            self.mention_popover.popdown();
+    fn rebuild_mentions(&self) {
+        let imp = self.imp();
+        let (Some(list), Some(popover), Some(buffer), Some(emit)) = (
+            imp.mention_list.get(),
+            imp.mention_popover.get(),
+            imp.buffer.get(),
+            imp.on_output.get(),
+        ) else {
             return;
         };
-        for candidate in candidates {
+        list.remove_all();
+        let candidates = imp.state.borrow().mention_candidates.clone();
+        if candidates.is_empty() {
+            popover.popdown();
+            return;
+        }
+        let text_view = imp.composer.get();
+        for candidate in &candidates {
             let phone = crate::model::phone_of(&candidate.id).map(crate::util::phone);
             let (row, avatar) = super::dialogs::mention_row(&candidate.label, phone.as_deref());
             if let Some(path) = &candidate.avatar {
@@ -947,11 +955,9 @@ impl ComposerView {
             }
             row.set_focusable(false);
             let candidate = candidate.clone();
-            let sender = sender.clone();
+            let emit = emit.clone();
             adw::prelude::ActionRowExt::connect_activated(&row, move |_| {
-                sender
-                    .output(ComposerViewOutput::SelectMention(candidate.clone()))
-                    .unwrap();
+                emit(ComposerViewOutput::SelectMention(candidate.clone()));
             });
             list.append(&row);
         }
@@ -962,58 +968,58 @@ impl ComposerView {
             )]);
         }
         point_at_caret(
-            &self.mention_popover,
-            text_view,
-            &self.buffer.iter_at_mark(&self.buffer.get_insert()),
+            popover,
+            &text_view,
+            &buffer.iter_at_mark(&buffer.get_insert()),
         );
-        self.mention_popover.popup();
+        popover.popup();
     }
 
     /// One card per staged item; rebuilt only when the staged set changes.
-    fn rebuild_attachments(&self, sender: &ComponentSender<Self>) {
-        let Some(list) = &self.attachment_list else {
-            return;
-        };
+    fn rebuild_attachments(&self) {
+        let imp = self.imp();
+        let list = imp.attachment_list.get();
         while let Some(child) = list.first_child() {
             list.remove(&child);
         }
-        if self.preview.loading {
-            list.append(&attachment_card(
-                &loading_tile(self.preview.url.as_deref().unwrap_or_default()),
-                &gettext("Loading link preview"),
-                AttachmentRemoval::LinkPreview,
-                sender,
-            ));
-        } else if let Some(preview) = &self.preview.loaded {
-            list.append(&attachment_card(
-                &link_preview_tile(preview),
-                preview.title.as_deref().unwrap_or(&preview.url),
-                AttachmentRemoval::LinkPreview,
-                sender,
-            ));
+        {
+            let preview = imp.preview.borrow();
+            if preview.loading {
+                list.append(&self.attachment_card(
+                    &loading_tile(preview.url.as_deref().unwrap_or_default()),
+                    &gettext("Loading link preview"),
+                    AttachmentRemoval::LinkPreview,
+                ));
+            } else if let Some(preview) = &preview.loaded {
+                list.append(&self.attachment_card(
+                    &link_preview_tile(preview),
+                    preview.title.as_deref().unwrap_or(&preview.url),
+                    AttachmentRemoval::LinkPreview,
+                ));
+            }
         }
-        if let Some(texture) = &self.state.clipboard_preview {
+        let state = imp.state.borrow();
+        if let Some(texture) = &state.clipboard_preview {
             let picture = gtk::Picture::for_paintable(texture);
             picture.set_alternative_text(Some(&gettext("Clipboard image")));
-            list.append(&attachment_card(
+            list.append(&self.attachment_card(
                 &thumbnail(picture),
                 &gettext("Clipboard image"),
                 AttachmentRemoval::Clear,
-                sender,
             ));
         }
-        for path in &self.state.attachment_paths {
+        for path in &state.attachment_paths {
             let name = path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            let content_type = gtk::gio::content_type_guess(Some(path), None).0;
+            let content_type = gio::content_type_guess(Some(path), None).0;
             let content = if content_type.starts_with("image/") {
                 let picture = gtk::Picture::for_filename(path);
                 picture.set_alternative_text(Some(&name));
                 thumbnail(picture)
             } else {
-                let description = gtk::gio::content_type_get_description(&content_type);
+                let description = gio::content_type_get_description(&content_type);
                 let detail = if content_type.starts_with("video/") {
                     match std::fs::metadata(path).map(|metadata| metadata.len()) {
                         Ok(size) => format!("{} · {description}", crate::util::bytes(size)),
@@ -1024,13 +1030,100 @@ impl ComposerView {
                 };
                 file_tile(&name, &content_type, &detail)
             };
-            list.append(&attachment_card(
+            list.append(&self.attachment_card(
                 &content,
                 &name,
                 AttachmentRemoval::File(path.clone()),
-                sender,
             ));
         }
+    }
+
+    fn attachment_card(
+        &self,
+        content: &gtk::Widget,
+        name: &str,
+        removal: AttachmentRemoval,
+    ) -> gtk::Overlay {
+        let card = gtk::Overlay::builder()
+            .child(content)
+            .tooltip_text(name)
+            .overflow(gtk::Overflow::Hidden)
+            .valign(gtk::Align::Center)
+            .css_classes(["card", "zaptide-attachment"])
+            .build();
+        let label = gettext("Remove {name}").replace("{name}", name);
+        let remove = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text(&label)
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Start)
+            .margin_top(4)
+            .margin_end(4)
+            .css_classes(["circular", "osd", "zaptide-attachment-remove"])
+            .focus_on_click(false)
+            .build();
+        remove.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let weak_view = self.downgrade();
+        remove.connect_clicked(move |_| {
+            let Some(view) = weak_view.upgrade() else {
+                return;
+            };
+            match &removal {
+                AttachmentRemoval::File(path) => {
+                    if let Some(emit) = view.imp().on_output.get() {
+                        emit(ComposerViewOutput::RemoveAttachment(path.clone()));
+                    }
+                }
+                AttachmentRemoval::Clear => {
+                    if let Some(emit) = view.imp().on_output.get() {
+                        emit(ComposerViewOutput::ClearAttachments);
+                    }
+                }
+                AttachmentRemoval::LinkPreview => {
+                    view.dismiss_link_preview();
+                }
+            }
+        });
+        card.add_overlay(&remove);
+        card
+    }
+}
+
+const CARD_EDGE: i32 = 72;
+
+fn emoji_picker(view: &ComposerView, emit: &OutputCallback) -> gtk::Popover {
+    let weak_view = view.downgrade();
+    let emit = emit.clone();
+    crate::native_emoji::picker(move |emoji| {
+        emit(ComposerViewOutput::InsertEmoji(emoji.to_owned()));
+        let weak_view = weak_view.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(view) = weak_view.upgrade() {
+                view.focus_text_view();
+            }
+        });
+    })
+}
+
+fn show_emoji_picker(anchor: &gtk::MenuButton, view: &ComposerView, emit: &OutputCallback) {
+    let picker = emoji_picker(view, emit);
+    picker.set_position(gtk::PositionType::Top);
+    picker.set_parent(anchor);
+    picker.connect_closed(|picker| {
+        let picker = picker.clone();
+        glib::idle_add_local_once(move || picker.unparent());
+    });
+    picker.popup();
+}
+
+// ponytail: re-presented on caret moves only; a window resize while the
+// popover is open keeps the old position until the next keystroke.
+fn point_at_caret(popover: &gtk::Popover, view: &gtk::TextView, caret: &gtk::TextIter) {
+    let rect = view.iter_location(caret);
+    let (x, y) = view.buffer_to_window_coords(gtk::TextWindowType::Widget, rect.x(), rect.y());
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(x, y, 1, rect.height())));
+    if popover.is_visible() {
+        popover.present();
     }
 }
 
@@ -1041,7 +1134,7 @@ fn thumbnail(picture: gtk::Picture) -> gtk::Widget {
     picture.set_can_shrink(true);
     picture.set_size_request(CARD_EDGE, CARD_EDGE);
     let clamp = |child: &gtk::Widget, orientation| {
-        libadwaita::Clamp::builder()
+        adw::Clamp::builder()
             .orientation(orientation)
             .maximum_size(CARD_EDGE)
             .tightening_threshold(CARD_EDGE)
@@ -1061,7 +1154,7 @@ fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
         .build();
     tile.append(
         &gtk::Image::builder()
-            .gicon(&gtk::gio::content_type_get_symbolic_icon(content_type))
+            .gicon(&gio::content_type_get_symbolic_icon(content_type))
             .pixel_size(24)
             .build(),
     );
@@ -1088,45 +1181,6 @@ fn file_tile(name: &str, content_type: &str, detail: &str) -> gtk::Widget {
     );
     tile.append(&text);
     tile.upcast()
-}
-
-fn attachment_card(
-    content: &gtk::Widget,
-    name: &str,
-    removal: AttachmentRemoval,
-    sender: &ComponentSender<ComposerView>,
-) -> gtk::Overlay {
-    let card = gtk::Overlay::builder()
-        .child(content)
-        .tooltip_text(name)
-        .overflow(gtk::Overflow::Hidden)
-        .valign(gtk::Align::Center)
-        .css_classes(["card", "zaptide-attachment"])
-        .build();
-    let label = gettext("Remove {name}").replace("{name}", name);
-    let remove = gtk::Button::builder()
-        .icon_name("window-close-symbolic")
-        .tooltip_text(&label)
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Start)
-        .margin_top(4)
-        .margin_end(4)
-        .css_classes(["circular", "osd", "zaptide-attachment-remove"])
-        .focus_on_click(false)
-        .build();
-    remove.update_property(&[gtk::accessible::Property::Label(&label)]);
-    let sender = sender.clone();
-    remove.connect_clicked(move |_| match &removal {
-        AttachmentRemoval::File(path) => sender
-            .output(ComposerViewOutput::RemoveAttachment(path.clone()))
-            .unwrap(),
-        AttachmentRemoval::Clear => sender.output(ComposerViewOutput::ClearAttachments).unwrap(),
-        AttachmentRemoval::LinkPreview => {
-            sender.input(ComposerViewInput::RemoveLinkPreview);
-        }
-    });
-    card.add_overlay(&remove);
-    card
 }
 
 /// Wraps the selection in a WhatsApp formatting marker, or removes the

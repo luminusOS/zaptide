@@ -9,18 +9,18 @@ fn the_header_shows_who_the_conversation_is_with() {
     image::RgbaImage::from_pixel(32, 32, image::Rgba([110, 130, 150, 255]))
         .save(&photo)
         .unwrap();
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.ConversationHeaderFixture");
-    relm4::main_application()
-        .register(None::<&gtk::gio::Cancellable>)
-        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.ConversationHeaderFixture");
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
     let (backend, events) = Backend::detached();
     TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-    let app = NativeApplication::builder().launch(Init {
-        dirs: AppDirs::under(data.path()),
-    });
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
     let window = app.widget().clone();
     window.set_default_size(960, 640);
     window.present();
@@ -47,12 +47,12 @@ fn the_header_shows_who_the_conversation_is_with() {
         app.model().presence.contains_key(contact)
     });
     let (title, avatar, name, subtitle) = {
-        let widgets = app.widgets();
+        let window = app.window();
         (
-            widgets.conversation_title.clone(),
-            widgets.conversation_avatar.clone(),
-            widgets.conversation_name.clone(),
-            widgets.conversation_subtitle.clone(),
+            window.conversation_title(),
+            window.conversation_avatar(),
+            window.conversation_name(),
+            window.conversation_subtitle(),
         )
     };
     let header = title.ancestor(adw::HeaderBar::static_type()).unwrap();

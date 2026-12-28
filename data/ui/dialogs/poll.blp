@@ -1,0 +1,53 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 420;
+  content-height: 560;
+  default-widget: create;
+  focus-widget: question;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel {}
+
+      [end]
+      Gtk.Button create {
+        sensitive: false;
+
+        styles ["suggested-action"]
+      }
+    }
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup {
+        Adw.EntryRow question {
+          activates-default: true;
+        }
+      }
+
+      Adw.PreferencesGroup options_group {
+        Gtk.ListBox options_list {
+          selection-mode: none;
+
+          styles ["boxed-list"]
+
+          Adw.ButtonRow add {
+            start-icon-name: "list-add-symbolic";
+          }
+        }
+      }
+
+      Adw.PreferencesGroup {
+        Adw.SwitchRow multiple {}
+
+        Adw.SwitchRow quiz {}
+      }
+    };
+  };
+}

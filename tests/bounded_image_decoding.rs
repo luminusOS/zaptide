@@ -22,7 +22,7 @@ const UNBOUNDED_LOADERS: [&str; 10] = [
 /// user chose on this computer.
 const ALLOWED: [(&str, usize, &str); 6] = [
     (
-        "src/application/linking.rs",
+        "src/application/dialogs/linking.rs",
         1,
         "QR code PNG encoded locally",
     ),
@@ -33,7 +33,7 @@ const ALLOWED: [(&str, usize, &str); 6] = [
         "clipboard image, format and size checked with the image crate first",
     ),
     (
-        "src/application/profile_dialog.rs",
+        "src/application/dialogs/profile.rs",
         1,
         "preview of a profile photo the user picked from disk",
     ),

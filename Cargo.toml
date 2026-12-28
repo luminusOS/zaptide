@@ -4,7 +4,7 @@ version = "1.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-or-later"
-description = "A Linux-first native WhatsApp client built with Rust, GTK4, libadwaita, and Relm4"
+description = "A Linux-first native WhatsApp client built with Rust, GTK4, libadwaita, and Blueprint"
 homepage = "https://github.com/luminusOS/zaptide"
 repository = "https://github.com/luminusOS/zaptide"
 keywords = ["whatsapp", "chat", "gtk", "messaging"]
@@ -50,7 +50,7 @@ path = "src/main.rs"
 gettext = "0.4.0"
 gettext-rs = { version = "0.9", features = ["gettext-system"] }
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 hex = "0.4"
 sha2 = "0.11"
 ring = "0.17"
@@ -61,7 +61,6 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 directories = "6"
 gtk4 = { version = "0.11", features = ["v4_14"] }
 libadwaita = { version = "0.9", features = ["v1_10"] }
-relm4 = { version = "0.11", default-features = false, features = ["macros", "libadwaita", "gnome_46"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 rasterlottie = { version = "0.3", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -113,7 +112,7 @@ glycin = { version = "4", default-features = false, features = ["gdk4", "tokio"]
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "background", "camera", "notification", "settings"] }
 futures-util = { version = "0.3", default-features = false }
 # Tray icon: StatusNotifierItem with its menu over com.canonical.dbusmenu.
-ksni = { version = "0.3", default-features = false, features = ["tokio", "blocking"] }
+ksni = { version = "0.4", default-features = false, features = ["tokio", "blocking"] }
 tempfile = "3"
 phonenumber = "0.3"
 
@@ -138,6 +137,16 @@ harness = false
 
 [[bench]]
 name = "projection"
+harness = false
+required-features = ["benchmarks"]
+
+[[bench]]
+name = "text_safety"
+harness = false
+required-features = ["benchmarks"]
+
+[[bench]]
+name = "archive"
 harness = false
 required-features = ["benchmarks"]
 

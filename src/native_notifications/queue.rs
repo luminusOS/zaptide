@@ -37,7 +37,7 @@ impl Lane {
         let pending = Rc::new(RefCell::new(None));
         let quarantined = Rc::new(Cell::new(false));
         let (abort, registration) = futures_util::future::AbortHandle::new_pair();
-        relm4::gtk::glib::spawn_future_local(futures_util::future::Abortable::new(
+        gtk4::glib::spawn_future_local(futures_util::future::Abortable::new(
             run_lane(
                 lanes,
                 id.to_owned(),
@@ -148,7 +148,7 @@ impl Queue {
                 std::time::Instant::now() < deadline,
                 "lane {id} was not quarantined"
             );
-            relm4::gtk::glib::timeout_future(std::time::Duration::from_millis(5)).await;
+            gtk4::glib::timeout_future(std::time::Duration::from_millis(5)).await;
         }
     }
 
@@ -180,8 +180,8 @@ impl Queue {
         let lanes = Rc::downgrade(&self.lanes);
         let grace = self.grace;
         let id = id.to_owned();
-        relm4::gtk::glib::spawn_future_local(async move {
-            relm4::gtk::glib::timeout_future(grace).await;
+        gtk4::glib::spawn_future_local(async move {
+            gtk4::glib::timeout_future(grace).await;
             let Some(lanes) = lanes.upgrade() else {
                 return;
             };
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn withdrawal_releases_a_call_that_never_replies() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn an_add_that_replaced_a_withdrawal_behind_a_hung_call_is_released_after_grace() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -367,7 +367,7 @@ mod tests {
                         }),
                         Box::new(|_, _| panic!("abandoned add ran")),
                     );
-                    relm4::gtk::glib::timeout_future(SHORT_GRACE * 2).await;
+                    gtk4::glib::timeout_future(SHORT_GRACE * 2).await;
                     assert!(!queue.has_pending("chat"));
                     assert!(weak.upgrade().is_none());
                     assert!(done_rx.try_recv().is_err());
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn pending_replacements_release_superseded_payloads_and_preserve_withdrawal() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn blocked_adds_are_ordered_before_replacement_and_withdrawal() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn an_add_after_a_waiting_withdrawal_replaces_it() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn failed_old_add_never_falls_back_after_withdrawal_or_replacement() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {

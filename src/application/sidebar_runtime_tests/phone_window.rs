@@ -4,36 +4,36 @@ use crate::model::{
     call::{CallDirection, CallEntry, CallOutcome, CallSession},
     status::{STATUS_TEXT_MAX_CHARS, StatusItem, StatusThread},
 };
-use composer::{ComposerState, ComposerViewInput};
+use composer::ComposerState;
 use std::time::{SystemTime, UNIX_EPOCH};
 use support::widgets_of;
 
 const CONTACT: &str = "15550000101@s.whatsapp.net";
 
 struct Phone {
-    app: relm4::component::Connector<NativeApplication>,
+    app: AppHandle,
     window: adw::ApplicationWindow,
     events: mpsc::Sender<Event>,
     data: tempfile::TempDir,
     now: i64,
-    _relm: RelmApp<Input>,
+    _app: adw::Application,
 }
 
 impl Phone {
     fn launch() -> Self {
         let data = tempfile::tempdir().unwrap();
-        let relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.PhoneWindowFixture");
-        relm4::main_application()
-            .register(None::<&gtk::gio::Cancellable>)
-            .unwrap();
+        let gtk_app = test_app("dev.luminusos.ZapTide.PhoneWindowFixture");
         let settings = gtk::Settings::default().unwrap();
         settings.set_gtk_enable_animations(false);
         settings.set_gtk_decoration_layout(Some("menu:close"));
         let (backend, events) = Backend::detached();
         TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
-        let app = NativeApplication::builder().launch(Init {
-            dirs: AppDirs::under(data.path()),
-        });
+        let app = NativeApplication::launch(
+            &gtk_app,
+            Init {
+                dirs: AppDirs::under(data.path()),
+            },
+        );
         let window = app.widget().clone();
         window.present();
         Self {
@@ -45,7 +45,7 @@ impl Phone {
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_secs() as i64,
-            _relm: relm,
+            _app: gtk_app,
         }
     }
 
@@ -214,14 +214,12 @@ impl Phone {
         self.app.emit(Input::ClearAttachments);
         wait_until("no attachment", || model().pending_attachment_count() == 0);
 
-        model()
-            .composer_view
-            .emit(ComposerViewInput::Sync(ComposerState {
-                active: true,
-                recording: true,
-                recording_time: "10:05".into(),
-                ..Default::default()
-            }));
+        model().composer_view.sync(ComposerState {
+            active: true,
+            recording: true,
+            recording_time: "10:05".into(),
+            ..Default::default()
+        });
         let meter = model().audio.recording_meter.area.clone();
         wait_until("recording", || meter.is_mapped());
         self.fits("a voice recording");
@@ -352,7 +350,7 @@ fn the_text_field_stays_on_screen_while_the_headers_hide() {
     let window = &phone.window;
     phone.show_chats();
     phone.open_conversation();
-    let conversation = phone.app.widgets().conversation_view.clone();
+    let conversation = phone.app.window().conversation_view();
     let text = widgets_of::<gtk::TextView>(&conversation)
         .into_iter()
         .find(|text| text.is_editable())
@@ -385,7 +383,7 @@ fn every_page_fits_the_display_of_a_phone() {
     wait_until("maximized window", || window.is_maximized());
     wait_for_frames(window, 3);
     phone.typing_pages_fit();
-    let conversation = phone.app.widgets().conversation_view.clone();
+    let conversation = phone.app.window().conversation_view();
     let typing_only = window.height() <= TYPING_ONLY_HEIGHT;
     assert_eq!(
         conversation.reveals_top_bars(),

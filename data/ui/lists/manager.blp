@@ -1,0 +1,49 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 560;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      [start]
+      Gtk.Button results {
+        visible: false;
+      }
+
+      title-widget: Gtk.Box focus_anchor {
+        orientation: horizontal;
+        accessible-role: heading;
+        focusable: true;
+
+        Gtk.Label title_label {
+          styles ["title"]
+        }
+      };
+    }
+
+    content: Adw.ToastOverlay toasts {
+      child: Gtk.Box {
+        orientation: vertical;
+
+        Adw.Banner error {
+          use-markup: false;
+        }
+
+        Gtk.Label refresh_status {
+          visible: false;
+          wrap: true;
+          margin-top: 8;
+          margin-start: 12;
+          margin-end: 12;
+        }
+
+        Gtk.Box body {
+          orientation: vertical;
+        }
+      };
+    };
+  };
+}

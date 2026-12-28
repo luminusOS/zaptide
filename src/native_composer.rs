@@ -180,7 +180,7 @@ impl NativeComposerState {
         self.aliases.get(chat).map_or(chat, String::as_str)
     }
 
-    pub(crate) fn merge_chat(&mut self, alias: &str, canonical: &str, prefer_alias: bool) {
+    pub fn merge_chat(&mut self, alias: &str, canonical: &str, prefer_alias: bool) {
         self.aliases.insert(alias.to_owned(), canonical.to_owned());
         let Some(alias_state) = self.chats.remove(alias) else {
             return;

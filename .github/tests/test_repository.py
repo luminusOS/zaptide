@@ -53,8 +53,9 @@ class RepositoryConfiguration(unittest.TestCase):
     def test_benchmarks_build_feature_gated_targets_in_simulation(self):
         manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
         targets = {bench["name"]: bench for bench in manifest["bench"]}
-        self.assertEqual(targets["projection"]["required-features"], ["benchmarks"])
-        for target in ("projection", "media_thumbnail"):
+        for target in ("projection", "text_safety", "archive"):
+            self.assertEqual(targets[target]["required-features"], ["benchmarks"])
+        for target in ("projection", "media_thumbnail", "text_safety", "archive"):
             self.assertTrue((ROOT / f"benches/{target}.rs").is_file())
         workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())
         build_steps = workflow["jobs"]["build"]["steps"]
@@ -96,10 +97,13 @@ class RepositoryConfiguration(unittest.TestCase):
         self.assertEqual(upload["if"], runner["if"])
         self.assertEqual(upload["with"]["name"], download["with"]["name"])
         self.assertNotIn("run-id", download["with"])
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
         directory = "target/codspeed/analysis/zaptide"
         self.assertEqual(download["with"]["path"], directory)
-        self.assertEqual(set(upload["with"]["path"].splitlines()),
-                         {f"{directory}/projection", f"{directory}/media_thumbnail"})
+        self.assertEqual(
+            set(upload["with"]["path"].splitlines()),
+            {f"{directory}/{bench['name']}" for bench in manifest["bench"]},
+        )
 
     def test_benchmark_build_has_no_oidc_and_fork_prs_skip_codspeed(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/benchmarks.yml").read_text())

@@ -1,0 +1,58 @@
+using Gtk 4.0;
+
+Gtk.Box pill {
+  orientation: vertical;
+  halign: start;
+  valign: start;
+  can-focus: false;
+  visible: false;
+
+  Gtk.Box buttons {
+    spacing: 2;
+    margin-bottom: 8;
+    styles ["card", "zaptide-quick-reactions"]
+
+    Gtk.Button slot_0 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button slot_1 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button slot_2 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button slot_3 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button slot_4 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button slot_5 {
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+
+    Gtk.Button more {
+      icon-name: "list-add-symbolic";
+      focus-on-click: false;
+      can-focus: false;
+      styles ["flat", "circular", "zaptide-reaction"]
+    }
+  }
+}

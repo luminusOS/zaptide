@@ -27,7 +27,7 @@ jobs:
       contents: read
     steps:
       - name: Install dependencies
-        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
+        run: dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ git gettext blueprint-compiler gtk4-devel libadwaita-devel gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 dbus-daemon cmake libseccomp-devel fontconfig-devel perl make tar zstd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -46,9 +46,11 @@ jobs:
         env:
           CARGO_BUILD_JOBS: "1"
         run: |
-          cargo codspeed build --locked --features benchmarks --measurement-mode simulation --bench projection --bench media_thumbnail
+          cargo codspeed build --locked --features benchmarks --measurement-mode simulation --bench projection --bench media_thumbnail --bench text_safety --bench archive
           test -x target/codspeed/analysis/zaptide/projection
           test -x target/codspeed/analysis/zaptide/media_thumbnail
+          test -x target/codspeed/analysis/zaptide/text_safety
+          test -x target/codspeed/analysis/zaptide/archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
@@ -56,6 +58,8 @@ jobs:
           path: |
             target/codspeed/analysis/zaptide/projection
             target/codspeed/analysis/zaptide/media_thumbnail
+            target/codspeed/analysis/zaptide/text_safety
+            target/codspeed/analysis/zaptide/archive
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -85,7 +89,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Restore executable permissions and check setarch
         run: |
-          chmod +x target/codspeed/analysis/zaptide/{projection,media_thumbnail}
+          chmod +x target/codspeed/analysis/zaptide/{projection,media_thumbnail,text_safety,archive}
           setarch x86_64 --addr-no-randomize true
       - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
         env:
@@ -96,4 +100,4 @@ jobs:
         with:
           mode: simulation
           runner-version: "5.8.1"
-          run: cargo codspeed run --measurement-mode simulation --bench projection --bench media_thumbnail
+          run: cargo codspeed run --measurement-mode simulation --bench projection --bench media_thumbnail --bench text_safety --bench archive

@@ -7,8 +7,8 @@
 
 use std::cell::Cell;
 
-use relm4::adw::{self, prelude::*};
-use relm4::gtk::{self, glib, graphene, subclass::prelude::*};
+use gtk4::{self as gtk, glib, graphene, subclass::prelude::*};
+use libadwaita::{self as adw, prelude::*};
 
 /// Arrow, padding and border of a popover, and the margin of a button at the
 /// edge of the window.

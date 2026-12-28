@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn removal_outside_the_portal_withdraws_locally_without_waiting_for_it() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -497,7 +497,7 @@ mod tests {
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
                     while queue.has_pending("token-1") {
                         assert!(std::time::Instant::now() < deadline);
-                        relm4::gtk::glib::timeout_future(std::time::Duration::from_millis(5)).await;
+                        gtk4::glib::timeout_future(std::time::Duration::from_millis(5)).await;
                     }
                     assert!(
                         !queue.has_pending("token-1"),
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn ambiguous_dbus_reply_quarantines_and_cleanup_releases_the_token() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn queued_dbus_add_waits_past_old_deadline_before_replacement_or_remove() {
-        let context = relm4::gtk::glib::MainContext::new();
+        let context = gtk4::glib::MainContext::new();
         context
             .with_thread_default(|| {
                 context.block_on(async {

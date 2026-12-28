@@ -1,0 +1,95 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 560;
+  focus-widget: search;
+
+  child: Adw.ToolbarView {
+    bottom-bar-style: raised;
+
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle window_title {};
+    }
+
+    [top]
+    Gtk.SearchEntry search {
+      margin-start: 12;
+      margin-end: 12;
+      margin-bottom: 6;
+    }
+
+    content: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      vexpand: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 12;
+        margin-top: 6;
+        margin-bottom: 12;
+        margin-start: 12;
+        margin-end: 12;
+
+        Gtk.Frame summary_frame {
+          visible: false;
+
+          styles ["card"]
+
+          child: Gtk.Box {
+            orientation: vertical;
+            spacing: 3;
+            margin-top: 9;
+            margin-bottom: 9;
+            margin-start: 12;
+            margin-end: 12;
+
+            Gtk.Label summary_heading {
+              xalign: 0;
+
+              styles ["caption-heading", "dim-label"]
+            }
+
+            Gtk.Label summary_label {
+              xalign: 0;
+              lines: 2;
+              wrap: true;
+              ellipsize: end;
+            }
+          };
+        }
+
+        Gtk.ListBox list {
+          selection-mode: none;
+
+          styles ["boxed-list"]
+
+          [placeholder]
+          Gtk.Label placeholder {
+            wrap: true;
+            margin-top: 18;
+            margin-bottom: 18;
+
+            styles ["dim-label"]
+          }
+        }
+      };
+    };
+
+    [bottom]
+    Gtk.Box {
+      halign: center;
+      margin-top: 12;
+      margin-bottom: 12;
+
+      Gtk.Button send {
+        sensitive: false;
+        halign: center;
+
+        styles ["pill", "suggested-action"]
+      }
+    }
+  };
+}

@@ -1,7 +1,7 @@
 use super::gtk;
 use crate::i18n::gettext;
 use gtk::prelude::*;
-use relm4::adw;
+use libadwaita as adw;
 
 pub(super) enum AttachmentRemoval {
     Clear,

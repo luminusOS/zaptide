@@ -1,0 +1,31 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 420;
+  content-height: 560;
+
+  child: Adw.NavigationView navigation {
+    Adw.NavigationPage root_page {
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          [end]
+          Gtk.Button done {
+            styles ["suggested-action"]
+          }
+        }
+
+        content: Gtk.Box {
+          orientation: vertical;
+          margin-start: 12;
+          margin-end: 12;
+          margin-top: 12;
+          margin-bottom: 12;
+
+          Adw.PreferencesGroup group {}
+        };
+      };
+    }
+  };
+}

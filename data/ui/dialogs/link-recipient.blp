@@ -1,0 +1,42 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 560;
+  focus-widget: search;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    [top]
+    Gtk.SearchEntry search {
+      margin-start: 12;
+      margin-end: 12;
+      margin-bottom: 6;
+    }
+
+    content: Gtk.ScrolledWindow {
+      vexpand: true;
+      hscrollbar-policy: never;
+
+      child: Gtk.ListBox list {
+        selection-mode: none;
+        margin-start: 12;
+        margin-end: 12;
+        margin-top: 12;
+        margin-bottom: 12;
+
+        styles ["boxed-list"]
+
+        [placeholder]
+        Gtk.Label placeholder {
+          wrap: true;
+          margin-top: 18;
+          margin-bottom: 18;
+        }
+      };
+    };
+  };
+}

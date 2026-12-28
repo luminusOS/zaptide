@@ -1,0 +1,17 @@
+using Gtk 4.0;
+
+Gtk.Box tile {
+  orientation: vertical;
+  spacing: 6;
+
+  Gtk.Image image {
+    pixel-size: 20;
+    halign: center;
+
+    styles ["zaptide-attach-icon"]
+  }
+
+  Gtk.Label label {
+    styles ["caption"]
+  }
+}

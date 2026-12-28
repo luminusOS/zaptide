@@ -99,8 +99,8 @@ fn composer_load_probe() {
     buffer.set_enable_undo(true);
     let drafts = Rc::new(Cell::new(0u64));
     let changed = drafts.clone();
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -110,13 +110,14 @@ fn composer_load_probe() {
             buffer: buffer.clone(),
             enter_sends: Default::default(),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(move |_, output| {
+        },
+        move |output| {
             if let ComposerViewOutput::DraftChanged(_) = output {
                 changed.set(changed.get() + 1);
             }
-        });
-    assert!(controller.model().text_view().is_editable());
+        },
+    );
+    assert!(controller.text_view().is_editable());
     assert!(buffer.tag_table().lookup(LINK_TAG).is_some());
     probe::start();
     std::fs::write(
@@ -203,8 +204,8 @@ fn composer_resource() {
     buffer.set_enable_undo(true);
     let drafts = Rc::new(Cell::new(0u64));
     let changed = drafts.clone();
-    let controller = ComposerView::builder()
-        .launch(ComposerViewInit {
+    let controller = ComposerView::new(
+        ComposerViewInit {
             state: ComposerState {
                 active: true,
                 editable: true,
@@ -214,17 +215,18 @@ fn composer_resource() {
             buffer: buffer.clone(),
             enter_sends: Default::default(),
             recording_meter_area: gtk::DrawingArea::new(),
-        })
-        .connect_receiver(move |_, output| {
+        },
+        move |output| {
             if let ComposerViewOutput::DraftChanged(_) = output {
                 changed.set(changed.get() + 1);
             }
-        });
-    let view = controller.model().text_view();
+        },
+    );
+    let view = controller.text_view();
     let window = gtk::Window::builder()
         .default_width(500)
         .default_height(300)
-        .child(controller.widget())
+        .child(&controller)
         .build();
     assert!(view.is_editable());
     assert!(buffer.tag_table().lookup(LINK_TAG).is_some());

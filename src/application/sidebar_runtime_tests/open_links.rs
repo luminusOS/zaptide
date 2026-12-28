@@ -3,10 +3,11 @@ use super::*;
 #[test]
 #[ignore = "needs a display"]
 fn application_open_forwards_uri_to_window_action() {
-    let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenFixture");
-    let app = relm4::main_application();
-    app.set_flags(app.flags() | gtk::gio::ApplicationFlags::NON_UNIQUE);
-    install_link_open_handler(&app);
+    let app = adw::Application::builder()
+        .application_id("dev.luminusos.ZapTide.OpenFixture")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    install_link_open_handler(app.upcast_ref());
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let window = gtk::ApplicationWindow::new(&app);
     let received = Rc::new(RefCell::new(None::<String>));
@@ -35,9 +36,10 @@ fn application_open_reaches_primary_on_cold_and_remote_launch() {
     const OUTPUT: &str = "ZAPTIDE_OPEN_TEST_OUTPUT";
     if let Ok(uri) = std::env::var(CHILD) {
         use std::io::Write;
-        let _relm: RelmApp<Input> = RelmApp::new("dev.luminusos.ZapTide.OpenProcessFixture");
-        let app = relm4::main_application();
-        install_link_open_handler(&app);
+        let app = adw::Application::builder()
+            .application_id("dev.luminusos.ZapTide.OpenProcessFixture")
+            .build();
+        install_link_open_handler(app.upcast_ref());
         app.connect_startup(|app| {
             let window = gtk::ApplicationWindow::new(app);
             let action = gtk::gio::SimpleAction::new(

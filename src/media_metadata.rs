@@ -55,7 +55,7 @@ pub(crate) fn status_notice() -> String {
 /// media are cut off by the caller.
 ///
 /// On error the contents may be partly rewritten and must not be sent.
-pub(crate) fn scrub<F: Read + Write + Seek>(file: &mut F) -> Result<u64> {
+pub fn scrub<F: Read + Write + Seek>(file: &mut F) -> Result<u64> {
     let length = file.seek(SeekFrom::End(0))?;
     let head = read_at(file, 0, length.min(12) as usize)?;
     if head.get(4..8) == Some(&b"ftyp"[..]) {

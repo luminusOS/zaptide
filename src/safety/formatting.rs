@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FormattingKind {
+pub enum FormattingKind {
     Bold,
     Italic,
     Strike,
@@ -13,18 +13,18 @@ pub(crate) enum FormattingKind {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct FormattingSpan {
-    pub(crate) kind: FormattingKind,
-    pub(crate) range: Range<usize>,
+pub struct FormattingSpan {
+    pub kind: FormattingKind,
+    pub range: Range<usize>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct BlockRanges {
-    pub(crate) marker: Range<usize>,
-    pub(crate) content: Range<usize>,
+pub struct BlockRanges {
+    pub marker: Range<usize>,
+    pub content: Range<usize>,
 }
 
-pub(crate) fn block_ranges(text: &str, span: &FormattingSpan) -> Option<BlockRanges> {
+pub fn block_ranges(text: &str, span: &FormattingSpan) -> Option<BlockRanges> {
     let line = text.get(span.range.clone())?;
     let mut chars = line.char_indices().filter(|&(_, c)| visible(c));
     let (_, first) = chars.next()?;
@@ -58,7 +58,7 @@ pub(crate) fn block_ranges(text: &str, span: &FormattingSpan) -> Option<BlockRan
     })
 }
 
-pub(crate) fn formatting_spans(text: &str) -> Vec<FormattingSpan> {
+pub fn formatting_spans(text: &str) -> Vec<FormattingSpan> {
     let filtered;
     let display = if text.chars().all(visible) {
         text
