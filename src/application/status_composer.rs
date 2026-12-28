@@ -168,7 +168,7 @@ pub(super) fn show_status_composer(
 ) {
     install_swatch_styles();
 
-    let builder = super::runtime::ui_builder("status-composer");
+    let builder = super::runtime::ui_builder("status/status-composer");
     let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
     let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
     let switcher: adw::ViewSwitcher = super::runtime::ui_object(&builder, "switcher");

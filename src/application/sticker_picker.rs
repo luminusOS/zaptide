@@ -313,7 +313,7 @@ pub(super) fn sticker_picker_content(
     page: &str,
     on_action: &DialogActionCallback,
 ) -> (gtk::Box, gtk::Stack) {
-    let builder = runtime::ui_builder("sticker-picker");
+    let builder = runtime::ui_builder("pickers/sticker-picker");
     let content: gtk::Box = runtime::ui_object(&builder, "content");
     let stack: gtk::Stack = runtime::ui_object(&builder, "stack");
     let starred: std::collections::HashSet<_> = favorites.iter().collect();

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn older_history_button() -> gtk::Button {
-    let builder = runtime::ui_builder("older-history-button");
+    let builder = runtime::ui_builder("rows/older-history-button");
     let button: gtk::Button = runtime::ui_object(&builder, "button");
     let label: gtk::Label = runtime::ui_object(&builder, "label");
     label.set_label(&gettext("Load older messages"));

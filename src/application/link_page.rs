@@ -110,7 +110,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/link-page.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/link-page.ui")]
     pub struct LinkPage {
         #[template_child]
         pub(super) header_bar: TemplateChild<adw::HeaderBar>,

@@ -206,7 +206,7 @@ pub(super) fn show_list_choices(
     on_pick: impl Fn(String) + 'static,
 ) {
     use adw::prelude::*;
-    let builder = crate::application::runtime::ui_builder("list-choices-dialog");
+    let builder = crate::application::runtime::ui_builder("dialogs/list-choices-dialog");
     let dialog: adw::Dialog = crate::application::runtime::ui_object(&builder, "dialog");
     let page: adw::PreferencesPage = crate::application::runtime::ui_object(&builder, "page");
     dialog.set_title(if title.is_empty() { "Choose" } else { title });

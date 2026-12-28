@@ -37,7 +37,7 @@ fn privacy_group(
     init: &ProfileInit,
     on_setting: Rc<dyn Fn(PreferenceChange)>,
 ) -> adw::PreferencesGroup {
-    let builder = super::runtime::ui_builder("profile-privacy-group");
+    let builder = super::runtime::ui_builder("preferences/profile-privacy-group");
     let group: adw::PreferencesGroup = super::runtime::ui_object(&builder, "group");
     group.set_title(&gettext("Privacy"));
     type Switch = (
@@ -131,7 +131,7 @@ impl ProfileDialog {
             about_loaded: false,
             picture: PictureEdit::Keep,
         }));
-        let builder = super::runtime::ui_builder("profile-dialog");
+        let builder = super::runtime::ui_builder("preferences/profile-dialog");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let scroller: gtk::ScrolledWindow = super::runtime::ui_object(&builder, "scroller");
         let page: gtk::Box = super::runtime::ui_object(&builder, "page");

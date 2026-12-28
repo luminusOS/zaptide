@@ -122,7 +122,7 @@ impl PhotoEditor {
     /// `stickers` are the user's sticker files; those with a sound are
     /// skipped by the caller.
     pub(super) fn new(stickers: Vec<PathBuf>) -> Rc<Self> {
-        let builder = super::runtime::ui_builder("status-editor");
+        let builder = super::runtime::ui_builder("status/status-editor");
         let root: gtk::Box = super::runtime::ui_object(&builder, "root");
         let frame: gtk::AspectFrame = super::runtime::ui_object(&builder, "frame");
         let picture: gtk::Picture = super::runtime::ui_object(&builder, "picture");

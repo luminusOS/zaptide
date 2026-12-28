@@ -149,7 +149,7 @@ impl AccountSwitcher {
         on_add: impl Fn() + 'static,
         on_profile: impl Fn() + 'static,
     ) -> Self {
-        let builder = super::runtime::ui_builder("account-switcher");
+        let builder = super::runtime::ui_builder("shell/account-switcher");
         let button: gtk::MenuButton = super::runtime::ui_object(&builder, "button");
         let avatar: adw::Avatar = super::runtime::ui_object(&builder, "avatar");
         let dot: gtk::Box = super::runtime::ui_object(&builder, "dot");

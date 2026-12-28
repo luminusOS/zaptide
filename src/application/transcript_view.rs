@@ -74,7 +74,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/transcript-view.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/transcript-view.ui")]
     pub struct TranscriptView {
         #[template_child]
         pub(super) stack: TemplateChild<gtk::Stack>,

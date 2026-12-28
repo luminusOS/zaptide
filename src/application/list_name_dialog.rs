@@ -202,7 +202,7 @@ impl ListNameDialog {
         initial_color: Option<usize>,
         sender: &AppSender,
     ) -> Self {
-        let builder = super::runtime::ui_builder("list-name-dialog");
+        let builder = super::runtime::ui_builder("lists/list-name-dialog");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
         let submit: gtk::Button = super::runtime::ui_object(&builder, "submit");

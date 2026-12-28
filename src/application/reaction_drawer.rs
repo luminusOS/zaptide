@@ -280,7 +280,7 @@ impl Drawer {
     }
 
     fn build(self: &Rc<Self>, list: &gtk::Widget, overlay: &gtk::Overlay) -> gtk::Box {
-        let builder = runtime::ui_builder("reaction-pill");
+        let builder = runtime::ui_builder("rows/reaction-pill");
         let pill: gtk::Box = runtime::ui_object(&builder, "pill");
         let buttons: gtk::Box = runtime::ui_object(&builder, "buttons");
         buttons.set_margin_bottom(GAP);

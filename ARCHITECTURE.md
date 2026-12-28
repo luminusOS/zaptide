@@ -50,7 +50,7 @@ strings: known privacy IDs (`@lid`) resolve to phone-number IDs.
 | `src/portal.rs` | Shared Tokio runtime for ashpd calls; its session bus connection lives as long as the runtime. |
 | `src/account.rs`, `src/paths.rs`, `src/settings.rs` | Account registry, data paths and saved settings. |
 | `src/shared_resource.rs` | Independent resource counters and RAII permits with poisoned-mutex recovery. |
-| `data/`, `assets/`, `po/` | Blueprint UI templates (`data/ui/*.blp`), GResource manifest, CSS, desktop integration, icons, bundled themes/sounds and translations. |
+| `data/`, `assets/`, `po/` | Blueprint UI templates (`data/ui/**/*.blp`, packaged into a GResource bundle by `build.rs`), CSS, desktop integration, icons, bundled themes/sounds and translations. |
 | `packaging/`, `tests/` | Distribution build files and integration tests. |
 
 ## Themes and translations

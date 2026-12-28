@@ -202,7 +202,7 @@ fn avatar_preview_button(
     id: String,
     on_action: DialogActionCallback,
 ) -> (gtk::MenuButton, crate::native_media::DecodeToken) {
-    let builder = runtime::ui_builder("avatar-preview-button");
+    let builder = runtime::ui_builder("rows/avatar-preview-button");
     let button: gtk::MenuButton = runtime::ui_object(&builder, "button");
     let popover: gtk::Popover = runtime::ui_object(&builder, "popover");
     let viewport: gtk::ScrolledWindow = runtime::ui_object(&builder, "viewport");
@@ -294,7 +294,7 @@ pub(super) fn show_chat_info_dialog(
             id,
         )
     };
-    let builder = runtime::ui_builder("chat-info-dialog");
+    let builder = runtime::ui_builder("dialogs/chat-info-dialog");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let page: adw::PreferencesPage = runtime::ui_object(&builder, "page");
     let header_box: gtk::Box = runtime::ui_object(&builder, "header_box");

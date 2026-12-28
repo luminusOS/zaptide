@@ -108,7 +108,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/composer-view.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/composer-view.ui")]
     pub struct ComposerView {
         #[template_child]
         pub(super) recording_bar: TemplateChild<gtk::Box>,

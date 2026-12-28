@@ -8,7 +8,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/window.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/window.ui")]
     pub struct ZapTideWindow {
         #[template_child]
         pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,

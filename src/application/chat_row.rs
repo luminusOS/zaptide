@@ -9,7 +9,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/chat-row.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/rows/chat-row.ui")]
     pub struct ChatRowWidget {
         #[template_child]
         pub(super) avatar: TemplateChild<adw::Avatar>,

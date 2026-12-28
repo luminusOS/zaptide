@@ -213,7 +213,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/sidebar.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/shell/sidebar.ui")]
     pub struct Sidebar {
         #[template_child]
         pub(super) header_stack: TemplateChild<gtk::Stack>,

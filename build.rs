@@ -1,18 +1,33 @@
-use std::{env, fmt::Write as _, fs, path::PathBuf, process::Command};
+use std::{
+    env,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 const UI_DIR: &str = "data/ui";
 
-fn discover_blueprints() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(UI_DIR)
-        .expect("read data/ui directory")
-        .filter_map(|entry| {
-            let path = entry.expect("read data/ui entry").path();
-            (path.extension().and_then(|ext| ext.to_str()) == Some("blp")).then_some(path)
-        })
-        .collect();
-    paths.sort();
-    assert!(!paths.is_empty(), "no .blp templates found under {UI_DIR}");
-    paths
+fn collect_blueprints(dir: &Path, dirs: &mut Vec<PathBuf>, files: &mut Vec<PathBuf>) {
+    dirs.push(dir.to_path_buf());
+    for entry in fs::read_dir(dir).expect("read Blueprint directory") {
+        let path = entry.expect("read Blueprint entry").path();
+        if path.is_dir() {
+            collect_blueprints(&path, dirs, files);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("blp") {
+            files.push(path);
+        }
+    }
+}
+
+fn discover_blueprints() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    collect_blueprints(Path::new(UI_DIR), &mut dirs, &mut files);
+    dirs.sort();
+    files.sort();
+    assert!(!files.is_empty(), "no .blp templates found under {UI_DIR}");
+    (dirs, files)
 }
 
 fn generate_gresource_xml(blueprints: &[PathBuf]) -> String {
@@ -22,22 +37,29 @@ fn generate_gresource_xml(blueprints: &[PathBuf]) -> String {
          <gresource prefix=\"/org/luminusos/ZapTide/ui\">\n",
     );
     for path in blueprints {
-        let stem = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .expect("UTF-8 Blueprint filename");
-        writeln!(xml, "    <file>{stem}.ui</file>").expect("format gresource entry");
+        let relative = path
+            .strip_prefix(UI_DIR)
+            .expect("Blueprint under data/ui")
+            .with_extension("ui");
+        let entry = relative
+            .components()
+            .map(|component| component.as_os_str().to_str().expect("UTF-8 path"))
+            .collect::<Vec<_>>()
+            .join("/");
+        writeln!(xml, "    <file>{entry}</file>").expect("format gresource entry");
     }
     xml.push_str("  </gresource>\n</gresources>\n");
     xml
 }
 
 fn main() {
-    let blueprints = discover_blueprints();
+    let (dirs, blueprints) = discover_blueprints();
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed={UI_DIR}");
     println!("cargo:rerun-if-env-changed=BLUEPRINT_COMPILER");
     println!("cargo:rerun-if-env-changed=GLIB_COMPILE_RESOURCES");
+    for dir in &dirs {
+        println!("cargo:rerun-if-changed={}", dir.display());
+    }
     for path in &blueprints {
         println!("cargo:rerun-if-changed={}", path.display());
     }

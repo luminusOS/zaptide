@@ -142,7 +142,7 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
     let settings = recent_settings();
     let on_pick: Rc<dyn Fn(&str)> = Rc::new(on_pick);
 
-    let builder = crate::application::runtime::ui_builder("emoji-picker");
+    let builder = crate::application::runtime::ui_builder("pickers/emoji-picker");
     let popover: gtk::Popover = crate::application::runtime::ui_object(&builder, "popover");
     let search: gtk::SearchEntry = crate::application::runtime::ui_object(&builder, "search");
     let scroller: gtk::ScrolledWindow =

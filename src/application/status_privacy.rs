@@ -30,7 +30,7 @@ pub(super) fn show_status_privacy(
     choice: StatusPrivacy,
     on_done: impl Fn(StatusPrivacy) + 'static,
 ) {
-    let builder = super::runtime::ui_builder("status-privacy-dialog");
+    let builder = super::runtime::ui_builder("status/status-privacy-dialog");
     let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
     let navigation: adw::NavigationView = super::runtime::ui_object(&builder, "navigation");
     let root_page: adw::NavigationPage = super::runtime::ui_object(&builder, "root_page");
@@ -191,7 +191,7 @@ fn picker_page(
     selected: Vec<String>,
     changed: impl Fn(Vec<String>) + 'static,
 ) -> adw::NavigationPage {
-    let builder = super::runtime::ui_builder("status-privacy-picker");
+    let builder = super::runtime::ui_builder("status/status-privacy-picker");
     let page: adw::NavigationPage = super::runtime::ui_object(&builder, "page");
     let title_label: gtk::Label = super::runtime::ui_object(&builder, "title_label");
     let search: gtk::SearchEntry = super::runtime::ui_object(&builder, "search");

@@ -129,7 +129,7 @@ impl StatusViewer {
     pub(super) fn new(thread: &StatusThread, actions: StatusViewerActions) -> Rc<Self> {
         let actions = Rc::new(actions);
 
-        let builder = super::runtime::ui_builder("status-viewer");
+        let builder = super::runtime::ui_builder("status/status-viewer");
         let widget: gtk::Box = super::runtime::ui_object(&builder, "widget");
         let avatar: adw::Avatar = super::runtime::ui_object(&builder, "avatar");
         let name: gtk::Label = super::runtime::ui_object(&builder, "name");
