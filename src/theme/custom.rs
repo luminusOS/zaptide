@@ -50,7 +50,7 @@ struct ThemeFile {
     colors: std::collections::BTreeMap<String, String>,
 }
 
-pub(super) fn parse_palette(text: &str) -> Result<Palette, String> {
+pub fn parse_palette(text: &str) -> Result<Palette, String> {
     let file: ThemeFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut palette = match file.base {
         ThemeBase::Dark => Palette::dark(),

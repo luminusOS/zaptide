@@ -403,7 +403,7 @@ impl Archive {
         )?)?)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "benchmarks"))]
     pub fn in_memory() -> Result<Self> {
         Self::prepare(Connection::open_in_memory()?)
     }
@@ -509,7 +509,7 @@ impl Archive {
     }
 
     /// Runs `work` as one unit: all of its writes or none.
-    pub(crate) fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub fn atomic<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         self.begin_batch()?;
         match work() {
             Ok(value) => {
@@ -1021,7 +1021,7 @@ impl Archive {
         Ok(messages)
     }
 
-    pub(crate) fn visible_messages(
+    pub fn visible_messages(
         &self,
         chat: &str,
         before: Option<(i64, &str)>,

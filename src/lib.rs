@@ -42,8 +42,30 @@ pub(crate) mod model;
 #[cfg(feature = "benchmarks")]
 #[doc(hidden)]
 pub mod benchmark {
+    pub use crate::archive::{Archive, PollVote};
+    pub use crate::contact_cards::{MAX_CONTACTS as MAX_VCARD_CONTACTS, parse as parse_vcards};
+    pub use crate::link_preview::{
+        link_ranges as link_preview_ranges, parse as parse_link_preview,
+    };
+    pub use crate::media_metadata::scrub as scrub_media_metadata;
     pub use crate::message_window::{ACTIVE_MESSAGE_LIMIT, trim_message_window};
-    pub use crate::model::Chat;
+    pub use crate::model::{
+        CallOutcome, Chat, ChatKind, Content, Delivery, LastMessage, ListRow, ListSection, Media,
+        MediaState, MentionRef, Message, PollState, QuickReply, Quoted, Reaction, SystemEvent,
+        TemplateLink,
+        batch_chat_results::{
+            BatchChatResults, Operation as BatchOperation, Outcome as BatchOutcome,
+        },
+        list_members::ListMembers,
+    };
+    pub use crate::native_theme::css_for_palette;
+    pub use crate::native_transcript::{TranscriptRow, copied_text};
+    pub use crate::safety::{
+        BlockRanges, FormattingKind, FormattingSpan, LinkActivation, MentionLabel, block_ranges,
+        display_mentions, formatting_spans, link_activation, linkify_markup_with_mentions,
+    };
+    pub use crate::theme::custom::parse_palette;
+    pub use crate::util::{clock, copy_stamp, phone, same_day};
 }
 pub(crate) mod native_actions;
 pub(crate) mod native_attachments;

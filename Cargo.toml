@@ -140,6 +140,16 @@ name = "projection"
 harness = false
 required-features = ["benchmarks"]
 
+[[bench]]
+name = "text_safety"
+harness = false
+required-features = ["benchmarks"]
+
+[[bench]]
+name = "archive"
+harness = false
+required-features = ["benchmarks"]
+
 [patch.crates-io]
 icu_normalizer = { path = "vendor/icu_normalizer" }
 
