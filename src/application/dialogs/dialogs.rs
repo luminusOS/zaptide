@@ -142,7 +142,7 @@ pub(super) fn show_status_deletion_confirmation(
 pub(super) fn show_poll_dialog(parent: &adw::ApplicationWindow, on_action: &DialogActionCallback) {
     use std::{cell::RefCell, rc::Rc};
     const MAX_OPTIONS: usize = 12;
-    let builder = runtime::ui_builder("dialogs/poll-dialog");
+    let builder = runtime::ui_builder("dialogs/poll");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let cancel: gtk::Button = runtime::ui_object(&builder, "cancel");
     let create: gtk::Button = runtime::ui_object(&builder, "create");
@@ -330,7 +330,7 @@ pub(super) fn show_new_chat_dialog(
     contacts: Vec<(String, String, String)>,
     contact_country: Option<usize>,
 ) {
-    let builder = runtime::ui_builder("dialogs/new-chat-dialog");
+    let builder = runtime::ui_builder("dialogs/new-chat");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
     let add: adw::ActionRow = runtime::ui_object(&builder, "add");
@@ -394,7 +394,7 @@ fn new_contact_dialog(
     on_action: &DialogActionCallback,
     contact_country: Option<usize>,
 ) -> adw::Dialog {
-    let builder = runtime::ui_builder("dialogs/new-contact-dialog");
+    let builder = runtime::ui_builder("dialogs/new-contact");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let country: adw::ComboRow = runtime::ui_object(&builder, "country");
     let phone: adw::EntryRow = runtime::ui_object(&builder, "phone");
@@ -486,7 +486,7 @@ pub(super) fn show_mention_dialog(
     people: Vec<(String, String, Option<String>)>,
     avatars: &std::collections::HashMap<String, std::path::PathBuf>,
 ) {
-    let builder = runtime::ui_builder("dialogs/mention-dialog");
+    let builder = runtime::ui_builder("dialogs/mention");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
     let list: gtk::ListBox = runtime::ui_object(&builder, "list");
@@ -604,7 +604,7 @@ pub(super) fn show_forward_dialog(
     chats: Vec<std::rc::Rc<crate::model::Chat>>,
     avatars: &std::collections::HashMap<String, std::path::PathBuf>,
 ) {
-    let builder = runtime::ui_builder("dialogs/forward-dialog");
+    let builder = runtime::ui_builder("dialogs/forward");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
     let search: gtk::SearchEntry = runtime::ui_object(&builder, "search");
@@ -755,7 +755,7 @@ pub(super) fn show_starred_dialog(
     on_action: &DialogActionCallback,
     entries: Vec<StarredEntry>,
 ) {
-    let builder = runtime::ui_builder("dialogs/starred-messages-dialog");
+    let builder = runtime::ui_builder("dialogs/starred-messages");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let heading: gtk::Box = runtime::ui_object(&builder, "heading");
     let title_label: gtk::Label = runtime::ui_object(&builder, "title_label");

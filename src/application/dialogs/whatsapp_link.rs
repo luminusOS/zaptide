@@ -313,7 +313,7 @@ impl super::NativeApplication {
             return;
         };
         self.saved_link_dialog_open = true;
-        let builder = super::runtime::ui_builder("dialogs/saved-links-dialog");
+        let builder = super::runtime::ui_builder("dialogs/saved-links");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
         let placeholder: gtk::Label = super::runtime::ui_object(&builder, "placeholder");
@@ -396,7 +396,7 @@ impl super::NativeApplication {
         }
         let account = *account;
         self.link_picker_open = true;
-        let builder = super::runtime::ui_builder("dialogs/link-recipient-dialog");
+        let builder = super::runtime::ui_builder("dialogs/link-recipient");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let search: gtk::SearchEntry = super::runtime::ui_object(&builder, "search");
         let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");

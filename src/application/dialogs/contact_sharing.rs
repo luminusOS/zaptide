@@ -243,7 +243,7 @@ fn show_picker(
     allow_import: bool,
     sender: &AppSender,
 ) -> adw::Dialog {
-    let builder = runtime::ui_builder("dialogs/contact-picker-dialog");
+    let builder = runtime::ui_builder("dialogs/contact-picker");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let view: adw::ToolbarView = runtime::ui_object(&builder, "view");
     let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
@@ -392,7 +392,7 @@ fn show_preview(
     sender: &AppSender,
     picker: gtk::glib::WeakRef<adw::Dialog>,
 ) -> adw::Dialog {
-    let builder = runtime::ui_builder("dialogs/contact-preview-dialog");
+    let builder = runtime::ui_builder("dialogs/contact-preview");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
     let cancel: gtk::Button = runtime::ui_object(&builder, "cancel");

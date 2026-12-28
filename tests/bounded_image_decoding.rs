@@ -33,7 +33,7 @@ const ALLOWED: [(&str, usize, &str); 6] = [
         "clipboard image, format and size checked with the image crate first",
     ),
     (
-        "src/application/dialogs/profile_dialog.rs",
+        "src/application/dialogs/profile.rs",
         1,
         "preview of a profile photo the user picked from disk",
     ),

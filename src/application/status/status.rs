@@ -384,7 +384,7 @@ fn section_header(title: &str) -> gtk::ListBoxRow {
 /// Section header for Channels with an inline `+` menu button.
 fn channels_header(on_follow: &Rc<dyn Fn()>, on_create: &Rc<dyn Fn()>) -> gtk::ListBoxRow {
     use super::runtime;
-    let builder = runtime::ui_builder("channels/channels-header-row");
+    let builder = runtime::ui_builder("channels/header-row");
     let row: gtk::ListBoxRow = runtime::ui_object(&builder, "row");
     let heading_label: gtk::Label = runtime::ui_object(&builder, "heading_label");
     let add_button: gtk::MenuButton = runtime::ui_object(&builder, "add_button");

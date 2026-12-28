@@ -387,7 +387,7 @@ pub(super) struct CallWindow {
 
 impl CallWindow {
     pub(super) fn new(on_action: OnAction) -> Self {
-        let builder = crate::application::runtime::ui_builder("calls/call-view");
+        let builder = crate::application::runtime::ui_builder("calls/view");
         let root: adw::BreakpointBin = crate::application::runtime::ui_object(&builder, "root");
         let toolbar: adw::ToolbarView = crate::application::runtime::ui_object(&builder, "toolbar");
         let title: adw::WindowTitle = crate::application::runtime::ui_object(&builder, "title");

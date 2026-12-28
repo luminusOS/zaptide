@@ -127,7 +127,7 @@ impl CallsUi {
         on_open_chat: impl Fn() + 'static,
         on_call_back: impl Fn() + 'static,
     ) -> Self {
-        let builder = runtime::ui_builder("calls/calls-details");
+        let builder = runtime::ui_builder("calls/details");
         let list: gtk::ListBox = runtime::ui_object(&builder, "calls_list");
         let details: adw::ToolbarView = runtime::ui_object(&builder, "details");
         let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");

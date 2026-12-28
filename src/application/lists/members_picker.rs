@@ -67,7 +67,7 @@ pub(super) fn present(
     color_slot: Option<u8>,
     apply: impl Fn(Vec<(String, bool)>) + 'static,
 ) -> MembersPicker {
-    let builder = super::runtime::ui_builder("lists/list-members-picker");
+    let builder = super::runtime::ui_builder("lists/members-picker");
     let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
     let cancel: gtk::Button = super::runtime::ui_object(&builder, "cancel");
     let done: gtk::Button = super::runtime::ui_object(&builder, "done");

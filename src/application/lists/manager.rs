@@ -118,7 +118,7 @@ pub(super) fn announce_list_status(widget: &gtk::Widget, message: &str) {
 
 impl ListManager {
     fn new(account: AccountId, origin: gtk::Widget, sender: &AppSender) -> Self {
-        let builder = super::runtime::ui_builder("lists/list-manager-dialog");
+        let builder = super::runtime::ui_builder("lists/manager");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let results: gtk::Button = super::runtime::ui_object(&builder, "results");
         let focus_anchor: gtk::Box = super::runtime::ui_object(&builder, "focus_anchor");

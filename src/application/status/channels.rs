@@ -382,7 +382,7 @@ fn present_channel_info(
     picture: Option<&std::path::Path>,
     sender: &AppSender,
 ) -> adw::Dialog {
-    let builder = runtime::ui_builder("channels/channel-info-dialog");
+    let builder = runtime::ui_builder("channels/info");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let avatar: adw::Avatar = runtime::ui_object(&builder, "avatar");
     let name: gtk::Label = runtime::ui_object(&builder, "name");
@@ -525,7 +525,7 @@ fn present_channel_editor(
         .unwrap_or_default();
     let picture_edit = Rc::new(RefCell::new(PictureEdit::Keep));
 
-    let builder = runtime::ui_builder("channels/channel-editor-dialog");
+    let builder = runtime::ui_builder("channels/editor");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let page: gtk::Box = runtime::ui_object(&builder, "page");
     let avatar: adw::Avatar = runtime::ui_object(&builder, "avatar");

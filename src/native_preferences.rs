@@ -436,7 +436,7 @@ impl NativePreferencesDialog {
         use crate::application::runtime::{ui_builder, ui_object};
         use libadwaita::prelude::*;
 
-        let builder = ui_builder("preferences/preferences-dialog");
+        let builder = ui_builder("preferences/dialog");
         let dialog: libadwaita::PreferencesDialog = ui_object(&builder, "dialog");
         dialog.set_title(&gettext("Preferences"));
         let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -1043,7 +1043,7 @@ fn add_media_retention(
     use crate::application::runtime::{ui_builder, ui_object};
     use libadwaita::prelude::*;
 
-    let builder = ui_builder("preferences/preferences-retention-group");
+    let builder = ui_builder("preferences/retention-group");
     let group: libadwaita::PreferencesGroup = ui_object(&builder, "group");
     group.set_title(&gettext("Free up space"));
     group.set_description(Some(&gettext(

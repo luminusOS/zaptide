@@ -294,7 +294,7 @@ pub(super) fn show_chat_info_dialog(
             id,
         )
     };
-    let builder = runtime::ui_builder("dialogs/chat-info-dialog");
+    let builder = runtime::ui_builder("dialogs/chat-info");
     let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
     let page: adw::PreferencesPage = runtime::ui_object(&builder, "page");
     let header_box: gtk::Box = runtime::ui_object(&builder, "header_box");

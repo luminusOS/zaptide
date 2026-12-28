@@ -131,7 +131,7 @@ impl ProfileDialog {
             about_loaded: false,
             picture: PictureEdit::Keep,
         }));
-        let builder = super::runtime::ui_builder("preferences/profile-dialog");
+        let builder = super::runtime::ui_builder("preferences/profile");
         let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
         let scroller: gtk::ScrolledWindow = super::runtime::ui_object(&builder, "scroller");
         let page: gtk::Box = super::runtime::ui_object(&builder, "page");

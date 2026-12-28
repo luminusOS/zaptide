@@ -10,7 +10,7 @@ mod row_imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/org/luminusos/ZapTide/ui/rows/message-row.ui")]
+    #[template(resource = "/org/luminusos/ZapTide/ui/rows/message.ui")]
     pub struct MessageRowWidget {
         #[template_child]
         pub(super) separator: TemplateChild<gtk::Label>,

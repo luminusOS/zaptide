@@ -17,11 +17,11 @@ mod bubbles;
 mod calls;
 #[path = "application/status/channels.rs"]
 mod channels;
-#[path = "application/chat/chat_info.rs"]
+#[path = "application/chat/info.rs"]
 mod chat_info;
-#[path = "application/chat/chat_row.rs"]
+#[path = "application/chat/row.rs"]
 mod chat_row;
-#[path = "application/chat/chat_row_menu.rs"]
+#[path = "application/chat/row_menu.rs"]
 mod chat_row_menu;
 #[path = "application/chat/chats.rs"]
 mod chats;
@@ -56,17 +56,17 @@ mod lifecycle;
 mod link_page;
 #[path = "application/dialogs/linking.rs"]
 mod linking;
-#[path = "application/lists/list_batch_flow.rs"]
+#[path = "application/lists/batch_flow.rs"]
 mod list_batch_flow;
-#[path = "application/lists/list_color_picker.rs"]
+#[path = "application/lists/color_picker.rs"]
 mod list_color_picker;
-#[path = "application/lists/list_manager.rs"]
+#[path = "application/lists/manager.rs"]
 mod list_manager;
-#[path = "application/lists/list_members_picker.rs"]
+#[path = "application/lists/members_picker.rs"]
 mod list_members_picker;
-#[path = "application/lists/list_menu_check.rs"]
+#[path = "application/lists/menu_check.rs"]
 mod list_menu_check;
-#[path = "application/lists/list_name_dialog.rs"]
+#[path = "application/lists/name_dialog.rs"]
 mod list_name_dialog;
 #[path = "application/shell/list_view.rs"]
 pub(crate) mod list_view;
@@ -84,7 +84,7 @@ mod preferences;
 mod presence;
 #[path = "application/shell/presentation.rs"]
 mod presentation;
-#[path = "application/dialogs/profile_dialog.rs"]
+#[path = "application/dialogs/profile.rs"]
 mod profile_dialog;
 #[path = "application/chat/reaction_drawer.rs"]
 mod reaction_drawer;
@@ -105,15 +105,15 @@ mod stars;
 mod state;
 #[path = "application/status/status.rs"]
 mod status;
-#[path = "application/status/status_composer.rs"]
+#[path = "application/status/composer.rs"]
 mod status_composer;
-#[path = "application/status/status_editor.rs"]
+#[path = "application/status/editor.rs"]
 mod status_editor;
-#[path = "application/status/status_privacy.rs"]
+#[path = "application/status/privacy.rs"]
 mod status_privacy;
-#[path = "application/status/status_tab.rs"]
+#[path = "application/status/tab.rs"]
 mod status_tab;
-#[path = "application/status/status_viewer.rs"]
+#[path = "application/status/viewer.rs"]
 mod status_viewer;
 #[path = "application/media/sticker_picker.rs"]
 mod sticker_picker;
@@ -509,15 +509,15 @@ impl NativeApplication {
 }
 
 #[cfg(test)]
-#[path = "application/tests/tests.rs"]
+#[path = "application/tests/unit.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "application/tests/sidebar_sections_tests.rs"]
+#[path = "application/tests/sidebar_sections.rs"]
 mod sidebar_sections_tests;
 
 #[cfg(test)]
-#[path = "application/tests/media_viewer_tests.rs"]
+#[path = "application/tests/media_viewer.rs"]
 mod media_viewer_tests;
 
 #[cfg(test)]
@@ -525,17 +525,17 @@ mod media_viewer_tests;
 mod sidebar_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/tests/history_runtime_tests.rs"]
+#[path = "application/tests/history_runtime.rs"]
 mod history_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/tests/viewer_runtime_tests.rs"]
+#[path = "application/tests/viewer_runtime.rs"]
 mod viewer_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/tests/avatar_preview_tests.rs"]
+#[path = "application/tests/avatar_preview.rs"]
 mod avatar_preview_tests;
 
 #[cfg(test)]
-#[path = "application/tests/poll_runtime_tests.rs"]
+#[path = "application/tests/poll_runtime.rs"]
 mod poll_runtime_tests;
