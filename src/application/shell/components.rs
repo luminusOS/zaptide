@@ -62,10 +62,15 @@ impl NativeApplication {
         voice_button.set_visible(offer_call);
         voice_button.set_sensitive(can_call);
 
-        shell.connection_banner().set_revealed(matches!(
-            self.link,
-            LinkStatus::Failed(_) | LinkStatus::Disconnected { .. }
-        ));
+        let banner = shell.connection_banner();
+        if let Some(title) = connection_banner_title(&self.link) {
+            if banner.title().as_str() != title.as_str() {
+                banner.set_title(&title);
+            }
+            banner.set_revealed(true);
+        } else {
+            banner.set_revealed(false);
+        }
 
         shell
             .pinned_bar()

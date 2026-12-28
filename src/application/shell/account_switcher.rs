@@ -13,6 +13,8 @@ pub(super) enum RowState {
     #[default]
     Ready,
     SignedOut,
+    Locked,
+    TemporarilyBanned,
     Failed,
 }
 
@@ -30,6 +32,8 @@ impl SwitcherRow {
     pub(super) fn subtitle(&self) -> String {
         match self.state {
             RowState::SignedOut => gettext("Signed out"),
+            RowState::Locked => gettext("Account locked"),
+            RowState::TemporarilyBanned => gettext("Temporarily banned"),
             RowState::Failed => gettext("Couldn't start"),
             RowState::Ready => self.phone.clone().unwrap_or_default(),
         }

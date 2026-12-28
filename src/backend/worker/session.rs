@@ -77,6 +77,18 @@ impl Worker {
 }
 
 impl Worker {
+    /// Stops the active session without clearing the local archive, session
+    /// store, or caches. Used for server-side locks, temporary bans, and other
+    /// refusals that are not a confirmed unlink.
+    pub(super) async fn on_connection_stopped(&mut self, status: LinkStatus) {
+        self.abandon_call();
+        let (wa_sender, wa_events) = mpsc::unbounded_channel();
+        self.wa_sender = wa_sender;
+        self.wa_events = wa_events;
+        let _ = self.stop_bot().await;
+        self.set_status(status);
+    }
+
     /// Content is hidden again and lock state must be read from the next
     /// account: used whenever a link ends, however it ends.
     pub(super) async fn on_logged_out(&mut self) {

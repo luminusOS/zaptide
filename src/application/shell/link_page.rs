@@ -305,7 +305,11 @@ impl LinkPage {
         imp.toggle_button.set_label(&toggle_label(&state));
         imp.retry_button.set_visible(matches!(
             state.link,
-            LinkStatus::Failed(_) | LinkStatus::LoggedOut | LinkStatus::Disconnected { .. }
+            LinkStatus::Failed(_)
+                | LinkStatus::LoggedOut
+                | LinkStatus::AccountLocked
+                | LinkStatus::TemporarilyBanned { .. }
+                | LinkStatus::Disconnected { .. }
         ));
         *imp.state.borrow_mut() = state;
     }

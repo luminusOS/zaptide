@@ -61,6 +61,17 @@ pub trait Wake: Send + Sync {
     fn wake(&self);
 }
 
+/// Reason WhatsApp temporarily banned an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BanReason {
+    SentToTooManyPeople,
+    BlockedByUsers,
+    CreatedTooManyGroups,
+    SentTooManySameMessage,
+    BroadcastList,
+    Other,
+}
+
 /// Phone-link state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LinkStatus {
@@ -79,6 +90,14 @@ pub enum LinkStatus {
     },
     /// Device unlinked by the phone.
     LoggedOut,
+    /// Account or device locked server-side (403); local history is preserved.
+    AccountLocked,
+    /// Account temporarily banned by WhatsApp (402); local history is preserved.
+    TemporarilyBanned {
+        reason: BanReason,
+        /// Unix timestamp (seconds) when the ban expires, if known.
+        until: Option<i64>,
+    },
     Failed(String),
 }
 
@@ -96,6 +115,8 @@ impl LinkStatus {
             Self::Connected => "connected",
             Self::Disconnected { .. } => "disconnected",
             Self::LoggedOut => "logged out",
+            Self::AccountLocked => "account locked",
+            Self::TemporarilyBanned { .. } => "temporarily banned",
             Self::Failed(_) => "failed",
         }
     }

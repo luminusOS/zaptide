@@ -160,7 +160,7 @@ use lifecycle::{
     set_older_button_available, show_toast,
 };
 use link_page::{LinkPage, LinkPageInit, LinkPageOutput, LinkPageState};
-use linking::{link_page, qr_texture};
+use linking::{connection_banner_title, link_page, qr_texture};
 use list_view::TypedListView;
 use message_menu::message_menu_position;
 use motion::*;

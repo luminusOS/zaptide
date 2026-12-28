@@ -209,3 +209,189 @@ async fn invalidated_avatar_fetch_cannot_restore_old_profile_picture() {
     assert!(!path.exists());
     assert!(!cache.exists());
 }
+
+fn seed_synthetic_account_state(worker: &Worker) -> std::path::PathBuf {
+    worker.dirs.ensure().expect("app directories");
+    let session = worker.dirs.session_db();
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut path = session.clone().into_os_string();
+        path.push(suffix);
+        std::fs::write(path, b"synthetic session fixture").expect("session fixture");
+    }
+    for directory in [
+        worker.dirs.avatar_cache_dir(),
+        worker.dirs.media_cache_dir(),
+        worker.dirs.sticker_cache_dir(),
+    ] {
+        std::fs::create_dir_all(&directory).expect("cache directory");
+        std::fs::write(directory.join("fixture"), b"synthetic cache fixture")
+            .expect("cache fixture");
+    }
+    worker
+        .archive
+        .ensure_chat("synthetic@s.whatsapp.net", "Synthetic Contact")
+        .expect("synthetic chat");
+    worker
+        .archive
+        .insert_message(
+            &crate::archive::tests::message(
+                "synthetic@s.whatsapp.net",
+                "synthetic-msg-1",
+                1_700_000_000,
+                false,
+            ),
+            None,
+        )
+        .expect("synthetic message");
+    session
+}
+
+#[tokio::test]
+async fn account_locked_logged_out_preserves_archive_session_and_caches() {
+    let (mut worker, events, _dir, _) = worker();
+    worker.status = LinkStatus::Connected;
+    let session = seed_synthetic_account_state(&worker);
+
+    let event = wa_events::LoggedOut::builder()
+        .on_connect(true)
+        .reason(wa_events::ConnectFailureReason::AccountLocked)
+        .build();
+    worker
+        .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+            wa_events::Event::LoggedOut(Box::new(event)),
+        )))
+        .await;
+
+    let emitted: Vec<_> = events.try_iter().collect();
+    assert!(
+        emitted
+            .iter()
+            .any(|event| matches!(event, Event::Link(LinkStatus::AccountLocked))),
+        "expected AccountLocked link status, got {emitted:?}"
+    );
+    assert!(
+        !emitted
+            .iter()
+            .any(|event| matches!(event, Event::Link(LinkStatus::LoggedOut))),
+        "account lock must not emit LoggedOut"
+    );
+    assert!(
+        !emitted
+            .iter()
+            .any(|event| matches!(event, Event::Chats(chats) if chats.is_empty())),
+        "account lock must not clear chats in the UI"
+    );
+    assert_eq!(worker.status, LinkStatus::AccountLocked);
+    assert_eq!(worker.archive.chats().expect("archive chats").len(), 1);
+    assert!(
+        worker
+            .archive
+            .message("synthetic@s.whatsapp.net", "synthetic-msg-1")
+            .expect("archive message")
+            .is_some()
+    );
+    assert!(
+        !worker
+            .archive
+            .logout_cleanup_required()
+            .expect("cleanup marker")
+    );
+    assert!(session.exists());
+    assert!(worker.dirs.avatar_cache_dir().join("fixture").exists());
+    assert!(worker.dirs.media_cache_dir().join("fixture").exists());
+    assert!(worker.dirs.sticker_cache_dir().join("fixture").exists());
+}
+
+#[tokio::test]
+async fn unknown_logout_reason_preserves_archive_session_and_caches() {
+    let (mut worker, events, _dir, _) = worker();
+    worker.status = LinkStatus::Connected;
+    let session = seed_synthetic_account_state(&worker);
+
+    let event = wa_events::LoggedOut::builder()
+        .on_connect(true)
+        .reason(wa_events::ConnectFailureReason::UnknownLogout)
+        .build();
+    worker
+        .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+            wa_events::Event::LoggedOut(Box::new(event)),
+        )))
+        .await;
+
+    let emitted: Vec<_> = events.try_iter().collect();
+    assert!(
+        emitted
+            .iter()
+            .any(|event| matches!(event, Event::Link(LinkStatus::Failed(_)))),
+        "expected Failed status for unknown logout reason, got {emitted:?}"
+    );
+    assert!(
+        !emitted
+            .iter()
+            .any(|event| matches!(event, Event::Link(LinkStatus::LoggedOut)))
+    );
+    assert_eq!(worker.archive.chats().expect("archive chats").len(), 1);
+    assert!(session.exists());
+    assert!(worker.dirs.media_cache_dir().join("fixture").exists());
+}
+
+#[tokio::test]
+async fn confirmed_unlink_logged_out_clears_archive_session_and_caches() {
+    let (mut worker, events, _dir, _) = worker();
+    worker.status = LinkStatus::Connected;
+    let session = seed_synthetic_account_state(&worker);
+
+    let event = wa_events::LoggedOut::builder()
+        .on_connect(false)
+        .reason(wa_events::ConnectFailureReason::LoggedOut)
+        .build();
+    worker
+        .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+            wa_events::Event::LoggedOut(Box::new(event)),
+        )))
+        .await;
+
+    let emitted: Vec<_> = events.try_iter().collect();
+    assert!(
+        emitted
+            .iter()
+            .any(|event| matches!(event, Event::Link(LinkStatus::LoggedOut)))
+    );
+    assert!(worker.archive.chats().expect("empty archive").is_empty());
+    assert!(!session.exists());
+    assert!(!worker.dirs.avatar_cache_dir().exists());
+    assert!(!worker.dirs.media_cache_dir().exists());
+    assert!(!worker.dirs.sticker_cache_dir().exists());
+}
+
+#[tokio::test]
+async fn temporary_ban_preserves_archive_and_surfaces_reason_and_expiry() {
+    let (mut worker, events, _dir, _) = worker();
+    worker.status = LinkStatus::Connected;
+    let session = seed_synthetic_account_state(&worker);
+    let before = crate::util::now();
+
+    let ban = wa_events::TemporaryBan::builder()
+        .code(wa_events::TempBanReason::SentToTooManyPeople)
+        .expire(Duration::from_secs(7_200))
+        .build();
+    worker
+        .handle_runtime_event(RuntimeEvent::WhatsApp(Arc::new(
+            wa_events::Event::TemporaryBan(Box::new(ban)),
+        )))
+        .await;
+
+    let after = crate::util::now();
+    let emitted: Vec<_> = events.try_iter().collect();
+    let status = emitted.iter().find_map(|event| match event {
+        Event::Link(LinkStatus::TemporarilyBanned { reason, until }) => Some((*reason, *until)),
+        _ => None,
+    });
+    let (reason, until) = status.expect("TemporarilyBanned status");
+    assert_eq!(reason, crate::backend::BanReason::SentToTooManyPeople);
+    let until = until.expect("ban expiry timestamp");
+    assert!((before + 7_200..=after + 7_200).contains(&until));
+    assert_eq!(worker.archive.chats().expect("archive chats").len(), 1);
+    assert!(session.exists());
+    assert!(worker.dirs.media_cache_dir().join("fixture").exists());
+}

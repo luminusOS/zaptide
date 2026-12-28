@@ -122,12 +122,22 @@ pub(super) fn handle_backend_ready(
                         app.resume_dropped = true;
                     }
                 }
+                let changed = app.link != link;
                 app.link = link;
                 app.process_waiting_shared_links(&sender);
                 app.list_creating = None;
                 app.sync_list_manager(&sender);
                 app.sync_list_name_dialog();
                 (app.link_page_title, app.status) = link_page(&app.link);
+                if changed
+                    && app.is_linked()
+                    && matches!(
+                        app.link,
+                        LinkStatus::AccountLocked | LinkStatus::TemporarilyBanned { .. }
+                    )
+                {
+                    app.toast(&app.status.clone());
+                }
                 app.sync_translucent_sidebar();
             }
             Event::AccountKnown(known) => app.account_known = known,

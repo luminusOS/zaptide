@@ -187,7 +187,21 @@ impl Worker {
                     });
                 }
             }
-            E::LoggedOut(_) => self.on_logged_out().await,
+            E::LoggedOut(logged_out) => match logged_out.reason {
+                wa_events::ConnectFailureReason::LoggedOut => self.on_logged_out().await,
+                wa_events::ConnectFailureReason::AccountLocked => {
+                    self.on_connection_stopped(LinkStatus::AccountLocked).await;
+                }
+                reason => {
+                    log::warn!(
+                        "session ended without unlink ({reason:?}); preserving local archive"
+                    );
+                    self.on_connection_stopped(LinkStatus::Failed(format!(
+                        "WhatsApp closed the session ({reason:?})"
+                    )))
+                    .await;
+                }
+            },
             E::ConnectFailure(failure) => {
                 if !failure.reason.is_logged_out() {
                     let detail = failure
@@ -207,10 +221,30 @@ impl Worker {
                 ));
             }
             E::TemporaryBan(ban) => {
-                self.set_status(LinkStatus::Failed(format!(
-                    "WhatsApp has temporarily blocked this account ({:?})",
-                    ban.code
-                )));
+                let reason = match ban.code {
+                    wa_events::TempBanReason::SentToTooManyPeople => {
+                        crate::backend::BanReason::SentToTooManyPeople
+                    }
+                    wa_events::TempBanReason::BlockedByUsers => {
+                        crate::backend::BanReason::BlockedByUsers
+                    }
+                    wa_events::TempBanReason::CreatedTooManyGroups => {
+                        crate::backend::BanReason::CreatedTooManyGroups
+                    }
+                    wa_events::TempBanReason::SentTooManySameMessage => {
+                        crate::backend::BanReason::SentTooManySameMessage
+                    }
+                    wa_events::TempBanReason::BroadcastList => {
+                        crate::backend::BanReason::BroadcastList
+                    }
+                    wa_events::TempBanReason::Unknown(_) => crate::backend::BanReason::Other,
+                };
+                let until = i64::try_from(ban.expire.as_secs())
+                    .ok()
+                    .filter(|secs| *secs > 0)
+                    .and_then(|secs| crate::util::now().checked_add(secs));
+                self.on_connection_stopped(LinkStatus::TemporarilyBanned { reason, until })
+                    .await;
             }
             E::ClientOutdated(_) => {
                 self.set_status(LinkStatus::Failed(

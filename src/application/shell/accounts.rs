@@ -308,10 +308,13 @@ impl NativeApplication {
         let row_state = |backend: bool, link: &LinkStatus| {
             if !backend {
                 RowState::Failed
-            } else if matches!(link, LinkStatus::LoggedOut) {
-                RowState::SignedOut
             } else {
-                RowState::Ready
+                match link {
+                    LinkStatus::LoggedOut => RowState::SignedOut,
+                    LinkStatus::AccountLocked => RowState::Locked,
+                    LinkStatus::TemporarilyBanned { .. } => RowState::TemporarilyBanned,
+                    _ => RowState::Ready,
+                }
             }
         };
         let own_avatar = |phone: &Option<String>| {
@@ -1193,6 +1196,11 @@ mod tests {
         assert!(reconnects_after_resume(&LinkStatus::Connected));
         assert!(reconnects_after_resume(&LinkStatus::Connecting));
         assert!(!reconnects_after_resume(&LinkStatus::LoggedOut));
+        assert!(!reconnects_after_resume(&LinkStatus::AccountLocked));
+        assert!(!reconnects_after_resume(&LinkStatus::TemporarilyBanned {
+            reason: crate::backend::BanReason::Other,
+            until: None,
+        }));
         assert!(!reconnects_after_resume(&LinkStatus::Starting));
     }
 
@@ -1327,5 +1335,39 @@ mod tests {
         assert_eq!(unread_chat_count(&session.chat_snapshots), 1);
         apply_hidden_event(&mut session, Event::Link(LinkStatus::LoggedOut), true, true);
         assert!(matches!(session.link, LinkStatus::LoggedOut));
+    }
+
+    #[test]
+    fn hidden_account_lock_and_temporary_ban_preserve_cached_chats() {
+        for status in [
+            LinkStatus::AccountLocked,
+            LinkStatus::TemporarilyBanned {
+                reason: crate::backend::BanReason::SentToTooManyPeople,
+                until: Some(1_800_000_000),
+            },
+        ] {
+            let mut session = AccountSession::detached_for_tests(AccountId(2));
+            session.account_known = true;
+            session
+                .chat_snapshots
+                .push(std::rc::Rc::new(crate::model::Chat::new(
+                    "alice@s.whatsapp.net".into(),
+                    "Alice".into(),
+                )));
+            session
+                .drafts
+                .insert("alice@s.whatsapp.net".into(), "draft".into());
+            apply_hidden_event(&mut session, Event::Link(status.clone()), true, true);
+            assert_eq!(session.link, status);
+            assert!(session.account_known);
+            assert_eq!(session.chat_snapshots.len(), 1);
+            assert_eq!(
+                session
+                    .drafts
+                    .get("alice@s.whatsapp.net")
+                    .map(String::as_str),
+                Some("draft")
+            );
+        }
     }
 }
