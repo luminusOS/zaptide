@@ -12,7 +12,13 @@ impl NativeApplication {
 
         let main_split = shell.main_split_view();
         if main_split.shows_content() != !self.sidebar_visible {
+            if let Some(handler) = &self.split_show_content_handler {
+                gtk::glib::signal_handler_block(&main_split, handler);
+            }
             main_split.set_show_content(!self.sidebar_visible);
+            if let Some(handler) = &self.split_show_content_handler {
+                gtk::glib::signal_handler_unblock(&main_split, handler);
+            }
         }
 
         let content_page = if self.status_viewer.is_some() {

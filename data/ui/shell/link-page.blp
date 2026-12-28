@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 template $ZapTideLinkPage : Adw.Bin {
-  child: Adw.ToolbarView {
+  child: Adw.ToolbarView toolbar_view {
     [top]
     Adw.HeaderBar header_bar {
       show-title: false;
@@ -58,9 +58,11 @@ template $ZapTideLinkPage : Adw.Bin {
             styles ["zaptide-qr"]
           }
 
-          Gtk.Box pair_code_box {
+          Adw.WrapBox pair_code_box {
             halign: center;
-            spacing: 12;
+            child-spacing: 12;
+            wrap-policy: minimum;
+            align: 0.5;
             visible: false;
 
             styles ["card", "zaptide-pair-code"]
@@ -109,6 +111,7 @@ template $ZapTideLinkPage : Adw.Bin {
 
           Gtk.Button toggle_button {
             halign: center;
+            can-shrink: true;
             visible: false;
 
             styles ["pill"]

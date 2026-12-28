@@ -135,6 +135,12 @@ mod whatsapp_link;
 mod window;
 
 use crate::i18n::gettext;
+
+const MIN_WIDTH: i32 = 360;
+const MIN_HEIGHT: i32 = 290;
+const MIN_MAXIMIZED_WIDTH: i32 = 320;
+const MIN_MAXIMIZED_HEIGHT: i32 = 90;
+const TYPING_ONLY_HEIGHT: i32 = 160;
 use actions::*;
 use albums::{AlbumRole, album_roles};
 use bubbles::*;
@@ -362,6 +368,7 @@ pub struct NativeApplication {
     media_viewer_host: gtk::Box,
     sidebar_visible: bool,
     split_view: Option<adw::NavigationSplitView>,
+    split_show_content_handler: Option<gtk::glib::SignalHandlerId>,
     phone_linking: bool,
     /// Chat snapshots changed since the list widget was last rebuilt.
     chats_dirty: bool,
@@ -381,7 +388,11 @@ impl NativeApplication {
             _ => None,
         };
         let draft_changed = matches!(&input, Input::DraftChanged(_));
+        let listing = self.sidebar_visible;
         self.handle_input(input, sender.clone());
+        if listing && !self.sidebar_visible {
+            keep_keyboard_closed(&self.window);
+        }
         self.sync_presence(&sender);
         if draft_changed {
             self.sync_composer_view();
@@ -451,6 +462,12 @@ impl NativeApplication {
         self.sync_window();
         self.sync_composer_view();
         self.composer_view.focus_text_view();
+    }
+
+    fn offer_composer(&self) {
+        if !on_phone(&self.window) {
+            self.focus_composer();
+        }
     }
 
     fn cancel_portal_requests(&mut self) {

@@ -86,6 +86,7 @@ impl NativeApplication {
             "reactions",
         );
         self.message_menu.set_pointing_to(Some(&rect));
+        crate::native_popover::fit_menu(&self.message_menu);
         reaction_drawer::suspend();
         self.message_menu.popup();
     }
@@ -115,7 +116,7 @@ impl NativeApplication {
         while let Some(child) = self.media_viewer_host.first_child() {
             self.media_viewer_host.remove(&child);
         }
-        self.focus_composer();
+        self.offer_composer();
     }
 
     /// Actions for the right-clicked message, grouped as GNOME menus are.

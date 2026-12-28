@@ -1,4 +1,4 @@
-use super::*;
+use super::{flexible_width::FlexibleWidth, *};
 use crate::i18n::gettext;
 
 /// A shared place: the sender's map snapshot, name, address, and
@@ -15,6 +15,7 @@ pub(super) fn location_card(
     if let Some(bytes) = thumbnail {
         let image = gtk::Image::new();
         image.set_pixel_size(160);
+        image.set_layout_manager(Some(FlexibleWidth::new(160, 160)));
         image.set_halign(gtk::Align::Start);
         image.add_css_class("zaptide-link-thumbnail");
         image.set_overflow(gtk::Overflow::Hidden);
@@ -106,6 +107,7 @@ pub(super) fn link_card(
     if let Some(bytes) = thumbnail {
         let image = gtk::Image::new();
         image.set_pixel_size(120);
+        image.set_layout_manager(Some(FlexibleWidth::new(120, 120)));
         image.set_valign(gtk::Align::Center);
         image.add_css_class("zaptide-link-thumbnail");
         image.set_overflow(gtk::Overflow::Hidden);

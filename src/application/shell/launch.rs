@@ -851,6 +851,7 @@ impl NativeApplication {
             media_viewer_messages: Vec::new(),
             media_viewer_host: shell.media_viewer_host(),
             split_view: None,
+            split_show_content_handler: None,
             phone_linking: false,
             chats_dirty: false,
             search_resets: 0,
@@ -908,6 +909,14 @@ impl NativeApplication {
         let conversation_body = shell.conversation_body();
         let main_split_view = shell.main_split_view();
         let drop_hint = shell.drop_hint();
+        let page_stack = shell.page_stack();
+        root.connect_show(keep_keyboard_closed);
+        let window_for_page = root.downgrade();
+        page_stack.connect_visible_child_notify(move |_| {
+            if let Some(window) = window_for_page.upgrade() {
+                keep_keyboard_closed(&window);
+            }
+        });
         model.message_menu.set_parent(&conversation_body);
         model.message_menu.set_has_arrow(false);
         model.message_menu.set_halign(gtk::Align::Start);
@@ -925,19 +934,41 @@ impl NativeApplication {
             gtk::glib::Propagation::Proceed
         });
         conversation_body.add_controller(selection_keys);
+        let one_page_at = |width| {
+            let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+                adw::BreakpointConditionLengthType::MaxWidth,
+                width,
+                adw::LengthUnit::Sp,
+            ));
+            breakpoint.add_setter(&main_split_view, "collapsed", Some(&true.to_value()));
+            breakpoint
+        };
+        root.add_breakpoint(one_page_at(640.0));
+        lifecycle::make_room_for_typing(
+            &root,
+            [
+                &shell.conversation_view(),
+                &model.sidebar.toolbar_view(),
+                &model.link_page.toolbar_view(),
+            ],
+            &model.sidebar.chat_section(),
+        );
         model.split_view = Some(main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
+        // Of the breakpoints that match, only the last applies.
+        let phone = one_page_at(480.0);
+        model.composer_view.compact_at(&phone);
+        root.add_breakpoint(phone);
         let split_sender = sender.clone();
         main_split_view.connect_notify_local(Some("collapsed"), move |split, _| {
             split_sender.input(Input::SplitCollapsed(split.is_collapsed()));
         });
-        // The back button changes the page without telling the model; the next
-        // view update would then undo it.
         let shown_sender = sender.clone();
-        main_split_view.connect_show_content_notify(move |split| {
+        let show_content_handler = main_split_view.connect_show_content_notify(move |split| {
             shown_sender.input(Input::SidebarShown(!split.shows_content()));
         });
+        model.split_show_content_handler = Some(show_content_handler);
         model.sync_translucent_sidebar();
         resume::watch(sender.clone());
         install_drop_and_paste_handlers(

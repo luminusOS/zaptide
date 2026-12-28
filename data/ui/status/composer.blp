@@ -45,16 +45,20 @@ Adw.Dialog dialog {
 
                 styles ["zaptide-compose-text"]
 
-                child: Gtk.TextView text_view {
-                  wrap-mode: word_char;
-                  justification: center;
-                  valign: fill;
-                  hexpand: true;
-                  vexpand: true;
-                  left-margin: 32;
-                  right-margin: 32;
+                child: Gtk.ScrolledWindow {
+                  hscrollbar-policy: never;
 
-                  styles ["zaptide-compose-entry"]
+                  child: Gtk.TextView text_view {
+                    wrap-mode: word_char;
+                    justification: center;
+                    valign: fill;
+                    hexpand: true;
+                    vexpand: true;
+                    left-margin: 32;
+                    right-margin: 32;
+
+                    styles ["zaptide-compose-entry"]
+                  };
                 };
 
                 [overlay]
@@ -106,13 +110,17 @@ Adw.Dialog dialog {
             name: "media";
             icon-name: "image-x-generic-symbolic";
 
-            child: Gtk.Box {
-              orientation: vertical;
-              spacing: 8;
-              margin-top: 8;
+            child: Gtk.ScrolledWindow {
+              hscrollbar-policy: never;
 
-              Gtk.Stack media_stack {
-                vexpand: true;
+              child: Gtk.Box {
+                orientation: vertical;
+                spacing: 8;
+                margin-top: 8;
+
+                Gtk.Stack media_stack {
+                  vexpand: true;
+                  vhomogeneous: false;
 
                 Gtk.StackPage {
                   name: "empty";
@@ -254,6 +262,7 @@ Adw.Dialog dialog {
                 }
               }
             };
+          };
           }
         }
 

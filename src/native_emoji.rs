@@ -21,6 +21,8 @@ const RECENT_KEY: &str = "recently-used-emoji";
 const MAX_RECENT: usize = 30;
 #[cfg(test)]
 const COLUMNS: u32 = 8;
+const PICKER_WIDTH: i32 = 342;
+const PICKER_HEIGHT: i32 = 380;
 
 /// Sections in GTK's order, with its icons. Group 2 holds bare skin-tone and
 /// hair components, which GTK's chooser leaves out too.
@@ -144,11 +146,17 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
 
     let builder = crate::application::runtime::ui_builder("pickers/emoji");
     let popover: gtk::Popover = crate::application::runtime::ui_object(&builder, "popover");
+    let content: gtk::Box = crate::application::runtime::ui_object(&builder, "content");
     let search: gtk::SearchEntry = crate::application::runtime::ui_object(&builder, "search");
     let scroller: gtk::ScrolledWindow =
         crate::application::runtime::ui_object(&builder, "scroller");
     let grid: gtk::GridView = crate::application::runtime::ui_object(&builder, "grid");
     let categories: gtk::Box = crate::application::runtime::ui_object(&builder, "categories");
+    popover.set_child(Some(&crate::native_popover::sized(
+        &content,
+        PICKER_WIDTH,
+        PICKER_HEIGHT,
+    )));
     search.set_placeholder_text(Some(&gettext("Search emoji")));
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -288,17 +296,25 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
         }
     });
     show_all();
-    popover.connect_show({
-        let (search, scroller) = (search.downgrade(), scroller.downgrade());
-        move |_| {
+    popover.connect_map({
+        let (search, scroller, grid) = (search.downgrade(), scroller.downgrade(), grid.downgrade());
+        move |popover| {
+            let (Some(search), Some(scroller), Some(grid)) =
+                (search.upgrade(), scroller.upgrade(), grid.upgrade())
+            else {
+                return;
+            };
             // Refreshes the recents too.
-            if let Some(search) = search.upgrade() {
-                search.set_text("");
-                search.grab_focus();
-            }
+            search.set_text("");
             show_all();
-            if let Some(scroller) = scroller.upgrade() {
-                scroller.vadjustment().set_value(0.0);
+            scroller.vadjustment().set_value(0.0);
+            let phone = crate::native_popover::phone_display(popover);
+            // Held sideways, a phone has no room for emoji above its keyboard.
+            search.set_visible(phone.is_none_or(|(width, height)| height > width));
+            if phone.is_some() {
+                grid.grab_focus();
+            } else {
+                search.grab_focus();
             }
         }
     });
@@ -324,7 +340,11 @@ mod tests {
     fn picker_has_items_before_its_first_popup_measurement() {
         gtk::init().expect("GTK initialization");
         let picker = picker(|_| {});
-        let content = picker.child().and_downcast::<gtk::Box>().unwrap();
+        let content = picker
+            .child()
+            .and_then(|picker| picker.first_child())
+            .and_downcast::<gtk::Box>()
+            .unwrap();
         let scroller = content
             .first_child()
             .and_then(|search| search.next_sibling())

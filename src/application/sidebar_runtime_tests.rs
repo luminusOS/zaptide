@@ -16,11 +16,17 @@ use support::{
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
 
+#[path = "sidebar_runtime_tests/compact_composer.rs"]
+mod compact_composer;
+
 #[path = "sidebar_runtime_tests/channels.rs"]
 mod channel_actions;
 
 #[path = "sidebar_runtime_tests/conversation_header.rs"]
 mod conversation_header;
+
+#[path = "sidebar_runtime_tests/phone_window.rs"]
+mod phone_window;
 
 #[path = "sidebar_runtime_tests/spanish_dialogs.rs"]
 mod spanish_dialogs;
@@ -28,8 +34,14 @@ mod spanish_dialogs;
 #[path = "sidebar_runtime_tests/archived_focus.rs"]
 mod archived_focus;
 
+#[path = "sidebar_runtime_tests/page_switches.rs"]
+mod page_switches;
+
 #[path = "sidebar_runtime_tests/archive_uncertainty.rs"]
 mod archive_uncertainty;
+
+#[path = "sidebar_runtime_tests/conversation_height.rs"]
+mod conversation_height;
 
 #[path = "sidebar_runtime_tests/open_links.rs"]
 mod open_links;
@@ -37,11 +49,17 @@ mod open_links;
 #[path = "sidebar_runtime_tests/link_drafts.rs"]
 mod link_drafts;
 
+#[path = "sidebar_runtime_tests/status_texts.rs"]
+mod status_texts;
+
 #[path = "sidebar_runtime_tests/link_recipients.rs"]
 mod link_recipients;
 
 #[path = "sidebar_runtime_tests/message_touch.rs"]
 mod message_touch;
+
+#[path = "sidebar_runtime_tests/phone_keyboard.rs"]
+mod phone_keyboard;
 
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
@@ -1312,10 +1330,16 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             !contains_manage_lists(popover.upcast_ref()),
             "the filter popover must not contain list management"
         );
+        let content = popover
+            .child()
+            .and_then(|child| child.first_child())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .and_then(|scroller| scroller.child()?.first_child())
+            .and_downcast::<gtk::Box>()
+            .expect("filters that scroll");
         let reference = if std::env::var_os("ZAPTIDE_TEST_ATSPI_REFERENCE").is_some() {
             let button = gtk::Button::with_label("Accessibility reference button");
             assert!(button.is_sensitive());
-            let content = popover.child().unwrap().downcast::<gtk::Box>().unwrap();
             content.append(&button);
             Some(button)
         } else {
@@ -1329,9 +1353,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             (12, 12),
             "list filter indicator must be a 12px circle"
         );
-        let first_category = popover
-            .child()
-            .unwrap()
+        let first_category = content
             .first_child()
             .unwrap()
             .next_sibling()

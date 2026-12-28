@@ -3,7 +3,7 @@ using Adw 1;
 
 Adw.BreakpointBin root {
   width-request: 320;
-  height-request: 360;
+  height-request: 240;
   hexpand: true;
   vexpand: true;
 
@@ -52,235 +52,181 @@ Adw.BreakpointBin root {
         orientation: vertical;
         spacing: 12;
 
-        Gtk.Box top {
-          orientation: vertical;
-          spacing: 12;
-          margin-top: 12;
+        Gtk.ScrolledWindow {
+          hscrollbar-policy: never;
+          vexpand: true;
 
-          Gtk.Overlay pip {
-            overflow: hidden;
-            halign: end;
-            valign: start;
-            margin-end: 14;
-            margin-top: 8;
-            can-target: false;
-            visible: false;
-
-            styles ["call-pip"]
-
-            child: Adw.Clamp pip_width {
-              child: Adw.Clamp pip_height {
-                orientation: vertical;
-
-                child: Gtk.Stack pip_stack {
-                  hhomogeneous: false;
-                  vhomogeneous: false;
-
-                  Gtk.StackPage {
-                    name: "preview";
-
-                    child: Gtk.Picture preview {
-                      content-fit: cover;
-                    };
-                  }
-
-                  Gtk.StackPage {
-                    name: "off";
-
-                    child: Gtk.Box {
-                      orientation: vertical;
-                      spacing: 4;
-                      halign: center;
-                      valign: start;
-                      margin-top: 10;
-
-                      styles ["call-pip-off"]
-
-                      Adw.Avatar {
-                        size: 32;
-                        show-initials: false;
-                      }
-
-                      Gtk.Image {
-                        icon-name: "camera-disabled-symbolic";
-                      }
-
-                      Gtk.Label off_label {
-                        wrap: true;
-                        justify: center;
-                      }
-                    };
-                  }
-                };
-              };
-            };
-
-            [overlay]
-            Gtk.Label pip_chip {
-              halign: start;
-              valign: end;
-              margin-start: 6;
-              margin-bottom: 6;
-
-              styles ["call-pip-chip"]
-            }
-          }
-
-          Gtk.Box waiting_root {
+          child: Gtk.Box {
             orientation: vertical;
             spacing: 12;
-            margin-start: 12;
-            margin-end: 12;
-            visible: false;
-            accessible-role: group;
 
-            styles ["call-card"]
-
-            Gtk.Box {
-              orientation: horizontal;
-              spacing: 12;
-
-              Adw.Avatar waiting_avatar {
-                size: 44;
-                show-initials: true;
-              }
-
-              Gtk.Box {
-                orientation: vertical;
-                spacing: 2;
-                hexpand: true;
-                valign: center;
-
-                Gtk.Label waiting_title {
-                  wrap: true;
-                  justify: left;
-                  xalign: 0;
-
-                  styles ["heading"]
-                }
-
-                Gtk.Label waiting_hint {
-                  wrap: true;
-                  justify: left;
-                  xalign: 0;
-
-                  styles ["call-card-hint"]
-                }
-              }
-            }
-
-            Gtk.Box waiting_buttons {
-              orientation: horizontal;
-              spacing: 12;
-            }
-          }
-
-          Gtk.Box notice {
-            orientation: horizontal;
-            spacing: 12;
-            margin-start: 12;
-            margin-end: 12;
-            visible: false;
-            accessible-role: group;
-
-            styles ["call-card"]
-
-            Gtk.Image notice_icon {
-              icon-name: "camera-disabled-symbolic";
-              pixel-size: 24;
-            }
-
-            Gtk.Box {
+            Gtk.Box top {
               orientation: vertical;
-              spacing: 2;
+              spacing: 12;
+              margin-top: 12;
 
-              Gtk.Label notice_title {
-                wrap: true;
-                justify: left;
-                xalign: 0;
-
-                styles ["heading"]
-              }
-
-              Gtk.Label notice_body {
-                wrap: true;
-                justify: left;
-                xalign: 0;
-
-                styles ["call-card-hint"]
-              }
-            }
-          }
-        }
-
-        Gtk.Box identity {
-          orientation: vertical;
-          spacing: 12;
-          vexpand: true;
-          valign: center;
-          margin-start: 24;
-          margin-end: 24;
-
-          Gtk.Overlay {
-            halign: center;
-
-            child: Gtk.Box rings {
-              orientation: vertical;
-
-              styles ["call-ring-outer"]
-
-              Gtk.Box {
+              Gtk.Box pip_room {
                 orientation: vertical;
+              }
 
-                styles ["call-ring-inner"]
+              Gtk.Box waiting_root {
+                orientation: vertical;
+                spacing: 12;
+                margin-start: 12;
+                margin-end: 12;
+                visible: false;
+                accessible-role: group;
 
-                Adw.Avatar avatar {
-                  size: 112;
-                  show-initials: true;
+                styles ["call-card"]
+
+                Gtk.Box {
+                  orientation: horizontal;
+                  spacing: 12;
+
+                  Adw.Avatar waiting_avatar {
+                    size: 44;
+                    show-initials: true;
+                  }
+
+                  Gtk.Box {
+                    orientation: vertical;
+                    spacing: 2;
+                    hexpand: true;
+                    valign: center;
+
+                    Gtk.Label waiting_title {
+                      wrap: true;
+                      wrap-mode: word_char;
+                      justify: left;
+                      xalign: 0;
+
+                      styles ["heading"]
+                    }
+
+                    Gtk.Label waiting_hint {
+                      wrap: true;
+                      wrap-mode: word_char;
+                      justify: left;
+                      xalign: 0;
+
+                      styles ["call-card-hint"]
+                    }
+                  }
+                }
+
+                Gtk.Box waiting_buttons {
+                  orientation: horizontal;
+                  spacing: 12;
                 }
               }
-            };
 
-            [overlay]
-            Gtk.Image badge {
-              icon-name: "dialog-warning-symbolic";
-              pixel-size: 20;
-              halign: end;
-              valign: end;
-              visible: false;
+              Gtk.Box notice {
+                orientation: horizontal;
+                spacing: 12;
+                margin-start: 12;
+                margin-end: 12;
+                visible: false;
+                accessible-role: group;
 
-              styles ["call-badge"]
+                styles ["call-card"]
+
+                Gtk.Image notice_icon {
+                  icon-name: "camera-disabled-symbolic";
+                  pixel-size: 24;
+                }
+
+                Gtk.Box {
+                  orientation: vertical;
+                  spacing: 2;
+
+                  Gtk.Label notice_title {
+                    wrap: true;
+                    wrap-mode: word_char;
+                    justify: left;
+                    xalign: 0;
+
+                    styles ["heading"]
+                  }
+
+                  Gtk.Label notice_body {
+                    wrap: true;
+                    wrap-mode: word_char;
+                    justify: left;
+                    xalign: 0;
+
+                    styles ["call-card-hint"]
+                  }
+                }
+              }
             }
-          }
 
-          Gtk.Label name {
-            wrap: true;
-            justify: center;
+            Gtk.Box identity {
+              orientation: vertical;
+              spacing: 12;
+              vexpand: true;
+              valign: center;
+              margin-start: 24;
+              margin-end: 24;
 
-            styles ["call-name"]
-          }
+              Gtk.Overlay {
+                halign: center;
 
-          Gtk.Label status {
-            wrap: true;
-            justify: center;
-            accessible-role: status;
+                child: Gtk.Box rings {
+                  orientation: vertical;
 
-            styles ["call-status"]
-          }
+                  styles ["call-ring-outer"]
 
-          Gtk.Label detail {
-            wrap: true;
-            justify: center;
-            visible: false;
+                  Gtk.Box {
+                    orientation: vertical;
 
-            styles ["call-detail"]
-          }
-        }
+                    styles ["call-ring-inner"]
 
-        Gtk.Box filler {
-          orientation: vertical;
-          vexpand: true;
-          visible: false;
+                    Adw.Avatar avatar {
+                      size: 112;
+                      show-initials: true;
+                    }
+                  }
+                };
+
+                [overlay]
+                Gtk.Image badge {
+                  icon-name: "dialog-warning-symbolic";
+                  pixel-size: 20;
+                  halign: end;
+                  valign: end;
+                  visible: false;
+
+                  styles ["call-badge"]
+                }
+              }
+
+              Gtk.Label name {
+                wrap: true;
+                wrap-mode: word_char;
+                justify: center;
+
+                styles ["call-name"]
+              }
+
+              Gtk.Label status {
+                wrap: true;
+                wrap-mode: word_char;
+                justify: center;
+                accessible-role: status;
+
+                styles ["call-status"]
+              }
+
+              Gtk.Label detail {
+                wrap: true;
+                wrap-mode: word_char;
+                justify: center;
+                visible: false;
+
+                styles ["call-detail"]
+              }
+            }
+          };
         }
 
         Gtk.Box rows {
@@ -289,6 +235,76 @@ Adw.BreakpointBin root {
           halign: fill;
 
           styles ["call-controls"]
+        }
+      }
+
+      [overlay]
+      Gtk.Overlay pip {
+        overflow: hidden;
+        halign: end;
+        valign: start;
+        margin-end: 14;
+        can-target: false;
+        visible: false;
+
+        styles ["call-pip"]
+
+        child: Adw.Clamp pip_width {
+          child: Adw.Clamp pip_height {
+            orientation: vertical;
+
+            child: Gtk.Stack pip_stack {
+              hhomogeneous: false;
+              vhomogeneous: false;
+
+              Gtk.StackPage {
+                name: "preview";
+
+                child: Gtk.Picture preview {
+                  content-fit: cover;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "off";
+
+                child: Gtk.Box {
+                  orientation: vertical;
+                  spacing: 4;
+                  halign: center;
+                  valign: start;
+                  margin-top: 10;
+
+                  styles ["call-pip-off"]
+
+                  Adw.Avatar {
+                    size: 32;
+                    show-initials: false;
+                  }
+
+                  Gtk.Image {
+                    icon-name: "camera-disabled-symbolic";
+                  }
+
+                  Gtk.Label off_label {
+                    wrap: true;
+                    wrap-mode: word_char;
+                    justify: center;
+                  }
+                };
+              }
+            };
+          };
+        };
+
+        [overlay]
+        Gtk.Label pip_chip {
+          halign: start;
+          valign: end;
+          margin-start: 6;
+          margin-bottom: 6;
+
+          styles ["call-pip-chip"]
         }
       }
     };

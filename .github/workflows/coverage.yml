@@ -20,7 +20,7 @@ jobs:
   measure:
     runs-on: ubuntu-24.04
     # Same image as the check job in ci.yml: libadwaita 1.10 is not packaged on Ubuntu.
-    container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+    container: registry.fedoraproject.org/fedora:45@sha256:024ca3174951235b039b6103d7d99011f65d740c0d641645f76ce16056c76fa8
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,18 +74,27 @@ jobs:
             native_preferences::devices::tests::camera_search_requires_a_click_and_can_retry_after_denial \
             application::sidebar_runtime_tests::spanish_dialogs::contact_details_and_forward_counts_use_spanish \
             application::tests::preference_coordination_propagates_and_persists_changes \
+            application::sidebar_runtime_tests::conversation_height::a_conversation_keeps_its_height_while_it_scrolls \
+            native_media_widgets::text_bubble::tests::a_text_knows_its_height_before_it_is_shown \
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::sidebar_runtime_tests::channel_actions::channel_invites_and_management_respect_membership \
             application::sidebar_runtime_tests::channel_actions::busy_channel_posts_keep_the_header_and_jump_button_in_view \
+            application::sidebar_runtime_tests::compact_composer::a_phone_finds_emoji_and_stickers_in_the_attachment_menu \
+            application::composer::tests::a_tap_on_any_button_leaves_the_focus_in_the_text \
             application::sidebar_runtime_tests::channel_actions::wide_messages_keep_the_header_in_view_in_narrow_windows \
             application::sidebar_runtime_tests::channel_actions::an_open_channel_keeps_its_name_in_the_header_across_reconnects \
             application::sidebar_runtime_tests::channel_actions::a_crowded_post_opens_its_other_reactions_and_holds_them_still \
             application::sidebar_runtime_tests::conversation_header::the_header_shows_who_the_conversation_is_with \
+            application::sidebar_runtime_tests::phone_window::every_page_fits_the_narrowest_window \
+            application::sidebar_runtime_tests::phone_window::the_text_field_stays_on_screen_while_the_headers_hide \
+            application::calls::render::the_controls_of_a_call_never_leave_a_short_window \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
+            application::sidebar_runtime_tests::page_switches::queued_page_switches_settle_on_the_last_one \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
             application::sticker_picker::sticker_menu_tests::sticker_picker_has_one_interactive_target_per_tile \
             application::rows::tests::album_context_menu_targets_the_clicked_photo \
+            application::sidebar_runtime_tests::status_texts::status_updates_fit_the_viewer_whatever_their_text \
             application::composer::tests::wrap_selection_toggles_markers_and_inserts_pairs \
             application::composer::tests::space_skips_over_a_closing_marker_after_its_word \
             native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped; do
@@ -93,6 +102,10 @@ jobs:
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
+          timeout 90s .github/tests/run-wayland --monitor 360x720 --input cargo llvm-cov --locked --no-report \
+            --lib -- application::sidebar_runtime_tests::phone_keyboard::a_phone_opens_its_keyboard_only_for_someone_who_writes \
+            --ignored --exact | tee "$RUNNER_TEMP/phone-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/phone-test.log"
           for test in \
             application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
             application::tests::tray_relaunch_and_links_bring_the_window_back \
@@ -107,6 +120,14 @@ jobs:
             application::chats::account_selection_tests::missing_geometry_does_not_force_top; do
             timeout 90s .github/tests/run-wayland --input cargo llvm-cov --locked --no-report \
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
+            grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
+          done
+          # The narrowest phone, one with its keyboard open, one held sideways and
+          # one held sideways with its keyboard open.
+          for monitor in 320x640 360x473 750x293 750x93; do
+            timeout 90s .github/tests/run-wayland --monitor "$monitor" cargo llvm-cov --locked --no-report \
+              --lib -- application::sidebar_runtime_tests::phone_window::every_page_fits_the_display_of_a_phone \
+              --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
           cargo llvm-cov report --lcov --output-path lcov.info --ignore-filename-regex '(^|/)vendor/'

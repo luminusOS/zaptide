@@ -1,6 +1,20 @@
 use super::*;
 use crate::i18n::gettext;
 
+fn narrow_as_the_window(dialog: &adw::Dialog) {
+    fn adaptive_bin(widget: &gtk::Widget) -> Option<gtk::Widget> {
+        if widget.is::<adw::BreakpointBin>() {
+            return Some(widget.clone());
+        }
+        std::iter::successors(widget.first_child(), |child| child.next_sibling())
+            .find_map(|child| adaptive_bin(&child))
+    }
+    dialog.set_width_request(MIN_MAXIMIZED_WIDTH);
+    if let Some(bin) = dialog.child().as_ref().and_then(adaptive_bin) {
+        bin.set_width_request(MIN_MAXIMIZED_WIDTH);
+    }
+}
+
 impl NativeApplication {
     pub(super) fn show_preferences(&mut self, sender: AppSender) {
         let preferences = crate::native_preferences::NativePreferences::from(&self.settings);
@@ -15,6 +29,7 @@ impl NativeApplication {
             &theme_choices,
             move || input_sender.input(Input::ApplyPreferences),
         );
+        narrow_as_the_window(dialog.dialog().upcast_ref());
         dialog.present(&self.window);
         let input_sender = sender.clone();
         dialog
@@ -57,6 +72,7 @@ impl NativeApplication {
                 ))
                 .debug_info_filename("zaptide-debug-info.txt")
                 .build();
+        narrow_as_the_window(about.upcast_ref());
         about.present(Some(&self.window));
     }
 

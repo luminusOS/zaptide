@@ -80,6 +80,7 @@ fn selected_catalog(dir: &Path, language: Language) -> std::io::Result<Option<Ca
         Language::System => return Ok(None),
         Language::English => return Ok(Some(Catalog::empty())),
         Language::Spanish => "es",
+        Language::German => "de",
         Language::Italian => "it",
         Language::PortugueseBrazil => "pt_BR",
         Language::Turkish => "tr_TR",
@@ -207,6 +208,7 @@ mod tests {
         let source = "Forward…";
         for (language, label) in [
             (Language::Spanish, "Reenviar…"),
+            (Language::German, "Weiterleiten…"),
             (Language::Italian, "Inoltra…"),
             (Language::PortugueseBrazil, "Encaminhar…"),
             (Language::Turkish, "İlet…"),

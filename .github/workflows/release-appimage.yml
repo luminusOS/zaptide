@@ -28,7 +28,7 @@ jobs:
   appimage-x86_64:
     name: Build AppImage (x86_64)
     runs-on: ubuntu-24.04
-    container: docker.io/library/archlinux:latest@sha256:ece6c971fec3c532fd508bce299a446deaf469feecbfe7c353e995bc1a5e7bba
+    container: docker.io/library/archlinux:latest@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334
     timeout-minutes: 90
     steps:
       - name: Git for checkout
@@ -64,7 +64,7 @@ jobs:
   appimage-aarch64:
     name: Build AppImage (aarch64)
     runs-on: ubuntu-24.04-arm
-    container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+    container: registry.fedoraproject.org/fedora:45@sha256:024ca3174951235b039b6103d7d99011f65d740c0d641645f76ce16056c76fa8
     timeout-minutes: 90
     steps:
       - name: Git for checkout

@@ -11,6 +11,11 @@ review threads, linear history, and the existing GitHub Actions checks `fmt` and
 `check`. GitHub Actions has integration ID `15368`; binding the checks to this
 integration prevents an unrelated status publisher from satisfying them.
 
+A PR does not have to be up to date with `main`. Otherwise each merge would make
+every other open PR wait for an update and another CI run. Two PRs that pass on
+their own can still break `main` together, so look at its CI after merging PRs
+that touch the same code.
+
 There are no bypass actors, including administrators. Approvals are intentionally
 zero because a sole maintainer cannot approve their own PR. Review remains
 encouraged. Force-pushes and branch deletion are blocked. Never add an unrestricted

@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 template $ZapTideSidebar : Adw.Bin {
-  child: Adw.ToolbarView {
+  child: Adw.ToolbarView toolbar_view {
     [top]
     Gtk.Stack header_stack {
       Gtk.StackPage {
@@ -43,27 +43,28 @@ template $ZapTideSidebar : Adw.Bin {
       }
     }
 
+    [top]
+    Gtk.Button live_call_button {
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 6;
+      margin-bottom: 6;
+      visible: false;
+
+      child: Gtk.Box {
+        halign: center;
+        spacing: 6;
+
+        Gtk.Image {
+          icon-name: "call-start-symbolic";
+        }
+
+        Gtk.Label live_call_label {}
+      };
+    }
+
     content: Gtk.Box {
       orientation: vertical;
-
-      Gtk.Button live_call_button {
-        margin-start: 12;
-        margin-end: 12;
-        margin-top: 6;
-        margin-bottom: 6;
-        visible: false;
-
-        child: Gtk.Box {
-          halign: center;
-          spacing: 6;
-
-          Gtk.Image {
-            icon-name: "call-start-symbolic";
-          }
-
-          Gtk.Label live_call_label {}
-        };
-      }
 
       Gtk.Box search_bar {
         margin-start: 12;

@@ -216,6 +216,8 @@ mod imp {
     #[template(resource = "/org/luminusos/ZapTide/ui/shell/sidebar.ui")]
     pub struct Sidebar {
         #[template_child]
+        pub(super) toolbar_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
         pub(super) header_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub(super) chats_header: TemplateChild<adw::HeaderBar>,
@@ -572,6 +574,7 @@ impl Sidebar {
         imp.status_scroller.set_child(Some(&init.status_view));
         imp.calls_scroller.set_child(Some(&init.calls_view));
 
+        crate::native_popover::scroll(&imp.filters_popover);
         imp.new_chat_button.connect_clicked({
             let emit = emit.clone();
             move |_| emit(SidebarOutput::NewChat)
@@ -655,6 +658,14 @@ impl Sidebar {
 
         sidebar.apply_state(init.state, true);
         sidebar
+    }
+
+    pub(super) fn toolbar_view(&self) -> adw::ToolbarView {
+        self.imp().toolbar_view.get()
+    }
+
+    pub(super) fn chat_section(&self) -> adw::ToggleGroup {
+        self.imp().chat_section.get()
     }
 
     pub(super) fn is_synced(&self, state: &SidebarState) -> bool {

@@ -311,6 +311,67 @@ fn synthetic_composer_and_markdown_visual_accessibility_fixture() {
     window.close();
 }
 
+/// A phone closes its keyboard as soon as the text loses the focus.
+#[test]
+#[ignore = "needs a display"]
+fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
+    fn buttons(widget: &gtk::Widget, found: &mut Vec<gtk::Button>) {
+        if let Some(button) = widget.downcast_ref::<gtk::Button>()
+            && button.is_mapped()
+        {
+            found.push(button.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            buttons(&widget, found);
+            child = widget.next_sibling();
+        }
+    }
+    libadwaita::init().unwrap();
+    let controller = ComposerView::new(
+        ComposerViewInit {
+            state: ComposerState {
+                active: true,
+                recording: true,
+                recording_send_enabled: true,
+                context: Some(("Maya Santos".into(), "Are you coming?".into())),
+                attachment_count: 1,
+                attachment_paths: vec!["synthetic.pdf".into()],
+                hd_offered: true,
+                can_attach: true,
+                editable: true,
+                can_send_voice: true,
+                can_send: true,
+                ..Default::default()
+            },
+            buffer: gtk::TextBuffer::new(None),
+            enter_sends: std::rc::Rc::new(std::cell::Cell::new(true)),
+            recording_meter_area: gtk::DrawingArea::new(),
+        },
+        |_| {},
+    );
+    let window = gtk::Window::builder().child(&controller).build();
+    window.present();
+    let text = controller.text_view();
+    let context = gtk::glib::MainContext::default();
+    while !text.is_mapped() {
+        context.iteration(true);
+    }
+    assert!(text.grab_focus());
+    let mut shown = Vec::new();
+    buttons(controller.upcast_ref(), &mut shown);
+    assert_eq!(shown.len(), 11, "{shown:?}");
+    for button in shown {
+        let controllers = button.observe_controllers();
+        let tap = (0..controllers.n_items())
+            .find_map(|index| controllers.item(index).and_downcast::<gtk::GestureClick>())
+            .expect("click gesture");
+        tap.emit_by_name::<()>("pressed", &[&1i32, &1.0f64, &1.0f64]);
+        assert!(text.is_focus(), "{button:?} took the focus from the text");
+    }
+    window.close();
+}
+
 #[test]
 #[ignore = "needs a display"]
 fn selecting_emoji_restores_composer_focus() {
@@ -378,9 +439,9 @@ fn selecting_emoji_restores_composer_focus() {
     button.popup();
     settle();
     let popover = button.popover().unwrap();
-    let content = popover.child().unwrap();
-    let search = content.first_child().unwrap();
-    search.grab_focus();
+    let content = popover.child().and_then(|picker| picker.first_child());
+    let search = content.unwrap().first_child().unwrap();
+    assert!(search.focus_child().is_some(), "typing does not search");
     let scroller = search
         .next_sibling()
         .unwrap()

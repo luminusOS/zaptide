@@ -96,6 +96,44 @@ pub(super) fn apply_theme(settings: &crate::settings::Settings, theme_provider: 
     theme_provider.load_from_string(&css);
 }
 
+/// Hides the headers of `pages` and `section` while the on-screen keyboard leaves
+/// `window` no taller than [`TYPING_ONLY_HEIGHT`].
+///
+/// A breakpoint would take the whole content off screen for a frame. That is
+/// enough for the text field to lose the focus, and for the keyboard to close.
+pub(super) fn make_room_for_typing(
+    window: &adw::ApplicationWindow,
+    pages: [&adw::ToolbarView; 3],
+    section: &impl IsA<gtk::Widget>,
+) {
+    let pages = pages.map(|page| page.downgrade());
+    let section = section.downgrade();
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        let (window, pages, section) = (window.downgrade(), pages.clone(), section.clone());
+        surface.connect_height_notify(move |surface| {
+            let typing_only = surface.height() <= TYPING_ONLY_HEIGHT;
+            for page in pages.iter().filter_map(|page| page.upgrade()) {
+                // Over the content, the headers take no room while they slide away.
+                page.set_extend_content_to_top_edge(typing_only);
+                page.set_reveal_top_bars(!typing_only);
+            }
+            if let Some(section) = section.upgrade() {
+                section.set_visible(!typing_only);
+            }
+            if let Some(window) = window.upgrade() {
+                if typing_only {
+                    window.add_css_class("zaptide-typing-only");
+                } else {
+                    window.remove_css_class("zaptide-typing-only");
+                }
+            }
+        });
+    });
+}
+
 /// Shows plain `text` as a toast; for callbacks that only hold the window.
 pub(super) fn show_toast(window: &adw::ApplicationWindow, text: &str) {
     add_window_toast(

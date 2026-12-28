@@ -431,6 +431,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
 
     if let Some(action) = attachment_action(message) {
         let button = gtk::Button::with_label(attachment_button_label(message));
+        button.set_can_shrink(true);
         button.set_tooltip_text(Some(&gettext("Open or download attachment")));
         button.connect_clicked(move |_| {
             on_action(action.clone());

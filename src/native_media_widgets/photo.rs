@@ -465,27 +465,25 @@ pub(super) fn document_card(
     message: &Message,
     media: &crate::model::Media,
     on_action: std::rc::Rc<dyn Fn(NativeMediaAction)>,
-) -> gtk::Box {
+) -> adw::WrapBox {
     let (file_name, detail) = match project_content(message).content {
         NativeMediaContent::Document { file_name, detail } => (file_name, detail),
         _ => ("Document".to_owned(), String::new()),
     };
-    let card = gtk::Box::builder()
-        .spacing(12)
-        .css_classes(["card", "zaptide-media-card", "zaptide-document"])
-        .build();
+    let file = gtk::Box::builder().spacing(12).hexpand(true).build();
     let (content_type, _) = gtk::gio::content_type_guess(Some(file_name.as_str()), None);
     let icon = gtk::Image::builder()
         .gicon(&gtk::gio::content_type_get_icon(&content_type))
         .pixel_size(40)
         .valign(gtk::Align::Center)
         .build();
-    card.append(&icon);
+    file.append(&icon);
     let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(2)
         .hexpand(true)
         .valign(gtk::Align::Center)
+        .width_request(48)
         .build();
     text.append(
         &gtk::Label::builder()
@@ -511,7 +509,7 @@ pub(super) fn document_card(
             .css_classes(["caption", "dim-label"])
             .build(),
     );
-    card.append(&text);
+    file.append(&text);
     let actions = gtk::Box::builder().css_classes(["linked"]).build();
     match attachment_action(message) {
         Some(NativeMediaAction::Open(path)) => {
@@ -557,6 +555,15 @@ pub(super) fn document_card(
                 .build(),
         ),
     }
+    // Without room for a readable name, the actions go below it.
+    let card = adw::WrapBox::builder()
+        .css_classes(["card", "zaptide-media-card", "zaptide-document"])
+        .child_spacing(12)
+        .line_spacing(6)
+        .wrap_policy(adw::WrapPolicy::Minimum)
+        .align(1.0)
+        .build();
+    card.append(&file);
     card.append(&actions);
     card
 }

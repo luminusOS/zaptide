@@ -16,6 +16,7 @@ template $ZapTideComposerView : Adw.Bin {
       visible: false;
 
       Gtk.Button recording_discard_button {
+        focus-on-click: false;
         icon-name: "user-trash-symbolic";
 
         styles ["flat", "circular"]
@@ -36,6 +37,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.Button recording_send_button {
+        focus-on-click: false;
         styles ["suggested-action", "circular"]
       }
     }
@@ -71,6 +73,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.Button context_cancel_button {
+        focus-on-click: false;
         icon-name: "window-close-symbolic";
 
         styles ["flat", "circular"]
@@ -94,12 +97,14 @@ template $ZapTideComposerView : Adw.Bin {
         Gtk.Label attachments_summary_label {
           hexpand: true;
           xalign: 0;
+          ellipsize: end;
           margin-start: 2;
 
           styles ["caption-heading", "dim-label"]
         }
 
         Gtk.ToggleButton hd_toggle {
+          focus-on-click: false;
           label: "HD";
           valign: center;
           visible: false;
@@ -108,6 +113,7 @@ template $ZapTideComposerView : Adw.Bin {
         }
 
         Gtk.Button remove_all_button {
+          focus-on-click: false;
           valign: center;
 
           styles ["flat", "zaptide-tray-action"]
@@ -140,6 +146,7 @@ template $ZapTideComposerView : Adw.Bin {
       margin-end: 6;
 
       Gtk.MenuButton attach_button {
+        focus-on-click: false;
         icon-name: "mail-attachment-symbolic";
         valign: end;
         direction: up;
@@ -154,10 +161,30 @@ template $ZapTideComposerView : Adw.Bin {
             row-spacing: 4;
             column-homogeneous: true;
 
-            Gtk.Button gallery_button {
+            Gtk.Button emoji_tile {
+              visible: false;
               layout {
                 column: 0;
                 row: 0;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button sticker_tile {
+              visible: false;
+              layout {
+                column: 1;
+                row: 0;
+              }
+
+              styles ["flat", "zaptide-attach-tile"]
+            }
+
+            Gtk.Button gallery_button {
+              layout {
+                column: 0;
+                row: 1;
               }
 
               styles ["flat", "zaptide-attach-tile"]
@@ -166,7 +193,7 @@ template $ZapTideComposerView : Adw.Bin {
             Gtk.Button files_button {
               layout {
                 column: 1;
-                row: 0;
+                row: 1;
               }
 
               styles ["flat", "zaptide-attach-tile"]
@@ -175,7 +202,7 @@ template $ZapTideComposerView : Adw.Bin {
             Gtk.Button poll_button {
               layout {
                 column: 0;
-                row: 1;
+                row: 2;
               }
 
               styles ["flat", "zaptide-attach-tile"]
@@ -184,7 +211,7 @@ template $ZapTideComposerView : Adw.Bin {
             Gtk.Button mention_button {
               layout {
                 column: 1;
-                row: 1;
+                row: 2;
               }
 
               styles ["flat", "zaptide-attach-tile"]
@@ -193,7 +220,7 @@ template $ZapTideComposerView : Adw.Bin {
             Gtk.Button contact_button {
               layout {
                 column: 0;
-                row: 2;
+                row: 3;
                 column-span: 2;
               }
 
@@ -204,6 +231,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.MenuButton emoji_button {
+        focus-on-click: false;
         icon-name: "face-smile-symbolic";
         valign: end;
 
@@ -211,6 +239,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.Button sticker_button {
+        focus-on-click: false;
         icon-name: "emoji-nature-symbolic";
         valign: end;
 
@@ -236,6 +265,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.Button voice_button {
+        focus-on-click: false;
         icon-name: "audio-input-microphone-symbolic";
         valign: end;
 
@@ -243,6 +273,7 @@ template $ZapTideComposerView : Adw.Bin {
       }
 
       Gtk.Button send_button {
+        focus-on-click: false;
         valign: end;
 
         styles ["circular", "suggested-action"]

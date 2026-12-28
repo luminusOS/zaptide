@@ -33,6 +33,8 @@ mod imp {
         #[template_child]
         pub(super) calls_slot: TemplateChild<adw::Bin>,
         #[template_child]
+        pub(super) conversation_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
         pub(super) conversation_title: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) conversation_avatar: TemplateChild<adw::Avatar>,
@@ -103,6 +105,17 @@ mod imp {
     impl ObjectImpl for ZapTideWindow {
         fn constructed(&self) {
             self.parent_constructed();
+            self.obj().connect_maximized_notify(|window| {
+                let (width, height) = if window.is_maximized() {
+                    (
+                        super::super::MIN_MAXIMIZED_WIDTH,
+                        super::super::MIN_MAXIMIZED_HEIGHT,
+                    )
+                } else {
+                    (super::super::MIN_WIDTH, super::super::MIN_HEIGHT)
+                };
+                window.set_size_request(width, height);
+            });
             self.content_page.set_title(&gettext("Chat"));
             self.conversation_title
                 .set_tooltip_text(Some(&gettext("Chat details")));
@@ -196,6 +209,10 @@ impl ZapTideWindow {
 
     pub(super) fn calls_slot(&self) -> adw::Bin {
         self.imp().calls_slot.get()
+    }
+
+    pub(super) fn conversation_view(&self) -> adw::ToolbarView {
+        self.imp().conversation_view.get()
     }
 
     pub(super) fn conversation_title(&self) -> gtk::Button {

@@ -1,3 +1,5 @@
+/* A scrollbar's shortest slider is taller than the lines that are left. */
+.zaptide-typing-only scrollbar.vertical slider { min-height: 12px; }
 .zaptide-transcript, .zaptide-transcript textview, .zaptide-transcript text { background: none; }
 .zaptide-message-row { padding: 2px 6px; }
 .zaptide-chat-list > row { padding: 0; }
@@ -29,6 +31,8 @@
 .zaptide-video-play image { -gtk-icon-size: 32px; }
 .zaptide-emoji-grid > child { padding: 0; border-radius: 8px; }
 .zaptide-emoji-cell { font-size: 1.55em; min-width: 38px; min-height: 38px; }
+/* All ten fit a display 320 pixels wide and share the room of a wider one. */
+.zaptide-emoji-categories > button { min-width: 16px; padding-left: 4px; padding-right: 4px; }
 /* The negative margins keep two lines of text from making this header taller
    than the chat list's, as AdwWindowTitle does. */
 .zaptide-conversation-title { padding: 1px; border-radius: 9999px; }
@@ -87,6 +91,7 @@ checkbutton.zaptide-list-swatch check:checked, checkbutton.zaptide-list-swatch r
 .zaptide-poll-option:hover { background-color: color-mix(in srgb, currentColor 11%, transparent); }
 .zaptide-poll-option:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 .zaptide-poll-option.selected { font-weight: bold; }
+.zaptide-poll-option trough { min-width: 0; }
 .zaptide-link-thumbnail { border-radius: 8px; }
 .zaptide-sender-blue { color: var(--blue-3); }
 .zaptide-sender-green { color: var(--green-4); }
@@ -148,6 +153,8 @@ button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
 .zaptide-account-dot { min-width: 8px; min-height: 8px; border-radius: 9999px; background: var(--accent-bg-color); box-shadow: 0 0 0 2px var(--headerbar-bg-color); }
 .zaptide-attach-tile { padding: 10px 6px 8px; border-radius: 12px; min-width: 72px; }
 .zaptide-attach-icon { min-width: 44px; min-height: 44px; border-radius: 9999px; color: white; }
+.zaptide-attach-icon.emoji { background-color: var(--accent-yellow); }
+.zaptide-attach-icon.sticker { background-color: var(--accent-pink); }
 .zaptide-attach-icon.gallery { background-color: var(--accent-purple); }
 .zaptide-attach-icon.files { background-color: var(--accent-blue); }
 .zaptide-attach-icon.poll { background-color: var(--accent-orange); }
@@ -215,12 +222,16 @@ button.call-primary { color: #ffffff; background-color: color-mix(in srgb, var(-
 .zaptide-call-window.call-narrow button.call-control.circular image { -gtk-icon-size: 24px; }
 .zaptide-call-window .call-controls { padding-bottom: 48px; }
 .zaptide-call-window.call-narrow .call-controls { padding-bottom: 32px; }
+.zaptide-call-window.call-short .call-controls { padding-bottom: 12px; }
 .zaptide-call-window .call-name { font-size: 28px; font-weight: 700; }
+.zaptide-call-window.call-short .call-name { font-size: 20px; }
 .zaptide-call-window .call-status { font-size: 15px; color: color-mix(in srgb, var(--window-fg-color) 72%, transparent); }
 .zaptide-call-window .call-status.error { color: var(--error-color); }
 .zaptide-call-window .call-detail { color: color-mix(in srgb, var(--window-fg-color) 72%, transparent); }
 .zaptide-call-window .call-ring-outer.on { padding: 16px; border-radius: 9999px; background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent); }
 .zaptide-call-window .call-ring-outer.on > .call-ring-inner { padding: 12px; border-radius: 9999px; background-color: color-mix(in srgb, var(--window-fg-color) 11%, transparent); }
+.zaptide-call-window.call-short .call-ring-outer.on { padding: 6px; }
+.zaptide-call-window.call-short .call-ring-outer.on > .call-ring-inner { padding: 4px; }
 .zaptide-call-window .call-badge { padding: 9px; border-radius: 9999px; color: var(--destructive-fg-color); background-color: var(--destructive-bg-color); }
 .zaptide-call-window .call-card button.call-control, .zaptide-call-window.call-narrow .call-card button.call-control { min-height: 48px; padding: 0 16px; }
 .zaptide-call-window .call-card { padding: 12px 14px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--window-fg-color) 14%, transparent); background-color: color-mix(in srgb, var(--window-fg-color) 10%, var(--window-bg-color)); color: var(--window-fg-color); }
@@ -233,6 +244,7 @@ button.call-primary { color: #ffffff; background-color: color-mix(in srgb, var(-
 .zaptide-call-window.call-over-video windowtitle .subtitle { font-size: 13px; opacity: 1; color: rgba(255, 255, 255, 0.85); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .zaptide-call-window .call-pip { min-width: 160px; min-height: 120px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.28); background-color: #17171a; color: #ffffff; }
 .zaptide-call-window.call-narrow .call-pip { min-width: 96px; min-height: 128px; }
+.zaptide-call-window.call-short .call-pip { min-width: 120px; min-height: 90px; }
 .zaptide-call-window .call-pip-chip { padding: 2px 8px; border-radius: 9999px; font-size: 12px; font-weight: 600; color: #ffffff; background-color: rgba(0, 0, 0, 0.55); }
 .zaptide-call-window .call-pip-off label { font-size: 12px; color: rgba(255, 255, 255, 0.85); }
 row.zaptide-call-missed .title { color: var(--error-color); }
@@ -253,7 +265,7 @@ image.zaptide-call-missed-icon { color: var(--error-color); -gtk-icon-palette: e
 .zaptide-status-segment trough { min-width: 0; min-height: 3px; border-radius: 9999px; background-color: rgba(255, 255, 255, 0.3); }
 .zaptide-status-segment highlight { min-width: 0; border-radius: 9999px; background-color: #ffffff; }
 .zaptide-status-chip { padding: 2px 10px; border-radius: 9999px; color: white; background-color: color-mix(in srgb, black 55%, transparent); }
-.zaptide-status-text label { color: white; padding: 24px 40px; }
+.zaptide-status-text label { color: white; padding: 24px 64px; }
 .zaptide-compose-text { margin: 0 12px; border-radius: 12px; }
 .zaptide-compose-text textview, .zaptide-compose-text textview text { background: transparent; color: white; caret-color: white; font-size: 28px; font-weight: 700; }
 .zaptide-compose-hint { color: rgba(255, 255, 255, 0.6); font-size: 28px; font-weight: 700; }

@@ -312,7 +312,7 @@ pub(super) fn sticker_picker_content(
     saved_dir: &std::path::Path,
     page: &str,
     on_action: &DialogActionCallback,
-) -> (gtk::Box, gtk::Stack) {
+) -> (adw::Bin, gtk::Stack) {
     let builder = runtime::ui_builder("pickers/sticker");
     let content: gtk::Box = runtime::ui_object(&builder, "content");
     let stack: gtk::Stack = runtime::ui_object(&builder, "stack");
@@ -341,7 +341,7 @@ pub(super) fn sticker_picker_content(
             .css_classes(["zaptide-sticker-grid"])
             .selection_mode(gtk::SelectionMode::None)
             .homogeneous(true)
-            .min_children_per_line(4)
+            .min_children_per_line(3)
             .max_children_per_line(4)
             .column_spacing(4)
             .row_spacing(4)
@@ -489,7 +489,7 @@ pub(super) fn sticker_picker_content(
         "all"
     };
     stack.set_visible_child_name(initial);
-    (content, stack)
+    (crate::native_popover::sized(&content, 380, 440), stack)
 }
 
 /// Audio sidecar next to a picker `.webp`, if any. Mirrors the worker's saved

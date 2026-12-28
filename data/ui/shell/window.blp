@@ -6,15 +6,7 @@ template $ZapTideWindow : Adw.ApplicationWindow {
   default-width: 960;
   default-height: 640;
   width-request: 360;
-  height-request: 480;
-
-  Adw.Breakpoint {
-    condition ("max-width: 640sp")
-
-    setters {
-      main_split_view.collapsed: true;
-    }
-  }
+  height-request: 290;
 
   content: Adw.ToastOverlay toast_overlay {
     child: Gtk.Stack page_stack {
@@ -40,6 +32,8 @@ template $ZapTideWindow : Adw.ApplicationWindow {
 
           content: Adw.NavigationPage content_page {
             child: Gtk.Stack content_stack {
+              vhomogeneous: false;
+
               Gtk.StackPage {
                 name: "media-viewer";
 
@@ -71,7 +65,7 @@ template $ZapTideWindow : Adw.ApplicationWindow {
               Gtk.StackPage {
                 name: "chat";
 
-                child: Adw.ToolbarView {
+                child: Adw.ToolbarView conversation_view {
                   [top]
                   Adw.HeaderBar {
                     show-title: false;
@@ -248,6 +242,7 @@ template $ZapTideWindow : Adw.ApplicationWindow {
 
                         [center]
                         Gtk.Label selection_label {
+                          ellipsize: end;
                           styles ["heading"]
                         }
 
@@ -257,6 +252,7 @@ template $ZapTideWindow : Adw.ApplicationWindow {
 
                           child: Adw.ButtonContent selection_forward_content {
                             icon-name: "mail-forward-symbolic";
+                            can-shrink: true;
                           };
                         }
                       }

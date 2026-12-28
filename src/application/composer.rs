@@ -149,6 +149,10 @@ mod imp {
         #[template_child]
         pub(super) attach_popover: TemplateChild<gtk::Popover>,
         #[template_child]
+        pub(super) emoji_tile: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) sticker_tile: TemplateChild<gtk::Button>,
+        #[template_child]
         pub(super) gallery_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) files_button: TemplateChild<gtk::Button>,
@@ -215,6 +219,16 @@ mod imp {
             self.remove_all_content.set_label(&gettext("Remove All"));
             self.attach_button
                 .set_tooltip_text(Some(&gettext("Attach")));
+            self.emoji_tile.set_child(Some(&super::super::attach_tile(
+                "face-smile-symbolic",
+                &gettext("Emoji"),
+                "emoji",
+            )));
+            self.sticker_tile.set_child(Some(&super::super::attach_tile(
+                "emoji-nature-symbolic",
+                &gettext("Sticker"),
+                "sticker",
+            )));
             self.gallery_button
                 .set_child(Some(&super::super::attach_tile(
                     "image-x-generic-symbolic",
@@ -580,6 +594,27 @@ impl ComposerView {
         });
 
         let popover = imp.attach_popover.get();
+        crate::native_popover::scroll(&popover);
+        imp.emoji_tile.connect_clicked({
+            let weak_view = view.downgrade();
+            let emit = emit.clone();
+            let popover = popover.clone();
+            let attach_button = imp.attach_button.get();
+            move |_| {
+                popover.popdown();
+                if let Some(view) = weak_view.upgrade() {
+                    show_emoji_picker(&attach_button, &view, &emit);
+                }
+            }
+        });
+        imp.sticker_tile.connect_clicked({
+            let emit = emit.clone();
+            let popover = popover.clone();
+            move |_| {
+                popover.popdown();
+                emit(ComposerViewOutput::ShowStickerPicker);
+            }
+        });
         imp.gallery_button.connect_clicked({
             let emit = emit.clone();
             let popover = popover.clone();
@@ -620,16 +655,8 @@ impl ComposerView {
             }
         });
 
-        imp.emoji_button.set_popover(Some(&{
-            let weak_view = view.downgrade();
-            let emit = emit.clone();
-            crate::native_emoji::picker(move |emoji| {
-                emit(ComposerViewOutput::InsertEmoji(emoji.to_owned()));
-                if let Some(view) = weak_view.upgrade() {
-                    view.focus_text_view();
-                }
-            })
-        }));
+        imp.emoji_button
+            .set_popover(Some(&emoji_picker(&view, &emit)));
 
         imp.sticker_button.connect_clicked({
             let emit = emit.clone();
@@ -680,8 +707,27 @@ impl ComposerView {
         let _ = self.text_view().grab_focus();
     }
 
-    pub(super) fn sticker_button(&self) -> gtk::Button {
-        self.imp().sticker_button.get()
+    pub(super) fn compact_at(&self, breakpoint: &adw::Breakpoint) {
+        let imp = self.imp();
+        let buttons: [&gtk::Widget; 2] = [
+            imp.emoji_button.upcast_ref(),
+            imp.sticker_button.upcast_ref(),
+        ];
+        for button in buttons {
+            breakpoint.add_setter(button, "visible", Some(&false.to_value()));
+        }
+        for tile in [&*imp.emoji_tile, &*imp.sticker_tile] {
+            breakpoint.add_setter(tile, "visible", Some(&true.to_value()));
+        }
+    }
+
+    pub(super) fn sticker_anchor(&self) -> gtk::Widget {
+        let imp = self.imp();
+        if imp.sticker_button.is_visible() {
+            imp.sticker_button.get().upcast()
+        } else {
+            imp.attach_button.get().upcast()
+        }
     }
 
     fn preview_for(&self, text: &str) -> Option<crate::model::LinkPreview> {
@@ -748,6 +794,7 @@ impl ComposerView {
         imp.mention_button.set_sensitive(state.can_mention);
         imp.contact_button.set_sensitive(state.can_attach);
         imp.sticker_button.set_sensitive(state.can_attach);
+        imp.sticker_tile.set_sensitive(state.can_attach);
 
         imp.composer.set_editable(state.editable);
         imp.composer.set_tooltip_text(Some(
@@ -1013,6 +1060,7 @@ impl ComposerView {
             .margin_top(4)
             .margin_end(4)
             .css_classes(["circular", "osd", "zaptide-attachment-remove"])
+            .focus_on_click(false)
             .build();
         remove.update_property(&[gtk::accessible::Property::Label(&label)]);
         let weak_view = self.downgrade();
@@ -1042,6 +1090,31 @@ impl ComposerView {
 }
 
 const CARD_EDGE: i32 = 72;
+
+fn emoji_picker(view: &ComposerView, emit: &OutputCallback) -> gtk::Popover {
+    let weak_view = view.downgrade();
+    let emit = emit.clone();
+    crate::native_emoji::picker(move |emoji| {
+        emit(ComposerViewOutput::InsertEmoji(emoji.to_owned()));
+        let weak_view = weak_view.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(view) = weak_view.upgrade() {
+                view.focus_text_view();
+            }
+        });
+    })
+}
+
+fn show_emoji_picker(anchor: &gtk::MenuButton, view: &ComposerView, emit: &OutputCallback) {
+    let picker = emoji_picker(view, emit);
+    picker.set_position(gtk::PositionType::Top);
+    picker.set_parent(anchor);
+    picker.connect_closed(|picker| {
+        let picker = picker.clone();
+        glib::idle_add_local_once(move || picker.unparent());
+    });
+    picker.popup();
+}
 
 // ponytail: re-presented on caret moves only; a window resize while the
 // popover is open keeps the old position until the next keystroke.

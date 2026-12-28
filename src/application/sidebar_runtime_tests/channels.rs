@@ -269,7 +269,7 @@ struct OpenChannel {
     events: mpsc::Sender<Event>,
     commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     _app: adw::Application,
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
 }
 
 impl OpenChannel {
@@ -315,7 +315,7 @@ impl OpenChannel {
             events,
             commands,
             _app: gtk_app,
-            _data: data,
+            data,
         }
     }
 
@@ -482,7 +482,7 @@ fn an_open_channel_keeps_its_name_in_the_header_across_reconnects() {
 #[test]
 #[ignore = "needs a display"]
 fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
-    use crate::model::{Content, Media, SystemEvent};
+    use crate::model::{Content, LinkPreview, Media, PollState, SystemEvent};
     let fixture = OpenChannel::launch("dev.luminusos.ZapTide.WideMessagesFixture");
     let OpenChannel {
         app,
@@ -518,6 +518,14 @@ fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
         state: Default::default(),
         view_once: false,
     };
+    let picture = fixture.data.path().join("picture.png");
+    image::RgbaImage::from_pixel(320, 320, image::Rgba([110, 130, 150, 255]))
+        .save(&picture)
+        .unwrap();
+    let downloaded = Media {
+        path: Some(picture.clone()),
+        ..media.clone()
+    };
     let photo = Content::Image {
         caption: None,
         media: media.clone(),
@@ -540,10 +548,62 @@ fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
         (
             "voice",
             Content::Audio {
-                media,
+                media: media.clone(),
                 seconds: Some(3_700),
                 voice_note: true,
                 waveform: vec![40; 64],
+            },
+        ),
+        (
+            "sent-audio",
+            Content::Audio {
+                media,
+                seconds: Some(3_700),
+                voice_note: false,
+                waveform: vec![],
+            },
+        ),
+        (
+            "document",
+            Content::Document {
+                media: downloaded.clone(),
+                file_name: format!("{unbroken}.pdf"),
+                caption: None,
+                pages: None,
+            },
+        ),
+        (
+            "sticker",
+            Content::Sticker {
+                media: downloaded,
+                animated: false,
+                audio: None,
+            },
+        ),
+        (
+            "link",
+            Content::Text {
+                text: unbroken.clone(),
+                preview: Some(LinkPreview {
+                    url: "https://example.com/".into(),
+                    title: Some(unbroken.clone()),
+                    description: Some(unbroken.clone()),
+                    thumbnail: None,
+                }),
+            },
+        ),
+        (
+            "poll",
+            Content::Poll {
+                question: unbroken.clone(),
+                options: vec![unbroken.clone(), "No".into()],
+                state: PollState {
+                    selectable: 2,
+                    counts: vec![1_250, 2],
+                    voters: 1_252,
+                    can_vote: true,
+                    ..Default::default()
+                },
             },
         ),
         (
@@ -570,6 +630,9 @@ fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
                 tests::grouping_message(id, &unbroken, false, 1_700_000_000 + index as i64);
             message.chat = group.into();
             message.content = content;
+            message.from_me = id == "sent-audio";
+            message.thumbnail =
+                matches!(id, "link" | "location").then(|| std::fs::read(&picture).unwrap());
             message
         })
         .collect();
@@ -587,25 +650,43 @@ fn wide_messages_keep_the_header_in_view_in_narrow_windows() {
         app.model().open_chat.message_ids.len() == count
     });
     let view = app.model().messages.view.clone();
-    let photo = || {
+    let rows = || {
         widgets_of::<gtk::Box>(&view)
             .into_iter()
-            .find(|row| row.widget_name() == "photo")
+            .filter(|row| row.has_css_class("zaptide-message-item"))
+    };
+    let row = |id: &str| rows().find(|row| row.widget_name() == id);
+    let photo = || {
+        row("photo")
             .and_then(|row| widgets_of::<gtk::Picture>(&row).pop())
             .filter(|photo| photo.is_mapped() && photo.height() == 169)
     };
+    for id in ["link", "location"] {
+        wait_until("decoded thumbnail", || {
+            row(id).is_some_and(|row| {
+                widgets_of::<gtk::Image>(&row).iter().any(|image| {
+                    image.has_css_class("zaptide-link-thumbnail") && image.is_visible()
+                })
+            })
+        });
+    }
     assert_eq!(name.label(), "Friends");
     let header = title
         .ancestor(adw::HeaderBar::static_type())
         .expect("group header");
     let adjustment = view.vadjustment().unwrap();
     // The last two are the narrowest beside the chat list and the narrowest
-    // the window gets.
-    for (width, whole_photo) in [(960, true), (641, false), (360, false)] {
+    // the window gets, when a phone maximizes it.
+    window.set_width_request(MIN_MAXIMIZED_WIDTH);
+    for (width, whole_photo) in [(960, true), (641, false), (MIN_MAXIMIZED_WIDTH, false)] {
         window.set_default_size(width, 640);
         wait_until("window width", || window.width() == width);
         wait_for_frames(window, 3);
-        assert_in_view(window, "messages", &view);
+        let widest = rows()
+            .max_by_key(|row| row.measure(gtk::Orientation::Horizontal, -1).0)
+            .expect("message rows")
+            .widget_name();
+        assert_in_view(window, &format!("messages, {widest} the widest,"), &view);
         assert_in_view(window, "window controls", &window_controls(&header));
         scroll_by_hand(&adjustment, 0.0);
         wait_until("photo", || photo().is_some());

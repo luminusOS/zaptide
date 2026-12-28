@@ -39,7 +39,7 @@ mod imp {
 }
 
 glib::wrapper! {
-    /// Lays out a photo, video or waveform at a fixed height and a width that
+    /// Lays out a picture, video or waveform at a fixed height and a width that
     /// gives way in a narrow window. A row's minimum width is also that of the
     /// window's content, so media that cannot narrow pushes the end of the
     /// header out of view.

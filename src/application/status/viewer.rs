@@ -58,17 +58,19 @@ pub(super) struct StatusViewer {
     bars: RefCell<Vec<gtk::ProgressBar>>,
     stack: gtk::Stack,
     text_label: gtk::Label,
+    text_scroll: gtk::ScrolledWindow,
     text_css: gtk::CssProvider,
     picture: gtk::Picture,
     message: gtk::Label,
     loading: gtk::Spinner,
     caption: gtk::Label,
+    caption_scroll: gtk::ScrolledWindow,
     reply_entry: gtk::Entry,
     reply_send: gtk::Button,
     like_button: gtk::Button,
     emoji_button: gtk::MenuButton,
     seen_label: gtk::Label,
-    reaction_row: gtk::Box,
+    reaction_row: adw::WrapBox,
     menu_button: gtk::MenuButton,
     delete_button: gtk::Button,
     /// Shown while playback is held still.
@@ -141,13 +143,16 @@ impl StatusViewer {
         let segments: gtk::Box = super::runtime::ui_object(&builder, "segments");
         let stack: gtk::Stack = super::runtime::ui_object(&builder, "stack");
         let text_label: gtk::Label = super::runtime::ui_object(&builder, "text_label");
+        let text_scroll: gtk::ScrolledWindow = super::runtime::ui_object(&builder, "text_scroll");
         let picture: gtk::Picture = super::runtime::ui_object(&builder, "picture");
         let message: gtk::Label = super::runtime::ui_object(&builder, "message");
         let loading: gtk::Spinner = super::runtime::ui_object(&builder, "loading");
         let prev: gtk::Button = super::runtime::ui_object(&builder, "prev");
         let next: gtk::Button = super::runtime::ui_object(&builder, "next");
         let caption: gtk::Label = super::runtime::ui_object(&builder, "caption");
-        let reaction_row: gtk::Box = super::runtime::ui_object(&builder, "reaction_row");
+        let caption_scroll: gtk::ScrolledWindow =
+            super::runtime::ui_object(&builder, "caption_scroll");
+        let reaction_row: adw::WrapBox = super::runtime::ui_object(&builder, "reaction_row");
         let seen_label: gtk::Label = super::runtime::ui_object(&builder, "seen_label");
         let reply_entry: gtk::Entry = super::runtime::ui_object(&builder, "reply_entry");
         let reply_send: gtk::Button = super::runtime::ui_object(&builder, "reply_send");
@@ -206,11 +211,13 @@ impl StatusViewer {
             bars: RefCell::new(Vec::new()),
             stack,
             text_label,
+            text_scroll,
             text_css,
             picture,
             message,
             loading,
             caption,
+            caption_scroll,
             reply_entry,
             reply_send,
             like_button,
@@ -325,6 +332,19 @@ impl StatusViewer {
                 this.step(1);
             }
         });
+
+        // Whoever scrolls is still reading, and touch has no other way to
+        // hold the update.
+        for scroll in [&self.text_scroll, &self.caption_scroll] {
+            let weak = Rc::downgrade(self);
+            scroll.vadjustment().connect_value_changed(move |position| {
+                if position.value() > 0.0
+                    && let Some(this) = weak.upgrade()
+                {
+                    this.set_paused(true);
+                }
+            });
+        }
 
         let weak = Rc::downgrade(self);
         self.delete_button.connect_clicked(move |_| {
@@ -643,6 +663,8 @@ impl StatusViewer {
         self.release_media();
         self.previewed.set(false);
         self.picture.set_paintable(None::<&gtk::gdk::Paintable>);
+        rewind(&self.text_scroll);
+        rewind(&self.caption_scroll);
         match &item.content {
             Content::Text { text, .. } => {
                 let argb = item.background.unwrap_or(0xFF1E6E4F);
@@ -856,11 +878,11 @@ impl StatusViewer {
         match caption.filter(|caption| !caption.trim().is_empty()) {
             Some(caption) => {
                 self.caption.set_label(caption);
-                self.caption.set_visible(true);
+                self.caption_scroll.set_visible(true);
             }
             None => {
                 self.caption.set_label("");
-                self.caption.set_visible(false);
+                self.caption_scroll.set_visible(false);
             }
         }
     }
@@ -1098,6 +1120,13 @@ impl Drop for StatusViewer {
             gtk::style_context_remove_provider_for_display(&display, &self.text_css);
         }
     }
+}
+
+fn rewind(scroll: &gtk::ScrolledWindow) {
+    // Turning it off is what stops a flick that is still moving.
+    scroll.set_kinetic_scrolling(false);
+    scroll.set_kinetic_scrolling(true);
+    scroll.vadjustment().set_value(0.0);
 }
 
 /// Display time for a video of `duration_micros`, bounded so a stream that

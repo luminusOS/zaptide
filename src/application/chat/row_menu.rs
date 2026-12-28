@@ -325,6 +325,7 @@ impl NativeApplication {
         });
         self.chat_row_menu.set(Some(&popover));
         self.chat_row_menu_target.replace(Some(target.clone()));
+        crate::native_popover::fit_menu(&popover);
         popover.popup();
     }
 

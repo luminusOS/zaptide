@@ -95,23 +95,19 @@ Gtk.Box widget {
         Gtk.StackPage {
           name: "text";
 
-          child: Gtk.Box {
-            orientation: vertical;
+          child: Gtk.ScrolledWindow text_scroll {
+            hscrollbar-policy: never;
             hexpand: true;
             vexpand: true;
 
             styles ["zaptide-status-text"]
 
-            Gtk.CenterBox {
-              vexpand: true;
-
-              [center]
-              Gtk.Label text_label {
-                wrap: true;
-                justify: center;
-                selectable: false;
-              }
-            }
+            child: Gtk.Label text_label {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+              selectable: false;
+            };
           };
         }
 
@@ -176,21 +172,29 @@ Gtk.Box widget {
       }
     }
 
-    Gtk.Label caption {
-      wrap: true;
-      halign: center;
-      margin-start: 24;
-      margin-end: 24;
+    Gtk.ScrolledWindow caption_scroll {
+      hscrollbar-policy: never;
+      propagate-natural-height: true;
+      max-content-height: 120;
       visible: false;
+
+      child: Gtk.Label caption {
+        wrap: true;
+        wrap-mode: word_char;
+        halign: center;
+        margin-start: 24;
+        margin-end: 24;
+      };
     }
 
     Gtk.Box {
       orientation: vertical;
       spacing: 4;
 
-      Gtk.Box reaction_row {
-        orientation: horizontal;
-        spacing: 6;
+      Adw.WrapBox reaction_row {
+        child-spacing: 6;
+        line-spacing: 6;
+        align: 0.5;
         halign: center;
       }
 

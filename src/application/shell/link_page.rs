@@ -113,6 +113,8 @@ mod imp {
     #[template(resource = "/org/luminusos/ZapTide/ui/shell/link-page.ui")]
     pub struct LinkPage {
         #[template_child]
+        pub(super) toolbar_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
         pub(super) header_bar: TemplateChild<adw::HeaderBar>,
         #[template_child]
         pub(super) cancel_button: TemplateChild<gtk::Button>,
@@ -125,7 +127,7 @@ mod imp {
         #[template_child]
         pub(super) qr_picture: TemplateChild<gtk::Picture>,
         #[template_child]
-        pub(super) pair_code_box: TemplateChild<gtk::Box>,
+        pub(super) pair_code_box: TemplateChild<adw::WrapBox>,
         #[template_child]
         pub(super) pair_code_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -265,6 +267,10 @@ impl LinkPage {
 
         page.apply_state(init.state);
         page
+    }
+
+    pub(super) fn toolbar_view(&self) -> adw::ToolbarView {
+        self.imp().toolbar_view.get()
     }
 
     pub(super) fn is_synced(&self, state: &LinkPageState) -> bool {

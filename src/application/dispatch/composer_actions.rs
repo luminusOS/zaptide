@@ -29,7 +29,7 @@ impl NativeApplication {
         if let Some(backend) = &self.backend {
             backend.send(crate::backend::Command::RecentStickers);
         }
-        let anchor = self.composer_view.sticker_button();
+        let anchor = self.composer_view.sticker_anchor();
         let popover = gtk::Popover::builder()
             .position(gtk::PositionType::Top)
             .css_classes(["zaptide-sticker-picker"])

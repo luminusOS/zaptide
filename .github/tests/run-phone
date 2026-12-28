@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Runs a command in Phosh, a phone shell, in a window of the current desktop.
+# docs/wayland-setup.md lists the packages it needs.
+set -eu
+
+monitor=360x720
+if [[ ${1:-} == --monitor ]]; then
+    monitor=${2:?--monitor needs WIDTHxHEIGHT}
+    shift 2
+fi
+if [[ $# == 0 || ! $monitor =~ ^[0-9]+x[0-9]+$ ]]; then
+    echo "Usage: $0 [--monitor WIDTHxHEIGHT] COMMAND [ARGUMENT...]" >&2
+    exit 2
+fi
+for program in dbus-run-session gdbus mutter /usr/libexec/mutter-devkit \
+    phoc /usr/libexec/phosh phosh-osk-stevia; do
+    if ! command -v "$program" >/dev/null; then
+        echo "$program is missing, see docs/wayland-setup.md" >&2
+        exit 1
+    fi
+done
+if [[ -z ${WAYLAND_DISPLAY:-} || -z ${XDG_RUNTIME_DIR:-} ]]; then
+    echo "Run this from a graphical Wayland session" >&2
+    exit 1
+fi
+[[ $WAYLAND_DISPLAY == /* ]] || WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
+
+runtime=$(mktemp -d)
+phone=
+cleanup() {
+    local status=$?
+    # The phone outlives its window, and every service it started outlives the phone.
+    [[ -z $phone ]] || kill -- "-$phone" 2>/dev/null || :
+    # The document portal can outlive the private bus. Never descend into its FUSE mount.
+    shopt -s dotglob nullglob
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        for entry in "$runtime"/*; do
+            [[ "$entry" == "$runtime/doc" ]] || rm -rf --one-file-system -- "$entry" 2>/dev/null || :
+        done
+        rmdir -- "$runtime/doc" 2>/dev/null || :
+        if rmdir -- "$runtime" 2>/dev/null; then
+            exit "$status"
+        fi
+        sleep 0.05
+    done
+    echo "Could not clean private runtime $runtime" >&2
+    exit 1
+}
+trap cleanup EXIT
+
+printf '[output:WL-1]\nmode = %s\nscale = 1\n' "$monitor" >"$runtime/phoc.ini"
+# The system bus stays out of reach, so the switches of the phone cannot turn off
+# the network of the computer.
+cat >"$runtime/session" <<'SESSION'
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
+/usr/libexec/phosh --unlocked &
+gdbus wait --session --timeout 20 org.gnome.Mutter.DisplayConfig
+phosh-osk-stevia --replace &
+gdbus wait --session --timeout 20 sm.puri.OSK0
+"$@"
+SESSION
+
+unset DISPLAY DBUS_SESSION_BUS_ADDRESS
+export PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR" PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+export XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime/config"
+export XDG_CACHE_HOME="$runtime/cache"
+export XDG_DATA_HOME="$runtime/data" XDG_STATE_HOME="$runtime/state"
+export XDG_CURRENT_DESKTOP=Phosh:GNOME XDG_SESSION_TYPE=wayland
+export WAYLAND_DISPLAY WLR_BACKENDS=wayland GDK_BACKEND=wayland GSETTINGS_BACKEND=memory
+export ZAPTIDE_DEMO_DIR="${ZAPTIDE_DEMO_DIR:-$runtime/demo}" ZAPTIDE_DEMO_INTERACTIVE=1
+# Only the window of Mutter can turn the mouse into a finger. The phone has a bus of
+# its own, because both own the same names. Job control gives them a process group.
+set -m
+dbus-run-session -- mutter --devkit --no-x11 --wayland-display=desk \
+    --devkit-args="--monitor-size=$monitor" -- \
+    dbus-run-session -- phoc -C "$runtime/phoc.ini" -S \
+    -E "bash $(printf '%q ' "$runtime/session" "$@")" &
+phone=$!
+wait "$phone"
