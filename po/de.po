@@ -4577,3 +4577,84 @@ msgstr "Heute"
 #: src/util.rs:73
 msgid "Yesterday"
 msgstr "Gestern"
+
+#: src/application/shell/account_switcher.rs:35
+#: src/application/dialogs/linking.rs:108
+msgid "Account locked"
+msgstr "Konto gesperrt"
+
+#: src/application/shell/account_switcher.rs:36
+msgid "Temporarily banned"
+msgstr "Vorübergehend gesperrt"
+
+#: src/application/dialogs/linking.rs:9
+msgid ""
+"Too many messages were sent to people who do not have you in their contacts."
+msgstr ""
+"Es wurden zu viele Nachrichten an Personen gesendet, die dich nicht in ihren "
+"Kontakten haben."
+
+#: src/application/dialogs/linking.rs:11
+msgid "Too many people blocked this account."
+msgstr "Zu viele Personen haben dieses Konto blockiert."
+
+#: src/application/dialogs/linking.rs:13
+msgid ""
+"Too many groups were created with people who do not have you in their "
+"contacts."
+msgstr ""
+"Es wurden zu viele Gruppen mit Personen erstellt, die dich nicht in ihren "
+"Kontakten haben."
+
+#: src/application/dialogs/linking.rs:16
+msgid "The same message was sent to too many people."
+msgstr "Dieselbe Nachricht wurde an zu viele Personen gesendet."
+
+#: src/application/dialogs/linking.rs:18
+msgid "Too many messages were sent to a broadcast list."
+msgstr "Es wurden zu viele Nachrichten an eine Broadcast-Liste gesendet."
+
+#: src/application/dialogs/linking.rs:19
+msgid "WhatsApp reported a possible terms of service violation."
+msgstr ""
+"WhatsApp hat einen möglichen Verstoß gegen die Nutzungsbedingungen gemeldet."
+
+#: src/application/dialogs/linking.rs:25
+msgid "Your local chats have been kept."
+msgstr "Deine lokalen Chats sind erhalten geblieben."
+
+#: src/application/dialogs/linking.rs:32
+#, rust-format
+msgid "WhatsApp temporarily banned this account until {time}."
+msgstr "WhatsApp hat dieses Konto bis {time} vorübergehend gesperrt."
+
+#: src/application/dialogs/linking.rs:39
+msgid "WhatsApp temporarily banned this account."
+msgstr "WhatsApp hat dieses Konto vorübergehend gesperrt."
+
+#: src/application/dialogs/linking.rs:50
+msgid "Account locked. Check WhatsApp on your phone, then reconnect."
+msgstr ""
+"Konto gesperrt. Öffne WhatsApp auf deinem Telefon und verbinde dich dann neu."
+
+#: src/application/dialogs/linking.rs:58
+#, rust-format
+msgid "Account temporarily banned until {time}"
+msgstr "Konto bis {time} vorübergehend gesperrt"
+
+#: src/application/dialogs/linking.rs:60 src/application/dialogs/linking.rs:114
+msgid "Account temporarily banned"
+msgstr "Konto vorübergehend gesperrt"
+
+#: src/application/dialogs/linking.rs:110
+msgid ""
+"WhatsApp locked this account. Your local chats have been kept. Check "
+"WhatsApp on your phone to unlock it, then reconnect."
+msgstr ""
+"WhatsApp hat dieses Konto gesperrt. Deine lokalen Chats sind erhalten "
+"geblieben. Öffne WhatsApp auf deinem Telefon, um das Konto zu entsperren, "
+"und verbinde dich dann neu."
+
+#: src/native_media_widgets/cards.rs:358
+msgid "Image preview unavailable; open attachment"
+msgstr "Bildvorschau nicht verfügbar. Öffne den Anhang."

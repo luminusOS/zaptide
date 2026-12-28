@@ -4448,3 +4448,75 @@ msgstr ""
 #: src/util.rs:73
 msgid "Yesterday"
 msgstr ""
+
+#: src/application/shell/account_switcher.rs:35
+#: src/application/dialogs/linking.rs:108
+msgid "Account locked"
+msgstr ""
+
+#: src/application/shell/account_switcher.rs:36
+msgid "Temporarily banned"
+msgstr ""
+
+#: src/application/dialogs/linking.rs:9
+msgid ""
+"Too many messages were sent to people who do not have you in their contacts."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:11
+msgid "Too many people blocked this account."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:13
+msgid ""
+"Too many groups were created with people who do not have you in their "
+"contacts."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:16
+msgid "The same message was sent to too many people."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:18
+msgid "Too many messages were sent to a broadcast list."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:19
+msgid "WhatsApp reported a possible terms of service violation."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:25
+msgid "Your local chats have been kept."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:32
+#, rust-format
+msgid "WhatsApp temporarily banned this account until {time}."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:39
+msgid "WhatsApp temporarily banned this account."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:50
+msgid "Account locked. Check WhatsApp on your phone, then reconnect."
+msgstr ""
+
+#: src/application/dialogs/linking.rs:58
+#, rust-format
+msgid "Account temporarily banned until {time}"
+msgstr ""
+
+#: src/application/dialogs/linking.rs:60 src/application/dialogs/linking.rs:114
+msgid "Account temporarily banned"
+msgstr ""
+
+#: src/application/dialogs/linking.rs:110
+msgid ""
+"WhatsApp locked this account. Your local chats have been kept. Check "
+"WhatsApp on your phone to unlock it, then reconnect."
+msgstr ""
+
+#: src/native_media_widgets/cards.rs:358
+msgid "Image preview unavailable; open attachment"
+msgstr ""
