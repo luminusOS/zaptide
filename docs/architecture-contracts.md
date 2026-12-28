@@ -29,7 +29,7 @@ reset clears them. Invalidate request tokens and preserve callback ownership.
 Resource permits in `src/shared_resource.rs` remain separate by workload.
 
 The window owns presence through `Command::SetOnline` and
-`application/presence.rs`; the worker announces it in `worker/presence.rs`.
+`application/chat/presence.rs`; the worker announces it in `worker/presence.rs`.
 Keep `PresencePolicy::Manual`. Automatic announces availability on reconnect
 and prevents the phone from notifying while the linked device is online.
 

@@ -28,7 +28,7 @@ flowchart LR
 
 Widgets send `Input`s to the application's `update` loop. The worker owns the connection,
 archive, downloads and profile pictures; each emitted event wakes the window
-through `Waker`. The window shows one account while `application/accounts.rs`
+through `Waker`. The window shows one account while `application/shell/accounts.rs`
 keeps inactive accounts updated through their own backends.
 
 The worker converts protobufs into model types in `classify()` and
