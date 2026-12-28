@@ -513,7 +513,7 @@ mod sticker_menu_tests {
     fn sticker_picker_has_one_interactive_target_per_tile() {
         adw::init().unwrap();
         let provider = gtk::CssProvider::new();
-        provider.load_from_string(include_str!("../../data/style.css"));
+        provider.load_from_string(include_str!("../../../data/style.css"));
         gtk::style_context_add_provider_for_display(
             &gtk::gdk::Display::default().unwrap(),
             &provider,

@@ -88,11 +88,11 @@ pub(super) fn apply_theme(settings: &crate::settings::Settings, theme_provider: 
         },
     );
     adw::StyleManager::default().set_color_scheme(scheme);
-    let mut css = include_str!("../../data/theme-defaults.css").to_owned();
+    let mut css = include_str!("../../../data/theme-defaults.css").to_owned();
     if let Some(palette) = palette {
         css.push_str(&crate::native_theme::css_for_palette(&palette));
     }
-    css.push_str(include_str!("../../data/style.css"));
+    css.push_str(include_str!("../../../data/style.css"));
     theme_provider.load_from_string(&css);
 }
 

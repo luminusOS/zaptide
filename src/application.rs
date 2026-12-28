@@ -1,73 +1,137 @@
 //! Native GTK4 and libadwaita shell: link page, chat list, and conversation.
 
+#[path = "application/shell/account_switcher.rs"]
 mod account_switcher;
+#[path = "application/shell/accounts.rs"]
 mod accounts;
+#[path = "application/shell/actions.rs"]
 mod actions;
+#[path = "application/chat/albums.rs"]
 mod albums;
+#[path = "application/media/attachment_helpers.rs"]
 mod attachment_helpers;
+#[path = "application/media/audio.rs"]
 mod audio;
+#[path = "application/chat/bubbles.rs"]
 mod bubbles;
 mod calls;
+#[path = "application/status/channels.rs"]
 mod channels;
+#[path = "application/chat/chat_info.rs"]
 mod chat_info;
+#[path = "application/chat/chat_row.rs"]
 mod chat_row;
+#[path = "application/chat/chat_row_menu.rs"]
 mod chat_row_menu;
+#[path = "application/chat/chats.rs"]
 mod chats;
+#[path = "application/shell/components.rs"]
 mod components;
 mod composer;
+#[path = "application/dialogs/contact_sharing.rs"]
 mod contact_sharing;
+#[path = "application/chat/conversation.rs"]
 mod conversation;
 #[cfg(feature = "demo")]
+#[path = "application/dialogs/demo.rs"]
 mod demo;
+#[path = "application/dialogs/dialogs.rs"]
 mod dialogs;
 mod dispatch;
+#[path = "application/media/document_safety.rs"]
 mod document_safety;
+#[path = "application/media/hd.rs"]
 mod hd;
+#[path = "application/dialogs/helpers.rs"]
 mod helpers;
+#[path = "application/media/icons.rs"]
 mod icons;
+#[path = "application/shell/input.rs"]
 mod input;
+#[path = "application/shell/launch.rs"]
 mod launch;
+#[path = "application/shell/lifecycle.rs"]
 mod lifecycle;
+#[path = "application/shell/link_page.rs"]
 mod link_page;
+#[path = "application/dialogs/linking.rs"]
 mod linking;
+#[path = "application/lists/list_batch_flow.rs"]
 mod list_batch_flow;
+#[path = "application/lists/list_color_picker.rs"]
 mod list_color_picker;
+#[path = "application/lists/list_manager.rs"]
 mod list_manager;
+#[path = "application/lists/list_members_picker.rs"]
 mod list_members_picker;
+#[path = "application/lists/list_menu_check.rs"]
 mod list_menu_check;
+#[path = "application/lists/list_name_dialog.rs"]
 mod list_name_dialog;
+#[path = "application/shell/list_view.rs"]
 pub(crate) mod list_view;
+#[path = "application/lists/lists.rs"]
 mod lists;
+#[path = "application/chat/message_menu.rs"]
 mod message_menu;
+#[path = "application/shell/motion.rs"]
 mod motion;
+#[path = "application/chat/pins.rs"]
 mod pins;
+#[path = "application/dialogs/preferences.rs"]
 mod preferences;
+#[path = "application/chat/presence.rs"]
 mod presence;
+#[path = "application/shell/presentation.rs"]
 mod presentation;
+#[path = "application/dialogs/profile_dialog.rs"]
 mod profile_dialog;
+#[path = "application/chat/reaction_drawer.rs"]
 mod reaction_drawer;
+#[path = "application/shell/resume.rs"]
 mod resume;
 mod rows;
+#[path = "application/shell/runtime.rs"]
 pub(crate) mod runtime;
+#[path = "application/chat/selection.rs"]
 mod selection;
+#[path = "application/shell/sidebar.rs"]
 mod sidebar;
+#[path = "application/shell/sidebar_coordinates.rs"]
 mod sidebar_coordinates;
+#[path = "application/chat/stars.rs"]
 mod stars;
+#[path = "application/shell/state.rs"]
 mod state;
+#[path = "application/status/status.rs"]
 mod status;
+#[path = "application/status/status_composer.rs"]
 mod status_composer;
+#[path = "application/status/status_editor.rs"]
 mod status_editor;
+#[path = "application/status/status_privacy.rs"]
 mod status_privacy;
+#[path = "application/status/status_tab.rs"]
 mod status_tab;
+#[path = "application/status/status_viewer.rs"]
 mod status_viewer;
+#[path = "application/media/sticker_picker.rs"]
 mod sticker_picker;
+#[path = "application/dialogs/storage_preferences.rs"]
 mod storage_preferences;
+#[path = "application/chat/swipe_reply.rs"]
 mod swipe_reply;
+#[path = "application/dialogs/themes.rs"]
 mod themes;
+#[path = "application/chat/transcript_batch.rs"]
 mod transcript_batch;
+#[path = "application/shell/transcript_view.rs"]
 mod transcript_view;
+#[path = "application/media/uploads.rs"]
 mod uploads;
+#[path = "application/dialogs/whatsapp_link.rs"]
 mod whatsapp_link;
+#[path = "application/shell/window.rs"]
 mod window;
 
 use crate::i18n::gettext;
@@ -445,15 +509,15 @@ impl NativeApplication {
 }
 
 #[cfg(test)]
-#[path = "application/tests.rs"]
+#[path = "application/tests/tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "application/sidebar_sections_tests.rs"]
+#[path = "application/tests/sidebar_sections_tests.rs"]
 mod sidebar_sections_tests;
 
 #[cfg(test)]
-#[path = "application/media_viewer_tests.rs"]
+#[path = "application/tests/media_viewer_tests.rs"]
 mod media_viewer_tests;
 
 #[cfg(test)]
@@ -461,17 +525,17 @@ mod media_viewer_tests;
 mod sidebar_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/history_runtime_tests.rs"]
+#[path = "application/tests/history_runtime_tests.rs"]
 mod history_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/viewer_runtime_tests.rs"]
+#[path = "application/tests/viewer_runtime_tests.rs"]
 mod viewer_runtime_tests;
 
 #[cfg(test)]
-#[path = "application/avatar_preview_tests.rs"]
+#[path = "application/tests/avatar_preview_tests.rs"]
 mod avatar_preview_tests;
 
 #[cfg(test)]
-#[path = "application/poll_runtime_tests.rs"]
+#[path = "application/tests/poll_runtime_tests.rs"]
 mod poll_runtime_tests;

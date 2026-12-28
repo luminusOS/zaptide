@@ -260,7 +260,7 @@ mod tests {
     fn picker_search_keyboard_apply_and_cancel_preserve_hidden_members() {
         adw::init().unwrap();
         let styles = gtk::CssProvider::new();
-        styles.load_from_string(include_str!("../../data/style.css"));
+        styles.load_from_string(include_str!("../../../data/style.css"));
         gtk::style_context_add_provider_for_display(
             &gtk::gdk::Display::default().unwrap(),
             &styles,

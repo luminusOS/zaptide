@@ -616,7 +616,7 @@ mod tests {
         assert!(!buttons[0].has_css_class("chosen"));
 
         let provider = gtk::CssProvider::new();
-        provider.load_from_string(include_str!("../../data/style.css"));
+        provider.load_from_string(include_str!("../../../data/style.css"));
         gtk::style_context_add_provider_for_display(
             &list.display(),
             &provider,
@@ -650,7 +650,7 @@ mod tests {
     fn quick_reaction_surface_is_opaque_in_light_and_dark_mode() {
         adw::init().expect("display");
         let css = gtk::CssProvider::new();
-        css.load_from_string(include_str!("../../data/style.css"));
+        css.load_from_string(include_str!("../../../data/style.css"));
         gtk::style_context_add_provider_for_display(
             &gtk::gdk::Display::default().unwrap(),
             &css,
