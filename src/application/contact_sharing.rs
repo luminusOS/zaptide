@@ -392,23 +392,18 @@ fn show_preview(
     sender: &AppSender,
     picker: gtk::glib::WeakRef<adw::Dialog>,
 ) -> adw::Dialog {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Send Contact"))
-        .content_width(400)
-        .build();
-    let header = adw::HeaderBar::builder()
-        .title_widget(&adw::WindowTitle::new(
-            "Send Contact",
-            &format!("To {}", target.name),
-        ))
-        .show_start_title_buttons(false)
-        .show_end_title_buttons(false)
-        .build();
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
-    let send = gtk::Button::with_label(&gettext("Send"));
-    send.add_css_class("suggested-action");
-    header.pack_start(&cancel);
-    header.pack_end(&send);
+    let builder = runtime::ui_builder("contact-preview-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let window_title: adw::WindowTitle = runtime::ui_object(&builder, "window_title");
+    let cancel: gtk::Button = runtime::ui_object(&builder, "cancel");
+    let send: gtk::Button = runtime::ui_object(&builder, "send");
+    let scroll: gtk::ScrolledWindow = runtime::ui_object(&builder, "scroll");
+
+    dialog.set_title(&gettext("Send Contact"));
+    window_title.set_title("Send Contact");
+    window_title.set_subtitle(&format!("To {}", target.name));
+    cancel.set_label(&gettext("Cancel"));
+    send.set_label(&gettext("Send"));
     let close = dialog.downgrade();
     cancel.connect_clicked(move |_| {
         if let Some(dialog) = close.upgrade() {
@@ -439,15 +434,7 @@ fn show_preview(
     page.set_margin_bottom(24);
     page.set_margin_start(24);
     page.set_margin_end(24);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .child(&page)
-        .build();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&scroll));
-    dialog.set_child(Some(&view));
+    scroll.set_child(Some(&page));
     dialog.set_default_widget(Some(&send));
     dialog.set_focus(Some(&send));
     dialog.present(Some(parent));

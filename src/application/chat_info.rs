@@ -294,27 +294,24 @@ pub(super) fn show_chat_info_dialog(
             id,
         )
     };
-    let page = adw::PreferencesPage::new();
+    let builder = runtime::ui_builder("chat-info-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let page: adw::PreferencesPage = runtime::ui_object(&builder, "page");
+    let header_box: gtk::Box = runtime::ui_object(&builder, "header_box");
+    let name_label: gtk::Label = runtime::ui_object(&builder, "name_label");
+    let detail_label: gtk::Label = runtime::ui_object(&builder, "detail_label");
+    let group: adw::PreferencesGroup = runtime::ui_object(&builder, "contact_group");
+    let settings: adw::PreferencesGroup = runtime::ui_object(&builder, "settings_group");
+    let starred: adw::ActionRow = runtime::ui_object(&builder, "starred_row");
 
-    let header = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .build();
     let picture = adw::Avatar::new(96, Some(&chat.name), true);
     let image = avatar.and_then(crate::native_media_widgets::avatar_texture);
     picture.set_custom_image(image.as_ref());
     let (preview, preview_token) =
         avatar_preview_button(&picture, image, chat.id.clone(), on_action.clone());
     preview.set_margin_bottom(6);
-    header.append(&preview);
-    header.append(
-        &gtk::Label::builder()
-            .label(&chat.name)
-            .wrap(true)
-            .justify(gtk::Justification::Center)
-            .css_classes(["title-2"])
-            .build(),
-    );
+    header_box.prepend(&preview);
+    name_label.set_label(&chat.name);
     let detail = if chat.is_group() {
         group_detail(chat.participants.len())
     } else {
@@ -322,17 +319,8 @@ pub(super) fn show_chat_info_dialog(
             .map(crate::util::phone)
             .unwrap_or_else(|| gettext("Phone number unavailable"))
     };
-    header.append(
-        &gtk::Label::builder()
-            .label(&detail)
-            .css_classes(["dim-label"])
-            .build(),
-    );
-    let group = adw::PreferencesGroup::new();
-    group.add(&header);
-    page.add(&group);
+    detail_label.set_label(&detail);
 
-    let group = adw::PreferencesGroup::new();
     if let Some(phone) = chat.phone() {
         let phone = crate::util::phone(phone);
         let row = adw::ActionRow::builder()
@@ -393,10 +381,9 @@ pub(super) fn show_chat_info_dialog(
         _ => {}
     }
     if chat.phone().is_some() {
-        page.add(&group);
+        group.set_visible(true);
     }
 
-    let settings = adw::PreferencesGroup::new();
     let now = crate::util::now();
     settings.add(&property(
         &gettext("Notifications"),
@@ -453,15 +440,8 @@ pub(super) fn show_chat_info_dialog(
     if !flags.is_empty() {
         settings.add(&property(&gettext("Chat"), &flags.join(" · ")));
     }
-    page.add(&settings);
 
-    let starred_group = adw::PreferencesGroup::new();
-    let starred = adw::ActionRow::builder()
-        .title(gettext("Starred Messages"))
-        .activatable(true)
-        .build();
-    starred.add_prefix(&gtk::Image::from_icon_name("starred-symbolic"));
-    starred.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    starred.set_title(&gettext("Starred Messages"));
     let on_action = on_action.clone();
     starred.connect_activated(move |row| {
         if let Some(dialog) = row
@@ -472,8 +452,6 @@ pub(super) fn show_chat_info_dialog(
         }
         on_action(DialogAction::ShowStarred(target.clone()));
     });
-    starred_group.add(&starred);
-    page.add(&starred_group);
 
     if !chat.is_group() {
         let mut shared: Vec<&crate::model::Chat> = chats
@@ -538,19 +516,12 @@ pub(super) fn show_chat_info_dialog(
         page.add(&group);
     }
 
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page));
-    let dialog = adw::Dialog::builder()
-        .title(if chat.is_group() {
-            gettext("Group Info")
-        } else {
-            gettext("Contact Info")
-        })
-        .content_width(400)
-        .content_height(if chat.is_group() { 600 } else { 560 })
-        .child(&view)
-        .build();
+    dialog.set_title(&if chat.is_group() {
+        gettext("Group Info")
+    } else {
+        gettext("Contact Info")
+    });
+    dialog.set_content_height(if chat.is_group() { 600 } else { 560 });
     let preview = preview.downgrade();
     dialog.connect_closed(move |_| {
         preview_token.cancel();

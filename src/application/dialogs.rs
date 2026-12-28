@@ -755,29 +755,26 @@ pub(super) fn show_starred_dialog(
     on_action: &DialogActionCallback,
     entries: Vec<StarredEntry>,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Starred Messages"))
-        .content_width(440)
-        .content_height(560)
-        .build();
-    let content: gtk::Widget = if entries.is_empty() {
-        adw::StatusPage::builder()
-            .icon_name("starred-symbolic")
-            .title(gettext("No Starred Messages"))
-            .description(gettext("Star a message from its menu to find it here."))
-            .css_classes(["zaptide-starred-empty"])
-            .vexpand(true)
-            .build()
-            .upcast()
+    let builder = runtime::ui_builder("starred-messages-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let heading: gtk::Box = runtime::ui_object(&builder, "heading");
+    let title_label: gtk::Label = runtime::ui_object(&builder, "title_label");
+    let content_stack: gtk::Stack = runtime::ui_object(&builder, "content_stack");
+    let empty_page: adw::StatusPage = runtime::ui_object(&builder, "empty_page");
+    let list: gtk::ListBox = runtime::ui_object(&builder, "list");
+
+    let title = gettext("Starred Messages");
+    dialog.set_title(&title);
+    heading.prepend(&decorative_star(-1));
+    title_label.set_label(&title);
+    empty_page.set_title(&gettext("No Starred Messages"));
+    empty_page.set_description(Some(&gettext(
+        "Star a message from its menu to find it here.",
+    )));
+
+    if entries.is_empty() {
+        content_stack.set_visible_child_name("empty");
     } else {
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .margin_top(6)
-            .margin_bottom(12)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
         for entry in entries {
             let row = adw::ActionRow::builder()
                 .title(glib_escape(&entry.sender))
@@ -812,28 +809,8 @@ pub(super) fn show_starred_dialog(
             });
             list.append(&row);
         }
-        gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&list)
-            .build()
-            .upcast()
-    };
-    let heading = gtk::Box::builder()
-        .spacing(6)
-        .halign(gtk::Align::Center)
-        .build();
-    heading.append(&decorative_star(-1));
-    heading.append(
-        &gtk::Label::builder()
-            .label(gettext("Starred Messages"))
-            .css_classes(["title"])
-            .build(),
-    );
-    let header = adw::HeaderBar::builder().title_widget(&heading).build();
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&content));
-    dialog.set_child(Some(&toolbar));
+        content_stack.set_visible_child_name("list");
+    }
     dialog.present(Some(parent));
 }
 

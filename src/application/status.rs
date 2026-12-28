@@ -383,79 +383,47 @@ fn section_header(title: &str) -> gtk::ListBoxRow {
 
 /// Section header for Channels with an inline `+` menu button.
 fn channels_header(on_follow: &Rc<dyn Fn()>, on_create: &Rc<dyn Fn()>) -> gtk::ListBoxRow {
-    let label = gtk::Label::new(Some(&gettext("Channels")));
-    label.set_halign(gtk::Align::Start);
-    label.set_valign(gtk::Align::Center);
-    label.set_hexpand(true);
-    label.add_css_class("caption-heading");
-    label.add_css_class("dim-label");
+    use super::runtime;
+    let builder = runtime::ui_builder("channels-header-row");
+    let row: gtk::ListBoxRow = runtime::ui_object(&builder, "row");
+    let heading_label: gtk::Label = runtime::ui_object(&builder, "heading_label");
+    let add_button: gtk::MenuButton = runtime::ui_object(&builder, "add_button");
+    let popover: gtk::Popover = runtime::ui_object(&builder, "menu_popover");
+    let follow_button: gtk::Button = runtime::ui_object(&builder, "follow_button");
+    let follow_label: gtk::Label = runtime::ui_object(&builder, "follow_label");
+    let create_button: gtk::Button = runtime::ui_object(&builder, "create_button");
+    let create_label: gtk::Label = runtime::ui_object(&builder, "create_label");
 
-    let popover = gtk::Popover::new();
-    let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    menu_box.set_margin_top(4);
-    menu_box.set_margin_bottom(4);
-    menu_box.set_margin_start(4);
-    menu_box.set_margin_end(4);
+    heading_label.set_label(&gettext("Channels"));
+    let add_label = gettext("Add channel");
+    add_button.set_tooltip_text(Some(&add_label));
+    add_button.update_property(&[gtk::accessible::Property::Label(&add_label)]);
 
-    let add_entry = |icon_name: &str, text: &str, callback: Rc<dyn Fn()>| {
-        let button = gtk::Button::new();
-        button.add_css_class("flat");
-        button.add_css_class("zaptide-list-menu-new");
-        button.set_accessible_role(gtk::AccessibleRole::MenuItem);
-        button.update_property(&[gtk::accessible::Property::Label(text)]);
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let icon = gtk::Image::from_icon_name(icon_name);
-        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
-        let title = gtk::Label::new(Some(text));
-        title.set_xalign(0.0);
-        content.append(&icon);
-        content.append(&title);
-        button.set_child(Some(&content));
+    let bind_entry = |button: gtk::Button, label: gtk::Label, text: String, cb: Rc<dyn Fn()>| {
+        label.set_label(&text);
+        button.update_property(&[gtk::accessible::Property::Label(&text)]);
         let popover_weak = popover.downgrade();
         button.connect_clicked(move |_| {
             if let Some(popover) = popover_weak.upgrade() {
                 popover.popdown();
             }
-            callback();
+            cb();
         });
-        button
     };
-
-    menu_box.append(&add_entry(
-        "insert-link-symbolic",
-        &gettext("Follow channel by link…"),
+    bind_entry(
+        follow_button,
+        follow_label,
+        gettext("Follow channel by link…"),
         Rc::clone(on_follow),
-    ));
-    menu_box.append(&add_entry(
-        "list-add-symbolic",
-        &gettext("Create channel…"),
+    );
+    bind_entry(
+        create_button,
+        create_label,
+        gettext("Create channel…"),
         Rc::clone(on_create),
-    ));
-    popover.set_child(Some(&menu_box));
+    );
 
-    let add_label = gettext("Add channel");
-    let add_button = gtk::MenuButton::builder()
-        .icon_name("list-add-symbolic")
-        .tooltip_text(&add_label)
-        .valign(gtk::Align::Center)
-        .popover(&popover)
-        .css_classes(["flat", "circular"])
-        .build();
-    add_button.update_property(&[gtk::accessible::Property::Label(&add_label)]);
-
-    let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    header.set_margin_start(12);
-    header.set_margin_end(8);
-    header.set_margin_top(14);
-    header.set_margin_bottom(2);
-    header.append(&label);
-    header.append(&add_button);
-
-    let row = gtk::ListBoxRow::new();
     row.set_widget_name(HEADER_ROW);
-    row.set_activatable(false);
-    row.set_selectable(false);
-    row.set_child(Some(&header));
     row
 }
 

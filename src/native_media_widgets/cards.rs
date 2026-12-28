@@ -206,15 +206,13 @@ pub(super) fn show_list_choices(
     on_pick: impl Fn(String) + 'static,
 ) {
     use adw::prelude::*;
-    let dialog = adw::Dialog::builder()
-        .title(if title.is_empty() { "Choose" } else { title })
-        .content_width(380)
-        .content_height(480)
-        .build();
+    let builder = crate::application::runtime::ui_builder("list-choices-dialog");
+    let dialog: adw::Dialog = crate::application::runtime::ui_object(&builder, "dialog");
+    let page: adw::PreferencesPage = crate::application::runtime::ui_object(&builder, "page");
+    dialog.set_title(if title.is_empty() { "Choose" } else { title });
     if !title.is_empty() {
         dialog.set_tooltip_text(Some(title));
     }
-    let page = adw::PreferencesPage::new();
     let on_pick = std::rc::Rc::new(on_pick);
     let fired = std::rc::Rc::new(std::cell::Cell::new(false));
     let sections = sections.to_vec();
@@ -280,10 +278,6 @@ pub(super) fn show_list_choices(
             gtk::glib::ControlFlow::Break
         }
     });
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page));
-    dialog.set_child(Some(&view));
     dialog.present(Some(anchor));
 }
 

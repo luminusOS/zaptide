@@ -1,0 +1,52 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage page {
+      Adw.PreferencesGroup header_group {
+        Gtk.Box header_box {
+          orientation: vertical;
+          spacing: 6;
+
+          Gtk.Label name_label {
+            wrap: true;
+            justify: center;
+            styles ["title-2"]
+          }
+
+          Gtk.Label detail_label {
+            styles ["dim-label"]
+          }
+        }
+      }
+
+      Adw.PreferencesGroup contact_group {
+        visible: false;
+      }
+
+      Adw.PreferencesGroup settings_group {}
+
+      Adw.PreferencesGroup starred_group {
+        Adw.ActionRow starred_row {
+          activatable: true;
+
+          [prefix]
+          Gtk.Image {
+            icon-name: "starred-symbolic";
+          }
+
+          [suffix]
+          Gtk.Image {
+            icon-name: "go-next-symbolic";
+          }
+        }
+      }
+    };
+  };
+}

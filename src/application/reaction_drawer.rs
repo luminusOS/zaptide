@@ -280,31 +280,19 @@ impl Drawer {
     }
 
     fn build(self: &Rc<Self>, list: &gtk::Widget, overlay: &gtk::Overlay) -> gtk::Box {
-        let pill = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .halign(gtk::Align::Start)
-            .valign(gtk::Align::Start)
-            .can_focus(false)
-            .visible(false)
-            .build();
-        let buttons = gtk::Box::builder()
-            .spacing(2)
-            .margin_bottom(GAP)
-            .css_classes(["card", "zaptide-quick-reactions"])
-            .build();
-        pill.append(&buttons);
+        let builder = runtime::ui_builder("reaction-pill");
+        let pill: gtk::Box = runtime::ui_object(&builder, "pill");
+        let buttons: gtk::Box = runtime::ui_object(&builder, "buttons");
+        buttons.set_margin_bottom(GAP);
         for index in 0..QUICK_SLOTS {
-            let button = pill_button();
+            let button: gtk::Button = runtime::ui_object(&builder, &format!("slot_{index}"));
             button.connect_clicked(move |_| drawer().choose(index));
-            buttons.append(&button);
         }
-        let more = pill_button();
-        more.set_icon_name("list-add-symbolic");
+        let more: gtk::Button = runtime::ui_object(&builder, "more");
         let label = gettext("More Reactions");
         more.set_tooltip_text(Some(&label));
         more.update_property(&[gtk::accessible::Property::Label(&label)]);
         more.connect_clicked(|button| drawer().choose_another(button));
-        buttons.append(&more);
 
         overlay.add_overlay(&pill);
         overlay.set_measure_overlay(&pill, false);
@@ -446,15 +434,6 @@ fn pill_bounds(
         size.0,
         size.1,
     )
-}
-
-/// Not focusable: clicking a quick reaction must leave the composer's focus alone.
-fn pill_button() -> gtk::Button {
-    gtk::Button::builder()
-        .css_classes(["flat", "circular", "zaptide-reaction"])
-        .focus_on_click(false)
-        .can_focus(false)
-        .build()
 }
 
 fn refresh_buttons(pill: &gtk::Box, quick: &[String], mine: Option<&str>) {
