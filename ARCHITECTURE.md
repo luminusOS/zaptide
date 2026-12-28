@@ -62,9 +62,10 @@ thread, cached in settings and reloaded by filesystem notifications. Bundled
 defaults share Spotifast palettes. `reload-themes` uses the single-instance
 channel without opening a window.
 
-UI strings use gettext through `src/i18n.rs`. `just pot` refreshes
-`po/zaptide.pot` and merges languages in `po/LINGUAS`; `just run` compiles them
-into `target/locale`. Flatpak installs catalogues under `/app/share/locale`.
+UI strings use gettext through `src/i18n.rs`. Refresh `po/zaptide.pot` with
+`xgettext`, merge languages in `po/LINGUAS` with `msgmerge`, and compile them
+with `msgfmt` into `target/locale` for local runs (`ZAPTIDE_LOCALEDIR=target/locale`).
+Flatpak installs catalogues under `/app/share/locale`.
 AppImages bundle the catalogues under `usr/share/locale`. The shared language
 preference takes effect before GTK starts. The system default follows the
 desktop locale. Some strings still lack gettext calls.
@@ -72,7 +73,6 @@ desktop locale. Some strings still lack gettext calls.
 ## Building
 
 Use the pinned Rust toolchain with the native dependencies in
-[PACKAGING.md](PACKAGING.md#build-dependencies). `just check` runs fmt, Clippy
-and tests; rustdoc is a separate check. See
+[PACKAGING.md](PACKAGING.md#build-dependencies). See
 [CONTRIBUTING.md](CONTRIBUTING.md#verify-your-change) for the full validation
-procedure. `just run` compiles translations and launches the app.
+procedure (`cargo fmt`, Clippy, tests and rustdoc).

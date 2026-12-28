@@ -4870,7 +4870,7 @@ fn accessible_label_is(label: &gtk::Label, expected: &str) -> bool {
 }
 
 #[test]
-#[ignore = "requires a display and a dedicated test process; localized runs require just locale"]
+#[ignore = "requires a display and a dedicated test process; localized runs require compiled catalogues in target/locale"]
 fn custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line() {
     use crate::{model::CustomChatList, settings::Language};
     use std::sync::Arc;
@@ -11017,7 +11017,7 @@ fn chats_section_selection_alone_enables_save() {
 }
 
 #[test]
-#[ignore = "compile the catalogues with just locale first"]
+#[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
 fn chats_section_texts_are_translated_with_their_placeholders() {
     let (lang, language) = chats_section_language();
     let catalogs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");

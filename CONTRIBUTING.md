@@ -47,7 +47,7 @@ update dependencies merely to make a local environment compile.
 For a Fedora 45 development environment, the CI dependency set is:
 
 ```sh
-sudo dnf install gcc gcc-c++ git gtk4-devel libadwaita-devel \
+sudo dnf install gcc gcc-c++ git gtk4-devel libadwaita-devel blueprint-compiler \
   gstreamer1-devel gstreamer1-plugins-base-devel cmake libseccomp-devel fontconfig-devel perl make tar zstd
 cargo build --locked
 ```
@@ -64,8 +64,9 @@ cd zaptide
 cargo build --locked
 ```
 
-Quit any running ZapTide before `cargo run --locked`. Use `just run` to compile
-translations before launching. Native runs use the desktop Secret Service and
+Quit any running ZapTide before `cargo run --locked`. Compile translations into
+`target/locale` with `msgfmt` and pass `ZAPTIDE_LOCALEDIR=target/locale` to test
+localized UI. Native runs use the desktop Secret Service and
 separate data directories from Flatpak, so they may need separate linking.
 
 ## Work on a branch

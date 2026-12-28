@@ -402,7 +402,7 @@ mod imp {
         }
 
         #[test]
-        #[ignore = "compile the catalogues with just locale first"]
+        #[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
         fn show_window_uses_the_selected_language() {
             const CHILD: &str = "ZAPTIDE_TEST_TRAY_TRANSLATION_CHILD";
             const TEST: &str = "native_tray::imp::tests::show_window_uses_the_selected_language";

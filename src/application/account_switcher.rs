@@ -353,7 +353,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "compile the catalogues with just locale first"]
+    #[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
     fn unread_counts_follow_selected_language() {
         const CHILD: &str = "ZAPTIDE_TEST_ACCOUNT_LANGUAGE";
         const TEST: &str =
