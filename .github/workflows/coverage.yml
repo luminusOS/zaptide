@@ -79,6 +79,8 @@ jobs:
             application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
             application::sidebar_runtime_tests::channel_actions::channel_invites_and_management_respect_membership \
             application::sidebar_runtime_tests::channel_actions::busy_channel_posts_keep_the_header_and_jump_button_in_view \
+            application::sidebar_runtime_tests::compact_composer::a_phone_finds_emoji_and_stickers_in_the_attachment_menu \
+            application::composer::tests::a_tap_on_any_button_leaves_the_focus_in_the_text \
             application::sidebar_runtime_tests::channel_actions::wide_messages_keep_the_header_in_view_in_narrow_windows \
             application::sidebar_runtime_tests::channel_actions::an_open_channel_keeps_its_name_in_the_header_across_reconnects \
             application::sidebar_runtime_tests::channel_actions::a_crowded_post_opens_its_other_reactions_and_holds_them_still \
