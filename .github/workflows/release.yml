@@ -74,13 +74,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+            container: registry.fedoraproject.org/fedora:45@sha256:024ca3174951235b039b6103d7d99011f65d740c0d641645f76ce16056c76fa8
             target: x86_64-unknown-linux-gnu
             arch: x86_64
           # A native arm64 runner, so the GUI's system libraries need no
           # cross-compilation sysroot.
           - os: ubuntu-24.04-arm
-            container: registry.fedoraproject.org/fedora:45@sha256:f5afe36c8ddb2aa5333597e900f53c5ed0267d9ebb27be765dc8ec2633aa1648
+            container: registry.fedoraproject.org/fedora:45@sha256:024ca3174951235b039b6103d7d99011f65d740c0d641645f76ce16056c76fa8
             target: aarch64-unknown-linux-gnu
             arch: aarch64
     steps:
@@ -127,7 +127,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:c91a88269eee8fcdd73ecf43064232fbebe27411f926f63f38bdf70c51f2ceae
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:222939be10966b606aa8e33d4675c411522ad883a12dff9339bd4912d241e21e
       options: --privileged
     strategy:
       fail-fast: false
