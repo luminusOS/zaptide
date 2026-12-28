@@ -38,6 +38,9 @@ mod page_switches;
 #[path = "sidebar_runtime_tests/archive_uncertainty.rs"]
 mod archive_uncertainty;
 
+#[path = "sidebar_runtime_tests/conversation_height.rs"]
+mod conversation_height;
+
 #[path = "sidebar_runtime_tests/open_links.rs"]
 mod open_links;
 

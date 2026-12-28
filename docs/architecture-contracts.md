@@ -520,6 +520,10 @@ corrects the row's place each frame until it holds, and yields to user input
 through the shared scroll generation. A placed row clamped at the end of the
 list rests there, so later growth below it is followed like any other.
 
+A row must report its final height before it is first shown. GTK works out drags
+and flicks from the height of the transcript, so a row that corrects itself on
+screen takes the messages away from the finger.
+
 ## Polls
 
 Use whatsapp-rust's `Client::polls()` for creation, voting and decryption.
