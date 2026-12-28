@@ -1,7 +1,10 @@
-use std::hint::black_box;
+use std::{collections::HashSet, hint::black_box};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use zaptide::benchmark::{Archive, Chat, Content, Delivery, Message, PollVote, Reaction};
+use zaptide::benchmark::{
+    Archive, CallOutcome, ChannelInfo, ChannelRole, Chat, Content, Delivery, Message, PollVote,
+    Reaction,
+};
 
 fn synthetic_message(chat: &str, id: &str, timestamp: i64, from_me: bool) -> Message {
     Message {
@@ -74,7 +77,15 @@ fn populated_read_archive() -> (Archive, String, (i64, String)) {
             for i in 0..2_000 {
                 let ts = 1_749_000_000 + i * 30;
                 let id = format!("m-{i:05}");
-                let msg = synthetic_message(&hot_chat, &id, ts, i % 2 == 0);
+                let mut msg = synthetic_message(&hot_chat, &id, ts, i % 2 == 0);
+                if i % 25 == 0 {
+                    msg.content = Content::Call {
+                        video: i % 50 == 0,
+                        outgoing: i % 2 == 0,
+                        outcome: CallOutcome::Completed,
+                        seconds: Some(95),
+                    };
+                }
                 archive.insert_message(&msg, None)?;
                 if i % 40 == 0 {
                     archive.set_starred(&hot_chat, &id, true, ts)?;
@@ -229,6 +240,12 @@ fn archive_reads(c: &mut Criterion) {
         })
     });
 
+    let calls = archive.calls(50).expect("calls");
+    assert_eq!(calls.len(), 50);
+    group.bench_function("calls_history_50", |b| {
+        b.iter(|| black_box(archive.calls(50).expect("calls")))
+    });
+
     group.finish();
 }
 
@@ -330,6 +347,142 @@ fn archive_writes(c: &mut Criterion) {
                     .advance_statuses(chat_id, 1_750_600_200, Delivery::Read, 1_750_600_500)
                     .expect("advance");
                 black_box((archive, changed))
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    let channel_id = "120363999001@newsletter";
+    let channel_info = ChannelInfo {
+        description: Some("Synthetic release updates".into()),
+        subscriber_count: 12_500,
+        verified: true,
+        invite_code: Some("synthetic-code".into()),
+        role: ChannelRole::Subscriber,
+        picture_path: None,
+        preview_path: None,
+    };
+    let channel_posts: Vec<Message> = (0..50)
+        .map(|i| {
+            synthetic_message(
+                channel_id,
+                &format!("post-{i:04}"),
+                1_750_700_000 + i,
+                false,
+            )
+        })
+        .collect();
+    group.bench_function("channel_upsert_and_server_id_lookup", |b| {
+        b.iter_batched(
+            || {
+                let archive = Archive::in_memory().expect("archive");
+                archive
+                    .upsert_channel_info(channel_id, "Release Channel", &channel_info, Some(false))
+                    .expect("channel");
+                archive
+                    .atomic(|| {
+                        for (idx, post) in channel_posts.iter().enumerate() {
+                            archive.insert_message(post, None)?;
+                            archive.set_message_server_id(
+                                channel_id,
+                                &post.id,
+                                1_000 + idx as u64,
+                            )?;
+                        }
+                        Ok(())
+                    })
+                    .expect("seed posts");
+                archive
+            },
+            |archive| {
+                archive
+                    .upsert_channel_info(channel_id, "Release Channel", &channel_info, Some(true))
+                    .expect("upsert");
+                let mut hits = 0usize;
+                for server_id in 1_000..1_050 {
+                    if archive
+                        .message_id_by_server_id(channel_id, server_id)
+                        .expect("lookup")
+                        .is_some()
+                    {
+                        hits += 1;
+                    }
+                }
+                assert_eq!(hits, 50);
+                black_box((archive, hits))
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    let subscribed: HashSet<String> = (0..25)
+        .map(|i| format!("12036388{:04}@newsletter", i))
+        .collect();
+    group.bench_function("prune_unfollowed_channels_50", |b| {
+        b.iter_batched(
+            || {
+                let archive = Archive::in_memory().expect("archive");
+                archive
+                    .atomic(|| {
+                        for i in 0..50 {
+                            let id = format!("12036388{:04}@newsletter", i);
+                            archive.upsert_channel_info(
+                                &id,
+                                &format!("Channel {i:02}"),
+                                &channel_info,
+                                None,
+                            )?;
+                        }
+                        Ok(())
+                    })
+                    .expect("seed channels");
+                archive
+            },
+            |archive| {
+                let removed = archive
+                    .prune_unfollowed_channels(black_box(&subscribed), None)
+                    .expect("prune");
+                assert_eq!(removed.len(), 25);
+                black_box((archive, removed))
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    let call_batch: Vec<Message> = (0..50)
+        .map(|i| {
+            let mut msg = synthetic_message(
+                chat_id,
+                &format!("call-{i:04}"),
+                1_750_800_000 + i,
+                i % 2 == 0,
+            );
+            msg.content = Content::Call {
+                video: i % 3 == 0,
+                outgoing: i % 2 == 0,
+                outcome: CallOutcome::Completed,
+                seconds: Some(60 + i as u32),
+            };
+            msg
+        })
+        .collect();
+    group.bench_function("insert_call_upsert_50", |b| {
+        b.iter_batched(
+            || {
+                let archive = Archive::in_memory().expect("archive");
+                archive.ensure_chat(chat_id, "Calls Target").expect("chat");
+                archive
+            },
+            |archive| {
+                archive
+                    .atomic(|| {
+                        for call in black_box(&call_batch) {
+                            archive.insert_call(call)?;
+                        }
+                        Ok(())
+                    })
+                    .expect("insert calls");
+                black_box(archive)
             },
             BatchSize::SmallInput,
         )

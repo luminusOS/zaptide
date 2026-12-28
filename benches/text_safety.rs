@@ -4,10 +4,11 @@ use std::io::Cursor;
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use zaptide::{
     benchmark::{
-        LinkActivation, MAX_VCARD_CONTACTS, MentionLabel, block_ranges, clock, copy_stamp,
+        COUNTRIES, Color, LinkActivation, ListNameProblem, MAX_VCARD_CONTACTS, MentionLabel,
+        block_ranges, clock, copy_stamp, country_from_locale, country_international,
         css_for_palette, display_mentions, formatting_spans, link_activation, link_preview_ranges,
-        linkify_markup_with_mentions, parse_link_preview, parse_palette, parse_vcards, phone,
-        same_day, scrub_media_metadata,
+        linkify_markup_with_mentions, list_name_problem, parse_link_preview, parse_palette,
+        parse_vcards, phone, same_day, scrub_media_metadata,
     },
     voice,
 };
@@ -150,6 +151,18 @@ https://wa.me/5511987654321 and phone +55 11 98765-4321.";
         })
     });
 
+    let unicode_rich = "\
+> مرحبا بالعالم *مهم جدا* و _تفاصيل_
+- 日本語テスト ~古いテキスト~ と `コード` 🚀✨
+- Café résumé naïve: https://example.com/café_(2026)?q=日本語&ok=1
+- Deep link https://wa.me/5511999998888 and +81 3-1234-5678";
+    let unicode_out = linkify_markup_with_mentions(unicode_rich, &[]);
+    assert!(unicode_out.contains("<b>مهم جدا</b>"));
+    assert!(unicode_out.contains("zaptide-chat:5511999998888"));
+    group.bench_function("linkify_unicode_rtl_cjk_emoji", |b| {
+        b.iter(|| black_box(linkify_markup_with_mentions(black_box(unicode_rich), &[])))
+    });
+
     group.finish();
 }
 
@@ -241,6 +254,55 @@ END:VCARD\r\n";
         })
     });
 
+    let locales = [
+        "pt_BR.UTF-8",
+        "en_US.UTF-8",
+        "de_DE.UTF-8",
+        "ja_JP.UTF-8",
+        "fr_FR@euro",
+        "C",
+    ];
+    assert_eq!(COUNTRIES[country_from_locale(locales[0])].iso, "BR");
+    group.bench_function("country_locale_and_labels", |b| {
+        b.iter(|| {
+            let mut total = 0usize;
+            for locale in black_box(&locales) {
+                let country = &COUNTRIES[country_from_locale(locale)];
+                total +=
+                    country.label().len() + country_international(country, "11 98765-4321").len();
+            }
+            black_box(total)
+        })
+    });
+
+    let existing_lists: Vec<String> = (0..32).map(|i| format!("Custom List {i:02}")).collect();
+    let existing_refs: Vec<&str> = existing_lists.iter().map(String::as_str).collect();
+    assert_eq!(
+        list_name_problem("  custom list 15 ", existing_refs.iter().copied()),
+        Some(ListNameProblem::Taken)
+    );
+    assert_eq!(
+        list_name_problem("New Café List", existing_refs.iter().copied()),
+        None
+    );
+    group.bench_function("list_name_validation_batch", |b| {
+        b.iter(|| {
+            let taken = list_name_problem(
+                black_box("  custom list 15 "),
+                black_box(&existing_refs).iter().copied(),
+            );
+            let fresh = list_name_problem(
+                black_box("New Café List"),
+                black_box(&existing_refs).iter().copied(),
+            );
+            let long = list_name_problem(
+                black_box("This list name is far too long for limit"),
+                black_box(&existing_refs).iter().copied(),
+            );
+            black_box((taken, fresh, long))
+        })
+    });
+
     group.finish();
 }
 
@@ -282,6 +344,22 @@ fn formatting_helpers(c: &mut Criterion) {
                 same += usize::from(same_day(pair[0], pair[1]));
             }
             black_box((total, same))
+        })
+    });
+
+    let start_color = Color::from_rgb(0x11, 0x1b, 0x21);
+    let end_color = Color::from_rgb(0x25, 0xd3, 0x66);
+    assert_eq!(start_color.lerp_to_gamma(end_color, 0.0), start_color);
+    assert_eq!(start_color.lerp_to_gamma(end_color, 1.0), end_color);
+    group.bench_function("color_gamma_lerp_256", |b| {
+        b.iter(|| {
+            let mut sum = 0u64;
+            for step in 0..256 {
+                let blended =
+                    black_box(start_color).lerp_to_gamma(black_box(end_color), step as f32 / 255.0);
+                sum += u64::from(blended.r) + u64::from(blended.g) + u64::from(blended.b);
+            }
+            black_box(sum)
         })
     });
 

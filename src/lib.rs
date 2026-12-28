@@ -43,20 +43,28 @@ pub(crate) mod model;
 #[doc(hidden)]
 pub mod benchmark {
     pub use crate::archive::{Archive, PollVote};
+    pub use crate::color::Color;
     pub use crate::contact_cards::{MAX_CONTACTS as MAX_VCARD_CONTACTS, parse as parse_vcards};
+    pub use crate::countries::{
+        COUNTRIES, from_locale as country_from_locale, international as country_international,
+    };
     pub use crate::link_preview::{
         link_ranges as link_preview_ranges, parse as parse_link_preview,
     };
     pub use crate::media_metadata::scrub as scrub_media_metadata;
     pub use crate::message_window::{ACTIVE_MESSAGE_LIMIT, trim_message_window};
     pub use crate::model::{
-        CallOutcome, Chat, ChatKind, Content, Delivery, LastMessage, ListRow, ListSection, Media,
-        MediaState, MentionRef, Message, PollState, QuickReply, Quoted, Reaction, SystemEvent,
-        TemplateLink,
+        CallOutcome, ChannelInfo, ChannelRole, Chat, ChatKind, Content, Delivery, LastMessage,
+        ListRow, ListSection, Media, MediaState, MentionRef, Message, PollState, QuickReply,
+        Quoted, Reaction, SystemEvent, TemplateLink,
         batch_chat_results::{
             BatchChatResults, Operation as BatchOperation, Outcome as BatchOutcome,
         },
         list_members::ListMembers,
+        list_name::{ListNameProblem, problem as list_name_problem},
+    };
+    pub use crate::native_composer::{
+        MentionCandidate, NativeComposerState, active_mention_query, encode_mentions,
     };
     pub use crate::native_theme::css_for_palette;
     pub use crate::native_transcript::{TranscriptRow, copied_text};

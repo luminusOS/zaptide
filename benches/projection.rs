@@ -5,8 +5,9 @@ use zaptide::{
     benchmark::{
         ACTIVE_MESSAGE_LIMIT, BatchChatResults, BatchOperation, BatchOutcome, CallOutcome, Chat,
         ChatKind, Content, Delivery, LastMessage, ListMembers, ListRow, ListSection, Media,
-        MediaState, Message, PollState, QuickReply, Quoted, Reaction, SystemEvent, TemplateLink,
-        TranscriptRow, copied_text, trim_message_window,
+        MediaState, MentionCandidate, Message, NativeComposerState, PollState, QuickReply, Quoted,
+        Reaction, SystemEvent, TemplateLink, TranscriptRow, active_mention_query, copied_text,
+        encode_mentions, trim_message_window,
     },
     native_chat_list::{ArchiveFilter, ChatListFilters, ChatListProjection, MutedFilter},
     native_media::project_content,
@@ -441,5 +442,71 @@ fn presentation_and_lists(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, projections, history_window, presentation_and_lists);
+fn composer_benchmarks(c: &mut Criterion) {
+    let mut group = c.benchmark_group("composer");
+
+    let participants: Vec<String> = (0..256)
+        .map(|i| format!("5511900{:06}@s.whatsapp.net", i))
+        .collect();
+    let candidates: Vec<MentionCandidate> = participants
+        .iter()
+        .enumerate()
+        .map(|(i, id)| MentionCandidate {
+            id: id.clone(),
+            label: format!("Participant {i:03}"),
+            avatar: None,
+        })
+        .collect();
+    let mention_draft = "Syncing with @Participant 000, @Participant 127, @Participant 255 and \
+        @5511900000042 about tomorrow's release; cc @unknown.";
+    let (wire, found) = encode_mentions(mention_draft, &participants, &candidates);
+    assert_eq!(found.len(), 4);
+    assert!(wire.contains("@5511900000255"));
+    group.bench_function("encode_mentions_256_participants", |b| {
+        b.iter(|| {
+            black_box(encode_mentions(
+                black_box(mention_draft),
+                black_box(&participants),
+                black_box(&candidates),
+            ))
+        })
+    });
+
+    let long_draft = format!(
+        "{} please review @particip",
+        "Synthetic draft paragraph with context. ".repeat(30)
+    );
+    assert_eq!(active_mention_query(&long_draft), Some("particip"));
+    group.bench_function("active_mention_query_long_draft", |b| {
+        b.iter(|| black_box(active_mention_query(black_box(&long_draft))))
+    });
+
+    let alias = "900001@lid";
+    let canonical = "5511900000001@s.whatsapp.net";
+    group.bench_function("state_merge_alias_drafts", |b| {
+        b.iter_batched(
+            || {
+                let mut state = NativeComposerState::default();
+                state.set_draft(alias, "Pending alias draft line");
+                state.set_draft(canonical, "Canonical draft line");
+                state
+            },
+            |mut state| {
+                state.merge_chat(alias, canonical, false);
+                black_box(state)
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    projections,
+    history_window,
+    presentation_and_lists,
+    composer_benchmarks
+);
 criterion_main!(benches);

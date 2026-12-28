@@ -26,11 +26,7 @@ fn generate_gresource_xml(blueprints: &[PathBuf]) -> String {
             .file_stem()
             .and_then(|name| name.to_str())
             .expect("UTF-8 Blueprint filename");
-        writeln!(
-            xml,
-            "    <file preprocess=\"xml-stripblanks\">{stem}.ui</file>"
-        )
-        .expect("format gresource entry");
+        writeln!(xml, "    <file>{stem}.ui</file>").expect("format gresource entry");
     }
     xml.push_str("  </gresource>\n</gresources>\n");
     xml

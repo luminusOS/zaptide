@@ -6,6 +6,7 @@ use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use zaptide::{
     native_media::{
         ThumbnailPlaceholder, ThumbnailResult, decode_inline_thumbnail, decode_thumbnail,
+        inline_image_format, is_inline_thumbnail,
     },
     voice,
 };
@@ -98,6 +99,33 @@ fn thumbnail_decode(c: &mut Criterion) {
     ));
     c.bench_function("media/reject_oversized_header_png", |b| {
         b.iter(|| black_box(decode_thumbnail(black_box(&oversized))))
+    });
+
+    let sniff_samples: Vec<&[u8]> = vec![
+        b"\xff\xd8\xff\xe0synthetic-jpeg",
+        b"\x89PNG\r\n\x1a\nsynthetic-png",
+        b"RIFF\x24\x00\x00\x00WEBPVP8 ",
+        b"GIF89a\x01\x00\x01\x00",
+        b"%PDF-1.7\n",
+        b"not-an-image",
+    ];
+    assert_eq!(
+        sniff_samples
+            .iter()
+            .filter(|bytes| inline_image_format(bytes).is_some())
+            .count(),
+        3
+    );
+    c.bench_function("media/inline_format_sniff_batch", |b| {
+        b.iter(|| {
+            let mut valid = 0usize;
+            for sample in black_box(&sniff_samples) {
+                if inline_image_format(sample).is_some() && is_inline_thumbnail(sample) {
+                    valid += 1;
+                }
+            }
+            black_box(valid)
+        })
     });
 }
 
