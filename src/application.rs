@@ -2123,6 +2123,13 @@ impl SimpleComponent for NativeApplication {
         widgets
             .page_stack
             .set_visible_child_name(if model.is_linked() { "chats" } else { "link" });
+        root.connect_show(keep_keyboard_closed);
+        let window = root.downgrade();
+        widgets.page_stack.connect_visible_child_notify(move |_| {
+            if let Some(window) = window.upgrade() {
+                keep_keyboard_closed(&window);
+            }
+        });
         model.message_menu.set_parent(&widgets.conversation_body);
         model.message_menu.set_has_arrow(false);
         model.message_menu.set_halign(gtk::Align::Start);
@@ -2280,7 +2287,11 @@ impl SimpleComponent for NativeApplication {
             _ => None,
         };
         let draft_changed = matches!(&input, Input::DraftChanged(_));
+        let listing = self.sidebar_visible;
         self.handle_input(input, sender.clone());
+        if listing && !self.sidebar_visible {
+            keep_keyboard_closed(&self.window);
+        }
         self.sync_presence(&sender);
         if draft_changed {
             self.sync_composer_view();
@@ -2458,8 +2469,16 @@ impl NativeApplication {
         dialogs::cached_texture(self.avatars.get(sender)?)
     }
 
+    /// Puts the cursor in the message field, which opens the keyboard of a phone.
     fn focus_composer(&self) {
         self.composer_view.model().focus_text_view();
+    }
+
+    /// Puts the cursor in the message field, which on a phone waits for a tap.
+    fn offer_composer(&self) {
+        if !on_phone(&self.window) {
+            self.focus_composer();
+        }
     }
 
     fn cancel_portal_requests(&mut self) {
@@ -2573,7 +2592,7 @@ impl NativeApplication {
         while let Some(child) = self.media_viewer_host.first_child() {
             self.media_viewer_host.remove(&child);
         }
-        self.focus_composer();
+        self.offer_composer();
     }
 
     /// Actions for the right-clicked message, grouped as GNOME menus are.

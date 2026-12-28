@@ -342,11 +342,12 @@ impl NativeApplication {
                 request,
             });
         }
+        keep_keyboard_closed(&self.window);
         if self
             .selected_chat()
             .is_none_or(crate::model::Chat::can_send)
         {
-            self.focus_composer();
+            self.offer_composer();
         }
     }
 

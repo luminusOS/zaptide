@@ -48,6 +48,43 @@ pub(super) fn translucent_sidebar_active(
     settings.translucent_sidebar && linked && !split_collapsed
 }
 
+/// Whether the short side of a display is that of a phone. Large text can leave
+/// a laptop with as few pixels, but not with as few millimetres. These are zero
+/// on a display that does not tell its size.
+pub(super) fn is_phone_side(pixels: i32, millimetres: i32) -> bool {
+    pixels <= 480 && millimetres <= 100
+}
+
+/// Whether `window` is on the display of a phone, whose keyboard covers half of
+/// the app as soon as a text field has the focus.
+pub(super) fn on_phone(window: &adw::ApplicationWindow) -> bool {
+    let display = gtk::prelude::WidgetExt::display(window);
+    let shown_on = window
+        .surface()
+        .and_then(|surface| display.monitor_at_surface(&surface));
+    let monitors: Vec<gtk::gdk::Monitor> = match shown_on {
+        Some(monitor) => vec![monitor],
+        // A hidden window can come back on any of them.
+        None => display.monitors().iter().flatten().collect(),
+    };
+    !monitors.is_empty()
+        && monitors.iter().all(|monitor| {
+            let area = monitor.geometry();
+            is_phone_side(
+                area.width().min(area.height()),
+                monitor.width_mm().min(monitor.height_mm()),
+            )
+        })
+}
+
+/// Leaves the keyboard of a phone closed until someone taps a text field. GTK
+/// gives the focus to the first field of a new page, or to the last one used.
+pub(super) fn keep_keyboard_closed(window: &adw::ApplicationWindow) {
+    if on_phone(window) {
+        gtk::prelude::GtkWindowExt::set_focus(window, None::<&gtk::Widget>);
+    }
+}
+
 pub(super) fn should_auto_download(media: Option<&crate::model::Media>) -> bool {
     const MAX_AUTO_DOWNLOAD: u64 = 64 * 1024 * 1024;
     media.is_some_and(|media| {
