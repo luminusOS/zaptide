@@ -102,6 +102,10 @@ jobs:
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
+          timeout 90s .github/tests/run-wayland --monitor 360x720 --input cargo llvm-cov --locked --no-report \
+            --lib -- application::sidebar_runtime_tests::phone_keyboard::a_phone_opens_its_keyboard_only_for_someone_who_writes \
+            --ignored --exact | tee "$RUNNER_TEMP/phone-test.log"
+          grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/phone-test.log"
           for test in \
             application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
             application::tests::tray_relaunch_and_links_bring_the_window_back \

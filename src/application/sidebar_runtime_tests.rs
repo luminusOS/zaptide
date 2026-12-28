@@ -59,6 +59,9 @@ mod link_recipients;
 #[path = "sidebar_runtime_tests/message_touch.rs"]
 mod message_touch;
 
+#[path = "sidebar_runtime_tests/phone_keyboard.rs"]
+mod phone_keyboard;
+
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
 mod walltime;

@@ -1635,7 +1635,7 @@ impl NativeApplication {
             Input::AttachDropped(paths) => attachments::attach_dropped(self, paths),
             Input::ClipboardImageReady { chat, pixels } => {
                 self.stage_clipboard_image(chat, pixels);
-                self.composer_view.model().focus_text_view();
+                self.offer_composer();
             }
             Input::OpenSelectedUri => self.open_selected_uri(&sender),
             Input::PortalUriFinished(success) => {
@@ -1753,7 +1753,7 @@ impl NativeApplication {
             Input::CancelSelection => {
                 if self.message_selection.take().is_some() {
                     self.rebuild_message_rows(false);
-                    self.focus_composer();
+                    self.offer_composer();
                 }
             }
             Input::EscapePressed => {

@@ -41,7 +41,7 @@ impl NativeApplication {
             EscapeAction::CancelSelection => {
                 self.message_selection = None;
                 self.rebuild_message_rows(false);
-                self.focus_composer();
+                self.offer_composer();
             }
             EscapeAction::CancelEdit => self.cancel_edit(),
             EscapeAction::CancelReply => self.cancel_reply(),
