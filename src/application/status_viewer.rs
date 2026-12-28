@@ -30,6 +30,8 @@ const MAX_VIDEO_MILLIS: u32 = 90_000;
 /// Status photos are shown at most this large; larger ones are scaled down
 /// while decoding.
 const MAX_PHOTO_SIDE: u32 = 1920;
+/// Room a caption takes from its photo before it scrolls.
+const MAX_CAPTION_HEIGHT: i32 = 120;
 
 /// What the viewer asks the application to do.
 pub(super) struct StatusViewerActions {
@@ -58,17 +60,19 @@ pub(super) struct StatusViewer {
     bars: RefCell<Vec<gtk::ProgressBar>>,
     stack: gtk::Stack,
     text_label: gtk::Label,
+    text_scroll: gtk::ScrolledWindow,
     text_css: gtk::CssProvider,
     picture: gtk::Picture,
     message: gtk::Label,
     loading: gtk::Spinner,
     caption: gtk::Label,
+    caption_scroll: gtk::ScrolledWindow,
     reply_entry: gtk::Entry,
     reply_send: gtk::Button,
     like_button: gtk::Button,
     emoji_button: gtk::MenuButton,
     seen_label: gtk::Label,
-    reaction_row: gtk::Box,
+    reaction_row: adw::WrapBox,
     menu_button: gtk::MenuButton,
     delete_button: gtk::Button,
     /// Shown while playback is held still.
@@ -185,13 +189,12 @@ impl StatusViewer {
         segments.set_margin_top(4);
 
         let text_label = gtk::Label::new(None);
-        text_label.set_wrap(true);
         text_label.set_justify(gtk::Justification::Center);
         text_label.set_selectable(false);
-        let text_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        text_area.set_hexpand(true);
-        text_area.set_vexpand(true);
-        text_area.add_css_class("zaptide-status-text");
+        let text_scroll = scrolling(&text_label);
+        text_scroll.set_hexpand(true);
+        text_scroll.set_vexpand(true);
+        text_scroll.add_css_class("zaptide-status-text");
         let text_css = gtk::CssProvider::new();
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
@@ -200,10 +203,6 @@ impl StatusViewer {
                 gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
             );
         }
-        let text_center = gtk::CenterBox::new();
-        text_center.set_center_widget(Some(&text_label));
-        text_center.set_vexpand(true);
-        text_area.append(&text_center);
 
         let picture = gtk::Picture::new();
         picture.set_hexpand(true);
@@ -223,7 +222,7 @@ impl StatusViewer {
         stack.set_hexpand(true);
         stack.set_vexpand(true);
         stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-        stack.add_named(&text_area, Some("text"));
+        stack.add_named(&text_scroll, Some("text"));
         stack.add_named(&picture, Some("picture"));
         stack.add_named(&message, Some("message"));
 
@@ -238,14 +237,20 @@ impl StatusViewer {
         ))]);
 
         let caption = gtk::Label::new(None);
-        caption.set_wrap(true);
         caption.set_halign(gtk::Align::Center);
         caption.set_margin_start(24);
         caption.set_margin_end(24);
-        caption.set_visible(false);
+        let caption_scroll = scrolling(&caption);
+        caption_scroll.set_propagate_natural_height(true);
+        caption_scroll.set_max_content_height(MAX_CAPTION_HEIGHT);
+        caption_scroll.set_visible(false);
 
-        let reaction_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        reaction_row.set_halign(gtk::Align::Center);
+        let reaction_row = adw::WrapBox::builder()
+            .child_spacing(6)
+            .line_spacing(6)
+            .align(0.5)
+            .halign(gtk::Align::Center)
+            .build();
         let seen_label = gtk::Label::new(None);
         seen_label.add_css_class("dim-label");
         seen_label.set_halign(gtk::Align::Center);
@@ -319,7 +324,7 @@ impl StatusViewer {
         content.append(&header);
         content.append(&segments);
         content.append(&stage);
-        content.append(&caption);
+        content.append(&caption_scroll);
         content.append(&info_box);
         content.append(&footer);
 
@@ -342,11 +347,13 @@ impl StatusViewer {
             bars: RefCell::new(Vec::new()),
             stack,
             text_label,
+            text_scroll,
             text_css,
             picture,
             message,
             loading,
             caption,
+            caption_scroll,
             reply_entry,
             reply_send,
             like_button,
@@ -461,6 +468,19 @@ impl StatusViewer {
                 this.step(1);
             }
         });
+
+        // Whoever scrolls is still reading, and touch has no other way to
+        // hold the update.
+        for scroll in [&self.text_scroll, &self.caption_scroll] {
+            let weak = Rc::downgrade(self);
+            scroll.vadjustment().connect_value_changed(move |position| {
+                if position.value() > 0.0
+                    && let Some(this) = weak.upgrade()
+                {
+                    this.set_paused(true);
+                }
+            });
+        }
 
         let weak = Rc::downgrade(self);
         self.delete_button.connect_clicked(move |_| {
@@ -779,6 +799,8 @@ impl StatusViewer {
         self.release_media();
         self.previewed.set(false);
         self.picture.set_paintable(None::<&gtk::gdk::Paintable>);
+        rewind(&self.text_scroll);
+        rewind(&self.caption_scroll);
         match &item.content {
             Content::Text { text, .. } => {
                 let argb = item.background.unwrap_or(0xFF1E6E4F);
@@ -992,11 +1014,11 @@ impl StatusViewer {
         match caption.filter(|caption| !caption.trim().is_empty()) {
             Some(caption) => {
                 self.caption.set_label(caption);
-                self.caption.set_visible(true);
+                self.caption_scroll.set_visible(true);
             }
             None => {
                 self.caption.set_label("");
-                self.caption.set_visible(false);
+                self.caption_scroll.set_visible(false);
             }
         }
     }
@@ -1234,6 +1256,24 @@ impl Drop for StatusViewer {
             gtk::style_context_remove_provider_for_display(&display, &self.text_css);
         }
     }
+}
+
+/// Wraps the label, long links included, and scrolls what does not fit.
+fn scrolling(label: &gtk::Label) -> gtk::ScrolledWindow {
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(label)
+        .build()
+}
+
+/// Goes back to the first line for the next update.
+fn rewind(scroll: &gtk::ScrolledWindow) {
+    // Turning it off is what stops a flick that is still moving.
+    scroll.set_kinetic_scrolling(false);
+    scroll.set_kinetic_scrolling(true);
+    scroll.vadjustment().set_value(0.0);
 }
 
 /// A round, translucent arrow over the media's edge.

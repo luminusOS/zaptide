@@ -44,6 +44,9 @@ mod open_links;
 #[path = "sidebar_runtime_tests/link_drafts.rs"]
 mod link_drafts;
 
+#[path = "sidebar_runtime_tests/status_texts.rs"]
+mod status_texts;
+
 #[path = "sidebar_runtime_tests/link_recipients.rs"]
 mod link_recipients;
 
