@@ -369,6 +369,7 @@ impl NativeApplication {
         menu.set_has_arrow(false);
         menu.set_halign(gtk::Align::Start);
         menu.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        crate::native_popover::fit_menu(&menu);
         menu.popup();
         self.channel_ui.menu = Some(menu);
     }

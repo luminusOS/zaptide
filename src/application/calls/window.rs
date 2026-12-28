@@ -8,7 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 const NARROW_BELOW_PX: f64 = 400.0;
+/// Below this the big picture and the space around it push the controls out
+/// of the window, as on a phone held sideways.
+const SHORT_BELOW_PX: f64 = 480.0;
 const MIN_WIDTH_PX: i32 = 320;
+const MIN_HEIGHT_PX: i32 = 240;
+const PIP_MARGIN_PX: i32 = 8;
 
 type OnAction = Rc<dyn Fn(CallAction)>;
 
@@ -179,6 +184,7 @@ struct Ui {
     top_scrim: gtk::Box,
     bottom_scrim: gtk::Box,
     top: gtk::Box,
+    pip_room: gtk::Box,
     pip_width: adw::Clamp,
     pip_height: adw::Clamp,
     pip: gtk::Overlay,
@@ -189,7 +195,6 @@ struct Ui {
     notice_body: gtk::Label,
     waiting: WaitingCard,
     identity: gtk::Box,
-    filler: gtk::Box,
     rings: gtk::Box,
     badge: gtk::Image,
     avatar: adw::Avatar,
@@ -201,6 +206,7 @@ struct Ui {
     waiting_set: RefCell<ButtonSet>,
     on_action: OnAction,
     narrow: Cell<bool>,
+    short: Cell<bool>,
     compact: Cell<bool>,
     focused: Cell<Option<CallAction>>,
 }
@@ -208,6 +214,7 @@ struct Ui {
 fn label(css: &[&str]) -> gtk::Label {
     let label = gtk::Label::new(None);
     label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     label.set_justify(gtk::Justification::Center);
     for class in css {
         label.add_css_class(class);
@@ -285,19 +292,38 @@ impl Ui {
     }
 
     fn resize_identity(&self) {
-        self.avatar
-            .set_size(avatar_size(self.narrow.get(), self.compact.get()));
+        self.avatar.set_size(avatar_size(
+            self.narrow.get(),
+            self.short.get(),
+            self.compact.get(),
+        ));
     }
 
-    fn set_narrow(&self, narrow: bool) {
+    /// The camera preview keeps the rest of the screen below it, unless the
+    /// window is short and wide enough to show them side by side.
+    fn place_pip(&self) {
+        let beside = self.short.get() && !self.narrow.get();
+        self.pip_room.set_visible(self.pip.get_visible() && !beside);
+    }
+
+    fn set_layout(&self, narrow: bool, short: bool) {
         self.narrow.set(narrow);
+        self.short.set(short);
         set_class(&self.root, "call-narrow", narrow);
+        set_class(&self.root, "call-short", short);
         self.resize_identity();
-        let (width, height) = if narrow { (96, 128) } else { (160, 120) };
+        self.identity.set_spacing(if short { 6 } else { 12 });
+        let (width, height) = match (narrow, short) {
+            (_, true) => (120, 90),
+            (true, false) => (96, 128),
+            (false, false) => (160, 120),
+        };
         for (clamp, size) in [(&self.pip_width, width), (&self.pip_height, height)] {
             clamp.set_maximum_size(size);
             clamp.set_tightening_threshold(size);
         }
+        self.pip_room.set_size_request(-1, PIP_MARGIN_PX + height);
+        self.place_pip();
         self.place_controls();
         self.place_waiting();
     }
@@ -314,8 +340,9 @@ impl Ui {
         self.top_scrim.set_visible(video);
         self.bottom_scrim.set_visible(video);
         self.identity.set_visible(!video);
-        self.filler.set_visible(video);
-        self.top.set_margin_top(if video { 52 } else { 12 });
+        let top = if video { 52 } else { 12 };
+        self.top.set_margin_top(top);
+        self.pip.set_margin_top(top + PIP_MARGIN_PX);
 
         set_class(&self.rings, "on", screen.stage == Stage::Ringing);
         self.badge.set_visible(screen.stage == Stage::Failed);
@@ -335,6 +362,7 @@ impl Ui {
             Pip::CameraOff => "off",
             _ => "preview",
         });
+        self.place_pip();
 
         self.notice.set_visible(screen.notice.is_some());
         if let Some(notice) = &screen.notice {
@@ -407,7 +435,7 @@ impl CallWindow {
     pub(super) fn new(on_action: OnAction) -> Self {
         let root = adw::BreakpointBin::new();
         root.add_css_class("zaptide-call-window");
-        root.set_size_request(MIN_WIDTH_PX, 360);
+        root.set_size_request(MIN_WIDTH_PX, MIN_HEIGHT_PX);
         root.set_hexpand(true);
         root.set_vexpand(true);
 
@@ -433,7 +461,7 @@ impl CallWindow {
         let top_scrim = scrim("call-scrim-top", gtk::Align::Start);
         let bottom_scrim = scrim("call-scrim-bottom", gtk::Align::End);
 
-        let avatar = adw::Avatar::new(avatar_size(false, false), None, true);
+        let avatar = adw::Avatar::new(avatar_size(false, false, false), None, true);
         let badge = gtk::Image::from_icon_name("dialog-warning-symbolic");
         badge.set_pixel_size(20);
         badge.add_css_class("call-badge");
@@ -469,9 +497,6 @@ impl CallWindow {
         ] {
             identity.append(child);
         }
-        let filler = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        filler.set_vexpand(true);
-        filler.set_visible(false);
 
         let preview = gtk::Picture::new();
         preview.set_content_fit(gtk::ContentFit::Cover);
@@ -514,9 +539,9 @@ impl CallWindow {
         pip.set_halign(gtk::Align::End);
         pip.set_valign(gtk::Align::Start);
         pip.set_margin_end(14);
-        pip.set_margin_top(8);
         pip.set_can_target(false);
         pip.set_visible(false);
+        let pip_room = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
         let notice_icon = gtk::Image::from_icon_name("camera-disabled-symbolic");
         notice_icon.set_pixel_size(24);
@@ -557,7 +582,7 @@ impl CallWindow {
             card.set_margin_start(12);
             card.set_margin_end(12);
         }
-        top.append(&pip);
+        top.append(&pip_room);
         top.append(&waiting_root);
         top.append(&notice);
 
@@ -565,10 +590,17 @@ impl CallWindow {
         rows.add_css_class("call-controls");
         rows.set_halign(gtk::Align::Fill);
 
+        // Whatever does not fit scrolls, so the controls never leave the window.
+        let middle = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        middle.append(&top);
+        middle.append(&identity);
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&middle)
+            .build();
         let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        column.append(&top);
-        column.append(&identity);
-        column.append(&filler);
+        column.append(&scroll);
         column.append(&rows);
 
         let stage = gtk::Overlay::new();
@@ -577,6 +609,7 @@ impl CallWindow {
         stage.add_overlay(&bottom_scrim);
         stage.add_overlay(&column);
         stage.set_measure_overlay(&column, true);
+        stage.add_overlay(&pip);
 
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
@@ -591,6 +624,7 @@ impl CallWindow {
             top_scrim,
             bottom_scrim,
             top,
+            pip_room,
             pip_width,
             pip_height,
             pip,
@@ -607,7 +641,6 @@ impl CallWindow {
                 buttons: waiting_buttons,
             },
             identity,
-            filler,
             rings,
             badge,
             avatar,
@@ -619,27 +652,43 @@ impl CallWindow {
             waiting_set: RefCell::default(),
             on_action,
             narrow: Cell::new(false),
+            short: Cell::new(false),
             compact: Cell::new(false),
             focused: Cell::new(None),
         });
 
-        ui.set_narrow(false);
-        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        ui.set_layout(false, false);
+        let below = |side, limit: f64| {
+            adw::BreakpointCondition::new_length(side, limit - 1.0, adw::LengthUnit::Px)
+        };
+        let narrow = below(
             adw::BreakpointConditionLengthType::MaxWidth,
-            NARROW_BELOW_PX - 1.0,
-            adw::LengthUnit::Px,
-        ));
-        let follow = |narrow: bool, ui: &Rc<Ui>| {
+            NARROW_BELOW_PX,
+        );
+        let short = below(
+            adw::BreakpointConditionLengthType::MaxHeight,
+            SHORT_BELOW_PX,
+        );
+        let both = adw::BreakpointCondition::new_and(narrow.clone(), short.clone());
+        let follow = |narrow: bool, short: bool, ui: &Rc<Ui>| {
             let ui: Weak<Ui> = Rc::downgrade(ui);
             move |_: &adw::Breakpoint| {
                 if let Some(ui) = ui.upgrade() {
-                    ui.set_narrow(narrow);
+                    ui.set_layout(narrow, short);
                 }
             }
         };
-        breakpoint.connect_apply(follow(true, &ui));
-        breakpoint.connect_unapply(follow(false, &ui));
-        root.add_breakpoint(breakpoint);
+        // Of the ones that match, the last wins.
+        for (condition, is_narrow, is_short) in [
+            (narrow, true, false),
+            (short, false, true),
+            (both, true, true),
+        ] {
+            let breakpoint = adw::Breakpoint::new(condition);
+            breakpoint.connect_apply(follow(is_narrow, is_short, &ui));
+            breakpoint.connect_unapply(follow(false, false, &ui));
+            root.add_breakpoint(breakpoint);
+        }
 
         Self {
             root,

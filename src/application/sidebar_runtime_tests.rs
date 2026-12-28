@@ -23,6 +23,9 @@ mod channel_actions;
 #[path = "sidebar_runtime_tests/conversation_header.rs"]
 mod conversation_header;
 
+#[path = "sidebar_runtime_tests/phone_window.rs"]
+mod phone_window;
+
 #[path = "sidebar_runtime_tests/spanish_dialogs.rs"]
 mod spanish_dialogs;
 
@@ -1319,10 +1322,16 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             !contains_manage_lists(popover.upcast_ref()),
             "the filter popover must not contain list management"
         );
+        let content = popover
+            .child()
+            .and_then(|child| child.first_child())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .and_then(|scroller| scroller.child()?.first_child())
+            .and_downcast::<gtk::Box>()
+            .expect("filters that scroll");
         let reference = if std::env::var_os("ZAPTIDE_TEST_ATSPI_REFERENCE").is_some() {
             let button = gtk::Button::with_label("Accessibility reference button");
             assert!(button.is_sensitive());
-            let content = popover.child().unwrap().downcast::<gtk::Box>().unwrap();
             content.append(&button);
             Some(button)
         } else {
@@ -1336,9 +1345,7 @@ fn custom_list_filter_tracks_selection_empty_catalog_and_account_switch() {
             (12, 12),
             "list filter indicator must be a 12px circle"
         );
-        let first_category = popover
-            .child()
-            .unwrap()
+        let first_category = content
             .first_child()
             .unwrap()
             .next_sibling()

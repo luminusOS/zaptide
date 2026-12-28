@@ -145,11 +145,15 @@ impl CallsUi {
         let avatar = adw::Avatar::new(128, None, true);
         let name = gtk::Label::new(None);
         name.add_css_class("title-1");
-        name.set_wrap(true);
         let summary = gtk::Label::new(None);
         summary.add_css_class("title-4");
         let moment = gtk::Label::new(None);
         moment.add_css_class("dim-label");
+        for label in [&name, &summary, &moment] {
+            label.set_wrap(true);
+            label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            label.set_justify(gtk::Justification::Center);
+        }
         let open_chat = gtk::Button::new();
         open_chat.set_child(Some(
             &adw::ButtonContent::builder()
@@ -178,6 +182,8 @@ impl CallsUi {
         actions.append(&open_chat);
         let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
         page.set_valign(gtk::Align::Center);
+        page.set_margin_top(12);
+        page.set_margin_bottom(12);
         page.set_margin_start(24);
         page.set_margin_end(24);
         for child in [
@@ -190,9 +196,14 @@ impl CallsUi {
             page.append(child);
         }
 
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&page)
+            .build();
+
         let stack = gtk::Stack::new();
         stack.add_named(&empty, Some("empty"));
-        stack.add_named(&page, Some("detail"));
+        stack.add_named(&scroll, Some("detail"));
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&adw::WindowTitle::new(&gettext("Call details"), "")));
         let details = adw::ToolbarView::new();

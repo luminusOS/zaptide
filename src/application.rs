@@ -139,6 +139,23 @@ struct ListTag {
 /// an `@`, so no chat can take it.
 const ARCHIVED_ENTRY_ID: &str = "zaptide:archived-chats";
 
+/// Narrowest floating window, with room for three window buttons in the header.
+const MIN_WIDTH: i32 = 360;
+
+/// Shortest floating window, a tile on the display of a phone held sideways.
+const MIN_HEIGHT: i32 = 290;
+
+/// Narrowest maximized window. Phones maximize every window, and scaling can
+/// leave their display narrower than [`MIN_WIDTH`].
+const MIN_MAXIMIZED_WIDTH: i32 = 320;
+
+/// Shortest maximized window: what the on-screen keyboard leaves of a phone
+/// held sideways.
+const MIN_MAXIMIZED_HEIGHT: i32 = 90;
+
+/// Tallest window that hides the headers to show what is being typed.
+const TYPING_ONLY_HEIGHT: i32 = 160;
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum ChatRowKind {
     Chat,
@@ -1247,7 +1264,16 @@ impl SimpleComponent for NativeApplication {
         adw::ApplicationWindow {
             set_title: Some("ZapTide"),
             set_default_size: (960, 640),
-            set_size_request: (360, 480),
+            set_size_request: (MIN_WIDTH, MIN_HEIGHT),
+
+            connect_maximized_notify => |window| {
+                let (width, height) = if window.is_maximized() {
+                    (MIN_MAXIMIZED_WIDTH, MIN_MAXIMIZED_HEIGHT)
+                } else {
+                    (MIN_WIDTH, MIN_HEIGHT)
+                };
+                window.set_size_request(width, height);
+            },
 
             connect_map[sender] => move |_| sender.input(Input::WindowMapped),
 
@@ -1292,10 +1318,13 @@ impl SimpleComponent for NativeApplication {
                             set_title: &gettext("Chat"),
                             #[wrap(Some)]
                             set_child = &gtk::Stack {
+                            // A page that is not shown must not hold the window taller.
+                            set_vhomogeneous: false,
                             add_named[Some("media-viewer")] = &model.media_viewer_host.clone(),
                             add_named[Some("status-viewer")] = &model.status_viewer_host.clone(),
                             add_named[Some("live-call")] = model.live_call_view(),
                             add_named[Some("calls")] = model.calls_details(),
+                            #[name = "conversation_view"]
                             add_named[Some("chat")] = &adw::ToolbarView {
                             add_top_bar = &adw::HeaderBar {
                                 set_show_title: false,
@@ -1493,6 +1522,7 @@ impl SimpleComponent for NativeApplication {
                                              #[wrap(Some)]
                                              set_center_widget = &gtk::Label {
                                                  add_css_class: "heading",
+                                                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                                                  #[watch]
                                                  set_label: &selection_title(model.selected_rows()),
                                              },
@@ -1504,6 +1534,7 @@ impl SimpleComponent for NativeApplication {
                                                  set_child = &adw::ButtonContent {
                                                      set_icon_name: "mail-forward-symbolic",
                                                      set_label: &gettext("Forward"),
+                                                     set_can_shrink: true,
                                                  },
                                                  #[watch]
                                                  set_sensitive: model.message_selection.as_ref().is_some_and(|selection| !selection.is_empty()),
@@ -2168,6 +2199,15 @@ impl SimpleComponent for NativeApplication {
             Some(&true.to_value()),
         );
         root.add_breakpoint(breakpoint);
+        make_room_for_typing(
+            &root,
+            [
+                &widgets.conversation_view,
+                model.sidebar.widget(),
+                model.link_page.widget(),
+            ],
+            &model.sidebar.widgets().chat_section,
+        );
         model.split_view = Some(widgets.main_split_view.clone());
         // Collapsed, start on the chat list.
         model.sidebar_visible = true;
@@ -2544,6 +2584,7 @@ impl NativeApplication {
             "reactions",
         );
         self.message_menu.set_pointing_to(Some(&rect));
+        crate::native_popover::fit_menu(&self.message_menu);
         reaction_drawer::suspend();
         self.message_menu.popup();
     }
@@ -3098,6 +3139,44 @@ impl NativeApplication {
     fn add_toast(&self, toast: adw::Toast) {
         add_window_toast(&self.window, toast);
     }
+}
+
+/// Hides the headers of `pages` and `section` while the on-screen keyboard leaves
+/// `window` no taller than [`TYPING_ONLY_HEIGHT`].
+///
+/// A breakpoint would take the whole content off screen for a frame. That is
+/// enough for the text field to lose the focus, and for the keyboard to close.
+fn make_room_for_typing(
+    window: &adw::ApplicationWindow,
+    pages: [&adw::ToolbarView; 3],
+    section: &impl IsA<gtk::Widget>,
+) {
+    let pages = pages.map(|page| page.downgrade());
+    let section = section.downgrade();
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        let (window, pages, section) = (window.downgrade(), pages.clone(), section.clone());
+        surface.connect_height_notify(move |surface| {
+            let typing_only = surface.height() <= TYPING_ONLY_HEIGHT;
+            for page in pages.iter().filter_map(|page| page.upgrade()) {
+                // Over the content, the headers take no room while they slide away.
+                page.set_extend_content_to_top_edge(typing_only);
+                page.set_reveal_top_bars(!typing_only);
+            }
+            if let Some(section) = section.upgrade() {
+                section.set_visible(!typing_only);
+            }
+            if let Some(window) = window.upgrade() {
+                if typing_only {
+                    window.add_css_class("zaptide-typing-only");
+                } else {
+                    window.remove_css_class("zaptide-typing-only");
+                }
+            }
+        });
+    });
 }
 
 /// Shows plain `text` as a toast; for callbacks that only hold the window.

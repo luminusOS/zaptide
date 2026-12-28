@@ -269,6 +269,7 @@ impl SimpleComponent for ComposerView {
                     append = &gtk::Label {
                         set_hexpand: true,
                         set_xalign: 0.0,
+                        set_ellipsize: gtk::pango::EllipsizeMode::End,
                         set_margin_start: 2,
                         add_css_class: "caption-heading",
                         add_css_class: "dim-label",
@@ -675,6 +676,7 @@ impl SimpleComponent for ComposerView {
         });
         let recording_meter_area = &init.recording_meter_area;
         let widgets = view_output!();
+        crate::native_popover::scroll(&widgets.attach_popover);
         let composer = widgets.composer.downgrade();
         // GTK skips viewport adjustment during animated scrolling. Reallocate after its
         // final value change if wrapping resized the viewport while it was animating.

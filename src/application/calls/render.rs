@@ -64,6 +64,100 @@ fn call_screen_can_be_embedded() {
     host.remove(&view);
 }
 
+/// Every state a call goes through.
+fn states() -> Vec<(&'static str, CallSession)> {
+    let mut muted = connected(CallDirection::Outgoing, false);
+    muted.muted = true;
+    let mut video = connected(CallDirection::Outgoing, true);
+    video.camera_on = true;
+    video.peer_video = true;
+    let mut camera_off = video.clone();
+    camera_off.camera_on = false;
+    let mut no_camera = connected(CallDirection::Incoming, true);
+    no_camera.peer_video = true;
+    no_camera.camera_unavailable = true;
+    let mut no_camera_voice = connected(CallDirection::Incoming, true);
+    no_camera_voice.camera_unavailable = true;
+    let mut voice_camera = connected(CallDirection::Outgoing, false);
+    voice_camera.video = true;
+    voice_camera.camera_on = true;
+    let mut ended = connected(CallDirection::Outgoing, false);
+    ended.apply(CallSignal::LocalHangup, 100 + 138);
+    let mut failed = session(CallDirection::Outgoing, false);
+    failed.apply(CallSignal::MediaFailed, 101);
+    let mut request = connected(CallDirection::Incoming, false);
+    request.video_requested = true;
+    vec![
+        ("incoming", session(CallDirection::Incoming, false)),
+        ("incoming-video", session(CallDirection::Incoming, true)),
+        ("calling", session(CallDirection::Outgoing, false)),
+        ("calling-video", session(CallDirection::Outgoing, true)),
+        ("voice", connected(CallDirection::Outgoing, false)),
+        ("muted", muted),
+        ("voice-camera", voice_camera),
+        ("video", video),
+        ("video-camera-off", camera_off),
+        ("video-no-camera", no_camera),
+        ("no-camera", no_camera_voice),
+        ("request", request),
+        ("waiting", connected(CallDirection::Outgoing, false)),
+        ("ended", ended),
+        ("failed", failed),
+    ]
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn the_controls_of_a_call_never_leave_a_short_window() {
+    adw::init().unwrap();
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("../../../data/style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gtk::gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let context = gtk::glib::MainContext::default();
+    let name = "Synthetic".repeat(12);
+    // A phone held sideways, and half of one held upright.
+    for (width, height) in [(750, 293), (360, 336)] {
+        let mut call = CallWindow::new(std::rc::Rc::new(|_| {}));
+        let host = adw::Window::new();
+        host.set_content(Some(&call.view()));
+        host.set_default_size(width, height);
+        host.present();
+        for (state, session) in states() {
+            let mut shown = screen(&session, &name, 238);
+            if state == "waiting" {
+                shown = with_waiting(shown, "Bruno Lima", true, &name);
+            }
+            call.render(&name, &look(false), &shown);
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(100);
+            while std::time::Instant::now() < end {
+                context.iteration(false);
+            }
+            assert_eq!((host.width(), host.height()), (width, height));
+            for control in call.controls() {
+                // The call that waits is told about above, where it can scroll.
+                if control
+                    .ancestor(gtk::ScrolledWindow::static_type())
+                    .is_some()
+                {
+                    continue;
+                }
+                let bounds = control.compute_bounds(&host).unwrap();
+                assert!(
+                    bounds.x() >= 0.0
+                        && bounds.x() + bounds.width() <= width as f32
+                        && bounds.y() + bounds.height() <= height as f32,
+                    "{state}: a control at {bounds:?} leaves the {width}x{height} window"
+                );
+            }
+        }
+        host.destroy();
+    }
+}
+
 /// Renders every call screen and the Calls tab to PNGs under
 /// `$RENDER_DIR`, light and dark. Run under a display:
 /// `RENDER_DIR=/tmp/r cargo test --lib render_call_screens -- --ignored`.
@@ -157,44 +251,7 @@ fn render_call_screens() {
         host.destroy();
     }
     let clicked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut muted = connected(CallDirection::Outgoing, false);
-    muted.muted = true;
-    let mut video = connected(CallDirection::Outgoing, true);
-    video.camera_on = true;
-    video.peer_video = true;
-    let mut camera_off = video.clone();
-    camera_off.camera_on = false;
-    let mut no_camera = connected(CallDirection::Incoming, true);
-    no_camera.peer_video = true;
-    no_camera.camera_unavailable = true;
-    let mut no_camera_voice = connected(CallDirection::Incoming, true);
-    no_camera_voice.camera_unavailable = true;
-    let mut voice_camera = connected(CallDirection::Outgoing, false);
-    voice_camera.video = true;
-    voice_camera.camera_on = true;
-    let mut ended = connected(CallDirection::Outgoing, false);
-    ended.apply(CallSignal::LocalHangup, 100 + 138);
-    let mut failed = session(CallDirection::Outgoing, false);
-    failed.apply(CallSignal::MediaFailed, 101);
-    let mut request = connected(CallDirection::Incoming, false);
-    request.video_requested = true;
-    let screens = [
-        ("incoming", session(CallDirection::Incoming, false)),
-        ("incoming-video", session(CallDirection::Incoming, true)),
-        ("calling", session(CallDirection::Outgoing, false)),
-        ("calling-video", session(CallDirection::Outgoing, true)),
-        ("voice", connected(CallDirection::Outgoing, false)),
-        ("muted", muted),
-        ("voice-camera", voice_camera),
-        ("video", video),
-        ("video-camera-off", camera_off),
-        ("video-no-camera", no_camera),
-        ("no-camera", no_camera_voice),
-        ("request", request),
-        ("waiting", connected(CallDirection::Outgoing, false)),
-        ("ended", ended),
-        ("failed", failed),
-    ];
+    let screens = states();
     let name = std::env::var("RENDER_NAME").unwrap_or_else(|_| "Ana Souza".into());
     let other = std::env::var("RENDER_OTHER").unwrap_or_else(|_| "Bruno Lima".into());
     let height = std::env::var("RENDER_HEIGHT")

@@ -54,6 +54,7 @@ pub(crate) mod native_emoji;
 pub mod native_media;
 pub(crate) mod native_media_widgets;
 pub(crate) mod native_notifications;
+pub(crate) mod native_popover;
 pub mod native_portals;
 pub mod native_preferences;
 pub(crate) mod native_sticker_sound;

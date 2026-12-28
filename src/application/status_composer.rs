@@ -211,7 +211,11 @@ pub(super) fn show_status_composer(
     counter.set_margin_end(12);
     counter.set_margin_bottom(8);
     counter.set_can_target(false);
-    canvas.set_child(Some(&text_view));
+    let text_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&text_view)
+        .build();
+    canvas.set_child(Some(&text_scroll));
     canvas.add_overlay(&hint);
     canvas.add_overlay(&counter);
 
@@ -550,6 +554,7 @@ pub(super) fn show_status_composer(
 
     let media_stack = gtk::Stack::new();
     media_stack.set_vexpand(true);
+    media_stack.set_vhomogeneous(false);
     media_stack.add_named(&empty, Some("empty"));
     media_stack.add_named(editor.widget(), Some("photo"));
     media_stack.add_named(&video_page, Some("video"));
@@ -577,6 +582,10 @@ pub(super) fn show_status_composer(
     media_page.set_margin_top(8);
     media_page.append(&media_stack);
     media_page.append(&media_controls);
+    let media_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&media_page)
+        .build();
 
     let privacy = Rc::new(RefCell::new(context.privacy));
     let contacts = Rc::new(context.contacts);
@@ -591,7 +600,7 @@ pub(super) fn show_status_composer(
         "text-editor-symbolic",
     );
     stack.add_titled_with_icon(
-        &media_page,
+        &media_scroll,
         Some("media"),
         &gettext("Photo or video"),
         "image-x-generic-symbolic",

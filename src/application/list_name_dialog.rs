@@ -313,9 +313,14 @@ impl ListNameDialog {
             content.append(&hint);
             Some(hint)
         };
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&content)
+            .build();
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&content));
+        toolbar.set_content(Some(&scroll));
         let dialog = adw::Dialog::builder()
             .title(if rename {
                 gettext("Rename list")

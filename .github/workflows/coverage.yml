@@ -81,6 +81,9 @@ jobs:
             application::sidebar_runtime_tests::channel_actions::an_open_channel_keeps_its_name_in_the_header_across_reconnects \
             application::sidebar_runtime_tests::channel_actions::a_crowded_post_opens_its_other_reactions_and_holds_them_still \
             application::sidebar_runtime_tests::conversation_header::the_header_shows_who_the_conversation_is_with \
+            application::sidebar_runtime_tests::phone_window::every_page_fits_the_narrowest_window \
+            application::sidebar_runtime_tests::phone_window::the_text_field_stays_on_screen_while_the_headers_hide \
+            application::calls::render::the_controls_of_a_call_never_leave_a_short_window \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
@@ -107,6 +110,14 @@ jobs:
             application::chats::account_selection_tests::missing_geometry_does_not_force_top; do
             timeout 90s .github/tests/run-wayland --input cargo llvm-cov --locked --no-report \
               --lib -- "$test" --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
+            grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
+          done
+          # The narrowest phone, one with its keyboard open, one held sideways and
+          # one held sideways with its keyboard open.
+          for monitor in 320x640 360x473 750x293 750x93; do
+            timeout 90s .github/tests/run-wayland --monitor "$monitor" cargo llvm-cov --locked --no-report \
+              --lib -- application::sidebar_runtime_tests::phone_window::every_page_fits_the_display_of_a_phone \
+              --ignored --exact | tee "$RUNNER_TEMP/wayland-test.log"
             grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/wayland-test.log"
           done
           cargo llvm-cov report --lcov --output-path lcov.info --ignore-filename-regex '(^|/)vendor/'
