@@ -202,11 +202,12 @@ Use the results for local diagnostics, not as regression thresholds.
 
 ## Merge policy
 
-`main` requires a PR, the GitHub Actions checks `fmt` and `check`, an up-to-date
-branch, and resolved review conversations. Force-pushes and deletion of `main`
-are blocked. There is no configured administrator bypass. Mandatory approvals
-are zero to support a single maintainer; this is not a reason to skip review.
-Changes are squash-merged, and merged topic branches are deleted automatically.
+`main` requires a PR, the GitHub Actions checks `fmt` and `check`, and resolved
+review conversations. A branch that is behind `main` can be merged as it is,
+unless it has conflicts. Force-pushes and deletion of `main` are blocked. There
+is no configured administrator bypass. Mandatory approvals are zero to support a
+single maintainer; this is not a reason to skip review. Changes are
+squash-merged, and merged topic branches are deleted automatically.
 
 The versioned rule definition and administrator instructions are in
 [.github/MAINTAINERS.md](.github/MAINTAINERS.md). A file alone does not protect a
