@@ -1308,8 +1308,16 @@ impl SimpleComponent for NativeApplication {
                         set_min_sidebar_width: 260.0,
                         set_max_sidebar_width: 360.0,
                         set_sidebar_width_fraction: 0.3,
+                        // The model must hear of a page changed by the back
+                        // button or a gesture, or its next update undoes it.
+                        // Its own changes must not come back: two at once
+                        // would undo each other forever.
                         #[watch]
+                        #[block_signal(page_changed)]
                         set_show_content: !model.sidebar_visible,
+                        connect_show_content_notify[sender] => move |split| {
+                            sender.input(Input::SidebarShown(!split.shows_content()));
+                        } @page_changed,
 
                         set_sidebar: Some(&adw::NavigationPage::new(model.sidebar.widget(), "Chats")),
 
@@ -2216,14 +2224,6 @@ impl SimpleComponent for NativeApplication {
             .main_split_view
             .connect_notify_local(Some("collapsed"), move |split, _| {
                 split_sender.input(Input::SplitCollapsed(split.is_collapsed()));
-            });
-        // The back button changes the page without telling the model; the next
-        // view update would then undo it.
-        let shown_sender = sender.clone();
-        widgets
-            .main_split_view
-            .connect_show_content_notify(move |split| {
-                shown_sender.input(Input::SidebarShown(!split.shows_content()));
             });
         model.sync_translucent_sidebar();
         resume::watch(sender.clone());
