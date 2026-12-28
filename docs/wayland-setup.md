@@ -22,3 +22,25 @@ size. A maximized window then has the room of a phone:
 
 For display-only checks, `.github/tests/run-wayland COMMAND` runs the command
 under headless Mutter without the plugin. Neither mode requires a graphical login.
+
+## Try the app in a phone shell
+
+`.github/tests/run-phone COMMAND` runs a command in [Phosh](https://phosh.mobi), on a
+360×720 display inside a window of the current desktop, with its on-screen keyboard.
+In a Fedora 45 toolbox that already builds ZapTide, install the shell and start the
+offline demo:
+
+```sh
+sudo dnf install --setopt=install_weak_deps=False \
+  phosh phoc stevia mutter-devkit xdg-desktop-portal-gtk dbus-daemon
+cargo build --locked --features demo
+.github/tests/run-phone cargo run --locked --features demo
+```
+
+- Input → Emulate touch, in the menu of the window, turns the mouse into a finger:
+  drag to scroll, hold for a context menu, type on the on-screen keyboard.
+- `--monitor 720x360`, before the command, turns the phone sideways. Other sizes work
+  too.
+- Settings and data are thrown away at the end, and the phone cannot reach the system
+  services of the computer, such as its network.
+- Closing the window or pressing Ctrl+C in the terminal ends the session.
