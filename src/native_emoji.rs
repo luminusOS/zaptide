@@ -19,6 +19,7 @@ const DATA_TYPE: &str = "a(aussasasu)";
 const RECENT_SCHEMA: &str = "org.gtk.gtk4.Settings.EmojiChooser";
 const RECENT_KEY: &str = "recently-used-emoji";
 const MAX_RECENT: usize = 30;
+#[cfg(test)]
 const COLUMNS: u32 = 8;
 
 /// Sections in GTK's order, with its icons. Group 2 holds bare skin-tone and
@@ -141,17 +142,14 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
     let settings = recent_settings();
     let on_pick: Rc<dyn Fn(&str)> = Rc::new(on_pick);
 
-    let popover = gtk::Popover::new();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettext("Search emoji"))
-        .build();
-    let grid = gtk::GridView::builder()
-        .min_columns(1)
-        .max_columns(COLUMNS)
-        .single_click_activate(true)
-        .build();
-    grid.add_css_class("zaptide-emoji-grid");
+    let builder = crate::application::runtime::ui_builder("emoji-picker");
+    let popover: gtk::Popover = crate::application::runtime::ui_object(&builder, "popover");
+    let search: gtk::SearchEntry = crate::application::runtime::ui_object(&builder, "search");
+    let scroller: gtk::ScrolledWindow =
+        crate::application::runtime::ui_object(&builder, "scroller");
+    let grid: gtk::GridView = crate::application::runtime::ui_object(&builder, "grid");
+    let categories: gtk::Box = crate::application::runtime::ui_object(&builder, "categories");
+    search.set_placeholder_text(Some(&gettext("Search emoji")));
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
         let label = gtk::Label::new(None);
@@ -172,17 +170,6 @@ pub fn picker(on_pick: impl Fn(&str) + 'static) -> gtk::Popover {
         }
     });
     grid.set_factory(Some(&factory));
-    let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(300)
-        .vexpand(true)
-        .child(&grid)
-        .build();
-    let categories = gtk::Box::builder().homogeneous(true).build();
-    content.append(&search);
-    content.append(&scroller);
-    content.append(&categories);
-    popover.set_child(Some(&content));
 
     let show: Rc<ShowItems> = Rc::new({
         let grid = grid.downgrade();

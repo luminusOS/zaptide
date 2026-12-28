@@ -382,83 +382,48 @@ fn present_channel_info(
     picture: Option<&std::path::Path>,
     sender: &AppSender,
 ) -> adw::Dialog {
-    let page = adw::PreferencesPage::new();
+    let builder = runtime::ui_builder("channel-info-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let avatar: adw::Avatar = runtime::ui_object(&builder, "avatar");
+    let name: gtk::Label = runtime::ui_object(&builder, "name");
+    let verified: gtk::Image = runtime::ui_object(&builder, "verified");
+    let summary: gtk::Label = runtime::ui_object(&builder, "summary");
+    let description_group: adw::PreferencesGroup =
+        runtime::ui_object(&builder, "description_group");
+    let description_label: gtk::Label = runtime::ui_object(&builder, "description_label");
+    let details_group: adw::PreferencesGroup = runtime::ui_object(&builder, "details_group");
+    let actions_group: adw::PreferencesGroup = runtime::ui_object(&builder, "actions_group");
 
-    let header = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(6)
-        .build();
-    let avatar = adw::Avatar::new(96, Some(&chat.name), true);
+    dialog.set_title(&gettext("Channel Info"));
+    avatar.set_text(Some(&chat.name));
     avatar.set_custom_image(
         picture
             .and_then(crate::native_media_widgets::avatar_texture)
             .as_ref(),
     );
-    avatar.set_margin_bottom(6);
-    header.append(&avatar);
-    let title = gtk::Box::builder()
-        .spacing(6)
-        .halign(gtk::Align::Center)
-        .build();
-    title.append(
-        &gtk::Label::builder()
-            .label(&chat.name)
-            .wrap(true)
-            .justify(gtk::Justification::Center)
-            .css_classes(["title-2"])
-            .build(),
-    );
+    name.set_label(&chat.name);
     if chat
         .channel
         .as_ref()
         .is_some_and(|channel| channel.verified)
     {
         let label = gettext("Verified channel");
-        let verified = gtk::Image::builder()
-            .icon_name("emblem-ok-symbolic")
-            .tooltip_text(&label)
-            .css_classes(["accent"])
-            .build();
+        verified.set_tooltip_text(Some(&label));
         verified.update_property(&[gtk::accessible::Property::Label(&label)]);
-        title.append(&verified);
+        verified.set_visible(true);
     }
-    header.append(&title);
-    header.append(
-        &gtk::Label::builder()
-            .label(channel_summary(chat))
-            .css_classes(["dim-label"])
-            .build(),
-    );
-    let group = adw::PreferencesGroup::new();
-    group.add(&header);
-    page.add(&group);
+    summary.set_label(&channel_summary(chat));
 
     if let Some(description) = chat
         .channel
         .as_ref()
         .and_then(|channel| channel.description.as_deref())
     {
-        let group = adw::PreferencesGroup::builder()
-            .title(gettext("Description"))
-            .build();
-        group.add(
-            &gtk::Label::builder()
-                .label(description)
-                .wrap(true)
-                .wrap_mode(gtk::pango::WrapMode::WordChar)
-                .xalign(0.0)
-                .selectable(true)
-                .css_classes(["body"])
-                .build(),
-        );
-        page.add(&group);
+        description_group.set_title(&gettext("Description"));
+        description_label.set_label(description);
+        description_group.set_visible(true);
     }
 
-    let dialog = adw::Dialog::builder()
-        .title(gettext("Channel Info"))
-        .content_width(440)
-        .content_height(560)
-        .build();
     let close_then = |input: Input| {
         let dialog = dialog.downgrade();
         let sender = sender.clone();
@@ -473,7 +438,6 @@ fn present_channel_info(
         }
     };
 
-    let group = adw::PreferencesGroup::new();
     if let Some(link) = channel_link(chat) {
         let row = adw::ActionRow::builder()
             .title(gettext("Channel link"))
@@ -492,7 +456,7 @@ fn present_channel_info(
             button.set_icon_name("object-select-symbolic");
         });
         row.add_suffix(&copy);
-        group.add(&row);
+        details_group.add(&row);
     }
     if chat.is_following_channel() {
         let mute = adw::SwitchRow::builder()
@@ -503,11 +467,9 @@ fn present_channel_info(
         mute.connect_active_notify(move |row| {
             sender.input(Input::SetChannelMuted(id.clone(), row.is_active()));
         });
-        group.add(&mute);
+        details_group.add(&mute);
     }
-    page.add(&group);
 
-    let group = adw::PreferencesGroup::new();
     if !chat.is_following_channel() {
         let follow = adw::ButtonRow::builder()
             .title(gettext("Follow"))
@@ -515,7 +477,7 @@ fn present_channel_info(
             .build();
         let then = close_then(Input::FollowChannel(chat.id.clone()));
         follow.connect_activated(move |_| then());
-        group.add(&follow);
+        actions_group.add(&follow);
     }
     if chat.can_send() {
         let edit = adw::ButtonRow::builder()
@@ -523,7 +485,7 @@ fn present_channel_info(
             .build();
         let then = close_then(Input::ShowEditChannel(chat.id.clone()));
         edit.connect_activated(move |_| then());
-        group.add(&edit);
+        actions_group.add(&edit);
     }
     if chat.is_channel_owner() {
         let delete = adw::ButtonRow::builder()
@@ -532,7 +494,7 @@ fn present_channel_info(
             .build();
         let then = close_then(Input::ConfirmDeleteChannel(chat.id.clone()));
         delete.connect_activated(move |_| then());
-        group.add(&delete);
+        actions_group.add(&delete);
     } else if chat.is_following_channel() {
         let unfollow = adw::ButtonRow::builder()
             .title(gettext("Unfollow…"))
@@ -540,14 +502,9 @@ fn present_channel_info(
             .build();
         let then = close_then(Input::ConfirmUnfollowChannel(chat.id.clone()));
         unfollow.connect_activated(move |_| then());
-        group.add(&unfollow);
+        actions_group.add(&unfollow);
     }
-    page.add(&group);
 
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
-    toolbar.set_content(Some(&page));
-    dialog.set_child(Some(&toolbar));
     dialog.present(Some(parent));
     dialog
 }
@@ -568,90 +525,44 @@ fn present_channel_editor(
         .unwrap_or_default();
     let picture_edit = Rc::new(RefCell::new(PictureEdit::Keep));
 
-    let avatar = adw::Avatar::new(96, Some(&old_name), true);
-    avatar.set_halign(gtk::Align::Center);
+    let builder = runtime::ui_builder("channel-editor-dialog");
+    let dialog: adw::Dialog = runtime::ui_object(&builder, "dialog");
+    let page: gtk::Box = runtime::ui_object(&builder, "page");
+    let avatar: adw::Avatar = runtime::ui_object(&builder, "avatar");
+    let change: gtk::Button = runtime::ui_object(&builder, "change");
+    let remove: gtk::Button = runtime::ui_object(&builder, "remove");
+    let name: adw::EntryRow = runtime::ui_object(&builder, "name");
+    let description: adw::EntryRow = runtime::ui_object(&builder, "description");
+    let hint: gtk::Label = runtime::ui_object(&builder, "hint");
+    let submit: gtk::Button = runtime::ui_object(&builder, "submit");
+
+    dialog.set_title(&if creating {
+        gettext("New Channel")
+    } else {
+        gettext("Edit Channel")
+    });
+    avatar.set_text(Some(&old_name));
     avatar.set_custom_image(
         picture
             .as_deref()
             .and_then(crate::native_media_widgets::avatar_texture)
             .as_ref(),
     );
-    let change = gtk::Button::builder()
-        .label(gettext("Change Photo…"))
-        .css_classes(["pill"])
-        .build();
-    let remove = gtk::Button::builder()
-        .label(gettext("Remove"))
-        .css_classes(["pill", "destructive-action"])
-        .visible(picture.is_some())
-        .build();
-    let photo_buttons = gtk::Box::builder()
-        .spacing(12)
-        .halign(gtk::Align::Center)
-        .build();
-    photo_buttons.append(&change);
-    photo_buttons.append(&remove);
-
-    let name = adw::EntryRow::builder().title(gettext("Name")).build();
+    change.set_label(&gettext("Change Photo…"));
+    remove.set_label(&gettext("Remove"));
+    remove.set_visible(picture.is_some());
+    name.set_title(&gettext("Name"));
     name.set_text(&old_name);
-    let description = adw::EntryRow::builder()
-        .title(gettext("Description"))
-        .build();
+    description.set_title(&gettext("Description"));
     description.set_text(&old_description);
-    let group = adw::PreferencesGroup::new();
-    group.add(&name);
-    group.add(&description);
-    let hint = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .css_classes(["dim-label", "caption"])
-        .label(gettext(
-            "Anyone can see the name, photo and description of a channel.",
-        ))
-        .build();
-    let submit = gtk::Button::builder()
-        .label(if creating {
-            gettext("Create Channel")
-        } else {
-            gettext("Save")
-        })
-        .css_classes(["suggested-action", "pill"])
-        .halign(gtk::Align::Center)
-        .sensitive(false)
-        .build();
-
-    let page = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(18)
-        .margin_top(12)
-        .margin_bottom(24)
-        .margin_start(18)
-        .margin_end(18)
-        .build();
-    page.append(&avatar);
-    page.append(&photo_buttons);
-    page.append(&group);
-    page.append(&hint);
-    page.append(&submit);
-    let scroller = gtk::ScrolledWindow::builder()
-        .child(&adw::Clamp::builder().maximum_size(420).child(&page).build())
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
-    toolbar.set_content(Some(&scroller));
-    let dialog = adw::Dialog::builder()
-        .title(if creating {
-            gettext("New Channel")
-        } else {
-            gettext("Edit Channel")
-        })
-        .content_width(440)
-        .content_height(520)
-        .child(&toolbar)
-        .default_widget(&submit)
-        .build();
+    hint.set_label(&gettext(
+        "Anyone can see the name, photo and description of a channel.",
+    ));
+    submit.set_label(&if creating {
+        gettext("Create Channel")
+    } else {
+        gettext("Save")
+    });
 
     let refresh: Rc<dyn Fn()> = {
         let (name, description, submit, picture_edit) = (

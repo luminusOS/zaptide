@@ -122,40 +122,19 @@ impl PhotoEditor {
     /// `stickers` are the user's sticker files; those with a sound are
     /// skipped by the caller.
     pub(super) fn new(stickers: Vec<PathBuf>) -> Rc<Self> {
-        let picture = gtk::Picture::new();
-        picture.set_content_fit(gtk::ContentFit::Fill);
-        picture.set_can_shrink(true);
-        let ink = gtk::DrawingArea::new();
-        ink.set_can_target(false);
-        let layer = gtk::Fixed::new();
-        let canvas = gtk::Overlay::new();
-        canvas.set_child(Some(&picture));
-        canvas.add_overlay(&ink);
-        canvas.add_overlay(&layer);
-        canvas.set_overflow(gtk::Overflow::Hidden);
-        let frame = gtk::AspectFrame::new(0.5, 0.5, 1.0, false);
-        frame.set_child(Some(&canvas));
-        frame.set_halign(gtk::Align::Center);
-        frame.set_valign(gtk::Align::Center);
-        frame.set_hexpand(true);
-        frame.set_vexpand(true);
-        frame.add_css_class("zaptide-editor-canvas");
-
-        let colors = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        colors.set_halign(gtk::Align::Center);
-        colors.set_visible(false);
-
-        let item_controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        item_controls.set_halign(gtk::Align::Center);
-        item_controls.set_visible(false);
-        let size = gtk::Scale::with_range(gtk::Orientation::Horizontal, MIN_SCALE, MAX_SCALE, 0.05);
-        size.set_width_request(160);
-        size.set_draw_value(false);
-        size.set_tooltip_text(Some(&gettext("Size")));
-        size.update_property(&[gtk::accessible::Property::Label(&gettext("Size"))]);
-
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        root.append(&frame);
+        let builder = super::runtime::ui_builder("status-editor");
+        let root: gtk::Box = super::runtime::ui_object(&builder, "root");
+        let frame: gtk::AspectFrame = super::runtime::ui_object(&builder, "frame");
+        let picture: gtk::Picture = super::runtime::ui_object(&builder, "picture");
+        let ink: gtk::DrawingArea = super::runtime::ui_object(&builder, "ink");
+        let layer: gtk::Fixed = super::runtime::ui_object(&builder, "stickers");
+        let colors: gtk::Box = super::runtime::ui_object(&builder, "colors");
+        let item_controls: gtk::Box = super::runtime::ui_object(&builder, "item_controls");
+        let size: gtk::Scale = super::runtime::ui_object(&builder, "size");
+        size.set_range(MIN_SCALE, MAX_SCALE);
+        let size_label = gettext("Size");
+        size.set_tooltip_text(Some(&size_label));
+        size.update_property(&[gtk::accessible::Property::Label(&size_label)]);
 
         let editor = Rc::new(Self {
             root,
@@ -175,8 +154,8 @@ impl PhotoEditor {
             syncing: Cell::new(false),
         });
         editor.build_swatches();
-        editor.build_item_controls();
-        editor.build_toolbar(stickers);
+        editor.bind_item_controls(&builder);
+        editor.bind_toolbar(&builder, stickers);
         editor.bind_ink();
         editor.bind_items();
         editor
@@ -329,7 +308,7 @@ impl PhotoEditor {
     }
 
     /// Size, turn and delete for the selected item.
-    fn build_item_controls(self: &Rc<Self>) {
+    fn bind_item_controls(self: &Rc<Self>, builder: &gtk::Builder) {
         let weak = Rc::downgrade(self);
         self.size.connect_value_changed(move |scale| {
             let Some(editor) = weak.upgrade() else {
@@ -344,12 +323,9 @@ impl PhotoEditor {
             }
         });
 
-        let turn = |icon: &str, label: String, degrees: f64| {
-            let button = gtk::Button::builder()
-                .icon_name(icon)
-                .tooltip_text(label.as_str())
-                .css_classes(["flat"])
-                .build();
+        let wire_turn = |id: &str, label: String, degrees: f64| {
+            let button: gtk::Button = super::runtime::ui_object(builder, id);
+            button.set_tooltip_text(Some(&label));
             button.update_property(&[gtk::accessible::Property::Label(&label)]);
             let weak = Rc::downgrade(self);
             button.connect_clicked(move |_| {
@@ -360,24 +336,14 @@ impl PhotoEditor {
                     editor.place(&item);
                 }
             });
-            button
         };
-        let left = turn(
-            "object-rotate-left-symbolic",
-            gettext("Turn left"),
-            -TURN_STEP,
-        );
-        let right = turn(
-            "object-rotate-right-symbolic",
-            gettext("Turn right"),
-            TURN_STEP,
-        );
-        let delete = gtk::Button::builder()
-            .icon_name("user-trash-symbolic")
-            .tooltip_text(gettext("Remove"))
-            .css_classes(["flat"])
-            .build();
-        delete.update_property(&[gtk::accessible::Property::Label(&gettext("Remove"))]);
+        wire_turn("turn_left", gettext("Turn left"), -TURN_STEP);
+        wire_turn("turn_right", gettext("Turn right"), TURN_STEP);
+
+        let delete: gtk::Button = super::runtime::ui_object(builder, "delete_item");
+        let remove_label = gettext("Remove");
+        delete.set_tooltip_text(Some(&remove_label));
+        delete.update_property(&[gtk::accessible::Property::Label(&remove_label)]);
         let weak = Rc::downgrade(self);
         delete.connect_clicked(move |_| {
             let Some(editor) = weak.upgrade() else {
@@ -389,22 +355,13 @@ impl PhotoEditor {
                 editor.remove(&item);
             }
         });
-        self.item_controls.append(&left);
-        self.item_controls.append(&self.size);
-        self.item_controls.append(&right);
-        self.item_controls.append(&delete);
     }
 
-    fn build_toolbar(self: &Rc<Self>, stickers: Vec<PathBuf>) {
-        let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        tools.set_halign(gtk::Align::Center);
-
-        let draw = gtk::ToggleButton::builder()
-            .icon_name("document-edit-symbolic")
-            .tooltip_text(gettext("Draw"))
-            .css_classes(["flat"])
-            .build();
-        draw.update_property(&[gtk::accessible::Property::Label(&gettext("Draw"))]);
+    fn bind_toolbar(self: &Rc<Self>, builder: &gtk::Builder, stickers: Vec<PathBuf>) {
+        let draw: gtk::ToggleButton = super::runtime::ui_object(builder, "draw_button");
+        let draw_label = gettext("Draw");
+        draw.set_tooltip_text(Some(&draw_label));
+        draw.update_property(&[gtk::accessible::Property::Label(&draw_label)]);
         let weak = Rc::downgrade(self);
         draw.connect_toggled(move |button| {
             let Some(editor) = weak.upgrade() else {
@@ -419,12 +376,10 @@ impl PhotoEditor {
             }
         });
 
-        let text = gtk::Button::builder()
-            .icon_name("insert-text-symbolic")
-            .tooltip_text(gettext("Add text"))
-            .css_classes(["flat"])
-            .build();
-        text.update_property(&[gtk::accessible::Property::Label(&gettext("Add text"))]);
+        let text: gtk::Button = super::runtime::ui_object(builder, "text_button");
+        let text_label = gettext("Add text");
+        text.set_tooltip_text(Some(&text_label));
+        text.update_property(&[gtk::accessible::Property::Label(&text_label)]);
         let weak = Rc::downgrade(self);
         text.connect_clicked(move |button| {
             if let Some(editor) = weak.upgrade() {
@@ -432,12 +387,10 @@ impl PhotoEditor {
             }
         });
 
-        let emoji = gtk::MenuButton::builder()
-            .icon_name("face-smile-symbolic")
-            .tooltip_text(gettext("Add emoji"))
-            .css_classes(["flat"])
-            .build();
-        emoji.update_property(&[gtk::accessible::Property::Label(&gettext("Add emoji"))]);
+        let emoji: gtk::MenuButton = super::runtime::ui_object(builder, "emoji_button");
+        let emoji_label = gettext("Add emoji");
+        emoji.set_tooltip_text(Some(&emoji_label));
+        emoji.update_property(&[gtk::accessible::Property::Label(&emoji_label)]);
         let weak = Rc::downgrade(self);
         emoji.set_popover(Some(&crate::native_emoji::picker(move |picked| {
             if let Some(editor) = weak.upgrade() {
@@ -445,60 +398,41 @@ impl PhotoEditor {
             }
         })));
 
-        let sticker = gtk::MenuButton::builder()
-            .icon_name("emoji-nature-symbolic")
-            .tooltip_text(gettext("Add sticker"))
-            .css_classes(["flat"])
-            .build();
-        sticker.update_property(&[gtk::accessible::Property::Label(&gettext("Add sticker"))]);
+        let sticker: gtk::MenuButton = super::runtime::ui_object(builder, "sticker_button");
+        let sticker_label = gettext("Add sticker");
+        sticker.set_tooltip_text(Some(&sticker_label));
+        sticker.update_property(&[gtk::accessible::Property::Label(&sticker_label)]);
         sticker.set_popover(Some(&self.sticker_popover(stickers)));
 
-        let left = self.rotate_button(
-            "object-rotate-left-symbolic",
-            &gettext("Rotate photo left"),
-            false,
-        );
-        let right = self.rotate_button(
-            "object-rotate-right-symbolic",
+        self.wire_rotate_button(builder, "rotate_left", &gettext("Rotate photo left"), false);
+        self.wire_rotate_button(
+            builder,
+            "rotate_right",
             &gettext("Rotate photo right"),
             true,
         );
 
-        let undo = gtk::Button::builder()
-            .icon_name("edit-undo-symbolic")
-            .tooltip_text(gettext("Undo"))
-            .css_classes(["flat"])
-            .build();
-        undo.update_property(&[gtk::accessible::Property::Label(&gettext("Undo"))]);
+        let undo: gtk::Button = super::runtime::ui_object(builder, "undo_button");
+        let undo_label = gettext("Undo");
+        undo.set_tooltip_text(Some(&undo_label));
+        undo.update_property(&[gtk::accessible::Property::Label(&undo_label)]);
         let weak = Rc::downgrade(self);
         undo.connect_clicked(move |_| {
             if let Some(editor) = weak.upgrade() {
                 editor.undo();
             }
         });
-
-        for button in [
-            draw.upcast_ref::<gtk::Widget>(),
-            text.upcast_ref(),
-            emoji.upcast_ref(),
-            sticker.upcast_ref(),
-            left.upcast_ref(),
-            right.upcast_ref(),
-            undo.upcast_ref(),
-        ] {
-            tools.append(button);
-        }
-        self.root.append(&self.colors);
-        self.root.append(&self.item_controls);
-        self.root.append(&tools);
     }
 
-    fn rotate_button(self: &Rc<Self>, icon: &str, label: &str, clockwise: bool) -> gtk::Button {
-        let button = gtk::Button::builder()
-            .icon_name(icon)
-            .tooltip_text(label)
-            .css_classes(["flat"])
-            .build();
+    fn wire_rotate_button(
+        self: &Rc<Self>,
+        builder: &gtk::Builder,
+        id: &str,
+        label: &str,
+        clockwise: bool,
+    ) {
+        let button: gtk::Button = super::runtime::ui_object(builder, id);
+        button.set_tooltip_text(Some(label));
         button.update_property(&[gtk::accessible::Property::Label(label)]);
         let weak = Rc::downgrade(self);
         button.connect_clicked(move |_| {
@@ -506,7 +440,6 @@ impl PhotoEditor {
                 editor.rotate(clockwise);
             }
         });
-        button
     }
 
     /// A grid of the user's stickers; choosing one lays it on the photo.

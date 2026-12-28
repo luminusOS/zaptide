@@ -313,12 +313,9 @@ pub(super) fn sticker_picker_content(
     page: &str,
     on_action: &DialogActionCallback,
 ) -> (gtk::Box, gtk::Stack) {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.set_size_request(380, 440);
-    let stack = gtk::Stack::builder()
-        .vexpand(true)
-        .transition_type(gtk::StackTransitionType::Crossfade)
-        .build();
+    let builder = runtime::ui_builder("sticker-picker");
+    let content: gtk::Box = runtime::ui_object(&builder, "content");
+    let stack: gtk::Stack = runtime::ui_object(&builder, "stack");
     let starred: std::collections::HashSet<_> = favorites.iter().collect();
     let mut seen = std::collections::HashSet::new();
     let all: Vec<_> = recent
@@ -492,18 +489,6 @@ pub(super) fn sticker_picker_content(
         "all"
     };
     stack.set_visible_child_name(initial);
-    let switcher = gtk::StackSwitcher::builder()
-        .stack(&stack)
-        .halign(gtk::Align::Center)
-        .margin_top(6)
-        .margin_bottom(6)
-        .build();
-    content.append(&stack);
-    let tabs = gtk::ScrolledWindow::builder()
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .child(&switcher)
-        .build();
-    content.append(&tabs);
     (content, stack)
 }
 

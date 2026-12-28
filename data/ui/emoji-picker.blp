@@ -1,0 +1,28 @@
+using Gtk 4.0;
+
+Gtk.Popover popover {
+  child: Gtk.Box {
+    orientation: vertical;
+    spacing: 6;
+
+    Gtk.SearchEntry search {}
+
+    Gtk.ScrolledWindow scroller {
+      hscrollbar-policy: never;
+      min-content-height: 300;
+      vexpand: true;
+
+      child: Gtk.GridView grid {
+        min-columns: 1;
+        max-columns: 8;
+        single-click-activate: true;
+
+        styles ["zaptide-emoji-grid"]
+      };
+    }
+
+    Gtk.Box categories {
+      homogeneous: true;
+    }
+  };
+}

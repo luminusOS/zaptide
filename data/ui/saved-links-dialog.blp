@@ -1,0 +1,29 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog dialog {
+  content-width: 400;
+  content-height: 480;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Gtk.ScrolledWindow {
+      vexpand: true;
+
+      child: Gtk.ListBox list {
+        selection-mode: none;
+        margin-start: 12;
+        margin-end: 12;
+        margin-top: 12;
+        margin-bottom: 12;
+
+        styles ["boxed-list"]
+
+        [placeholder]
+        Gtk.Label placeholder {}
+      };
+    };
+  };
+}

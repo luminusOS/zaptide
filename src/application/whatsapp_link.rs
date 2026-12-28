@@ -313,22 +313,12 @@ impl super::NativeApplication {
             return;
         };
         self.saved_link_dialog_open = true;
-        let dialog = adw::Dialog::builder()
-            .title(super::gettext("Saved Shared Texts"))
-            .content_width(400)
-            .content_height(480)
-            .build();
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .margin_start(12)
-            .margin_end(12)
-            .margin_top(12)
-            .margin_bottom(12)
-            .build();
-        list.set_placeholder(Some(&gtk::Label::new(Some(&super::gettext(
-            "No saved shared texts",
-        )))));
+        let builder = super::runtime::ui_builder("saved-links-dialog");
+        let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+        let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
+        let placeholder: gtk::Label = super::runtime::ui_object(&builder, "placeholder");
+        dialog.set_title(&super::gettext("Saved Shared Texts"));
+        placeholder.set_label(&super::gettext("No saved shared texts"));
         for (index, uri) in links.into_iter().enumerate() {
             let Some(link) = parse(&uri) else { continue };
             let row = adw::ActionRow::builder()
@@ -388,14 +378,6 @@ impl super::NativeApplication {
             });
             list.append(&row);
         }
-        let scroll = gtk::ScrolledWindow::builder()
-            .vexpand(true)
-            .child(&list)
-            .build();
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
-        toolbar.set_content(Some(&scroll));
-        dialog.set_child(Some(&toolbar));
         let sender = sender.clone();
         dialog.connect_closed(move |_| sender.input(super::Input::SavedLinkDialogClosed));
         dialog.present(Some(&self.window));
@@ -414,32 +396,14 @@ impl super::NativeApplication {
         }
         let account = *account;
         self.link_picker_open = true;
-        let dialog = adw::Dialog::builder()
-            .title(super::gettext("Share Text"))
-            .content_width(400)
-            .content_height(560)
-            .build();
-        let search = gtk::SearchEntry::builder()
-            .placeholder_text(super::gettext("Search chats"))
-            .margin_start(12)
-            .margin_end(12)
-            .margin_bottom(6)
-            .build();
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .margin_start(12)
-            .margin_end(12)
-            .margin_top(12)
-            .margin_bottom(12)
-            .build();
-        let placeholder = gtk::Label::builder()
-            .label(super::gettext("No chats available"))
-            .wrap(true)
-            .margin_top(18)
-            .margin_bottom(18)
-            .build();
-        list.set_placeholder(Some(&placeholder));
+        let builder = super::runtime::ui_builder("link-recipient-dialog");
+        let dialog: adw::Dialog = super::runtime::ui_object(&builder, "dialog");
+        let search: gtk::SearchEntry = super::runtime::ui_object(&builder, "search");
+        let list: gtk::ListBox = super::runtime::ui_object(&builder, "list");
+        let placeholder: gtk::Label = super::runtime::ui_object(&builder, "placeholder");
+        dialog.set_title(&super::gettext("Share Text"));
+        search.set_placeholder_text(Some(&super::gettext("Search chats")));
+        placeholder.set_label(&super::gettext("No chats available"));
         let mut destinations = Vec::new();
         let mut ids = std::collections::HashSet::new();
         for chat in &self.chat_snapshots {
@@ -478,17 +442,6 @@ impl super::NativeApplication {
                 row.set_visible(needle.is_empty() || key.contains(&needle));
             }
         });
-        let scroll = gtk::ScrolledWindow::builder()
-            .vexpand(true)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&list)
-            .build();
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
-        toolbar.add_top_bar(&search);
-        toolbar.set_content(Some(&scroll));
-        dialog.set_child(Some(&toolbar));
-        dialog.set_focus(Some(&search));
         let sender = sender.clone();
         dialog.connect_closed(move |_| sender.input(super::Input::LinkPickerClosed));
         dialog.present(Some(&self.window));

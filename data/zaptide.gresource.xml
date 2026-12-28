@@ -5,11 +5,15 @@
     <file>attach-tile.ui</file>
     <file>avatar-preview-button.ui</file>
     <file>call-view.ui</file>
+    <file>channel-editor-dialog.ui</file>
+    <file>channel-info-dialog.ui</file>
     <file>chat-row.ui</file>
     <file>composer-view.ui</file>
     <file>contact-picker-dialog.ui</file>
+    <file>emoji-picker.ui</file>
     <file>forward-dialog.ui</file>
     <file>link-page.ui</file>
+    <file>link-recipient-dialog.ui</file>
     <file>list-manager-dialog.ui</file>
     <file>list-members-picker.ui</file>
     <file>list-name-dialog.ui</file>
@@ -23,11 +27,14 @@
     <file>preferences-retention-group.ui</file>
     <file>profile-dialog.ui</file>
     <file>profile-privacy-group.ui</file>
+    <file>saved-links-dialog.ui</file>
     <file>sidebar.ui</file>
     <file>status-composer.ui</file>
+    <file>status-editor.ui</file>
     <file>status-privacy-dialog.ui</file>
     <file>status-privacy-picker.ui</file>
     <file>status-viewer.ui</file>
+    <file>sticker-picker.ui</file>
     <file>transcript-view.ui</file>
     <file>window.ui</file>
   </gresource>
