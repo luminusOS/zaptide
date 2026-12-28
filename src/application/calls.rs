@@ -302,6 +302,34 @@ impl CallsUi {
         }
     }
 
+    /// Rewrites the listed times without replacing the rows, which would lose
+    /// the scroll position and focus.
+    fn refresh_times(&self) {
+        for (index, entry) in self.entries.iter().enumerate() {
+            if let Some(row) = self
+                .list
+                .row_at_index(index as i32)
+                .and_downcast::<adw::ActionRow>()
+            {
+                row.set_subtitle(&entry.history_line(&crate::util::clock(entry.timestamp)));
+            }
+        }
+        if let Some(entry) = self.selected.and_then(|index| self.entries.get(index)) {
+            self.show_moment(entry);
+        }
+    }
+
+    fn show_moment(&self, entry: &CallEntry) {
+        let moment = when(entry.timestamp);
+        self.detail
+            .moment
+            .set_label(&if entry.kind() == CallKind::Missed {
+                moment
+            } else {
+                with_detail(&direction_label(entry.outgoing, entry.video), &moment)
+            });
+    }
+
     fn show_selected<T: std::borrow::Borrow<crate::model::Chat>>(
         &self,
         chats: &[T],
@@ -324,14 +352,7 @@ impl CallsUi {
             entry.outcome,
             entry.seconds,
         ));
-        let moment = when(entry.timestamp);
-        self.detail
-            .moment
-            .set_label(&if entry.kind() == CallKind::Missed {
-                moment
-            } else {
-                with_detail(&direction_label(entry.outgoing, entry.video), &moment)
-            });
+        self.show_moment(entry);
         self.detail.call_back.set_sensitive(!busy);
         self.detail.stack.set_visible_child_name("detail");
     }
@@ -857,6 +878,10 @@ impl NativeApplication {
             self.calls.live = None;
             self.calls.showing_live = false;
         }
+    }
+
+    pub(super) fn refresh_call_times(&self) {
+        self.calls.refresh_times();
     }
 
     pub(super) fn reload_calls(&mut self) {

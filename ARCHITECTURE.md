@@ -70,6 +70,11 @@ AppImages bundle the catalogues under `usr/share/locale`. The shared language
 preference takes effect before GTK starts. The system default follows the
 desktop locale. Some strings still lack gettext calls.
 
+Weekdays, months and date order are gettext strings too, so they follow the
+interface language rather than the process locale. The 12-hour or 24-hour clock
+comes from the desktop's settings portal (`application/shell/clock_format.rs`).
+Without a value, times use 24 hours.
+
 ## Building
 
 Use the pinned Rust toolchain with the native dependencies in

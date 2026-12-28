@@ -4431,21 +4431,33 @@ msgstr ""
 msgid "Playing faster needs the GStreamer scaletempo plugin (gst-plugins-good)"
 msgstr ""
 
-#: src/util.rs:50
+#: src/util.rs:68
+#, rust-format
+msgctxt "12-hour time before noon"
+msgid "{hour}:{minute} AM"
+msgstr ""
+
+#: src/util.rs:70
+#, rust-format
+msgctxt "12-hour time after noon"
+msgid "{hour}:{minute} PM"
+msgstr ""
+
+#: src/util.rs:100
 #, rust-format
 msgid "Yesterday at {time}"
 msgstr ""
 
-#: src/util.rs:51 src/util.rs:54
+#: src/util.rs:101 src/util.rs:104
 #, rust-format
 msgid "{day} at {time}"
 msgstr ""
 
-#: src/util.rs:72
+#: src/util.rs:122
 msgid "Today"
 msgstr ""
 
-#: src/util.rs:73
+#: src/util.rs:123
 msgid "Yesterday"
 msgstr ""
 
@@ -4519,4 +4531,171 @@ msgstr ""
 
 #: src/native_media_widgets/cards.rs:358
 msgid "Image preview unavailable; open attachment"
+msgstr ""
+
+#: src/util.rs:148
+msgctxt "weekday"
+msgid "Monday"
+msgstr ""
+
+#: src/util.rs:149
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr ""
+
+#: src/util.rs:150
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr ""
+
+#: src/util.rs:151
+msgctxt "weekday"
+msgid "Thursday"
+msgstr ""
+
+#: src/util.rs:152
+msgctxt "weekday"
+msgid "Friday"
+msgstr ""
+
+#: src/util.rs:153
+msgctxt "weekday"
+msgid "Saturday"
+msgstr ""
+
+#: src/util.rs:154
+msgctxt "weekday"
+msgid "Sunday"
+msgstr ""
+
+#: src/util.rs:161
+msgctxt "month in a date"
+msgid "January"
+msgstr ""
+
+#: src/util.rs:162
+msgctxt "month in a date"
+msgid "February"
+msgstr ""
+
+#: src/util.rs:163
+msgctxt "month in a date"
+msgid "March"
+msgstr ""
+
+#: src/util.rs:164
+msgctxt "month in a date"
+msgid "April"
+msgstr ""
+
+#: src/util.rs:165
+msgctxt "month in a date"
+msgid "May"
+msgstr ""
+
+#: src/util.rs:166
+msgctxt "month in a date"
+msgid "June"
+msgstr ""
+
+#: src/util.rs:167
+msgctxt "month in a date"
+msgid "July"
+msgstr ""
+
+#: src/util.rs:168
+msgctxt "month in a date"
+msgid "August"
+msgstr ""
+
+#: src/util.rs:169
+msgctxt "month in a date"
+msgid "September"
+msgstr ""
+
+#: src/util.rs:170
+msgctxt "month in a date"
+msgid "October"
+msgstr ""
+
+#: src/util.rs:171
+msgctxt "month in a date"
+msgid "November"
+msgstr ""
+
+#: src/util.rs:172
+msgctxt "month in a date"
+msgid "December"
+msgstr ""
+
+#: src/util.rs:178
+msgctxt "short month in a date"
+msgid "Jan"
+msgstr ""
+
+#: src/util.rs:179
+msgctxt "short month in a date"
+msgid "Feb"
+msgstr ""
+
+#: src/util.rs:180
+msgctxt "short month in a date"
+msgid "Mar"
+msgstr ""
+
+#: src/util.rs:181
+msgctxt "short month in a date"
+msgid "Apr"
+msgstr ""
+
+#: src/util.rs:182
+msgctxt "short month in a date"
+msgid "May"
+msgstr ""
+
+#: src/util.rs:183
+msgctxt "short month in a date"
+msgid "Jun"
+msgstr ""
+
+#: src/util.rs:184
+msgctxt "short month in a date"
+msgid "Jul"
+msgstr ""
+
+#: src/util.rs:185
+msgctxt "short month in a date"
+msgid "Aug"
+msgstr ""
+
+#: src/util.rs:186
+msgctxt "short month in a date"
+msgid "Sep"
+msgstr ""
+
+#: src/util.rs:187
+msgctxt "short month in a date"
+msgid "Oct"
+msgstr ""
+
+#: src/util.rs:188
+msgctxt "short month in a date"
+msgid "Nov"
+msgstr ""
+
+#: src/util.rs:189
+msgctxt "short month in a date"
+msgid "Dec"
+msgstr ""
+
+#: src/util.rs:194
+#, rust-format
+msgctxt "short date"
+msgid "{day} {month} {year}"
+msgstr ""
+
+#: src/util.rs:201
+#, rust-format
+msgctxt "full date"
+msgid "{weekday}, {day} {month} {year}"
 msgstr ""

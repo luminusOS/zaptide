@@ -397,6 +397,8 @@ fn reaction_tooltips_distinguish_our_action_and_other_people() {
 /// opens the others from "+N".
 pub(super) struct ReactionChips {
     pub(super) strip: adw::WrapBox,
+    /// The message and reactions the buttons were made for.
+    current: Option<(String, Vec<crate::model::Reaction>)>,
     shown: Vec<gtk::Button>,
     more: Option<gtk::MenuButton>,
 }
@@ -414,14 +416,13 @@ impl ReactionChips {
             .build();
         Self {
             strip,
+            current: None,
             shown: Vec::new(),
             more: None,
         }
     }
 
     pub(super) fn set(&mut self, message: &crate::model::Message, sender: &AppSender) {
-        let mut counts = reaction_counts(&message.reactions);
-        let rest = split_off_rest(&mut counts);
         let (halign, align) = if message.from_me {
             (gtk::Align::End, 1.0)
         } else {
@@ -429,6 +430,17 @@ impl ReactionChips {
         };
         self.strip.set_halign(halign);
         self.strip.set_align(align);
+        // Replacing the buttons would take the keyboard focus from them.
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|(id, reactions)| *id == message.id && *reactions == message.reactions)
+        {
+            return;
+        }
+        self.current = Some((message.id.clone(), message.reactions.clone()));
+        let mut counts = reaction_counts(&message.reactions);
+        let rest = split_off_rest(&mut counts);
         self.strip.set_visible(!counts.is_empty());
         for chip in self.shown.drain(..) {
             self.strip.remove(&chip);

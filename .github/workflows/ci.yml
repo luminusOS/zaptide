@@ -77,6 +77,7 @@ jobs:
           done
           for test in \
             i18n::tests::explicit_languages_use_their_own_catalogues \
+            util::tests::dates_and_times_follow_the_interface_language \
             application::account_switcher::tests::unread_counts_follow_selected_language \
             native_tray::imp::tests::show_window_uses_the_selected_language; do
             output=$(cargo test --locked --lib "$test" -- --ignored --exact)

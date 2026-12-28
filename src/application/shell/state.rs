@@ -326,6 +326,7 @@ impl<S> MessageRow<S> {
             && self.account == other.account
             && self.starred == other.starred
             && self.notes == other.notes
+            && self.clock == other.clock
             && self.album == other.album
             && self.collapsed == other.collapsed
             && self.audio == other.audio

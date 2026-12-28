@@ -148,7 +148,7 @@ msgstr "Çevrimiçi durumu"
 #: src/application.rs:2432
 #, rust-format
 msgid "Last seen {when}"
-msgstr ""
+msgstr "Son görülme: {when}"
 
 #: src/application.rs:2443
 #, rust-format
@@ -894,7 +894,7 @@ msgstr "Bildirimler"
 #: src/application/chat_info.rs:436
 #, rust-format
 msgid "Muted until {when}"
-msgstr ""
+msgstr "Sessize alındı, bitiş: {when}"
 
 #: src/application/chat_info.rs:438 src/application/sidebar.rs:381
 #: src/application/sidebar.rs:383 src/application/status.rs:549
@@ -4552,23 +4552,202 @@ msgstr ""
 "Daha hızlı oynatma için GStreamer scaletempo eklentisi (gst-plugins-good) "
 "gereklidir"
 
-#: src/util.rs:50
+#: src/util.rs:68
+#, rust-format
+msgctxt "12-hour time before noon"
+msgid "{hour}:{minute} AM"
+msgstr "ÖÖ {hour}:{minute}"
+
+#: src/util.rs:70
+#, rust-format
+msgctxt "12-hour time after noon"
+msgid "{hour}:{minute} PM"
+msgstr "ÖS {hour}:{minute}"
+
+#: src/util.rs:100
 #, rust-format
 msgid "Yesterday at {time}"
-msgstr ""
+msgstr "Dün {time}"
 
-#: src/util.rs:51 src/util.rs:54
+#: src/util.rs:101 src/util.rs:104
 #, rust-format
 msgid "{day} at {time}"
-msgstr ""
+msgstr "{day} {time}"
 
-#: src/util.rs:72
+#: src/util.rs:122
 msgid "Today"
-msgstr ""
+msgstr "Bugün"
 
-#: src/util.rs:73
+#: src/util.rs:123
 msgid "Yesterday"
-msgstr ""
+msgstr "Dün"
+
+#: src/util.rs:148
+msgctxt "weekday"
+msgid "Monday"
+msgstr "Pazartesi"
+
+#: src/util.rs:149
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr "Salı"
+
+#: src/util.rs:150
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr "Çarşamba"
+
+#: src/util.rs:151
+msgctxt "weekday"
+msgid "Thursday"
+msgstr "Perşembe"
+
+#: src/util.rs:152
+msgctxt "weekday"
+msgid "Friday"
+msgstr "Cuma"
+
+#: src/util.rs:153
+msgctxt "weekday"
+msgid "Saturday"
+msgstr "Cumartesi"
+
+#: src/util.rs:154
+msgctxt "weekday"
+msgid "Sunday"
+msgstr "Pazar"
+
+#: src/util.rs:161
+msgctxt "month in a date"
+msgid "January"
+msgstr "Ocak"
+
+#: src/util.rs:162
+msgctxt "month in a date"
+msgid "February"
+msgstr "Şubat"
+
+#: src/util.rs:163
+msgctxt "month in a date"
+msgid "March"
+msgstr "Mart"
+
+#: src/util.rs:164
+msgctxt "month in a date"
+msgid "April"
+msgstr "Nisan"
+
+#: src/util.rs:165
+msgctxt "month in a date"
+msgid "May"
+msgstr "Mayıs"
+
+#: src/util.rs:166
+msgctxt "month in a date"
+msgid "June"
+msgstr "Haziran"
+
+#: src/util.rs:167
+msgctxt "month in a date"
+msgid "July"
+msgstr "Temmuz"
+
+#: src/util.rs:168
+msgctxt "month in a date"
+msgid "August"
+msgstr "Ağustos"
+
+#: src/util.rs:169
+msgctxt "month in a date"
+msgid "September"
+msgstr "Eylül"
+
+#: src/util.rs:170
+msgctxt "month in a date"
+msgid "October"
+msgstr "Ekim"
+
+#: src/util.rs:171
+msgctxt "month in a date"
+msgid "November"
+msgstr "Kasım"
+
+#: src/util.rs:172
+msgctxt "month in a date"
+msgid "December"
+msgstr "Aralık"
+
+#: src/util.rs:178
+msgctxt "short month in a date"
+msgid "Jan"
+msgstr "Oca"
+
+#: src/util.rs:179
+msgctxt "short month in a date"
+msgid "Feb"
+msgstr "Şub"
+
+#: src/util.rs:180
+msgctxt "short month in a date"
+msgid "Mar"
+msgstr "Mar"
+
+#: src/util.rs:181
+msgctxt "short month in a date"
+msgid "Apr"
+msgstr "Nis"
+
+#: src/util.rs:182
+msgctxt "short month in a date"
+msgid "May"
+msgstr "May"
+
+#: src/util.rs:183
+msgctxt "short month in a date"
+msgid "Jun"
+msgstr "Haz"
+
+#: src/util.rs:184
+msgctxt "short month in a date"
+msgid "Jul"
+msgstr "Tem"
+
+#: src/util.rs:185
+msgctxt "short month in a date"
+msgid "Aug"
+msgstr "Ağu"
+
+#: src/util.rs:186
+msgctxt "short month in a date"
+msgid "Sep"
+msgstr "Eyl"
+
+#: src/util.rs:187
+msgctxt "short month in a date"
+msgid "Oct"
+msgstr "Eki"
+
+#: src/util.rs:188
+msgctxt "short month in a date"
+msgid "Nov"
+msgstr "Kas"
+
+#: src/util.rs:189
+msgctxt "short month in a date"
+msgid "Dec"
+msgstr "Ara"
+
+#: src/util.rs:194
+#, rust-format
+msgctxt "short date"
+msgid "{day} {month} {year}"
+msgstr "{day} {month} {year}"
+
+#: src/util.rs:201
+#, rust-format
+msgctxt "full date"
+msgid "{weekday}, {day} {month} {year}"
+msgstr "{day} {month} {year} {weekday}"
 
 #~ msgid "No Status Yet"
 #~ msgstr "Henüz durum yok"

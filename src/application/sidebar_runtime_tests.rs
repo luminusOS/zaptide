@@ -16,6 +16,9 @@ use support::{
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
 
+#[path = "sidebar_runtime_tests/clock_format.rs"]
+mod clock_format;
+
 #[path = "sidebar_runtime_tests/compact_composer.rs"]
 mod compact_composer;
 
