@@ -1,5 +1,6 @@
 //! The Updates tab: status updates on top, followed channels below.
 
+use adw::prelude::BinExt;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
@@ -448,14 +449,14 @@ fn channel_action_row(
 ) -> gtk::ListBoxRow {
     let icon = gtk::Image::from_icon_name(icon_name);
     icon.set_pixel_size(18);
-    icon.set_vexpand(true);
-    icon.set_hexpand(true);
-    let circle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    icon.set_halign(gtk::Align::Center);
+    icon.set_valign(gtk::Align::Center);
+    let circle = adw::Bin::new();
     circle.set_valign(gtk::Align::Center);
-    circle.set_halign(gtk::Align::Center);
+    circle.set_halign(gtk::Align::Start);
     circle.set_size_request(CHANNEL_AVATAR_SIZE, CHANNEL_AVATAR_SIZE);
     circle.add_css_class("zaptide-status-new");
-    circle.append(&icon);
+    circle.set_child(Some(&icon));
 
     let (row_box, _) = row_layout(&circle, title, subtitle, None);
     let row = gtk::ListBoxRow::new();
@@ -508,7 +509,7 @@ fn channel_row(
     {
         let verified_label = gettext("Verified channel");
         let verified = gtk::Image::builder()
-            .icon_name("emblem-ok-symbolic")
+            .icon_name("selection-mode-symbolic")
             .pixel_size(14)
             .tooltip_text(&verified_label)
             .valign(gtk::Align::Center)
@@ -724,16 +725,17 @@ impl ThreadTime {
 fn new_status_row() -> gtk::ListBoxRow {
     let icon = gtk::Image::from_icon_name("list-add-symbolic");
     icon.set_pixel_size(20);
-    let circle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    icon.set_halign(gtk::Align::Center);
+    icon.set_valign(gtk::Align::Center);
+    let circle = adw::Bin::new();
     circle.set_valign(gtk::Align::Center);
     circle.set_halign(gtk::Align::Center);
     circle.set_size_request(RING_SIZE - 8, RING_SIZE - 8);
     circle.add_css_class("zaptide-status-new");
-    icon.set_vexpand(true);
-    icon.set_hexpand(true);
-    circle.append(&icon);
-    let leading = gtk::Overlay::new();
+    circle.set_child(Some(&icon));
+    let leading = adw::Bin::new();
     leading.set_size_request(RING_SIZE, RING_SIZE);
+    leading.set_halign(gtk::Align::Start);
     leading.set_valign(gtk::Align::Center);
     leading.set_child(Some(&circle));
 

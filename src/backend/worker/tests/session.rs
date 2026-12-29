@@ -210,7 +210,9 @@ async fn invalidated_avatar_fetch_cannot_restore_old_profile_picture() {
     assert!(!cache.exists());
 }
 
-fn seed_synthetic_account_state(worker: &Worker) -> std::path::PathBuf {
+fn seed_synthetic_account_state(worker: &mut Worker) -> (tempfile::TempDir, std::path::PathBuf) {
+    let root = tempfile::tempdir().expect("synthetic account root");
+    worker.dirs = AppDirs::under(root.path());
     worker.dirs.ensure().expect("app directories");
     let session = worker.dirs.session_db();
     for suffix in ["", "-wal", "-shm", "-journal"] {
@@ -243,14 +245,14 @@ fn seed_synthetic_account_state(worker: &Worker) -> std::path::PathBuf {
             None,
         )
         .expect("synthetic message");
-    session
+    (root, session)
 }
 
 #[tokio::test]
 async fn account_locked_logged_out_preserves_archive_session_and_caches() {
     let (mut worker, events, _dir, _) = worker();
     worker.status = LinkStatus::Connected;
-    let session = seed_synthetic_account_state(&worker);
+    let (_root, session) = seed_synthetic_account_state(&mut worker);
 
     let event = wa_events::LoggedOut::builder()
         .on_connect(true)
@@ -306,7 +308,7 @@ async fn account_locked_logged_out_preserves_archive_session_and_caches() {
 async fn unknown_logout_reason_preserves_archive_session_and_caches() {
     let (mut worker, events, _dir, _) = worker();
     worker.status = LinkStatus::Connected;
-    let session = seed_synthetic_account_state(&worker);
+    let (_root, session) = seed_synthetic_account_state(&mut worker);
 
     let event = wa_events::LoggedOut::builder()
         .on_connect(true)
@@ -339,7 +341,7 @@ async fn unknown_logout_reason_preserves_archive_session_and_caches() {
 async fn confirmed_unlink_logged_out_clears_archive_session_and_caches() {
     let (mut worker, events, _dir, _) = worker();
     worker.status = LinkStatus::Connected;
-    let session = seed_synthetic_account_state(&worker);
+    let (_root, session) = seed_synthetic_account_state(&mut worker);
 
     let event = wa_events::LoggedOut::builder()
         .on_connect(false)
@@ -368,7 +370,7 @@ async fn confirmed_unlink_logged_out_clears_archive_session_and_caches() {
 async fn temporary_ban_preserves_archive_and_surfaces_reason_and_expiry() {
     let (mut worker, events, _dir, _) = worker();
     worker.status = LinkStatus::Connected;
-    let session = seed_synthetic_account_state(&worker);
+    let (_root, session) = seed_synthetic_account_state(&mut worker);
     let before = crate::util::now();
 
     let ban = wa_events::TemporaryBan::builder()

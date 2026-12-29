@@ -338,6 +338,7 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
                 attachment_count: 1,
                 attachment_paths: vec!["synthetic.pdf".into()],
                 hd_offered: true,
+                hd: true,
                 can_attach: true,
                 editable: true,
                 can_send_voice: true,
@@ -358,6 +359,14 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
         context.iteration(true);
     }
     assert!(text.grab_focus());
+    let hd_toggle = controller.imp().hd_toggle.get();
+    assert!(hd_toggle.is_active());
+    let hd_content = hd_toggle
+        .child()
+        .and_downcast::<adw::ButtonContent>()
+        .expect("HD toggle should use AdwButtonContent with an icon");
+    assert_eq!(hd_content.icon_name().as_str(), "image-x-generic-symbolic");
+    assert_eq!(hd_content.label().as_str(), "HD");
     let mut shown = Vec::new();
     buttons(controller.upcast_ref(), &mut shown);
     assert_eq!(shown.len(), 11, "{shown:?}");

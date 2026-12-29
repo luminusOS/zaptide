@@ -472,10 +472,8 @@ fn present_channel_info(
     }
 
     if !chat.is_following_channel() {
-        let follow = adw::ButtonRow::builder()
-            .title(gettext("Follow"))
-            .css_classes(["suggested-action"])
-            .build();
+        let follow = adw::ButtonRow::builder().title(gettext("Follow")).build();
+        follow.add_css_class("suggested-action");
         let then = close_then(Input::FollowChannel(chat.id.clone()));
         follow.connect_activated(move |_| then());
         actions_group.add(&follow);
@@ -491,16 +489,16 @@ fn present_channel_info(
     if chat.is_channel_owner() {
         let delete = adw::ButtonRow::builder()
             .title(gettext("Delete Channel…"))
-            .css_classes(["destructive-action"])
             .build();
+        delete.add_css_class("destructive-action");
         let then = close_then(Input::ConfirmDeleteChannel(chat.id.clone()));
         delete.connect_activated(move |_| then());
         actions_group.add(&delete);
     } else if chat.is_following_channel() {
         let unfollow = adw::ButtonRow::builder()
             .title(gettext("Unfollow…"))
-            .css_classes(["destructive-action"])
             .build();
+        unfollow.add_css_class("destructive-action");
         let then = close_then(Input::ConfirmUnfollowChannel(chat.id.clone()));
         unfollow.connect_activated(move |_| then());
         actions_group.add(&unfollow);

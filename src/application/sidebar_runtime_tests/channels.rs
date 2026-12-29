@@ -156,8 +156,27 @@ fn channel_invites_and_management_respect_membership() {
     subscriber.activate_action("channel.info", None).unwrap();
     subscriber.popdown();
     let info = dialog();
+    let verified_icon = widgets_of::<gtk::Image>(&info)
+        .into_iter()
+        .find(|image| image.is_visible() && image.has_css_class("accent"))
+        .and_then(|image| image.icon_name())
+        .expect("verified channel icon");
+    assert!(
+        gtk::IconTheme::for_display(&info.display()).has_icon(verified_icon.as_str()),
+        "verified channel icon {verified_icon:?} must exist in the active icon theme"
+    );
     let actions = widgets_of::<adw::ButtonRow>(&info);
     assert_eq!(actions.len(), 1);
+    assert!(
+        actions[0].has_css_class("button") && actions[0].has_css_class("destructive-action"),
+        "Unfollow button row must keep AdwButtonRow's button class"
+    );
+    wait_for_frames(&window, 2);
+    assert!(
+        actions[0].height() >= 40,
+        "Unfollow button row should not collapse vertically: {}px",
+        actions[0].height()
+    );
     widgets_of::<adw::SwitchRow>(&info)[0].set_active(true);
     expect(
         "mute",

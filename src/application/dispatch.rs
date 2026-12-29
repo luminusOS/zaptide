@@ -606,6 +606,13 @@ impl NativeApplication {
                     self.toast(&gettext("Code copied"));
                 }
             }
+            Input::CopyLogs => self.copy_logs(),
+            Input::ReportIssue => self.report_issue(&sender),
+            Input::ReportIssueFinished(success) => {
+                if !success {
+                    self.toast(&gettext("Could not open link"));
+                }
+            }
             Input::CopyCode(code) => {
                 crate::native_portals::NativePortals::write_clipboard_text(
                     &self.window.clipboard(),
@@ -784,9 +791,9 @@ impl NativeApplication {
             Input::SetSendHd(hd) => {
                 if let Some(chat) = self.open_chat.active_chat.clone() {
                     if hd {
-                        self.send_hd.insert(chat);
+                        self.send_standard.remove(&chat);
                     } else {
-                        self.send_hd.remove(&chat);
+                        self.send_standard.insert(chat);
                     }
                 }
             }

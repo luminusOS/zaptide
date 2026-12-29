@@ -13,6 +13,10 @@ impl Worker {
         let store = match device_store::open(&path).await {
             Ok(store) => store,
             Err(error) => {
+                log::error!(
+                    "could not open the device store: {}",
+                    crate::logging::redact(&format!("{error:#}"))
+                );
                 self.set_status(LinkStatus::Failed(format!(
                     "Could not open the device store: {error:#}"
                 )));
@@ -22,6 +26,10 @@ impl Worker {
         let transport = match super::transport::WebSocketTransportFactory::new() {
             Ok(transport) => transport,
             Err(error) => {
+                log::error!(
+                    "could not prepare a secure connection: {}",
+                    crate::logging::redact(&format!("{error:#}"))
+                );
                 self.set_status(LinkStatus::Failed(format!(
                     "Could not prepare a secure connection: {error:#}"
                 )));
@@ -55,9 +63,15 @@ impl Worker {
                 self.refresh_custom_lists().await;
                 self.set_status(LinkStatus::Connecting);
             }
-            Err(error) => self.set_status(LinkStatus::Failed(format!(
-                "Could not start WhatsApp: {error}"
-            ))),
+            Err(error) => {
+                log::error!(
+                    "could not start WhatsApp: {}",
+                    crate::logging::redact(&error.to_string())
+                );
+                self.set_status(LinkStatus::Failed(format!(
+                    "Could not start WhatsApp: {error}"
+                )));
+            }
         }
     }
 

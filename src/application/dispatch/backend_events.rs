@@ -243,8 +243,8 @@ pub(super) fn handle_backend_ready(
                         .or_default()
                         .extend(paths);
                 }
-                if app.send_hd.remove(&alias) {
-                    app.send_hd.insert(canonical.clone());
+                if app.send_standard.remove(&alias) {
+                    app.send_standard.insert(canonical.clone());
                 }
                 if let Some(image) = app.pending_clipboard_images.remove(&alias) {
                     app.pending_clipboard_images

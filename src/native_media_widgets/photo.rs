@@ -156,6 +156,7 @@ pub fn build_album_widget(
         widget: root,
         decode_token,
         sticker_sound: None,
+        document_upload: None,
     }
 }
 
@@ -465,7 +466,7 @@ pub(super) fn document_card(
     message: &Message,
     media: &crate::model::Media,
     on_action: std::rc::Rc<dyn Fn(NativeMediaAction)>,
-) -> adw::WrapBox {
+) -> (adw::WrapBox, super::DocumentUploadIndicator) {
     let (file_name, detail) = match project_content(message).content {
         NativeMediaContent::Document { file_name, detail } => (file_name, detail),
         _ => ("Document".to_owned(), String::new()),
@@ -555,6 +556,8 @@ pub(super) fn document_card(
                 .build(),
         ),
     }
+    let upload_fraction: std::rc::Rc<std::cell::Cell<f64>> = Default::default();
+    let upload_ring = document_upload_ring(upload_fraction.clone());
     // Without room for a readable name, the actions go below it.
     let card = adw::WrapBox::builder()
         .css_classes(["card", "zaptide-media-card", "zaptide-document"])
@@ -565,7 +568,48 @@ pub(super) fn document_card(
         .build();
     card.append(&file);
     card.append(&actions);
-    card
+    card.append(&upload_ring);
+    (
+        card,
+        super::DocumentUploadIndicator::new(actions, upload_ring, upload_fraction),
+    )
+}
+
+/// Compact corner upload ring for documents: no dark backdrop, sized to sit
+/// cleanly where the open/save actions appear once sent.
+fn document_upload_ring(fraction: std::rc::Rc<std::cell::Cell<f64>>) -> gtk::DrawingArea {
+    let ring = gtk::DrawingArea::builder()
+        .accessible_role(gtk::AccessibleRole::ProgressBar)
+        .content_width(22)
+        .content_height(22)
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    ring.set_draw_func(move |area, context, width, height| {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        let color = area.color();
+        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        let radius = x.min(y) - 2.0;
+        context.set_line_width(2.5);
+        context.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            0.25,
+        );
+        context.arc(x, y, radius, 0.0, TAU);
+        let _ = context.stroke();
+        context.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            0.95,
+        );
+        context.arc(x, y, radius, -FRAC_PI_2, -FRAC_PI_2 + TAU * fraction.get());
+        let _ = context.stroke();
+    });
+    ring
 }
 
 /// How long glycin keeps a loader process after its last use.

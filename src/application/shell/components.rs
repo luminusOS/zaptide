@@ -170,7 +170,7 @@ impl NativeApplication {
                 .open_chat
                 .active_chat
                 .as_ref()
-                .is_some_and(|chat| self.send_hd.contains(chat)),
+                .is_some_and(|chat| !self.send_standard.contains(chat)),
             active: self.open_chat.active_chat.is_some()
                 && self.message_selection.is_none()
                 && !self.channel_read_only(),

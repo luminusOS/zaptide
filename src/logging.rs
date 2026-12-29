@@ -6,7 +6,87 @@
 //! reduced to their text and node tag, and long digit runs are masked,
 //! before they reach the terminal or journal.
 
-use std::fmt::Write as _;
+use std::{
+    collections::VecDeque,
+    fmt::Write as _,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+const MAX_RECENT_LINES: usize = 200;
+const MAX_RECENT_BYTES: usize = 32 * 1024;
+
+#[derive(Default)]
+struct LogRing {
+    lines: VecDeque<String>,
+    bytes: usize,
+}
+
+impl LogRing {
+    fn push(&mut self, mut line: String) {
+        if line.len() > MAX_RECENT_BYTES {
+            let mut end = MAX_RECENT_BYTES;
+            while end > 0 && !line.is_char_boundary(end) {
+                end -= 1;
+            }
+            line.truncate(end);
+        }
+        while self.lines.len() >= MAX_RECENT_LINES
+            || self
+                .bytes
+                .saturating_add(line.len())
+                .saturating_add(self.lines.len())
+                > MAX_RECENT_BYTES
+        {
+            let Some(oldest) = self.lines.pop_front() else {
+                break;
+            };
+            self.bytes = self.bytes.saturating_sub(oldest.len());
+        }
+        self.bytes = self.bytes.saturating_add(line.len());
+        self.lines.push_back(line);
+    }
+
+    fn text(&self) -> String {
+        let mut output = String::with_capacity(self.bytes.saturating_add(self.lines.len()));
+        for (index, line) in self.lines.iter().enumerate() {
+            if index > 0 {
+                output.push('\n');
+            }
+            output.push_str(line);
+        }
+        output
+    }
+}
+
+fn recent_ring() -> &'static Arc<Mutex<LogRing>> {
+    static RECENT: OnceLock<Arc<Mutex<LogRing>>> = OnceLock::new();
+    RECENT.get_or_init(|| Arc::new(Mutex::new(LogRing::default())))
+}
+
+/// Returns the recent redacted log entries captured during this run.
+pub fn recent_logs() -> String {
+    recent_ring()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .text()
+}
+
+/// Formats a plain-text diagnostic report combining version details and recent
+/// redacted logs.
+pub fn diagnostic_report(header: &str) -> String {
+    format_diagnostic_report(header, &recent_logs())
+}
+
+/// Formats a diagnostic report from a version header and captured log text.
+pub fn format_diagnostic_report(header: &str, logs: &str) -> String {
+    let header = header.trim_end();
+    let logs = logs.trim();
+    if logs.is_empty() {
+        format!("{header}\n\nRecent logs:\n(no log entries captured)")
+    } else {
+        format!("{header}\n\nRecent logs:\n{logs}")
+    }
+}
 
 /// Installs the logger: `RUST_LOG` when set, otherwise library warnings and
 /// ZapTide information.
@@ -16,13 +96,33 @@ pub fn init() {
     )
     .build();
     let max_level = inner.filter();
-    if log::set_boxed_logger(Box::new(RedactingLogger { inner })).is_ok() {
+    let logger = RedactingLogger {
+        inner,
+        ring: recent_ring().clone(),
+    };
+    if log::set_boxed_logger(Box::new(logger)).is_ok() {
         log::set_max_level(max_level);
     }
 }
 
 struct RedactingLogger {
     inner: env_logger::Logger,
+    ring: Arc<Mutex<LogRing>>,
+}
+
+impl RedactingLogger {
+    fn record_line(&self, level: log::Level, target: &str, message: &str) {
+        let home = std::env::var_os("HOME")
+            .and_then(|value| value.into_string().ok())
+            .filter(|value| !value.is_empty() && value != "/");
+        let sanitized = redact_for_report(message, home.as_deref());
+        let stamp = jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ");
+        let line = format!("{stamp} {level} {target}: {sanitized}");
+        self.ring
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(line);
+    }
 }
 
 impl log::Log for RedactingLogger {
@@ -34,11 +134,14 @@ impl log::Log for RedactingLogger {
         if !self.inner.matches(record) {
             return;
         }
+        let raw = record.args().to_string();
         if is_own(record.target()) {
+            self.record_line(record.level(), record.target(), &raw);
             self.inner.log(record);
             return;
         }
-        let message = redact(&record.args().to_string());
+        let message = redact(&raw);
+        self.record_line(record.level(), record.target(), &message);
         self.inner.log(
             &log::Record::builder()
                 .args(format_args!("{message}"))
@@ -66,7 +169,7 @@ fn is_own(target: &str) -> bool {
 /// identities as JIDs.
 const MASKED_DIGITS: usize = 7;
 
-fn redact(message: &str) -> String {
+pub(crate) fn redact(message: &str) -> String {
     let message = drop_node_attributes(message);
     let mut redacted = String::with_capacity(message.len());
     let mut digits = String::new();
@@ -86,6 +189,15 @@ fn redact(message: &str) -> String {
         }
     }
     redacted
+}
+
+fn redact_for_report(message: &str, home: Option<&str>) -> String {
+    let single_line = message.replace(['\r', '\n'], " ");
+    let scrubbed = match home {
+        Some(prefix) if !prefix.is_empty() && prefix != "/" => single_line.replace(prefix, "~"),
+        _ => single_line,
+    };
+    redact(&scrubbed)
 }
 
 /// Cuts the message at the first protocol node with content, whose attributes
@@ -232,6 +344,7 @@ mod tests {
         use log::Log as _;
         use std::io::Write as _;
         let captured = Captured::default();
+        let ring = Arc::new(Mutex::new(LogRing::default()));
         let logger = RedactingLogger {
             inner: env_logger::Builder::new()
                 .parse_filters("warn,zaptide=info")
@@ -246,6 +359,7 @@ mod tests {
                     )
                 })
                 .build(),
+            ring: ring.clone(),
         };
         let record = |level, target, message: &str| {
             logger.log(
@@ -272,6 +386,59 @@ mod tests {
             String::from_utf8(captured.0.lock().unwrap().clone()).unwrap(),
             "WARN whatsapp_rust::client::node_io Received unknown top-level node: <status …>\n\
              INFO zaptide::backend::worker chat list holds 1234567 chats\n"
+        );
+        let buffered = ring.lock().unwrap().text();
+        assert!(buffered.contains(
+            "WARN whatsapp_rust::client::node_io: Received unknown top-level node: <status …>"
+        ));
+        assert!(buffered.contains("INFO zaptide::backend::worker: chat list holds [number] chats"));
+        assert!(!buffered.contains("filtered out"));
+    }
+
+    #[test]
+    fn report_redaction_strips_home_directory_and_newlines() {
+        assert_eq!(
+            redact_for_report(
+                "could not open /home/alice/.local/share/zaptide/session.db\nfor 5500900000000@s.whatsapp.net",
+                Some("/home/alice")
+            ),
+            "could not open ~/.local/share/zaptide/session.db for [number]@s.whatsapp.net"
+        );
+    }
+
+    #[test]
+    fn log_ring_keeps_newest_lines_within_bounds() {
+        let mut ring = LogRing::default();
+        for index in 0..(MAX_RECENT_LINES + 25) {
+            ring.push(format!("line {index}"));
+        }
+        let text = ring.text();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), MAX_RECENT_LINES);
+        assert_eq!(lines.first().copied(), Some("line 25"));
+        assert_eq!(lines.last().copied(), Some("line 224"));
+
+        let mut capped = LogRing::default();
+        let large = "x".repeat(MAX_RECENT_BYTES / 2);
+        capped.push(format!("first {large}"));
+        capped.push(format!("second {large}"));
+        capped.push(format!("third {large}"));
+        assert!(capped.text().len() <= MAX_RECENT_BYTES);
+        assert!(capped.text().contains("third "));
+        assert!(!capped.text().contains("first "));
+    }
+
+    #[test]
+    fn diagnostic_report_formats_empty_and_populated_logs() {
+        let empty = format_diagnostic_report("ZapTide 1.1.0\n", "  \n");
+        assert_eq!(
+            empty,
+            "ZapTide 1.1.0\n\nRecent logs:\n(no log entries captured)"
+        );
+        let filled = format_diagnostic_report("ZapTide 1.1.0", "ERROR zaptide: failed");
+        assert_eq!(
+            filled,
+            "ZapTide 1.1.0\n\nRecent logs:\nERROR zaptide: failed"
         );
     }
 

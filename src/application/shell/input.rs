@@ -459,6 +459,9 @@ pub enum Input {
     PairWithPhone(String),
     TogglePhoneLinking,
     CopyPairCode,
+    CopyLogs,
+    ReportIssue,
+    ReportIssueFinished(bool),
     CopyCode(String),
     FlushChats,
     NewContact {

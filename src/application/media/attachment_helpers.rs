@@ -78,7 +78,9 @@ impl NativeApplication {
                 )
                 .is_err()
                 {
-                    self.status = gettext("Could not open attachment");
+                    let message = gettext("Could not open attachment");
+                    self.status = message.clone();
+                    self.toast(&message);
                 }
             }
             _ => {}
@@ -95,11 +97,15 @@ impl NativeApplication {
             return;
         };
         if !self.portal_requests.borrow().is_empty() {
-            self.status = gettext("Finish the active portal action first");
+            let message = gettext("Finish the active portal action first");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         }
         let Some(display) = gtk::gdk::Display::default() else {
-            self.status = gettext("Clipboard is unavailable");
+            let message = gettext("Clipboard is unavailable");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         };
         let input = sender.clone();
@@ -159,14 +165,18 @@ impl NativeApplication {
             self.portal_requests.borrow_mut().insert(id);
             self.status = gettext("Reading clipboard image");
         } else {
-            self.status = gettext("Could not read clipboard image");
+            let message = gettext("Could not read clipboard image");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 
     pub(super) fn stage_clipboard_image(&mut self, chat: String, pixels: ClipboardPixels) {
         let chat = self.composer.resolve_chat(&chat).to_owned();
         if self.open_chat.active_chat.as_deref() != Some(&chat) || !self.can_attach() {
-            self.status = gettext("Choose an available conversation before pasting an image");
+            let message = gettext("Choose an available conversation before pasting an image");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         }
         if self.pending_send.is_some()
@@ -180,7 +190,9 @@ impl NativeApplication {
                 .keys()
                 .any(|staged_chat| staged_chat != &chat)
         {
-            self.status = gettext("Send or clear the staged attachment before pasting an image");
+            let message = gettext("Send or clear the staged attachment before pasting an image");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         }
         self.pending_clipboard_images.insert(chat, pixels);
@@ -219,7 +231,11 @@ impl NativeApplication {
                 self.portal_requests.borrow_mut().insert(id);
                 self.status = gettext("Opening link");
             }
-            Err(_) => self.status = gettext("Link is not supported"),
+            Err(_) => {
+                let message = gettext("Link is not supported");
+                self.status = message.clone();
+                self.toast(&message);
+            }
         }
     }
 
@@ -257,7 +273,9 @@ impl NativeApplication {
             self.portal_requests.borrow_mut().insert(id);
             self.status = gettext("Choose save location");
         } else {
-            self.status = gettext("Could not open save dialog");
+            let message = gettext("Could not open save dialog");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 

@@ -327,7 +327,7 @@ pub struct NativeApplication {
     pending_clipboard_images: std::collections::HashMap<String, ClipboardPixels>,
     pending_send: Option<PendingSend>,
     /// Chats whose staged photos and videos go out in HD.
-    send_hd: std::collections::HashSet<String>,
+    send_standard: std::collections::HashSet<String>,
     /// Files still being prepared and uploaded, shown below their chat.
     uploads: Vec<uploads::Upload>,
     account_receipts_off: bool,
@@ -433,7 +433,7 @@ impl NativeApplication {
             Some((false, Some(at))) => {
                 gettext("Last seen {when}").replace("{when}", &crate::util::moment_stamp(*at))
             }
-            _ => self.status.clone(),
+            _ => String::new(),
         }
     }
 

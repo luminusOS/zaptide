@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Runs the display-dependent lib regression suites against an already-compiled
+# test binary inside a single private Wayland session.
+set -euo pipefail
+
+test_bin=${1:?supply path to compiled zaptide lib test binary}
+if [[ -n ${RUNNER_TEMP:-} ]]; then
+    log_dir=$RUNNER_TEMP
+else
+    log_dir=$(mktemp -d)
+    trap 'rm -rf -- "$log_dir"' EXIT
+fi
+input_tool=.github/tests/wayland-input.py
+
+run_one() {
+    local test_name=$1
+    local a11y=${2:-none}
+    local lang=${3:-en}
+    shift $(( $# >= 3 ? 3 : $# ))
+    "$input_tool" reset
+    GTK_A11Y="$a11y" ZAPTIDE_TEST_LIST_LANGUAGE="$lang" \
+        timeout 60s "$test_bin" "$test_name" --ignored --exact "$@" \
+        | tee "$log_dir/ui-regression.log"
+    grep -F 'test result: ok. 1 passed;' "$log_dir/ui-regression.log" >/dev/null
+}
+
+# 1. GIF playback lifecycle
+run_one native_media_widgets::playback_tests::inline_gifs_release_playback_when_unmapped none en --nocapture
+
+# 2. Sidebar and custom-list scroll/interaction regressions
+"$test_bin" --list --ignored | sed -n 's/: test$//p' > "$log_dir/ignored-test-names.log"
+sidebar=application::sidebar_coordinates::tests::
+chats=application::chats::account_selection_tests::
+
+grep -F "$sidebar" "$log_dir/ignored-test-names.log" > "$log_dir/sidebar-tests.log"
+grep -F "$chats" "$log_dir/ignored-test-names.log" >> "$log_dir/sidebar-tests.log"
+grep -F 'application::sidebar_runtime_tests::' "$log_dir/ignored-test-names.log" >> "$log_dir/sidebar-tests.log"
+
+for name in \
+    reordered_chat_rows_keep_visible_anchor \
+    removed_anchor_uses_visible_survivor \
+    unchanged_update_keeps_pending_restore \
+    chained_removal_falls_back_before_first_snapshot \
+    proxy_input_before_and_after_commit_is_preserved \
+    missing_materialized_target_falls_back_before_snapshot \
+    missing_geometry_does_not_force_top \
+    existing_unmaterialized_anchor_is_retried; do
+    grep -Fx "${chats}${name}" "$log_dir/ignored-test-names.log" >/dev/null
+done
+
+for name in \
+    backend_reorder_preserves_the_first_snapshot_and_open_chat \
+    native_wheel_and_keyboard_survive_backend_reorder \
+    animated_native_wheel_survives_backend_reorder \
+    opening_a_chat_keeps_the_sidebar_position \
+    logout_and_account_switch_cancel_pending_restore \
+    chats_section_new_list_sends_members_and_color_and_reports_success \
+    chats_section_rename_sends_rename_before_member_differences \
+    chats_section_members_only_edit_sends_no_rename \
+    chats_section_partial_failure_is_honest_and_never_retried \
+    chats_section_confirmed_rename_recovers_failed_members_without_renaming_again \
+    chats_section_picker_changes_merge_with_catalog_during_failure_recovery \
+    chats_section_members_edit_with_an_unconfirmed_write_closes_with_a_warning \
+    chats_section_failed_creation_keeps_the_draft_and_can_be_retried \
+    chats_section_failed_rename_cites_the_current_name_and_keeps_the_draft \
+    chats_section_hint_follows_the_selection \
+    chats_section_unconfirmed_is_not_success_or_failure \
+    chats_section_ignores_late_results_after_account_switch \
+    chats_section_selection_alone_enables_save \
+    chats_section_texts_are_translated_with_their_placeholders; do
+    grep -Fx "application::sidebar_runtime_tests::${name}" "$log_dir/ignored-test-names.log" >/dev/null
+done
+
+while IFS= read -r test_name; do
+    a11y=none
+    case "$test_name" in
+        application::sidebar_runtime_tests::custom_list_sidebar_distinguishes_catalog_states_without_a_summary_line|\
+        application::sidebar_runtime_tests::profile_opens_list_manager|\
+        application::sidebar_runtime_tests::profile_opens_list_manager_desktop|\
+        application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state|\
+        application::sidebar_runtime_tests::manage_lists_deletes_only_after_confirmation_and_synced_catalogue|\
+        application::sidebar_runtime_tests::new_list_dialog_creates_from_the_manager_and_the_chat_menu|\
+        application::sidebar_runtime_tests::list_colors_follow_catalogue_and_rebind_without_stale_classes|\
+        application::sidebar_runtime_tests::recycled_chat_row_does_not_leak_list_tag_to_another_chat|\
+        application::sidebar_runtime_tests::list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes|\
+        application::sidebar_runtime_tests::rename_list_dialog_uses_native_keyboard_and_returns_to_the_row_by_id)
+            a11y=test
+            ;;
+    esac
+    languages=(en)
+    case "$test_name" in
+        application::sidebar_runtime_tests::manage_lists_deletes_only_after_confirmation_and_synced_catalogue|\
+        application::sidebar_runtime_tests::add_chat_to_list_real_keyboard_flow_returns_focus_and_shows_pending_state|\
+        application::sidebar_runtime_tests::list_color_picker_selects_by_pointer_and_keyboard_and_sends_only_changes|\
+        application::sidebar_runtime_tests::list_colors_follow_catalogue_and_rebind_without_stale_classes|\
+        application::sidebar_runtime_tests::chats_section_*)
+            languages=(en pt_BR es tr_TR)
+            ;;
+    esac
+    for lang in "${languages[@]}"; do
+        run_one "$test_name" "$a11y" "$lang" --nocapture
+    done
+done < "$log_dir/sidebar-tests.log"
+
+# 3. Transcript scroll and history regressions
+for test_name in \
+    application::transcript_view::tests::jump_button_tracks_transcript_growth_without_scrolling \
+    application::motion::tests::wheel_input_cancels_delayed_scroll_to_end \
+    application::motion::tests::transcript_at_the_end_follows_late_growth \
+    application::motion::tests::placed_rows_settle_where_requested_among_unmeasured_heights \
+    application::motion::tests::wheel_input_stops_an_active_glide \
+    application::transcript_view::tests::older_button_follows_the_scroll_position \
+    application::history_runtime_tests::channel_refresh_merges_cached_and_remote_posts_in_order \
+    application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks; do
+    run_one "$test_name" none en --test-threads=1
+done

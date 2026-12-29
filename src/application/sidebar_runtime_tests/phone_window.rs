@@ -179,6 +179,11 @@ impl Phone {
     }
 
     fn typing_pages_fit(&self) {
+        self.send(Event::Link(LinkStatus::Failed("synthetic failure".into())));
+        wait_until("attention screen", || {
+            !self.app.model().is_linked() && matches!(self.app.model().link, LinkStatus::Failed(_))
+        });
+        self.fits("the attention screen");
         self.send(Event::Link(LinkStatus::Unlinked {
             qr: None,
             pair_code: Some("12345678".into()),
@@ -312,6 +317,89 @@ impl Phone {
         }
         self.dialog_fits("the status composer");
     }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn attention_screen_offers_copy_logs_and_report_issue() {
+    let phone = Phone::launch();
+    let window = &phone.window;
+    window.set_default_size(MIN_WIDTH, MIN_HEIGHT);
+    wait_until("narrow window", || {
+        (window.width(), window.height()) == (MIN_WIDTH, MIN_HEIGHT)
+    });
+
+    let find_button = |label: &str| {
+        widgets_of::<gtk::Button>(window)
+            .into_iter()
+            .find(|button| {
+                button.is_visible()
+                    && button
+                        .child()
+                        .and_downcast::<adw::ButtonContent>()
+                        .is_some_and(|content| content.label() == label)
+            })
+    };
+
+    phone.send(Event::Link(LinkStatus::AccountLocked));
+    wait_until("account locked", || {
+        matches!(phone.app.model().link, LinkStatus::AccountLocked)
+    });
+    wait_for_frames(window, 3);
+    assert!(
+        find_button("Copy Logs").is_none(),
+        "AccountLocked should not show failure log actions"
+    );
+    assert!(
+        find_button("Report Issue").is_none(),
+        "AccountLocked should not show failure report actions"
+    );
+
+    phone.send(Event::Link(LinkStatus::Failed("synthetic failure".into())));
+    wait_until("attention screen", || {
+        matches!(phone.app.model().link, LinkStatus::Failed(_))
+    });
+    wait_for_frames(window, 3);
+    phone.fits("the attention screen");
+
+    let copy_button = find_button("Copy Logs").expect("Copy Logs button");
+    let report_button = find_button("Report Issue").expect("Report Issue button");
+    assert!(copy_button.is_mapped());
+    assert!(report_button.is_mapped());
+
+    let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(window));
+    assert!(theme.has_icon("edit-copy-symbolic"));
+    assert!(theme.has_icon("adw-external-link-symbolic"));
+
+    let status_before = phone.app.model().status.clone();
+    assert!(!status_before.contains("synthetic failure"));
+    copy_button.emit_clicked();
+    wait_for_frames(window, 3);
+    assert_eq!(
+        phone.app.model().status,
+        status_before,
+        "copying logs must not replace the attention message"
+    );
+
+    let copied = Rc::new(RefCell::new(None::<String>));
+    let copied_slot = copied.clone();
+    window
+        .clipboard()
+        .read_text_async(None::<&gtk::gio::Cancellable>, move |result| {
+            *copied_slot.borrow_mut() = Some(
+                result
+                    .ok()
+                    .flatten()
+                    .map(|text| text.to_string())
+                    .unwrap_or_default(),
+            );
+        });
+    wait_until("copied diagnostic report", || copied.borrow().is_some());
+    let report = copied.borrow().clone().unwrap_or_default();
+    assert!(report.contains(&format!("ZapTide {}", env!("CARGO_PKG_VERSION"))));
+    assert!(report.contains("GTK "));
+    assert!(report.contains("libadwaita "));
+    assert!(report.contains("Recent logs:"));
 }
 
 #[test]

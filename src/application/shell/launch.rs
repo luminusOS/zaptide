@@ -201,6 +201,7 @@ fn build_account_switcher(sender: &AppSender) -> account_switcher::AccountSwitch
 
 fn build_link_page(
     account_button: gtk::MenuButton,
+    link: LinkStatus,
     title: String,
     status: String,
     sender: &AppSender,
@@ -210,16 +211,17 @@ fn build_link_page(
     link_menu.append(Some(&gettext("_Preferences")), Some("win.preferences"));
     link_menu.append(Some(&gettext("_About ZapTide")), Some("win.about"));
     link_menu.append(Some(&gettext("_Quit")), Some("app.quit"));
+    let busy = matches!(link, LinkStatus::Starting);
     LinkPage::new(
         LinkPageInit {
             account_button,
             state: LinkPageState {
-                link: LinkStatus::Starting,
+                link,
                 title,
                 status,
                 qr_texture: None,
                 phone_linking: false,
-                busy: true,
+                busy,
                 can_cancel: false,
             },
             menu: link_menu,
@@ -231,6 +233,8 @@ fn build_link_page(
                     LinkPageOutput::PairWithPhone(phone) => Input::PairWithPhone(phone),
                     LinkPageOutput::TogglePhoneLinking => Input::TogglePhoneLinking,
                     LinkPageOutput::CopyPairCode => Input::CopyPairCode,
+                    LinkPageOutput::CopyLogs => Input::CopyLogs,
+                    LinkPageOutput::ReportIssue => Input::ReportIssue,
                     LinkPageOutput::Reconnect => Input::Reconnect,
                     LinkPageOutput::Cancel => Input::CancelAddAccount,
                 });
@@ -633,16 +637,26 @@ impl NativeApplication {
                 }
             }
         };
-        let (backend, link_page_title, status): (Option<Backend>, String, String) = match spawned {
+        let (backend, link, link_page_title, status): (
+            Option<Backend>,
+            LinkStatus,
+            String,
+            String,
+        ) = match spawned {
             Ok(backend) => (
                 Some(backend),
+                LinkStatus::Starting,
                 gettext("Starting ZapTide"),
                 gettext("Waiting for first native frame"),
             ),
-            Err(_) => {
-                log::error!("native backend could not start");
+            Err(error) => {
+                log::error!(
+                    "native backend could not start: {}",
+                    crate::logging::redact(&error.to_string())
+                );
                 (
                     None,
+                    LinkStatus::Failed("Backend unavailable".into()),
                     gettext("ZapTide needs attention"),
                     gettext("Backend unavailable"),
                 )
@@ -652,6 +666,7 @@ impl NativeApplication {
         link_switcher.button.set_visible(false);
         let link_page = build_link_page(
             link_switcher.button.clone(),
+            link.clone(),
             link_page_title.clone(),
             status.clone(),
             &sender,
@@ -821,10 +836,10 @@ impl NativeApplication {
             document_attachments: std::collections::HashSet::new(),
             pending_clipboard_images: std::collections::HashMap::new(),
             pending_send: None,
-            send_hd: std::collections::HashSet::new(),
+            send_standard: std::collections::HashSet::new(),
             uploads: Vec::new(),
             account_receipts_off: false,
-            link: LinkStatus::Starting,
+            link,
             account_known: false,
             syncing: false,
             resuming: false,

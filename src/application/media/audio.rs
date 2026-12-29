@@ -599,7 +599,11 @@ impl NativeApplication {
                             self.status = gettext("Sending voice message");
                         }
                     }
-                    Err(_) => self.status = gettext("Could not record voice message"),
+                    Err(_) => {
+                        let message = gettext("Could not record voice message");
+                        self.status = message.clone();
+                        self.toast(&message);
+                    }
                 }
             }
             _ => {}

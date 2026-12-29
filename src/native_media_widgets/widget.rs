@@ -26,6 +26,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if let Content::Contact {
@@ -38,6 +39,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if let Content::Text { preview, .. } = &message.content {
@@ -52,6 +54,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if let Content::Location {
@@ -73,6 +76,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if let Content::Sticker { .. } = &message.content {
@@ -82,6 +86,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: sound,
+            document_upload: None,
         };
     }
     if let Content::Video {
@@ -103,14 +108,17 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if let Content::Document { media, .. } = &message.content {
-        root.append(&document_card(message, media, std::rc::Rc::new(on_action)));
+        let (card, upload) = document_card(message, media, std::rc::Rc::new(on_action));
+        root.append(&card);
         return NativeMediaWidget {
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: Some(upload),
         };
     }
     if let Content::Image { media, .. } = &message.content {
@@ -125,6 +133,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     if matches!(&message.content, Content::Audio { .. })
@@ -141,6 +150,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
             widget: root,
             decode_token,
             sticker_sound: None,
+            document_upload: None,
         };
     }
     let on_action = std::rc::Rc::new(on_action);
@@ -443,6 +453,7 @@ pub(crate) fn build_media_widget_with_poll_choices(
         widget: root,
         decode_token,
         sticker_sound: None,
+        document_upload: None,
     }
 }
 
