@@ -735,6 +735,16 @@ impl NativeApplication {
     }
 
     pub(super) fn rebuild_message_rows(&mut self, live_messages_appended: bool) {
+        self.project_message_rows(live_messages_appended, true);
+    }
+
+    /// Rebuilds the rows without moving the view or any scroll in progress.
+    pub(super) fn refresh_message_rows_in_place(&mut self) {
+        self.flush_transcript();
+        self.project_message_rows(false, false);
+    }
+
+    fn project_message_rows(&mut self, live_messages_appended: bool, follow_end: bool) {
         self.open_chat.pending_transcript.rows = false;
         let len = self.open_chat.message_ids.len();
         let mut just_opened = false;
@@ -868,7 +878,7 @@ impl NativeApplication {
             self.recent_messages_pending = true;
         }
         // Follow the conversation only when the reader is already at its end.
-        if at_bottom && count > 0 && (removed > 0 || inserted > 0) {
+        if follow_end && at_bottom && count > 0 && (removed > 0 || inserted > 0) {
             if old_len == 0 {
                 match unread_row.filter(|_| just_opened) {
                     Some(at) => scroll_to_unread(

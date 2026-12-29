@@ -16,6 +16,9 @@ use support::{
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
 
+#[path = "sidebar_runtime_tests/clock_format.rs"]
+mod clock_format;
+
 #[path = "sidebar_runtime_tests/compact_composer.rs"]
 mod compact_composer;
 
@@ -63,6 +66,9 @@ mod phone_keyboard;
 
 #[path = "sidebar_runtime_tests/search_shortcut.rs"]
 mod search_shortcut;
+
+#[path = "sidebar_runtime_tests/window_size.rs"]
+mod window_size;
 
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]

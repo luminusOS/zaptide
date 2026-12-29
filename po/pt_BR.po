@@ -147,7 +147,7 @@ msgstr "Status online"
 #: src/application.rs:2432
 #, rust-format
 msgid "Last seen {when}"
-msgstr ""
+msgstr "Visto por último: {when}"
 
 #: src/application.rs:2443
 #, rust-format
@@ -893,7 +893,7 @@ msgstr "Notificações"
 #: src/application/chat_info.rs:436
 #, rust-format
 msgid "Muted until {when}"
-msgstr ""
+msgstr "Silenciadas até {when}"
 
 #: src/application/chat_info.rs:438 src/application/sidebar.rs:381
 #: src/application/sidebar.rs:383 src/application/status.rs:549
@@ -4549,23 +4549,202 @@ msgstr ""
 "Reproduzir mais rápido requer o plugin scaletempo do GStreamer (gst-plugins-"
 "good)"
 
-#: src/util.rs:50
+#: src/util.rs:68
+#, rust-format
+msgctxt "12-hour time before noon"
+msgid "{hour}:{minute} AM"
+msgstr "{hour}:{minute} AM"
+
+#: src/util.rs:70
+#, rust-format
+msgctxt "12-hour time after noon"
+msgid "{hour}:{minute} PM"
+msgstr "{hour}:{minute} PM"
+
+#: src/util.rs:100
 #, rust-format
 msgid "Yesterday at {time}"
-msgstr ""
+msgstr "Ontem às {time}"
 
-#: src/util.rs:51 src/util.rs:54
+#: src/util.rs:101 src/util.rs:104
 #, rust-format
 msgid "{day} at {time}"
-msgstr ""
+msgstr "{day} às {time}"
 
-#: src/util.rs:72
+#: src/util.rs:122
 msgid "Today"
-msgstr ""
+msgstr "Hoje"
 
-#: src/util.rs:73
+#: src/util.rs:123
 msgid "Yesterday"
-msgstr ""
+msgstr "Ontem"
+
+#: src/util.rs:148
+msgctxt "weekday"
+msgid "Monday"
+msgstr "segunda-feira"
+
+#: src/util.rs:149
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr "terça-feira"
+
+#: src/util.rs:150
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr "quarta-feira"
+
+#: src/util.rs:151
+msgctxt "weekday"
+msgid "Thursday"
+msgstr "quinta-feira"
+
+#: src/util.rs:152
+msgctxt "weekday"
+msgid "Friday"
+msgstr "sexta-feira"
+
+#: src/util.rs:153
+msgctxt "weekday"
+msgid "Saturday"
+msgstr "sábado"
+
+#: src/util.rs:154
+msgctxt "weekday"
+msgid "Sunday"
+msgstr "domingo"
+
+#: src/util.rs:161
+msgctxt "month in a date"
+msgid "January"
+msgstr "janeiro"
+
+#: src/util.rs:162
+msgctxt "month in a date"
+msgid "February"
+msgstr "fevereiro"
+
+#: src/util.rs:163
+msgctxt "month in a date"
+msgid "March"
+msgstr "março"
+
+#: src/util.rs:164
+msgctxt "month in a date"
+msgid "April"
+msgstr "abril"
+
+#: src/util.rs:165
+msgctxt "month in a date"
+msgid "May"
+msgstr "maio"
+
+#: src/util.rs:166
+msgctxt "month in a date"
+msgid "June"
+msgstr "junho"
+
+#: src/util.rs:167
+msgctxt "month in a date"
+msgid "July"
+msgstr "julho"
+
+#: src/util.rs:168
+msgctxt "month in a date"
+msgid "August"
+msgstr "agosto"
+
+#: src/util.rs:169
+msgctxt "month in a date"
+msgid "September"
+msgstr "setembro"
+
+#: src/util.rs:170
+msgctxt "month in a date"
+msgid "October"
+msgstr "outubro"
+
+#: src/util.rs:171
+msgctxt "month in a date"
+msgid "November"
+msgstr "novembro"
+
+#: src/util.rs:172
+msgctxt "month in a date"
+msgid "December"
+msgstr "dezembro"
+
+#: src/util.rs:178
+msgctxt "short month in a date"
+msgid "Jan"
+msgstr "jan."
+
+#: src/util.rs:179
+msgctxt "short month in a date"
+msgid "Feb"
+msgstr "fev."
+
+#: src/util.rs:180
+msgctxt "short month in a date"
+msgid "Mar"
+msgstr "mar."
+
+#: src/util.rs:181
+msgctxt "short month in a date"
+msgid "Apr"
+msgstr "abr."
+
+#: src/util.rs:182
+msgctxt "short month in a date"
+msgid "May"
+msgstr "mai."
+
+#: src/util.rs:183
+msgctxt "short month in a date"
+msgid "Jun"
+msgstr "jun."
+
+#: src/util.rs:184
+msgctxt "short month in a date"
+msgid "Jul"
+msgstr "jul."
+
+#: src/util.rs:185
+msgctxt "short month in a date"
+msgid "Aug"
+msgstr "ago."
+
+#: src/util.rs:186
+msgctxt "short month in a date"
+msgid "Sep"
+msgstr "set."
+
+#: src/util.rs:187
+msgctxt "short month in a date"
+msgid "Oct"
+msgstr "out."
+
+#: src/util.rs:188
+msgctxt "short month in a date"
+msgid "Nov"
+msgstr "nov."
+
+#: src/util.rs:189
+msgctxt "short month in a date"
+msgid "Dec"
+msgstr "dez."
+
+#: src/util.rs:194
+#, rust-format
+msgctxt "short date"
+msgid "{day} {month} {year}"
+msgstr "{day} de {month} de {year}"
+
+#: src/util.rs:201
+#, rust-format
+msgctxt "full date"
+msgid "{weekday}, {day} {month} {year}"
+msgstr "{weekday}, {day} de {month} de {year}"
 
 #~ msgid "No Status Yet"
 #~ msgstr "Ainda não há status"

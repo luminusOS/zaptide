@@ -19,11 +19,13 @@ pub(super) struct AppHandle {
     #[cfg(test)]
     sender: AppSender,
     task: gtk::glib::JoinHandle<()>,
+    clock_format: gtk::glib::JoinHandle<()>,
 }
 
 impl Drop for AppHandle {
     fn drop(&mut self) {
         self.task.abort();
+        self.clock_format.abort();
     }
 }
 
@@ -583,6 +585,7 @@ impl NativeApplication {
             )
             .apply_to(&mut settings);
         }
+        shell.restore_size(settings.window_size);
         enter_sends.set(settings.enter_sends);
         reaction_drawer::set_recent(&settings.recent_reactions);
         let mut theme_catalog = crate::theme::custom::Catalog::default();
@@ -971,6 +974,7 @@ impl NativeApplication {
         model.split_show_content_handler = Some(show_content_handler);
         model.sync_translucent_sidebar();
         resume::watch(sender.clone());
+        let clock_format = clock_format::watch(sender.clone());
         install_drop_and_paste_handlers(
             &conversation_body,
             &drop_hint,
@@ -1004,6 +1008,7 @@ impl NativeApplication {
             #[cfg(test)]
             sender,
             task,
+            clock_format,
         }
     }
 }

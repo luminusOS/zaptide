@@ -542,6 +542,7 @@ impl NativeApplication {
                 }
             }
             Input::Resumed => self.resumed(sender),
+            Input::ClockFormatChanged(format) => self.clock_format_changed(format),
             Input::ResumeSettled => self.resuming = false,
             Input::UnlinkConfirmed => {
                 if !self.legacy_layout {

@@ -593,6 +593,13 @@ impl StatusViewer {
         }
     }
 
+    /// Rewrites the open update's time without restarting it.
+    pub(super) fn refresh_time(&self) {
+        if let Some(item) = self.current_item() {
+            self.time.set_label(&util::moment_stamp(item.timestamp));
+        }
+    }
+
     fn step(self: &Rc<Self>, delta: isize) {
         let len = self.items.borrow().len() as isize;
         if len == 0 {
