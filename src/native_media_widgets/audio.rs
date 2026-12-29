@@ -124,6 +124,17 @@ impl Default for RecordingMeter {
     }
 }
 
+/// Turns off the scroll handling built into GTK sliders. Otherwise scrolling a
+/// conversation stops at a voice message under the pointer, seeks and plays it.
+fn leave_wheel_to_the_conversation(seek: &gtk::Scale) {
+    let controllers = seek.observe_controllers();
+    for controller in controllers.iter::<gtk::glib::Object>().flatten() {
+        if let Ok(scroll) = controller.downcast::<gtk::EventControllerScroll>() {
+            scroll.set_propagation_phase(gtk::PropagationPhase::None);
+        }
+    }
+}
+
 /// Row-local GTK controls. Updating these avoids stealing focus during playback.
 #[derive(Clone)]
 pub struct AudioControls {
@@ -158,6 +169,7 @@ impl AudioControls {
         // The waveform shows progress; the scale only takes clicks and drags.
         seek.add_css_class("zaptide-audio-seek");
         seek.update_property(&[gtk::accessible::Property::Label(&gettext("Seek audio"))]);
+        leave_wheel_to_the_conversation(&seek);
         let action = on_action.clone();
         seek.connect_change_value(move |_, _, value| {
             action(crate::native_voice::VoiceIntent::Seek(
@@ -262,7 +274,8 @@ impl AudioControls {
 
 #[cfg(test)]
 mod tests {
-    use super::bars_that_fit;
+    use super::*;
+    use crate::native_voice::VoiceIntent;
 
     #[test]
     fn a_narrow_waveform_keeps_the_loudest_bars() {
@@ -273,5 +286,114 @@ mod tests {
         assert_eq!(bars_that_fit(&bars, 1), [90]);
         assert!(bars_that_fit(&bars, 0).is_empty());
         assert!(bars_that_fit(&[], 5).is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires a private Wayland test session"]
+    fn the_wheel_scrolls_past_a_voice_message_without_seeking() {
+        const TITLE: &str = "ZapTide Voice Scroll Fixture";
+        adw::init().unwrap();
+        let voice = crate::native_voice::project(crate::native_voice::VoiceMessageInput {
+            chat: "chat",
+            message: "message",
+            media: &crate::model::Media {
+                mime: "audio/ogg".into(),
+                size: 1_024,
+                width: None,
+                height: None,
+                path: Some("voice.ogg".into()),
+                state: crate::model::MediaState::Idle,
+                view_once: false,
+            },
+            seconds: Some(30),
+            waveform: &[40; 64],
+            generated_waveform: None,
+            playback: crate::audio::Status {
+                state: crate::audio::State::Idle,
+                position: std::time::Duration::ZERO,
+                total: std::time::Duration::from_secs(30),
+            },
+            speed: 1.0,
+        });
+        let intents = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sent = intents.clone();
+        let controls = AudioControls::new(&voice, true, move |intent| {
+            sent.borrow_mut().push(intent);
+        });
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&gtk::Box::builder().height_request(150).build());
+        content.append(&controls.widget);
+        content.append(&gtk::Box::builder().height_request(1000).build());
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&content)
+            .build();
+        let window = gtk::Window::builder()
+            .title(TITLE)
+            .default_width(400)
+            .default_height(300)
+            .child(&scroller)
+            .build();
+        window.present();
+        let context = gtk::glib::MainContext::default();
+        let settle = || {
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+            while std::time::Instant::now() < until {
+                while context.pending() {
+                    context.iteration(false);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+                settle();
+            }
+            // The rest of a scroll animation or a second intent.
+            settle();
+        };
+        let input_on_slider = |action: &str| {
+            let bounds = controls.seek.compute_bounds(&window).unwrap();
+            crate::wayland_input(&[
+                action,
+                TITLE,
+                &(bounds.x() + bounds.width() / 2.0).to_string(),
+                &(bounds.y() + bounds.height() / 2.0).to_string(),
+            ]);
+        };
+        wait_until("the slider is shown", &|| {
+            controls.seek.is_mapped() && controls.seek.width() > 0
+        });
+
+        input_on_slider("wheel-down");
+        wait_until("the wheel has an effect", &|| {
+            scroller.vadjustment().value() > 0.0 || !intents.borrow().is_empty()
+        });
+        assert_eq!(*intents.borrow(), [], "the wheel must not seek");
+        assert!(
+            scroller.vadjustment().value() > 0.0,
+            "the wheel must scroll the conversation"
+        );
+
+        input_on_slider("click");
+        wait_until("the click arrives", &|| !intents.borrow().is_empty());
+        assert!(
+            matches!(intents.borrow().last(), Some(VoiceIntent::Seek(at)) if (at - 0.5).abs() < 0.1),
+            "a click must still seek: {:?}",
+            intents.borrow()
+        );
+
+        intents.borrow_mut().clear();
+        assert!(controls.seek.grab_focus());
+        crate::wayland_input(&["Right"]);
+        wait_until("the arrow key arrives", &|| !intents.borrow().is_empty());
+        assert!(
+            matches!(intents.borrow().last(), Some(VoiceIntent::Seek(_))),
+            "the arrow keys must still seek: {:?}",
+            intents.borrow()
+        );
+        window.destroy();
     }
 }
