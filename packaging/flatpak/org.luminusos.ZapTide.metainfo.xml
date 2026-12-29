@@ -26,10 +26,26 @@
   <url type="homepage">https://github.com/luminusOS/zaptide</url>
   <url type="bugtracker">https://github.com/luminusOS/zaptide/issues</url>
   <url type="vcs-browser">https://github.com/luminusOS/zaptide</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#c2f5d6</color>
+    <color type="primary" scheme_preference="dark">#0d4038</color>
+  </branding>
   <screenshots>
     <screenshot type="default">
-      <caption>Chats and a sample conversation</caption>
-      <image>https://raw.githubusercontent.com/luminusOS/zaptide/main/packaging/screenshots/screenshot.png</image>
+      <caption>A group chat with a photo, a voice message and a poll</caption>
+      <image>https://raw.githubusercontent.com/luminusOS/zaptide/main/packaging/screenshots/group-chat.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A conversation in the dark style</caption>
+      <image>https://raw.githubusercontent.com/luminusOS/zaptide/main/packaging/screenshots/dark-style.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The emoji picker</caption>
+      <image>https://raw.githubusercontent.com/luminusOS/zaptide/main/packaging/screenshots/emoji-picker.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A conversation in a narrow window</caption>
+      <image>https://raw.githubusercontent.com/luminusOS/zaptide/main/packaging/screenshots/narrow-window.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"><content_attribute id="social-chat">intense</content_attribute></content_rating>
