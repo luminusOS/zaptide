@@ -64,6 +64,9 @@ mod message_touch;
 #[path = "sidebar_runtime_tests/phone_keyboard.rs"]
 mod phone_keyboard;
 
+#[path = "sidebar_runtime_tests/search_shortcut.rs"]
+mod search_shortcut;
+
 #[path = "sidebar_runtime_tests/window_size.rs"]
 mod window_size;
 

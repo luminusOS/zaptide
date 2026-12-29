@@ -354,6 +354,26 @@ impl NativeApplication {
         self.set_custom_list_filter(None);
     }
 
+    /// Brings the chat list forward and moves the focus to its search field.
+    pub(super) fn focus_chat_search(&mut self) {
+        // The link page has no chat list, and a dialog keeps the focus.
+        if !self.is_linked() || self.window.visible_dialog().is_some() {
+            return;
+        }
+        if self.status_ui.tab {
+            self.show_status_tab(false);
+        }
+        if self.calls.tab {
+            self.show_calls_tab(false);
+        }
+        self.sidebar_visible = true;
+        // Show the field now: focusing it after this update would leave the
+        // next typed letters in the message field.
+        self.sync_sidebar();
+        self.sync_window();
+        self.sidebar.search_entry().grab_focus();
+    }
+
     /// Replaces the main list with the archived chats, keeping the open
     /// chat and remembering where the main list was.
     pub(super) fn show_archived_chats(&mut self) {

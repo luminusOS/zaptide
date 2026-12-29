@@ -94,6 +94,7 @@ impl NativeApplication {
             (
                 gettext("Chat List"),
                 vec![
+                    (gettext("Search chats"), SEARCH_ACCELERATOR),
                     (gettext("Previous chat"), "Up"),
                     (gettext("Next chat"), "Down"),
                     (gettext("Open chat"), "Return"),

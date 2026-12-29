@@ -4,10 +4,12 @@ use super::*;
 
 pub(super) const QUIT_ACCELERATOR: &str = "<Control>q";
 pub(super) const CLOSE_ACCELERATOR: &str = "<Control>w";
+pub(super) const SEARCH_ACCELERATOR: &str = "<Control>f";
 
-const ACCELERATORS: [(&str, &str); 2] = [
+const ACCELERATORS: [(&str, &str); 3] = [
     ("app.quit", QUIT_ACCELERATOR),
     ("win.close", CLOSE_ACCELERATOR),
+    ("win.search-chats", SEARCH_ACCELERATOR),
 ];
 
 pub(super) fn install_accelerators(application: &impl IsA<gtk::Application>) {
@@ -207,6 +209,7 @@ pub(super) fn install_window_actions(
             }
         })
     });
+    add("search-chats", input(|| Input::FocusChatSearch));
     add("new-chat", input(|| Input::ShowNewChat));
     add("saved-shared-texts", input(|| Input::ShowSavedSharedLinks));
     let open_link =
@@ -226,7 +229,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quit_and_close_have_distinct_accelerators() {
+    fn window_accelerators_are_distinct() {
         let accelerators: std::collections::HashSet<_> = ACCELERATORS
             .iter()
             .map(|(_, accelerator)| accelerator)
@@ -234,6 +237,7 @@ mod tests {
         assert_eq!(accelerators.len(), ACCELERATORS.len());
         assert!(ACCELERATORS.contains(&("app.quit", "<Control>q")));
         assert!(ACCELERATORS.contains(&("win.close", "<Control>w")));
+        assert!(ACCELERATORS.contains(&("win.search-chats", "<Control>f")));
     }
 
     #[test]
@@ -249,6 +253,7 @@ mod tests {
         install_accelerators(&app);
         assert_eq!(app.accels_for_action("app.quit"), ["<Control>q"]);
         assert_eq!(app.accels_for_action("win.close"), ["<Control>w"]);
+        assert_eq!(app.accels_for_action("win.search-chats"), ["<Control>f"]);
 
         let window = adw::ApplicationWindow::new(&app);
         window.present();

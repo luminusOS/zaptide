@@ -91,6 +91,7 @@ jobs:
             application::calls::render::the_controls_of_a_call_never_leave_a_short_window \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sidebar_runtime_tests::page_switches::queued_page_switches_settle_on_the_last_one \
+            application::sidebar_runtime_tests::search_shortcut::search_shortcut_reaches_the_field_from_every_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_favorite_page \
             application::sticker_picker::sticker_menu_tests::sticker_picker_shows_local_pack_pages \
             application::sticker_picker::sticker_menu_tests::sticker_picker_has_one_interactive_target_per_tile \

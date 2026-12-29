@@ -679,6 +679,10 @@ impl Sidebar {
         self.apply_state(state, false);
     }
 
+    pub(super) fn search_entry(&self) -> gtk::SearchEntry {
+        self.imp().search_entry.get()
+    }
+
     pub(super) fn current_search_text(&self) -> Option<String> {
         Some(self.imp().search_entry.text().to_string())
     }
