@@ -37,6 +37,43 @@ fn status_updates_fit_the_viewer_whatever_their_text() {
     let updates = app.model().status_ui.list.clone();
     wait_until("updates", || updates.is_mapped());
 
+    send(Event::Statuses(vec![StatusThread {
+        sender: CONTACT.into(),
+        name: "Maya Santos".into(),
+        from_me: false,
+        muted: false,
+        items: vec![update(Content::text("Hello"))],
+    }]));
+    wait_until("my status and recent row", || {
+        let mut my_row = None;
+        let mut peer_row = None;
+        let mut idx = 0;
+        while let Some(row) = updates.row_at_index(idx) {
+            if row.widget_name() == "status-new" {
+                my_row = Some(row);
+            } else if row.widget_name() == format!("status-thread:{CONTACT}") {
+                peer_row = Some(row);
+            }
+            idx += 1;
+        }
+        my_row.is_some() && peer_row.is_some()
+    });
+    wait_for_frames(&window, 3);
+    let my_label = widgets_of::<gtk::Label>(&updates)
+        .into_iter()
+        .find(|label| label.label() == gettext("My status"))
+        .expect("My status label");
+    let peer_label = widgets_of::<gtk::Label>(&updates)
+        .into_iter()
+        .find(|label| label.label() == "Maya Santos")
+        .expect("peer status label");
+    let my_x = my_label.compute_bounds(&updates).unwrap().x();
+    let peer_x = peer_label.compute_bounds(&updates).unwrap().x();
+    assert!(
+        (my_x - peer_x).abs() <= 1.0,
+        "My status title should align with other status rows: my_x={my_x}, peer_x={peer_x}"
+    );
+
     let link = format!("https://example.com/{}", "synthetic".repeat(20));
     let long = "Synthetic words. "
         .chars()
