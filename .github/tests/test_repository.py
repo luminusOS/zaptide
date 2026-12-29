@@ -300,6 +300,27 @@ class RepositoryConfiguration(unittest.TestCase):
                 if "://" not in target and not target.startswith("#"):
                     self.assertTrue((path.parent / target.split("#")[0]).exists(), (name, target))
 
+    def test_data_translations_and_assets_are_consistent(self):
+        po_dir = ROOT / "data/po"
+        potfiles = [
+            line.strip()
+            for line in (po_dir / "POTFILES.in").read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertTrue(potfiles)
+        for rel in potfiles:
+            self.assertTrue((ROOT / rel).is_file(), f"missing POTFILES.in entry: {rel}")
+        linguas = [
+            line.strip()
+            for line in (po_dir / "LINGUAS").read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertTrue(linguas)
+        for lang in linguas:
+            self.assertTrue((po_dir / f"{lang}.po").is_file(), f"missing catalogue: data/po/{lang}.po")
+        self.assertTrue((ROOT / "data/assets/sounds/message-notification.wav").is_file())
+        self.assertTrue(list((ROOT / "data/assets/themes").glob("*.json")))
+
 
 if __name__ == "__main__":
     unittest.main()
