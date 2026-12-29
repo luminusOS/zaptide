@@ -13,7 +13,7 @@ pub const INTERVALS: [u32; 5] = [0, 10, 30, 60, 120];
 pub const DEFAULT_INTERVAL: u32 = 30;
 
 #[cfg(target_os = "linux")]
-pub(crate) static SOUND: &[u8] = include_bytes!("../assets/sounds/message-notification.wav");
+pub(crate) static SOUND: &[u8] = include_bytes!("../data/assets/sounds/message-notification.wav");
 
 /// The bundled sound as a private file in the cache, for notification servers
 /// that take a path.

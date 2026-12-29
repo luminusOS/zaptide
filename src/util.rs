@@ -463,7 +463,7 @@ mod tests {
     }
 
     /// Full date, short date, May in both forms, and 00:05 and 12:05 on a
-    /// 12-hour clock, for each language in `po/LINGUAS`.
+    /// 12-hour clock, for each language in `data/po/LINGUAS`.
     #[test]
     #[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
     fn dates_and_times_follow_the_interface_language() {

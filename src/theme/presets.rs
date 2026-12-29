@@ -5,32 +5,35 @@ use super::custom::{CustomTheme, parse_palette};
 const FILES: &[(&str, &str)] = &[
     (
         "Catppuccin Latte.json",
-        include_str!("../../assets/themes/Catppuccin Latte.json"),
+        include_str!("../../data/assets/themes/Catppuccin Latte.json"),
     ),
     (
         "Catppuccin.json",
-        include_str!("../../assets/themes/Catppuccin.json"),
+        include_str!("../../data/assets/themes/Catppuccin.json"),
     ),
-    ("Nord.json", include_str!("../../assets/themes/Nord.json")),
+    (
+        "Nord.json",
+        include_str!("../../data/assets/themes/Nord.json"),
+    ),
     (
         "Ristretto.json",
-        include_str!("../../assets/themes/Ristretto.json"),
+        include_str!("../../data/assets/themes/Ristretto.json"),
     ),
     (
         "Tokyo Night.json",
-        include_str!("../../assets/themes/Tokyo Night.json"),
+        include_str!("../../data/assets/themes/Tokyo Night.json"),
     ),
     (
         "Rose Pine.json",
-        include_str!("../../assets/themes/Rose Pine.json"),
+        include_str!("../../data/assets/themes/Rose Pine.json"),
     ),
     (
         "Rose Pine Moon.json",
-        include_str!("../../assets/themes/Rose Pine Moon.json"),
+        include_str!("../../data/assets/themes/Rose Pine Moon.json"),
     ),
     (
         "Rose Pine Dawn.json",
-        include_str!("../../assets/themes/Rose Pine Dawn.json"),
+        include_str!("../../data/assets/themes/Rose Pine Dawn.json"),
     ),
 ];
 

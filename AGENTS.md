@@ -47,7 +47,7 @@ ZAPTIDE_LOCALEDIR=target/locale cargo run --locked
 ```
 
 Compile translation catalogues with `msgfmt` into `target/locale/<lang>/LC_MESSAGES/zaptide.mo`
-when testing localized runs, and refresh `po/zaptide.pot` / `po/*.po` with `xgettext` and
+when testing localized runs, and refresh `data/po/zaptide.pot` / `data/po/*.po` with `xgettext` and
 `msgmerge` when translatable strings change.
 
 For Rust code or build/dependency changes, run all checks before finishing:

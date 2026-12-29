@@ -55,9 +55,9 @@ jobs:
             cargo llvm-cov --locked --no-report --lib -- calls::camera_portal::tests::private_pipewire_camera_sends_frames_and_closes_cleanly \
             --ignored --exact | tee "$RUNNER_TEMP/camera-test.log"
           grep -F 'test result: ok. 1 passed;' "$RUNNER_TEMP/camera-test.log"
-          for lang in $(cat po/LINGUAS); do
+          for lang in $(cat data/po/LINGUAS); do
             mkdir -p "target/locale/$lang/LC_MESSAGES"
-            msgfmt --check -o "target/locale/$lang/LC_MESSAGES/zaptide.mo" "po/$lang.po"
+            msgfmt --check -o "target/locale/$lang/LC_MESSAGES/zaptide.mo" "data/po/$lang.po"
           done
           cargo llvm-cov --locked --no-report --lib -- i18n::tests::explicit_languages_use_their_own_catalogues --ignored --exact
           cargo llvm-cov --locked --no-report --lib -- util::tests::dates_and_times_follow_the_interface_language --ignored --exact
