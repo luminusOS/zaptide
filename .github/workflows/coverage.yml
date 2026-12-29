@@ -60,6 +60,7 @@ jobs:
             msgfmt --check -o "target/locale/$lang/LC_MESSAGES/zaptide.mo" "po/$lang.po"
           done
           cargo llvm-cov --locked --no-report --lib -- i18n::tests::explicit_languages_use_their_own_catalogues --ignored --exact
+          cargo llvm-cov --locked --no-report --lib -- util::tests::dates_and_times_follow_the_interface_language --ignored --exact
           timeout 90s dbus-run-session -- bash .github/tests/run-pipewire --config .github/tests/audio.conf \
             cargo llvm-cov --locked --no-report --lib -- audio::devices::tests::private_audio_devices_route_calls_and_voice_notes \
             --ignored --exact | tee "$RUNNER_TEMP/audio-test.log"
@@ -113,6 +114,7 @@ jobs:
             application::sidebar_runtime_tests::archived_chats::archived_chats_flow \
             application::sidebar_runtime_tests::archived_focus::archived_keyboard_focus_survives_entering_and_returning \
             application::sidebar_runtime_tests::archive_uncertainty::archive_uncertainty_keyboard_target_and_stale_acknowledgement \
+            application::sidebar_runtime_tests::clock_format::visible_times_follow_the_desktop_clock_in_place \
             application::sidebar_runtime_tests::message_touch::touch_and_hold_opens_the_message_menu \
             native_media_widgets::text_bubble::tests::pointer_tracks_links_with_native_wayland_motion \
             application::motion::tests::wheel_input_stops_an_active_glide \
