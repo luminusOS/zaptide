@@ -231,5 +231,5 @@ the full terms. Contributions use `GPL-3.0-or-later`; there is no CLA or DCO che
 The inherited ZapFast code retains its MIT notice and copyright in
 [LICENSE-MIT](LICENSE-MIT). Earlier MIT releases remain MIT. Dependencies,
 vendored code and assets retain their own licences, including the
-[CC0 notification sound](assets/sounds/README.md). AppStream metadata remains
+[CC0 notification sound](data/assets/sounds/README.md). AppStream metadata remains
 `CC0-1.0`.

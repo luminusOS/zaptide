@@ -54,7 +54,7 @@ jobs:
             data/icons/zaptide-unread-symbolic.svg \
             "dist/$name/"
 
-          cp -r po "dist/$name/"
+          cp -r --parents data/po "dist/$name/"
           sh packaging/install-licenses.sh "dist/$name/licenses/zaptide"
 
           cd dist

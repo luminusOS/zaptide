@@ -76,7 +76,7 @@ jobs:
           mkdir -p "dist/$name"
           cp "target/${TARGET}/release/zaptide" README.md LICENSE "dist/$name/"
           cp --parents data/org.luminusos.ZapTide.desktop data/icons/zaptide.svg data/icons/zaptide-symbolic.svg data/icons/zaptide-unread-symbolic.svg "dist/$name/"
-          cp -r po "dist/$name/"
+          cp -r --parents data/po "dist/$name/"
           sh packaging/install-licenses.sh "dist/$name/licenses/zaptide"
           tar czf "dist/$name.tar.gz" -C dist "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -128,7 +128,7 @@ mod tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("po");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/po");
         for (code, language, first, omitted) in [
             (
                 "pt_BR",

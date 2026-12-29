@@ -50,7 +50,7 @@ strings: known privacy IDs (`@lid`) resolve to phone-number IDs.
 | `src/portal.rs` | Shared Tokio runtime for ashpd calls; its session bus connection lives as long as the runtime. |
 | `src/account.rs`, `src/paths.rs`, `src/settings.rs` | Account registry, data paths and saved settings. |
 | `src/shared_resource.rs` | Independent resource counters and RAII permits with poisoned-mutex recovery. |
-| `data/`, `assets/`, `po/` | Blueprint UI templates (`data/ui/**/*.blp`, packaged into a GResource bundle by `build.rs`), CSS, desktop integration, icons, bundled themes/sounds and translations. |
+| `data/` | Blueprint UI templates (`data/ui/**/*.blp`, packaged into a GResource bundle by `build.rs`), CSS, desktop integration, icons, bundled themes/sounds (`data/assets/`) and translations (`data/po/`). |
 | `packaging/`, `tests/` | Distribution build files and integration tests. |
 
 ## Themes and translations
@@ -62,8 +62,8 @@ thread, cached in settings and reloaded by filesystem notifications. Bundled
 defaults share Spotifast palettes. `reload-themes` uses the single-instance
 channel without opening a window.
 
-UI strings use gettext through `src/i18n.rs`. Refresh `po/zaptide.pot` with
-`xgettext`, merge languages in `po/LINGUAS` with `msgmerge`, and compile them
+UI strings use gettext through `src/i18n.rs`. Refresh `data/po/zaptide.pot` with
+`xgettext`, merge languages in `data/po/LINGUAS` with `msgmerge`, and compile them
 with `msgfmt` into `target/locale` for local runs (`ZAPTIDE_LOCALEDIR=target/locale`).
 Flatpak installs catalogues under `/app/share/locale`.
 AppImages bundle the catalogues under `usr/share/locale`. The shared language

@@ -78,8 +78,8 @@ sh packaging/install-licenses.sh AppDir/share/licenses/zaptide
 while read -r lang; do
     dir="AppDir/share/locale/$lang/LC_MESSAGES"
     mkdir -p "$dir"
-    msgfmt --check -o "$dir/zaptide.mo" "po/$lang.po"
-done < po/LINGUAS
+    msgfmt --check -o "$dir/zaptide.mo" "data/po/$lang.po"
+done < data/po/LINGUAS
 
 # quick-sharun bundles only the build system's hicolor icons and expects the
 # desktop to provide Adwaita, so a system without it shows missing-image icons.
