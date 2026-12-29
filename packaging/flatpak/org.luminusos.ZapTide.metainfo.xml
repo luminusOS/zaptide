@@ -34,12 +34,13 @@
   </screenshots>
   <content_rating type="oars-1.1"><content_attribute id="social-chat">intense</content_attribute></content_rating>
   <requires>
-    <display_length compare="ge">760</display_length>
+    <display_length compare="ge">360</display_length>
     <internet>always</internet>
   </requires>
   <supports>
     <control>pointing</control>
     <control>keyboard</control>
+    <control>touch</control>
   </supports>
   <releases>
     <release version="1.1.0" date="2026-12-28">
