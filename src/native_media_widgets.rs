@@ -80,11 +80,68 @@ fn decoded_texture(result: ThumbnailResult) -> Option<gdk::Texture> {
     )
 }
 
+/// Trailing upload progress ring on a document card, shown in place of the
+/// open/save buttons while the document is being sent.
+pub struct DocumentUploadIndicator {
+    actions: gtk::Box,
+    ring: gtk::DrawingArea,
+    fraction: std::rc::Rc<std::cell::Cell<f64>>,
+}
+
+impl DocumentUploadIndicator {
+    pub(crate) fn new(
+        actions: gtk::Box,
+        ring: gtk::DrawingArea,
+        fraction: std::rc::Rc<std::cell::Cell<f64>>,
+    ) -> Self {
+        Self {
+            actions,
+            ring,
+            fraction,
+        }
+    }
+
+    pub fn set_progress(&self, percent: Option<u8>) {
+        let uploading = percent.is_some();
+        self.actions.set_visible(!uploading);
+        self.ring.set_visible(uploading);
+        if let Some(percent) = percent {
+            self.fraction.set(f64::from(percent) / 100.0);
+            let label = crate::i18n::gettext("Sending: {percent}%")
+                .replace("{percent}", &percent.to_string());
+            self.ring.set_tooltip_text(Some(&label));
+            self.ring.update_property(&[
+                gtk::accessible::Property::Label(&label),
+                gtk::accessible::Property::ValueMin(0.0),
+                gtk::accessible::Property::ValueMax(100.0),
+                gtk::accessible::Property::ValueNow(f64::from(percent)),
+            ]);
+            self.ring.queue_draw();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn actions_visible(&self) -> bool {
+        self.actions.is_visible()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ring_visible(&self) -> bool {
+        self.ring.is_visible()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ring_size(&self) -> (i32, i32) {
+        (self.ring.content_width(), self.ring.content_height())
+    }
+}
+
 /// GTK media row. Attachment actions are forwarded by button callbacks.
 pub struct NativeMediaWidget {
     pub widget: gtk::Box,
     pub decode_token: DecodeToken,
     pub sticker_sound: Option<StickerSoundButton>,
+    pub document_upload: Option<DocumentUploadIndicator>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

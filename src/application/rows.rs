@@ -118,6 +118,7 @@ pub(super) struct MessageRowWidgets {
     media: gtk::Box,
     upload_ring: gtk::DrawingArea,
     upload_fraction: std::rc::Rc<std::cell::Cell<f64>>,
+    document_upload: Option<crate::native_media_widgets::DocumentUploadIndicator>,
     hd: gtk::Button,
     hd_targets: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     audio: gtk::Box,
@@ -249,6 +250,7 @@ impl MessageRowWidgets {
             self.audio.remove(&child);
         }
         self.audio_controls = None;
+        self.document_upload = None;
         let generation = self.action_generation.get().wrapping_add(1);
         self.action_generation.set(generation);
         let active_generation = self.action_generation.clone();
@@ -271,6 +273,7 @@ impl MessageRowWidgets {
             .set_visible(rendered.widget.first_child().is_some());
         self.media.append(&rendered.widget);
         self.decode_token = Some(rendered.decode_token);
+        self.document_upload = rendered.document_upload;
         self.rendered_message = Some(message.clone());
         self.rendered_album = album.to_vec();
         if let Some(button) = rendered.sticker_sound {
@@ -695,6 +698,7 @@ impl ListRowItem for MessageRow {
                 media,
                 upload_ring,
                 upload_fraction,
+                document_upload: None,
                 hd,
                 hd_targets,
                 audio,
@@ -865,21 +869,28 @@ impl ListRowItem for MessageRow {
             self.sticker_sound.as_ref(),
             &self.sticker_sound_registry,
         );
-        widgets
-            .media
-            .set_opacity(if self.upload.is_some() { 0.45 } else { 1.0 });
-        widgets.upload_ring.set_visible(self.upload.is_some());
-        if let Some(percent) = self.upload {
-            widgets.upload_fraction.set(f64::from(percent) / 100.0);
-            let label = gettext("Sending: {percent}%").replace("{percent}", &percent.to_string());
-            widgets.upload_ring.set_tooltip_text(Some(&label));
-            widgets.upload_ring.update_property(&[
-                gtk::accessible::Property::Label(&label),
-                gtk::accessible::Property::ValueMin(0.0),
-                gtk::accessible::Property::ValueMax(100.0),
-                gtk::accessible::Property::ValueNow(f64::from(percent)),
-            ]);
-            widgets.upload_ring.queue_draw();
+        if let Some(indicator) = &widgets.document_upload {
+            widgets.media.set_opacity(1.0);
+            widgets.upload_ring.set_visible(false);
+            indicator.set_progress(self.upload);
+        } else {
+            widgets
+                .media
+                .set_opacity(if self.upload.is_some() { 0.45 } else { 1.0 });
+            widgets.upload_ring.set_visible(self.upload.is_some());
+            if let Some(percent) = self.upload {
+                widgets.upload_fraction.set(f64::from(percent) / 100.0);
+                let label =
+                    gettext("Sending: {percent}%").replace("{percent}", &percent.to_string());
+                widgets.upload_ring.set_tooltip_text(Some(&label));
+                widgets.upload_ring.update_property(&[
+                    gtk::accessible::Property::Label(&label),
+                    gtk::accessible::Property::ValueMin(0.0),
+                    gtk::accessible::Property::ValueMax(100.0),
+                    gtk::accessible::Property::ValueNow(f64::from(percent)),
+                ]);
+                widgets.upload_ring.queue_draw();
+            }
         }
         widgets.hd.set_visible(self.hd.is_some());
         if let Some(offer) = &self.hd {
@@ -1441,6 +1452,88 @@ mod tests {
         context_click.emit_by_name::<()>("pressed", &[&1i32, &1.0f64, &1.0f64]);
         assert_eq!(actions.borrow().last().unwrap(), "second:menu:second:None");
         window.close();
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn document_upload_shows_compact_corner_ring_without_dimming() {
+        gtk::init().unwrap();
+        adw::init().unwrap();
+        let (sender, _rx) = super::runtime::channel();
+        let mut message = crate::application::tests::grouping_message(
+            "doc-upload-1",
+            "15550000101@s.whatsapp.net",
+            true,
+            1_700_000_000,
+        );
+        message.status = crate::model::Delivery::Pending;
+        message.content = crate::model::Content::Document {
+            caption: None,
+            file_name: "Report.pdf".into(),
+            pages: None,
+            media: crate::model::Media {
+                mime: "application/pdf".into(),
+                size: 12_345,
+                width: None,
+                height: None,
+                path: Some(std::path::PathBuf::from("/tmp/report.pdf")),
+                state: crate::model::MediaState::Idle,
+                view_once: false,
+            },
+        };
+        let mut row = MessageRow {
+            id: message.id.clone(),
+            account: crate::account::AccountId::FIRST,
+            separator: String::new(),
+            unread_divider: false,
+            sender: "Me".into(),
+            sender_class: "zaptide-sender-blue",
+            avatar: None,
+            quote: String::new(),
+            body: String::new(),
+            mentions: Vec::new(),
+            notes: String::new(),
+            clock: "16:54".into(),
+            starred: false,
+            accessible_label: String::new(),
+            show_sender: false,
+            show_timestamp: true,
+            pointer_sender: sender,
+            message,
+            album: Vec::new(),
+            collapsed: false,
+            audio: None,
+            audio_registry: Default::default(),
+            sticker_sound: None,
+            sticker_sound_registry: Default::default(),
+            selected: None,
+            hd: None,
+            upload: Some(45),
+        };
+        let item: gtk::ListItem = gtk::glib::Object::new();
+        let (mut root, mut widgets) = <MessageRow as ListRowItem>::setup(&item);
+        row.bind(&mut widgets, &mut root);
+
+        assert_eq!(widgets.media.opacity(), 1.0);
+        assert!(!widgets.upload_ring.is_visible());
+        let indicator = widgets
+            .document_upload
+            .as_ref()
+            .expect("document upload indicator");
+        assert!(!indicator.actions_visible());
+        assert!(indicator.ring_visible());
+        assert_eq!(indicator.ring_size(), (22, 22));
+
+        row.upload = None;
+        row.bind(&mut widgets, &mut root);
+        assert_eq!(widgets.media.opacity(), 1.0);
+        assert!(!widgets.upload_ring.is_visible());
+        let indicator = widgets
+            .document_upload
+            .as_ref()
+            .expect("document upload indicator");
+        assert!(indicator.actions_visible());
+        assert!(!indicator.ring_visible());
     }
 
     #[test]
