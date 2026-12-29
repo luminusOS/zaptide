@@ -509,7 +509,7 @@ fn channel_row(
     {
         let verified_label = gettext("Verified channel");
         let verified = gtk::Image::builder()
-            .icon_name("emblem-ok-symbolic")
+            .icon_name("selection-mode-symbolic")
             .pixel_size(14)
             .tooltip_text(&verified_label)
             .valign(gtk::Align::Center)
