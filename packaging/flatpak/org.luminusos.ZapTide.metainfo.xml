@@ -23,7 +23,7 @@
   <replaces>
     <id>dev.luminusos.ZapTide</id>
   </replaces>
-  <url type="homepage">https://github.com/luminusOS/zaptide</url>
+  <url type="homepage">https://luminusos.org/zaptide</url>
   <url type="bugtracker">https://github.com/luminusOS/zaptide/issues</url>
   <url type="vcs-browser">https://github.com/luminusOS/zaptide</url>
   <branding>
