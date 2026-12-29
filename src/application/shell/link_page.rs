@@ -100,6 +100,8 @@ pub(super) enum LinkPageOutput {
     PairWithPhone(String),
     TogglePhoneLinking,
     CopyPairCode,
+    CopyLogs,
+    ReportIssue,
     Reconnect,
     Cancel,
 }
@@ -146,6 +148,16 @@ mod imp {
         pub(super) toggle_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) retry_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) error_actions: TemplateChild<adw::WrapBox>,
+        #[template_child]
+        pub(super) copy_logs_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) copy_logs_content: TemplateChild<adw::ButtonContent>,
+        #[template_child]
+        pub(super) report_issue_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) report_issue_content: TemplateChild<adw::ButtonContent>,
 
         pub(super) state: RefCell<LinkPageState>,
         pub(super) can_cancel: Rc<Cell<bool>>,
@@ -182,6 +194,9 @@ mod imp {
                 .set_placeholder_text(Some(&gettext("Phone number")));
             self.get_code_button.set_label(&gettext("Get Code"));
             self.retry_button.set_label(&gettext("Try Again"));
+            self.copy_logs_content.set_label(&gettext("Copy Logs"));
+            self.report_issue_content
+                .set_label(&gettext("Report Issue"));
             self.status_label
                 .connect_notify_local(Some("label"), |widget, _| {
                     if let Some(label) = widget.downcast_ref::<gtk::Label>() {
@@ -251,6 +266,14 @@ impl LinkPage {
             let emit = emit.clone();
             move |_| emit(LinkPageOutput::Reconnect)
         });
+        imp.copy_logs_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::CopyLogs)
+        });
+        imp.report_issue_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(LinkPageOutput::ReportIssue)
+        });
 
         let escape = gtk::EventControllerKey::new();
         // Bubble: a focused field or open menu uses Escape first.
@@ -311,6 +334,8 @@ impl LinkPage {
                 | LinkStatus::TemporarilyBanned { .. }
                 | LinkStatus::Disconnected { .. }
         ));
+        imp.error_actions
+            .set_visible(matches!(state.link, LinkStatus::Failed(_)));
         *imp.state.borrow_mut() = state;
     }
 }

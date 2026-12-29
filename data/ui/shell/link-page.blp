@@ -123,6 +123,32 @@ template $ZapTideLinkPage : Adw.Bin {
 
             styles ["pill", "suggested-action"]
           }
+
+          Adw.WrapBox error_actions {
+            halign: center;
+            child-spacing: 12;
+            line-spacing: 12;
+            align: 0.5;
+            visible: false;
+
+            Gtk.Button copy_logs_button {
+              styles ["pill"]
+
+              child: Adw.ButtonContent copy_logs_content {
+                icon-name: "edit-copy-symbolic";
+                can-shrink: true;
+              };
+            }
+
+            Gtk.Button report_issue_button {
+              styles ["pill"]
+
+              child: Adw.ButtonContent report_issue_content {
+                icon-name: "adw-external-link-symbolic";
+                can-shrink: true;
+              };
+            }
+          }
         };
       };
     };

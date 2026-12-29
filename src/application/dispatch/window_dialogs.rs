@@ -15,7 +15,56 @@ fn narrow_as_the_window(dialog: &adw::Dialog) {
     }
 }
 
+const ISSUE_TRACKER_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+
+fn debug_info_header() -> String {
+    format!(
+        "ZapTide {}\nGTK {}.{}.{}\nlibadwaita {}.{}.{}",
+        env!("CARGO_PKG_VERSION"),
+        gtk::major_version(),
+        gtk::minor_version(),
+        gtk::micro_version(),
+        adw::major_version(),
+        adw::minor_version(),
+        adw::micro_version(),
+    )
+}
+
 impl NativeApplication {
+    pub(super) fn copy_logs(&mut self) {
+        let report = crate::logging::diagnostic_report(&debug_info_header());
+        crate::native_portals::NativePortals::write_clipboard_text(
+            &self.window.clipboard(),
+            &report,
+        );
+        self.toast(&gettext("Logs copied"));
+    }
+
+    pub(super) fn report_issue(&mut self, sender: &AppSender) {
+        let input = sender.clone();
+        let requests = self.portal_requests.clone();
+        let request_id = std::rc::Rc::new(std::cell::Cell::new(None));
+        let callback_id = request_id.clone();
+        match self.portals.open_uri(
+            crate::native_portals::UserAction::for_explicit_user_action(),
+            ISSUE_TRACKER_URL,
+            move |result| {
+                if let Some(id) = callback_id.get() {
+                    requests.borrow_mut().remove(&id);
+                }
+                input.input(Input::ReportIssueFinished(result.is_ok()));
+            },
+        ) {
+            Ok(id) => {
+                request_id.set(Some(id));
+                self.portal_requests.borrow_mut().insert(id);
+            }
+            Err(_) => {
+                self.toast(&gettext("Could not open link"));
+            }
+        }
+    }
+
     pub(super) fn show_preferences(&mut self, sender: AppSender) {
         let preferences = crate::native_preferences::NativePreferences::from(&self.settings);
         let theme_choices: Vec<_> = self
@@ -57,19 +106,10 @@ impl NativeApplication {
                     "A native WhatsApp client for Linux, built with Rust, GTK4, and libadwaita.\n\nZapTide is an independent project and is not affiliated with or endorsed by WhatsApp or Meta.",
                 )
                 .website(env!("CARGO_PKG_HOMEPAGE"))
-                .issue_url(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"))
+                .issue_url(ISSUE_TRACKER_URL)
                 .license_type(gtk::License::Gpl30)
                 .copyright("© 2026 LuminusOS\nOriginal code © 2026 Carmine Paolino")
-                .debug_info(format!(
-                    "ZapTide {}\nGTK {}.{}.{}\nlibadwaita {}.{}.{}",
-                    env!("CARGO_PKG_VERSION"),
-                    gtk::major_version(),
-                    gtk::minor_version(),
-                    gtk::micro_version(),
-                    adw::major_version(),
-                    adw::minor_version(),
-                    adw::micro_version(),
-                ))
+                .debug_info(debug_info_header())
                 .debug_info_filename("zaptide-debug-info.txt")
                 .build();
         narrow_as_the_window(about.upcast_ref());

@@ -606,6 +606,13 @@ impl NativeApplication {
                     self.toast(&gettext("Code copied"));
                 }
             }
+            Input::CopyLogs => self.copy_logs(),
+            Input::ReportIssue => self.report_issue(&sender),
+            Input::ReportIssueFinished(success) => {
+                if !success {
+                    self.toast(&gettext("Could not open link"));
+                }
+            }
             Input::CopyCode(code) => {
                 crate::native_portals::NativePortals::write_clipboard_text(
                     &self.window.clipboard(),
