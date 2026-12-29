@@ -2951,9 +2951,9 @@ fn worker_constructor_uses_archive_privacy_and_default_presence() {
         let (events, _) = std::sync::mpsc::channel();
         let (commands, _) = mpsc::unbounded_channel();
         let (wa_sender, wa_events) = mpsc::unbounded_channel();
-        let root = std::env::temp_dir().join("zaptide-constructor-test");
+        let root = tempfile::tempdir().expect("constructor test root");
         let worker = Worker::new(WorkerParts {
-            dirs: AppDirs::under(&root),
+            dirs: AppDirs::under(root.path()),
             events,
             commands,
             waker: Arc::new(crate::backend::Waker),
@@ -2982,7 +2982,10 @@ pub(in crate::backend::worker) fn worker() -> (
     let (commands, inbox) = mpsc::unbounded_channel();
     let (wa_sender, wa_events) = mpsc::unbounded_channel();
     let (_test_wa_sender, test_wa_events) = mpsc::unbounded_channel();
-    let root = std::env::temp_dir().join(format!("zaptide-worker-test-{}", std::process::id()));
+    static NEXT_TEST_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = NEXT_TEST_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root =
+        std::env::temp_dir().join(format!("zaptide-worker-test-{}-{seq}", std::process::id()));
     let mut worker = Worker::new(WorkerParts {
         dirs: AppDirs::under(&root),
         events,
