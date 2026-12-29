@@ -61,6 +61,9 @@ mod message_touch;
 #[path = "sidebar_runtime_tests/phone_keyboard.rs"]
 mod phone_keyboard;
 
+#[path = "sidebar_runtime_tests/search_shortcut.rs"]
+mod search_shortcut;
+
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
 mod walltime;

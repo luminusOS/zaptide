@@ -423,6 +423,7 @@ impl NativeApplication {
                 self.chat_projection.set_query(query);
                 self.sync_chat_projection();
             }
+            Input::FocusChatSearch => self.focus_chat_search(),
             Input::Filter(filter) => {
                 filter.apply(&mut self.chat_filters);
                 self.chat_projection.set_filters(self.chat_filters);

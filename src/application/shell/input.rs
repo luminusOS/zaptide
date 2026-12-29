@@ -121,6 +121,7 @@ pub enum Input {
     TranscriptAtEnd,
     LoadOlder(u64),
     SearchChats(String),
+    FocusChatSearch,
     Filter(ChatFilterInput),
     FilterCustomList(crate::account::AccountId, Option<String>),
     ShowCalls(bool),
