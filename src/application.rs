@@ -25,6 +25,8 @@ mod chat_row;
 mod chat_row_menu;
 #[path = "application/chat/chats.rs"]
 mod chats;
+#[path = "application/shell/clock_format.rs"]
+mod clock_format;
 #[path = "application/shell/components.rs"]
 mod components;
 mod composer;

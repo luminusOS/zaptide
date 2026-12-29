@@ -220,6 +220,8 @@ pub enum Input {
     Reconnect,
     /// The computer woke from suspend: the connection may be dead.
     Resumed,
+    /// The desktop reported its 12-hour or 24-hour clock setting.
+    ClockFormatChanged(crate::util::ClockFormat),
     /// Resume refresh still showing after its time limit.
     ResumeSettled,
     SelectMessage(u32),

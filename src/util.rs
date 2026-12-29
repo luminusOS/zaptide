@@ -1,8 +1,44 @@
 //! Small formatting helpers shared by the views.
 
-use crate::i18n::gettext;
-use jiff::civil::{Date, DateTime};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::i18n::{gettext, pgettext};
+use jiff::civil::{Date, DateTime, Weekday};
 use jiff::{Timestamp, ZonedDateTime};
+
+/// How the desktop writes the time of day.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClockFormat {
+    TwentyFourHour,
+    TwelveHour,
+}
+
+impl ClockFormat {
+    /// Reads GNOME's `clock-format` setting. Unknown values keep 24 hours.
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "12h" => Self::TwelveHour,
+            _ => Self::TwentyFourHour,
+        }
+    }
+}
+
+// Shared by the whole interface like the language; `update` changes it.
+static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
+
+/// Sets the format `clock` and `moment_stamp` use, and returns whether it changed.
+pub fn set_clock_format(format: ClockFormat) -> bool {
+    let twelve_hour = format == ClockFormat::TwelveHour;
+    TWELVE_HOUR.swap(twelve_hour, Ordering::Relaxed) != twelve_hour
+}
+
+fn clock_format() -> ClockFormat {
+    if TWELVE_HOUR.load(Ordering::Relaxed) {
+        ClockFormat::TwelveHour
+    } else {
+        ClockFormat::TwentyFourHour
+    }
+}
 
 fn zoned(unix_seconds: i64) -> Option<ZonedDateTime> {
     let timestamp = Timestamp::from_second(unix_seconds).ok()?;
@@ -13,7 +49,7 @@ fn today() -> Date {
     ZonedDateTime::now().date()
 }
 
-/// Local message time such as "14:05".
+/// Local message time such as "14:05", or "2:05 PM" on a 12-hour desktop.
 pub fn clock(unix_seconds: i64) -> String {
     zoned(unix_seconds)
         .map(|when| clock_at(when.datetime()))
@@ -21,7 +57,21 @@ pub fn clock(unix_seconds: i64) -> String {
 }
 
 fn clock_at(when: DateTime) -> String {
-    when.strftime("%H:%M").to_string()
+    clock_in(when, clock_format())
+}
+
+fn clock_in(when: DateTime, format: ClockFormat) -> String {
+    if format == ClockFormat::TwentyFourHour {
+        return when.strftime("%H:%M").to_string();
+    }
+    let pattern = if when.hour() < 12 {
+        pgettext("12-hour time before noon", "{hour}:{minute} AM")
+    } else {
+        pgettext("12-hour time after noon", "{hour}:{minute} PM")
+    };
+    pattern
+        .replace("{hour}", &when.strftime("%-I").to_string())
+        .replace("{minute}", &when.strftime("%M").to_string())
 }
 
 /// WhatsApp transcript timestamp such as `22:41, 8/18/2026`.
@@ -94,15 +144,65 @@ pub fn noon_today() -> i64 {
 }
 
 fn weekday_name(date: Date) -> String {
-    date.strftime("%A").to_string()
+    match date.weekday() {
+        Weekday::Monday => pgettext("weekday", "Monday"),
+        Weekday::Tuesday => pgettext("weekday", "Tuesday"),
+        Weekday::Wednesday => pgettext("weekday", "Wednesday"),
+        Weekday::Thursday => pgettext("weekday", "Thursday"),
+        Weekday::Friday => pgettext("weekday", "Friday"),
+        Weekday::Saturday => pgettext("weekday", "Saturday"),
+        Weekday::Sunday => pgettext("weekday", "Sunday"),
+    }
+}
+
+/// Month name as it reads inside a full date.
+fn month_name(date: Date) -> String {
+    match date.month() {
+        1 => pgettext("month in a date", "January"),
+        2 => pgettext("month in a date", "February"),
+        3 => pgettext("month in a date", "March"),
+        4 => pgettext("month in a date", "April"),
+        5 => pgettext("month in a date", "May"),
+        6 => pgettext("month in a date", "June"),
+        7 => pgettext("month in a date", "July"),
+        8 => pgettext("month in a date", "August"),
+        9 => pgettext("month in a date", "September"),
+        10 => pgettext("month in a date", "October"),
+        11 => pgettext("month in a date", "November"),
+        _ => pgettext("month in a date", "December"),
+    }
+}
+
+fn short_month_name(date: Date) -> String {
+    match date.month() {
+        1 => pgettext("short month in a date", "Jan"),
+        2 => pgettext("short month in a date", "Feb"),
+        3 => pgettext("short month in a date", "Mar"),
+        4 => pgettext("short month in a date", "Apr"),
+        5 => pgettext("short month in a date", "May"),
+        6 => pgettext("short month in a date", "Jun"),
+        7 => pgettext("short month in a date", "Jul"),
+        8 => pgettext("short month in a date", "Aug"),
+        9 => pgettext("short month in a date", "Sep"),
+        10 => pgettext("short month in a date", "Oct"),
+        11 => pgettext("short month in a date", "Nov"),
+        _ => pgettext("short month in a date", "Dec"),
+    }
 }
 
 fn short_date(date: Date) -> String {
-    date.strftime("%-d %b %-Y").to_string()
+    pgettext("short date", "{day} {month} {year}")
+        .replace("{day}", &date.day().to_string())
+        .replace("{month}", &short_month_name(date))
+        .replace("{year}", &date.year().to_string())
 }
 
 fn long_date(date: Date) -> String {
-    date.strftime("%A, %-d %B %-Y").to_string()
+    pgettext("full date", "{weekday}, {day} {month} {year}")
+        .replace("{weekday}", &weekday_name(date))
+        .replace("{day}", &date.day().to_string())
+        .replace("{month}", &month_name(date))
+        .replace("{year}", &date.year().to_string())
 }
 
 /// The current time as a Unix timestamp.
@@ -330,6 +430,152 @@ mod tests {
                 long.split(',').next().unwrap(),
                 "{when}"
             );
+        }
+    }
+
+    #[test]
+    fn twelve_hour_times_name_midnight_and_noon() {
+        for (hour, minute, expected) in [
+            (0, 0, "12:00 AM"),
+            (0, 59, "12:59 AM"),
+            (1, 1, "1:01 AM"),
+            (11, 59, "11:59 AM"),
+            (12, 0, "12:00 PM"),
+            (12, 1, "12:01 PM"),
+            (13, 5, "1:05 PM"),
+            (23, 59, "11:59 PM"),
+        ] {
+            let when = jiff::civil::date(2026, 5, 15).at(hour, minute, 0, 0);
+            assert_eq!(clock_in(when, ClockFormat::TwelveHour), expected);
+        }
+    }
+
+    #[test]
+    fn only_the_twelve_hour_setting_leaves_24_hours() {
+        assert_eq!(ClockFormat::from_setting("12h"), ClockFormat::TwelveHour);
+        for value in ["24h", "", "12", "12H", "locale"] {
+            assert_eq!(
+                ClockFormat::from_setting(value),
+                ClockFormat::TwentyFourHour,
+                "{value:?}"
+            );
+        }
+    }
+
+    /// Full date, short date, May in both forms, and 00:05 and 12:05 on a
+    /// 12-hour clock, for each language in `po/LINGUAS`.
+    #[test]
+    #[ignore = "compile the .po catalogues into target/locale with msgfmt first"]
+    fn dates_and_times_follow_the_interface_language() {
+        use crate::settings::Language;
+        let goldens = [
+            (
+                "de",
+                Language::German,
+                [
+                    "Donnerstag, 29. Februar 2024",
+                    "29. Feb. 2024",
+                    "Freitag, 15. Mai 2026",
+                    "15. Mai 2026",
+                    "12:05 AM",
+                    "12:05 PM",
+                ],
+            ),
+            (
+                "es",
+                Language::Spanish,
+                [
+                    "jueves, 29 de febrero de 2024",
+                    "29 feb 2024",
+                    "viernes, 15 de mayo de 2026",
+                    "15 may 2026",
+                    "12:05 a.\u{a0}m.",
+                    "12:05 p.\u{a0}m.",
+                ],
+            ),
+            (
+                "it",
+                Language::Italian,
+                [
+                    "giovedì 29 febbraio 2024",
+                    "29 feb 2024",
+                    "venerdì 15 maggio 2026",
+                    "15 mag 2026",
+                    "12:05 AM",
+                    "12:05 PM",
+                ],
+            ),
+            (
+                "pt_BR",
+                Language::PortugueseBrazil,
+                [
+                    "quinta-feira, 29 de fevereiro de 2024",
+                    "29 de fev. de 2024",
+                    "sexta-feira, 15 de maio de 2026",
+                    "15 de mai. de 2026",
+                    "12:05 AM",
+                    "12:05 PM",
+                ],
+            ),
+            (
+                "tr_TR",
+                Language::Turkish,
+                [
+                    "29 Şubat 2024 Perşembe",
+                    "29 Şub 2024",
+                    "15 Mayıs 2026 Cuma",
+                    "15 May 2026",
+                    "ÖÖ 12:05",
+                    "ÖS 12:05",
+                ],
+            ),
+        ];
+        // The selected catalogue lasts for the process, so each language gets its own.
+        if let Ok(code) = std::env::var("ZAPTIDE_TEST_DATE_LOCALE") {
+            let (_, language, expected) = goldens
+                .into_iter()
+                .find(|(known, _, _)| *known == code)
+                .unwrap();
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/locale");
+            crate::i18n::select_catalog_for_test(&dir, language);
+            let leap_day = jiff::civil::date(2024, 2, 29);
+            let may = jiff::civil::date(2026, 5, 15);
+            let twelve_hour = |hour| clock_in(may.at(hour, 5, 0, 0), ClockFormat::TwelveHour);
+            assert_eq!(
+                [
+                    long_date(leap_day),
+                    short_date(leap_day),
+                    long_date(may),
+                    short_date(may),
+                    twelve_hour(0),
+                    twelve_hour(12),
+                ],
+                expected
+            );
+            for month in 1..=12 {
+                let date = jiff::civil::date(2026, month, 1);
+                for text in [long_date(date), short_date(date)] {
+                    assert!(!text.contains(['{', '}']), "{text}");
+                }
+            }
+            let week: std::collections::HashSet<_> = (1..=7)
+                .map(|day| weekday_name(jiff::civil::date(2026, 6, day)))
+                .collect();
+            assert_eq!(week.len(), 7);
+            assert!(!week.contains("Monday"));
+            return;
+        }
+        for (code, _, _) in goldens {
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "util::tests::dates_and_times_follow_the_interface_language",
+                    "--ignored",
+                ])
+                .env("ZAPTIDE_TEST_DATE_LOCALE", code)
+                .status()
+                .unwrap();
+            assert!(child.success(), "{code}");
         }
     }
 

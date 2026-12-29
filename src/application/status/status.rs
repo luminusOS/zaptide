@@ -53,6 +53,7 @@ pub(super) struct StatusUi {
     /// Row avatars by sender or channel JID, so a picture arrival repaints one
     /// row instead of rebuilding the whole list.
     row_avatars: HashMap<String, adw::Avatar>,
+    row_times: Vec<ThreadTime>,
     channel_boxes: HashMap<String, gtk::Box>,
     on_new_status: Rc<dyn Fn()>,
     on_follow_channel: Rc<dyn Fn()>,
@@ -162,6 +163,7 @@ impl StatusUi {
             channels: Vec::new(),
             open_channel: None,
             row_avatars: HashMap::new(),
+            row_times: Vec::new(),
             channel_boxes: HashMap::new(),
             on_new_status,
             on_follow_channel,
@@ -243,6 +245,7 @@ impl StatusUi {
 
     fn fill(&mut self, avatars: &HashMap<String, PathBuf>) {
         self.row_avatars.clear();
+        self.row_times.clear();
         self.channel_boxes.clear();
         while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
@@ -260,9 +263,10 @@ impl StatusUi {
         )));
         match live.iter().find(|thread| thread.from_me) {
             Some(thread) => {
-                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
+                let (time, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
                 self.row_avatars.insert(thread.sender.clone(), avatar);
-                self.list.append(&row);
+                self.list.append(&time.row);
+                self.row_times.push(time);
             }
             None => self.list.append(&new_status_row()),
         }
@@ -286,9 +290,10 @@ impl StatusUi {
             }
             self.list.append(&section_header(&title));
             for thread in group {
-                let (row, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
+                let (time, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
                 self.row_avatars.insert(thread.sender.clone(), avatar);
-                self.list.append(&row);
+                self.list.append(&time.row);
+                self.row_times.push(time);
             }
         }
 
@@ -317,6 +322,13 @@ impl StatusUi {
                 self.channel_boxes.insert(chat.id.clone(), root);
                 self.list.append(&row);
             }
+        }
+    }
+
+    /// Rewrites the listed times without replacing the rows.
+    pub(super) fn refresh_times(&self) {
+        for time in &self.row_times {
+            time.show();
         }
     }
 
@@ -445,7 +457,7 @@ fn channel_action_row(
     circle.add_css_class("zaptide-status-new");
     circle.append(&icon);
 
-    let row_box = row_layout(&circle, title, subtitle, None);
+    let (row_box, _) = row_layout(&circle, title, subtitle, None);
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(row_name);
     row.set_child(Some(&row_box));
@@ -658,7 +670,7 @@ fn row_layout(
     title: &str,
     subtitle: &str,
     trailing: Option<&gtk::Widget>,
-) -> gtk::Box {
+) -> (gtk::Box, gtk::Label) {
     let name = gtk::Label::new(Some(title));
     name.set_halign(gtk::Align::Start);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -683,7 +695,29 @@ fn row_layout(
     if let Some(trailing) = trailing {
         row_box.append(trailing);
     }
-    row_box
+    (row_box, detail)
+}
+
+/// A sender row and what its time label and accessible name are made from.
+struct ThreadTime {
+    row: gtk::ListBoxRow,
+    label: gtk::Label,
+    title: String,
+    updates: usize,
+    timestamp: i64,
+}
+
+impl ThreadTime {
+    fn show(&self) {
+        let when = util::moment_stamp(self.timestamp);
+        self.label.set_label(&when);
+        self.row
+            .update_property(&[gtk::accessible::Property::Label(&format!(
+                "{}, {}, {when}",
+                self.title,
+                update_count(self.updates)
+            ))]);
+    }
 }
 
 /// "My status" row shown while nothing of ours is live; opens the composer.
@@ -704,7 +738,7 @@ fn new_status_row() -> gtk::ListBoxRow {
     leading.set_child(Some(&circle));
 
     let title = gettext("My status");
-    let row_box = row_layout(&leading, &title, &gettext("Add a status update"), None);
+    let (row_box, _) = row_layout(&leading, &title, &gettext("Add a status update"), None);
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(NEW_ROW);
     row.set_child(Some(&row_box));
@@ -719,7 +753,7 @@ fn thread_row(
     now: i64,
     avatars: &HashMap<String, PathBuf>,
     on_new: &Rc<dyn Fn()>,
-) -> (gtk::ListBoxRow, adw::Avatar) {
+) -> (ThreadTime, adw::Avatar) {
     let avatar = adw::Avatar::new(AVATAR_SIZE, Some(&thread.name), true);
     if let Some(path) = avatars.get(&thread.sender)
         && let Some(texture) = super::dialogs::cached_texture(path)
@@ -740,7 +774,6 @@ fn thread_row(
     } else {
         thread.name.clone()
     };
-    let subtitle = util::moment_stamp(thread.latest(now));
     let add = thread.from_me.then(|| {
         let add = gtk::Button::builder()
             .icon_name("list-add-symbolic")
@@ -753,10 +786,10 @@ fn thread_row(
         add.connect_clicked(move |_| on_new());
         add
     });
-    let row_box = row_layout(
+    let (row_box, label) = row_layout(
         &leading,
         &title,
-        &subtitle,
+        "",
         add.as_ref()
             .map(|button| button.upcast_ref::<gtk::Widget>()),
     );
@@ -767,11 +800,15 @@ fn thread_row(
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(&format!("{THREAD_ROW}{}", thread.sender));
     row.set_child(Some(&row_box));
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{title}, {}, {subtitle}",
-        update_count(count)
-    ))]);
-    (row, avatar)
+    let time = ThreadTime {
+        row,
+        label,
+        title,
+        updates: count,
+        timestamp: thread.latest(now),
+    };
+    time.show();
+    (time, avatar)
 }
 
 /// "N updates" in the right plural form, for the row's accessible label.

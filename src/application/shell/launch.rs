@@ -19,11 +19,13 @@ pub(super) struct AppHandle {
     #[cfg(test)]
     sender: AppSender,
     task: gtk::glib::JoinHandle<()>,
+    clock_format: gtk::glib::JoinHandle<()>,
 }
 
 impl Drop for AppHandle {
     fn drop(&mut self) {
         self.task.abort();
+        self.clock_format.abort();
     }
 }
 
@@ -971,6 +973,7 @@ impl NativeApplication {
         model.split_show_content_handler = Some(show_content_handler);
         model.sync_translucent_sidebar();
         resume::watch(sender.clone());
+        let clock_format = clock_format::watch(sender.clone());
         install_drop_and_paste_handlers(
             &conversation_body,
             &drop_hint,
@@ -1004,6 +1007,7 @@ impl NativeApplication {
             #[cfg(test)]
             sender,
             task,
+            clock_format,
         }
     }
 }
