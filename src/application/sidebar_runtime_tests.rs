@@ -61,6 +61,9 @@ mod message_touch;
 #[path = "sidebar_runtime_tests/phone_keyboard.rs"]
 mod phone_keyboard;
 
+#[path = "sidebar_runtime_tests/window_size.rs"]
+mod window_size;
+
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
 mod walltime;

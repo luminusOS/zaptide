@@ -257,7 +257,7 @@ impl NativeApplication {
         let token = request.activation_token.as_deref();
         match request.action {
             TrayAction::ToggleWindow if self.window.is_visible() && self.window.is_active() => {
-                self.window.set_visible(false)
+                self.hide_window()
             }
             TrayAction::ToggleWindow | TrayAction::ShowWindow => self.raise_from_tray(token),
             TrayAction::NewChat => {

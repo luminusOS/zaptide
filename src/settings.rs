@@ -105,6 +105,26 @@ pub struct CallDevices {
     pub camera: Option<String>,
 }
 
+/// Main window size to restore at startup, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowSize {
+    /// Size of the window while it is not maximized.
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+}
+
+impl Default for WindowSize {
+    fn default() -> Self {
+        Self {
+            width: 960,
+            height: 640,
+            maximized: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -145,6 +165,8 @@ pub struct Settings {
     pub show_sender_pictures: bool,
     /// Last open chat, restored at startup.
     pub last_chat: Option<String>,
+    /// Main window size, restored at startup.
+    pub window_size: WindowSize,
     pub show_shortcut_hints: bool,
     /// Blur the desktop behind a translucent chat list when the compositor supports it.
     pub translucent_sidebar: bool,
@@ -207,6 +229,7 @@ impl Default for Settings {
             download_directory: None,
             show_sender_pictures: false,
             last_chat: None,
+            window_size: WindowSize::default(),
             show_shortcut_hints: true,
             translucent_sidebar: false,
             recent_emoji: Vec::new(),
@@ -507,6 +530,23 @@ mod tests {
             serde_json::from_str(r#"{"theme":"light","future_field":1}"#).expect("parses");
         assert_eq!(parsed.theme, ThemeChoice::Light);
         assert!(parsed.enter_sends);
+    }
+
+    #[test]
+    fn window_size_is_optional_and_survives_restart() {
+        let mut settings: Settings = serde_json::from_str(r#"{"zoom":1.5}"#).unwrap();
+        assert_eq!(settings.window_size, WindowSize::default());
+        let partial: Settings =
+            serde_json::from_str(r#"{"zoom":1.5,"window_size":{"width":1200}}"#).unwrap();
+        assert_eq!(partial.zoom, 1.5);
+        assert_eq!(partial.window_size.width, 1200);
+        settings.window_size = WindowSize {
+            width: 1200,
+            height: 800,
+            maximized: true,
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap(), settings);
     }
 
     #[test]
