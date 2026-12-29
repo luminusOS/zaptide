@@ -295,7 +295,7 @@ impl NativeApplication {
             let has_clipboard_image =
                 attachments.is_empty() && self.pending_clipboard_images.contains_key(&chat);
             let remaining = attachments.len().max(1);
-            let hd = self.send_hd.remove(&chat);
+            let hd = !self.send_standard.remove(&chat);
             self.pending_send = Some(PendingSend {
                 hd,
                 chat: chat.clone(),
@@ -665,8 +665,8 @@ impl NativeApplication {
                 }
             }
             if !pending.failed_attachments.is_empty() {
-                if pending.hd {
-                    self.send_hd.insert(chat.clone());
+                if !pending.hd {
+                    self.send_standard.insert(chat.clone());
                 }
                 self.pending_attachments
                     .entry(chat.clone())

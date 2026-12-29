@@ -821,7 +821,7 @@ impl NativeApplication {
             document_attachments: std::collections::HashSet::new(),
             pending_clipboard_images: std::collections::HashMap::new(),
             pending_send: None,
-            send_hd: std::collections::HashSet::new(),
+            send_standard: std::collections::HashSet::new(),
             uploads: Vec::new(),
             account_receipts_off: false,
             link: LinkStatus::Starting,

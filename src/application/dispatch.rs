@@ -784,9 +784,9 @@ impl NativeApplication {
             Input::SetSendHd(hd) => {
                 if let Some(chat) = self.open_chat.active_chat.clone() {
                     if hd {
-                        self.send_hd.insert(chat);
+                        self.send_standard.remove(&chat);
                     } else {
-                        self.send_hd.remove(&chat);
+                        self.send_standard.insert(chat);
                     }
                 }
             }

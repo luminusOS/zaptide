@@ -105,11 +105,15 @@ template $ZapTideComposerView : Adw.Bin {
 
         Gtk.ToggleButton hd_toggle {
           focus-on-click: false;
-          label: "HD";
           valign: center;
           visible: false;
 
           styles ["flat", "zaptide-tray-action"]
+
+          child: Adw.ButtonContent {
+            icon-name: "image-x-generic-symbolic";
+            label: "HD";
+          };
         }
 
         Gtk.Button remove_all_button {
