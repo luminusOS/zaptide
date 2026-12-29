@@ -158,6 +158,16 @@ fn channel_invites_and_management_respect_membership() {
     let info = dialog();
     let actions = widgets_of::<adw::ButtonRow>(&info);
     assert_eq!(actions.len(), 1);
+    assert!(
+        actions[0].has_css_class("button") && actions[0].has_css_class("destructive-action"),
+        "Unfollow button row must keep AdwButtonRow's button class"
+    );
+    wait_for_frames(&window, 2);
+    assert!(
+        actions[0].height() >= 40,
+        "Unfollow button row should not collapse vertically: {}px",
+        actions[0].height()
+    );
     widgets_of::<adw::SwitchRow>(&info)[0].set_active(true);
     expect(
         "mute",
