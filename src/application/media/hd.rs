@@ -106,7 +106,9 @@ impl NativeApplication {
         }
         self.open_chat.hd_downloading.remove(id);
         if result.is_err() {
-            self.status = gettext("The HD photo could not be downloaded");
+            let message = gettext("The HD photo could not be downloaded");
+            self.status = message.clone();
+            self.toast(&message);
         }
         self.rebuild_message_rows(false);
         true

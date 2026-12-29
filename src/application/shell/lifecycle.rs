@@ -365,13 +365,15 @@ impl NativeApplication {
         } else {
             self.refresh_selected_voice();
         }
-        self.status = gettext("Message deleted");
+        self.status.clear();
     }
 
     pub(super) fn clear_active_chat(&mut self) {
         self.clear_open_chat_state();
         self.pending_send = None;
-        self.status = gettext("This chat is no longer available.");
+        let message = gettext("This chat is no longer available.");
+        self.status = message.clone();
+        self.toast(&message);
     }
 
     pub(super) fn clear_open_chat_state(&mut self) {

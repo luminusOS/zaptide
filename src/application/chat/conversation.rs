@@ -236,7 +236,9 @@ impl NativeApplication {
             self.composer.set_draft(chat, self.draft.clone());
         }
         if self.pending_send.is_some() || self.voice_send_pending() {
-            self.status = gettext("Waiting for previous message.");
+            let message = gettext("Waiting for previous message.");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         }
         let Some(chat) = self.open_chat.active_chat.clone() else {
@@ -252,12 +254,16 @@ impl NativeApplication {
             .find(|known| known.id == chat)
             .is_some_and(|chat| chat.can_send());
         if !writable {
-            self.status = gettext("This conversation is read-only.");
+            let message = gettext("This conversation is read-only.");
+            self.status = message.clone();
+            self.toast(&message);
             return;
         }
         if let Some(backend) = &self.backend {
             if attachment_count > 0 && self.open_chat.editing.is_some() {
-                self.status = gettext("Finish editing before sending attachments.");
+                let message = gettext("Finish editing before sending attachments.");
+                self.status = message.clone();
+                self.toast(&message);
                 return;
             }
             if let Some((edit_chat, id)) = self.open_chat.editing.as_ref()
@@ -352,7 +358,9 @@ impl NativeApplication {
             self.draft.clear();
             self.composer_buffer.set_text("");
         } else {
-            self.status = gettext("Backend unavailable. Draft kept.");
+            let message = gettext("Backend unavailable. Draft kept.");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 
@@ -444,7 +452,7 @@ impl NativeApplication {
         {
             motion::restore_reading_anchor(&self.messages.view, position as u32, anchor, offset);
         }
-        self.status = gettext("Conversation loaded");
+        self.status.clear();
     }
 
     pub(super) fn restore_kept_message(&mut self, message: crate::model::Message) -> bool {
@@ -546,7 +554,7 @@ impl NativeApplication {
                 self.composer.cancel_context(&chat);
                 self.composer.set_draft(&chat, self.draft.clone());
                 self.composer_buffer.set_text(&self.draft);
-                self.status = gettext("Message updated");
+                self.status.clear();
             }
         } else {
             if let Some(request) = self.pending_composer_request.take() {
@@ -554,7 +562,9 @@ impl NativeApplication {
                 self.composer.complete_edit(&request);
                 self.composer.set_draft(&chat, text);
             }
-            self.status = gettext("Edit could not be saved. Draft kept.");
+            let message = gettext("Edit could not be saved. Draft kept.");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 
@@ -634,7 +644,7 @@ impl NativeApplication {
             {
                 self.open_chat.reply_to = None;
             }
-            self.status = gettext("Message sent");
+            self.status.clear();
         } else {
             // Put the cleared text back; if the user already typed something
             // new, keep the failed text ahead of it instead of dropping it.
@@ -663,7 +673,9 @@ impl NativeApplication {
                     .or_default()
                     .splice(0..0, pending.failed_attachments);
             }
-            self.status = gettext("Message could not be sent. Draft kept.");
+            let message = gettext("Message could not be sent. Draft kept.");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 
@@ -915,7 +927,9 @@ impl NativeApplication {
                 &self.window.clipboard(),
                 &text,
             );
-            self.status = gettext("Transcript copied");
+            let message = gettext("Transcript copied");
+            self.status = message.clone();
+            self.toast(&message);
         }
     }
 }

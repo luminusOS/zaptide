@@ -79,6 +79,20 @@ fn the_header_shows_who_the_conversation_is_with() {
 
     app.emit(Input::OpenChatId(group.into()));
     wait_until("group", || name.label() == "Friends");
+    send(Event::Messages {
+        chat: group.into(),
+        messages: vec![],
+        keep_states: Vec::new(),
+        older: false,
+        complete: true,
+        request: None,
+    });
+    wait_for_frames(&window, 2);
+    assert!(
+        subtitle.label().is_empty() && !subtitle.get_visible(),
+        "loaded conversation without presence must not show status noise: {:?}",
+        subtitle.label()
+    );
     assert_eq!(avatar.text().as_deref(), Some("Friends"));
     assert!(avatar.custom_image().is_none(), "photo of the last contact");
     let long_name = "Friends from\nschool ".repeat(12);

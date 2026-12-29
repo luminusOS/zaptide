@@ -433,7 +433,7 @@ impl NativeApplication {
             Some((false, Some(at))) => {
                 gettext("Last seen {when}").replace("{when}", &crate::util::moment_stamp(*at))
             }
-            _ => self.status.clone(),
+            _ => String::new(),
         }
     }
 
