@@ -585,6 +585,7 @@ impl NativeApplication {
             )
             .apply_to(&mut settings);
         }
+        shell.restore_size(settings.window_size);
         enter_sends.set(settings.enter_sends);
         reaction_drawer::set_recent(&settings.recent_reactions);
         let mut theme_catalog = crate::theme::custom::Catalog::default();

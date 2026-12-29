@@ -2,7 +2,7 @@ use adw::{prelude::*, subclass::prelude::*};
 use gtk4::{self as gtk, gio, glib, prelude::*};
 use libadwaita as adw;
 
-use crate::i18n::gettext;
+use crate::{i18n::gettext, settings::WindowSize};
 
 mod imp {
     use super::*;
@@ -173,6 +173,27 @@ glib::wrapper! {
 impl ZapTideWindow {
     pub(super) fn new(app: &adw::Application) -> Self {
         glib::Object::builder().property("application", app).build()
+    }
+
+    /// The size to restore later. GTK keeps the default size at the last one
+    /// the window had before it was maximized.
+    pub(in crate::application) fn remembered_size(&self) -> WindowSize {
+        let (width, height) = self.default_size();
+        WindowSize {
+            width,
+            height,
+            maximized: self.is_maximized(),
+        }
+    }
+
+    pub(super) fn restore_size(&self, size: WindowSize) {
+        self.set_default_size(
+            size.width.max(super::MIN_WIDTH),
+            size.height.max(super::MIN_HEIGHT),
+        );
+        if size.maximized {
+            self.maximize();
+        }
     }
 
     pub(super) fn page_stack(&self) -> gtk::Stack {

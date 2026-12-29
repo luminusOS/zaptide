@@ -428,6 +428,7 @@ impl NativeApplication {
         }
         self.portals.cancel_all();
         self.calls.stop_ring();
+        self.remember_window_size();
         if self.save_settings().is_err() {
             self.status = gettext("Could not save preferences");
         }
@@ -453,10 +454,29 @@ impl NativeApplication {
         if !self.settings.keep_running_in_background {
             self.request_shutdown(sender);
         } else if self.tray_shown || crate::portal::sandboxed() {
-            self.window.set_visible(false);
+            self.hide_window();
         } else {
             self.present_quit_confirmation_dialog(sender);
         }
+    }
+
+    pub(super) fn remember_window_size(&mut self) {
+        // A hidden window no longer reports whether it was maximized.
+        if self.window.is_mapped() {
+            self.settings.window_size = self.shell.remembered_size();
+        }
+    }
+
+    /// Hides the window, saving its size first: ZapTide can quit without
+    /// showing it again.
+    pub(super) fn hide_window(&mut self) {
+        self.remember_window_size();
+        // Not `save_settings`, which would forget the last chat while none is
+        // open yet.
+        if self.settings.save(&self.settings_path).is_err() {
+            self.status = gettext("Could not save preferences");
+        }
+        self.window.set_visible(false);
     }
 
     fn present_quit_confirmation_dialog(&self, sender: AppSender) {

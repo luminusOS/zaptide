@@ -110,6 +110,7 @@ jobs:
           for test in \
             application::dialogs::contact_dialog_tests::new_contact_escape_cancels_and_return_submits_only_valid_numbers \
             application::tests::tray_relaunch_and_links_bring_the_window_back \
+            application::sidebar_runtime_tests::window_size::window_size_and_maximized_state_survive_a_restart \
             application::list_members_picker::tests::picker_search_keyboard_apply_and_cancel_preserve_hidden_members \
             application::sidebar_runtime_tests::archived_chats::archived_chats_flow \
             application::sidebar_runtime_tests::archived_focus::archived_keyboard_focus_survives_entering_and_returning \
