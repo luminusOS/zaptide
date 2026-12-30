@@ -8,12 +8,14 @@ A native WhatsApp companion for Linux, built with Rust, GTK4 and libadwaita.
 
 [Download](https://github.com/luminusOS/zaptide/releases/latest) · [User guide](https://wiki.luminusos.org/zaptide/guide/) · [Report a bug](https://github.com/luminusOS/zaptide/issues)
 
+[![Get it on FlatPark](https://flatpark.org/badges/get-it-on-flatpark.svg)](https://flatpark.org/apps/org.luminusos.ZapTide/)
+
 </div>
 
 ZapTide links to your phone through [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
 without a browser engine. Messages stay in a local, encrypted archive.
 
-![ZapTide showing a chat](packaging/screenshots/screenshot.png)
+![ZapTide in dark mode with the chat list beside a conversation showing a quoted reply and a heart reaction](packaging/screenshots/screenshot.png)
 
 > [!WARNING]
 > ZapTide is unofficial and is not affiliated with WhatsApp or Meta. Using an
