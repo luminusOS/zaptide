@@ -126,6 +126,11 @@ static gboolean command(InputPlugin *plugin, char **args, int count,
             CLUTTER_SCROLL_SOURCE_WHEEL);
         return TRUE;
     }
+    if (g_str_equal(action, "right-click")) {
+        clutter_virtual_input_device_notify_button(plugin->pointer, now, 3, CLUTTER_BUTTON_STATE_PRESSED);
+        clutter_virtual_input_device_notify_button(plugin->pointer, now, 3, CLUTTER_BUTTON_STATE_RELEASED);
+        return TRUE;
+    }
     if (g_str_equal(action, "click") || g_str_equal(action, "press") || g_str_equal(action, "release")) {
         if (!g_str_equal(action, "release"))
             clutter_virtual_input_device_notify_button(plugin->pointer, now, 1, CLUTTER_BUTTON_STATE_PRESSED);

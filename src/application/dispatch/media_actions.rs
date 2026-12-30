@@ -196,6 +196,9 @@ impl NativeApplication {
                     self.status = gettext("Backend unavailable");
                 }
             }
+            crate::native_media::NativeMediaAction::Save(path) => {
+                self.save_attachment_copy(&path, &sender);
+            }
             crate::native_media::NativeMediaAction::Open(path) => {
                 self.close_media_viewer();
                 self.close_status_viewer();

@@ -14,7 +14,7 @@ pub(crate) use photo::build_photo;
 #[cfg(test)]
 use photo::show_photo;
 #[cfg(test)]
-use photo::{OPEN_PHOTO, ZoomKey, pan_key, zoom_key};
+use photo::{OPEN_PHOTO, ZoomKey, menu_key, pan_key, zoom_key};
 
 pub(crate) use details::ViewerDetails;
 
