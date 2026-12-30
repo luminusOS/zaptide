@@ -288,7 +288,7 @@ pub struct NativeApplication {
     /// to `unread_marker`, so live arrivals never move the "Unread" line.
     opened_unread: usize,
     unread_marker: Option<String>,
-    recent_messages_pending: bool,
+    recent_messages_pending: usize,
     /// Messages picked for a batch forward, oldest first; `None` outside
     /// selection mode.
     message_selection: Option<Vec<String>>,

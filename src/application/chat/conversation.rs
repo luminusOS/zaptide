@@ -72,7 +72,7 @@ impl NativeApplication {
         self.sidebar_visible = true;
         self.opened_unread = 0;
         self.unread_marker = None;
-        self.recent_messages_pending = false;
+        self.recent_messages_pending = 0;
         self.history_complete = false;
         self.loading_older = false;
         self.message_target = None;
@@ -741,9 +741,11 @@ impl NativeApplication {
     fn transcript_at_bottom(&self) -> bool {
         // A covered window gets no frames, so an active glide finishes once shown.
         gliding()
-            || self.messages.view.vadjustment().is_none_or(|adjustment| {
-                adjustment.value() + adjustment.page_size() >= adjustment.upper() - 48.0
-            })
+            || self
+                .messages
+                .view
+                .vadjustment()
+                .is_none_or(|adjustment| transcript_view::at_end(&adjustment))
     }
 
     pub(super) fn rebuild_message_rows(&mut self, live_messages_appended: bool) {
@@ -832,19 +834,29 @@ impl NativeApplication {
         // Rebinding only the changed span keeps the reader's scroll position
         // through receipts, reactions, and incoming messages.
         let old_len = self.messages.len() as usize;
-        let old_last = old_len
-            .checked_sub(1)
-            .and_then(|last| self.messages.get(last as u32))
-            .map(|item| item.borrow().id.clone());
+        // Upload previews stay after the timeline even as new messages arrive.
+        let old_last = (0..self.messages.len()).rev().find_map(|position| {
+            let item = self.messages.get(position)?;
+            let row = item.borrow();
+            row.upload.is_none().then(|| row.id.clone())
+        });
         let (prefix, removed, inserted) = changed_span(old_len, &rows, |position, row| {
             self.messages
                 .get(position as u32)
                 .is_some_and(|item| item.borrow().renders_like(row))
         });
         let count = rows.len();
-        let new_tail_arrived = old_len > 0
-            && old_last.as_ref() != self.open_chat.message_ids.last()
-            && new_messages_need_notice(at_bottom, live_messages_appended);
+        if let Some(last) = old_last.as_ref()
+            && new_messages_need_notice(at_bottom, live_messages_appended)
+        {
+            let incoming = rows
+                .iter()
+                .rev()
+                .take_while(|row| &row.id != last)
+                .filter(|row| !row.message.from_me)
+                .count();
+            self.recent_messages_pending = self.recent_messages_pending.saturating_add(incoming);
+        }
         // Rows that only changed (delivery, reactions, grouping) keep their
         // widget; replacing them re-creates it, which blanks media and shifts
         // the scroll anchor.
@@ -885,9 +897,6 @@ impl NativeApplication {
                 self.messages.insert(position as u32, row);
                 position += 1;
             }
-        }
-        if new_tail_arrived {
-            self.recent_messages_pending = true;
         }
         // Follow the conversation only when the reader is already at its end.
         if follow_end && at_bottom && count > 0 && (removed > 0 || inserted > 0) {

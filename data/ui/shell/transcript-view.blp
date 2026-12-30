@@ -19,45 +19,45 @@ template $ZapTideTranscriptView : Adw.Bin {
       name: "conversation";
 
       child: Gtk.Overlay {
-        child: Gtk.Overlay {
-          child: Gtk.ScrolledWindow message_scroller {
-            vexpand: true;
-            hscrollbar-policy: never;
-          };
-
-          [overlay]
-          Gtk.Button jump_button {
-            halign: end;
-            valign: end;
-            margin-end: 18;
-            margin-bottom: 18;
-            icon-name: "go-bottom-symbolic";
-            visible: false;
-
-            styles ["circular", "suggested-action", "zaptide-jump-button"]
-          }
-
-          [overlay]
-          Gtk.Button recent_messages_button {
-            halign: end;
-            valign: end;
-            margin-end: 18;
-            margin-bottom: 18;
-            visible: false;
-
-            styles ["pill", "suggested-action"]
-
-            child: Gtk.Box {
-              spacing: 6;
-
-              Gtk.Image {
-                icon-name: "go-bottom-symbolic";
-              }
-
-              Gtk.Label recent_messages_label {}
-            };
-          }
+        child: Gtk.ScrolledWindow message_scroller {
+          vexpand: true;
+          hscrollbar-policy: never;
         };
+
+        [overlay]
+        Gtk.Revealer jump_revealer {
+          halign: end;
+          valign: end;
+          margin-end: 12;
+          margin-bottom: 12;
+          transition-type: slide_up;
+
+          child: Gtk.Overlay {
+            child: Gtk.Button jump_button {
+              halign: center;
+              margin-top: 10;
+              margin-bottom: 10;
+              margin-start: 10;
+              margin-end: 10;
+              icon-name: "go-down-symbolic";
+              visible: false;
+
+              styles ["circular", "opaque", "zaptide-jump-button"]
+            };
+
+            [overlay]
+            Gtk.Label recent_messages_label {
+              halign: center;
+              valign: start;
+              can-target: false;
+              accessible-role: presentation;
+              ellipsize: middle;
+              visible: false;
+
+              styles ["numeric", "zaptide-unread-pill"]
+            }
+          };
+        }
       };
     }
   };

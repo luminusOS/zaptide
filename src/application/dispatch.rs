@@ -327,10 +327,10 @@ impl NativeApplication {
                 }
             }
             Input::ScrollToRecentMessages => {
-                self.recent_messages_pending = false;
+                self.recent_messages_pending = 0;
                 scroll_to_end(&self.messages.view);
             }
-            Input::TranscriptAtEnd => self.recent_messages_pending = false,
+            Input::TranscriptAtEnd => self.recent_messages_pending = 0,
             Input::HighlightChat(account, chat, revision) => {
                 let targets = self.chat_targets.borrow();
                 if account == self.active_account

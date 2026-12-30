@@ -9,9 +9,8 @@ use std::{
 #[path = "sidebar_runtime_tests/support.rs"]
 mod support;
 
-use support::{
-    fixture_chats, list_filter_buttons, row_ids, send_event, wait_for_frames, wait_until,
-};
+pub(super) use support::wait_for_frames;
+use support::{fixture_chats, list_filter_buttons, row_ids, send_event, wait_until};
 
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
