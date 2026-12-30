@@ -1067,6 +1067,16 @@ mod tests {
 
     #[test]
     #[ignore = "needs a display"]
+    fn a_focused_message_can_expose_its_label() {
+        gtk::init().unwrap();
+        adw::init().unwrap();
+        let row = MessageRowWidget::new();
+        assert!(row.is_focusable());
+        assert_eq!(row.accessible_role(), gtk::AccessibleRole::Article);
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
     fn album_context_menu_targets_the_clicked_photo() {
         gtk::init().unwrap();
         adw::init().unwrap();
