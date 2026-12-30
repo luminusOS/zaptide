@@ -704,3 +704,61 @@ fn space_skips_over_a_closing_marker_after_its_word() {
     assert!(!skip_closing_marker(&buffer));
     assert!(buffer.has_selection());
 }
+
+#[test]
+#[ignore = "requires a private Wayland test session"]
+fn tab_and_shift_tab_leave_the_composer() {
+    const TITLE: &str = "ZapTide Composer Tab Fixture";
+    libadwaita::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    let composer = ComposerView::new(
+        ComposerViewInit {
+            state: ComposerState {
+                active: true,
+                editable: true,
+                can_attach: true,
+                can_send_voice: true,
+                ..Default::default()
+            },
+            buffer: buffer.clone(),
+            enter_sends: Default::default(),
+            recording_meter_area: gtk::DrawingArea::new(),
+        },
+        |_| {},
+    );
+    let window = gtk::Window::builder()
+        .title(TITLE)
+        .default_width(620)
+        .default_height(200)
+        .child(&composer)
+        .build();
+    window.present();
+    let context = gtk::glib::MainContext::default();
+    let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
+    let view = composer.text_view();
+    wait_until("the window is active", &|| {
+        window.is_active() && view.is_mapped()
+    });
+    let imp = composer.imp();
+    for (key, neighbour) in [
+        ("Tab", &*imp.voice_button),
+        ("Shift+Tab", &*imp.sticker_button),
+    ] {
+        view.grab_focus();
+        wait_until("the composer has focus", &|| view.has_focus());
+        crate::wayland_input(&[key]);
+        wait_until("the key arrives", &|| {
+            !view.has_focus() || buffer.char_count() > 0
+        });
+        assert_eq!(buffer.char_count(), 0, "{key} must not insert text");
+        assert!(neighbour.has_focus(), "{key} must reach the next control");
+    }
+    window.destroy();
+}
