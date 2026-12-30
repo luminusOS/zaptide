@@ -6272,6 +6272,92 @@ fn animated_native_wheel_survives_backend_reorder() {
     wheel_and_keyboard_survive_backend_reorder(true);
 }
 
+#[test]
+#[ignore = "requires a private Wayland test session"]
+fn native_wheel_to_top_stays_at_top_after_rows_above_are_removed() {
+    let data = tempfile::tempdir().expect("private fixture directory");
+    let gtk_app = test_app("org.luminusos.ZapTide.SidebarTopWheelTest");
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(true);
+    let (backend, events) = Backend::detached();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
+    let notifier = app.model().notifier.clone();
+    let window = app.widget().clone();
+    window.set_default_size(1100, 760);
+    window.set_title(Some("ZapTide Sidebar Top Wheel Fixture"));
+    window.present();
+    send_event(&events, &notifier, Event::Link(LinkStatus::Connected));
+    let mut chats = fixture_chats();
+    send_event(&events, &notifier, Event::Chats(chats.clone()));
+    wait_until("backend chats", || app.model().chats.len() == 300);
+    let list = app.model().chats.view.clone();
+    let bridge = list
+        .parent()
+        .and_downcast::<super::sidebar_coordinates::SidebarCoordinates>()
+        .unwrap();
+    let scroller = bridge
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .unwrap()
+        .downcast::<gtk::ScrolledWindow>()
+        .unwrap();
+    wait_for_frames(&window, 2);
+    wait_until("mapped sidebar", || {
+        list.is_mapped() && scroller.vadjustment().upper() > scroller.vadjustment().page_size()
+    });
+    let proxy = scroller.vadjustment();
+    let real = list.vadjustment().unwrap();
+
+    for _ in 0..12 {
+        native_wayland_input(window.upcast_ref(), &scroller, "wheel-down");
+        wait_for_frames(&window, 1);
+    }
+    wait_for_frames(&window, 3);
+    assert!(real.value() > 500.0);
+
+    chats.drain(0..6);
+    let expected_len = chats.len() as u32;
+    send_event(&events, &notifier, Event::Chats(chats));
+    wait_until("removed top chats restored", || {
+        app.model().chats.len() == expected_len && !bridge.restore_pending()
+    });
+    wait_for_frames(&window, 2);
+    assert!(
+        proxy.lower() > 100.0,
+        "expected shifted positive lower bound after removing rows above, got {}",
+        proxy.lower()
+    );
+
+    for _ in 0..24 {
+        native_wayland_input(window.upcast_ref(), &scroller, "wheel-up");
+        wait_for_frames(&window, 1);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    let ctx = gtk::glib::MainContext::default();
+    while std::time::Instant::now() < deadline {
+        while ctx.pending() {
+            ctx.iteration(false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(proxy.lower(), 0.0, "origin should rebase to 0 at top");
+    assert_eq!(
+        proxy.value(),
+        0.0,
+        "proxy must rest at top without bouncing"
+    );
+    assert_eq!(real.value(), 0.0, "list must rest at top without bouncing");
+
+    window.destroy();
+    drop(app);
+}
+
 fn wheel_and_keyboard_survive_backend_reorder(animations: bool) {
     let data = tempfile::tempdir().expect("private fixture directory");
     let gtk_app = test_app("org.luminusos.ZapTide.SidebarNativeInputTest");
