@@ -119,6 +119,7 @@ impl MediaService {
                 },
                 position: std::time::Duration::from_nanos(position.nseconds()),
                 total: std::time::Duration::from_nanos(duration.nseconds()),
+                pending_seek: native.pending_seek,
             };
         }
         audio::Status::IDLE
@@ -219,7 +220,10 @@ impl MediaService {
                     .pipeline
                     .query_duration::<gst::ClockTime>()
                     .unwrap_or(gst::ClockTime::ZERO);
-                if duration.is_zero() {
+                let loading = native.state == audio::State::Loading;
+                // Each seek starts the loading over, and a drag sends many.
+                // `poll` carries out the last one.
+                if loading || duration.is_zero() {
                     native.pending_seek = Some(fraction.clamp(0.0, 1.0));
                 } else {
                     let target =
@@ -239,7 +243,6 @@ impl MediaService {
                     native.rate_applied = true;
                 }
                 native.ended = false;
-                let loading = native.state == audio::State::Loading;
                 native
                     .pipeline
                     .set_state(gst::State::Playing)
@@ -550,6 +553,61 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(media.actually_playing(message));
+    }
+
+    #[test]
+    fn seeks_while_loading_wait_for_the_next_poll() {
+        gst::init().expect("GStreamer initialized");
+        let file = synthetic_clip(8);
+        let pipeline = gst::ElementFactory::make("playbin")
+            .build()
+            .expect("playbin");
+        let sink = gst::ElementFactory::make("fakesink").build().expect("sink");
+        sink.set_property("sync", true);
+        pipeline.set_property("audio-sink", sink);
+        pipeline.set_property("uri", gtk4::gio::File::for_path(file.path()).uri().as_str());
+        pipeline.set_state(gst::State::Paused).expect("load clip");
+        pipeline
+            .state(gst::ClockTime::from_seconds(4))
+            .0
+            .expect("loaded clip");
+        assert!(pipeline.query_duration::<gst::ClockTime>().is_some());
+        let mut media = MediaService::default();
+        media.native = Some(NativePlayback {
+            message: "dragged".into(),
+            path: file.path().to_owned(),
+            pipeline,
+            _hold: crate::media_retention::hold([file.path().to_owned()]),
+            state: audio::State::Loading,
+            ended: false,
+            rate_applied: true,
+            pending_seek: None,
+            scaletempo: false,
+        });
+        for fraction in [0.1, 0.3, 0.5] {
+            media
+                .seek("dragged", file.path(), fraction)
+                .expect("seek while loading");
+            assert_eq!(
+                media.playback_status("dragged").pending_seek,
+                Some(fraction)
+            );
+        }
+        // Too short to play from an earlier seek into the expected range.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        loop {
+            media.poll().expect("poll after seeks");
+            let status = media.playback_status("dragged");
+            let fraction = status.position.as_secs_f64() / status.total.as_secs_f64();
+            if status.pending_seek.is_none() && (0.45..=0.65).contains(&fraction) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "seek landed at {fraction}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[test]

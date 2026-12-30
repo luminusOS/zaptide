@@ -43,6 +43,8 @@ pub struct Status {
     pub state: State,
     pub position: Duration,
     pub total: Duration,
+    /// Where playback goes once it can seek, in the range `0.0..=1.0`.
+    pub pending_seek: Option<f32>,
 }
 
 impl Status {
@@ -50,6 +52,7 @@ impl Status {
         state: State::Idle,
         position: Duration::ZERO,
         total: Duration::ZERO,
+        pending_seek: None,
     };
 }
 
