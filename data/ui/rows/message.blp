@@ -42,23 +42,25 @@ template $ZapTideMessageRow : Gtk.Box {
       styles ["selection-mode"]
     }
 
-    Gtk.Box leading_space {
-      orientation: horizontal;
+    Gtk.Overlay leading_space {
       hexpand: true;
+      overflow: hidden;
+
+      [overlay]
+      Gtk.Button reply_before {
+        icon-name: "mail-reply-sender-symbolic";
+        halign: start;
+        valign: center;
+        visible: false;
+
+        styles ["flat", "circular", "zaptide-quick-reply"]
+      }
     }
 
     Adw.Avatar avatar {
       size: 36;
       show-initials: true;
       valign: start;
-    }
-
-    Gtk.Button reply_before {
-      icon-name: "mail-reply-sender-symbolic";
-      valign: center;
-      visible: false;
-
-      styles ["flat", "circular", "zaptide-quick-reply"]
     }
 
     Adw.Clamp {
@@ -71,17 +73,19 @@ template $ZapTideMessageRow : Gtk.Box {
       };
     }
 
-    Gtk.Button reply_after {
-      icon-name: "mail-reply-sender-symbolic";
-      valign: center;
-      visible: false;
-
-      styles ["flat", "circular", "zaptide-quick-reply"]
-    }
-
-    Gtk.Box trailing_space {
-      orientation: horizontal;
+    Gtk.Overlay trailing_space {
       hexpand: true;
+      overflow: hidden;
+
+      [overlay]
+      Gtk.Button reply_after {
+        icon-name: "mail-reply-sender-symbolic";
+        halign: end;
+        valign: center;
+        visible: false;
+
+        styles ["flat", "circular", "zaptide-quick-reply"]
+      }
     }
   }
 }

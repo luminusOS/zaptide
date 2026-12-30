@@ -5910,6 +5910,11 @@ fn quick_reply_targets_the_clicked_message_and_preserves_the_draft() {
     });
     let button = find_reply(app.model().messages.view.upcast_ref(), "second").unwrap();
     assert!(button.is_focusable());
+    let overlay = button.parent().unwrap().downcast::<gtk::Overlay>().unwrap();
+    assert!(!overlay.is_measure_overlay(&button));
+    assert_eq!(button.halign(), gtk::Align::Start);
+    let incoming = find_reply(app.model().messages.view.upcast_ref(), "first").unwrap();
+    assert_eq!(incoming.halign(), gtk::Align::End);
     button.emit_clicked();
     wait_until("reply to second", || {
         app.model()

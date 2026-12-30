@@ -51,6 +51,71 @@ fn capture(window: &gtk::Window, name: &str) {
 
 #[test]
 #[ignore = "needs a display"]
+fn timestamps_and_status_stay_below_the_message() {
+    adw::init().unwrap();
+    let item: gtk::ListItem = gtk::glib::Object::new();
+    let (root, mut widgets) = <MessageRow as ListRowItem>::setup(&item);
+    for widget in [
+        widgets.separator.upcast_ref::<gtk::Widget>(),
+        widgets.unread_divider.upcast_ref(),
+        widgets.header.upcast_ref(),
+        widgets.quote.upcast_ref(),
+        widgets.media.upcast_ref(),
+        widgets.audio.upcast_ref(),
+        widgets.reactions.strip.upcast_ref(),
+        widgets.status_icon.upcast_ref(),
+        widgets.trailing_space.upcast_ref(),
+        widgets.avatar.upcast_ref(),
+    ] {
+        widget.set_visible(false);
+    }
+    set_delivery_ticks(&widgets.status, "✓✓");
+    widgets.bubble.set_halign(gtk::Align::End);
+    let footer = widgets.status.parent().unwrap();
+    let window = gtk::Window::builder()
+        .default_width(360)
+        .default_height(180)
+        .child(&root)
+        .build();
+    window.present();
+    settle();
+    for (text, notes) in [
+        ("Olá", ""),
+        ("A forwarded message", "Forwarded"),
+        ("Long first line for a test\nOK", "Edited"),
+        ("Long first line for a test\n1. Coffee", ""),
+        ("مرحبا", ""),
+    ] {
+        widgets.footer.set(notes, "12:34", false);
+        widgets.set_body("text", text, &[]);
+        let height = || root.measure(gtk::Orientation::Vertical, root.width()).0;
+        let before = height();
+        settle();
+        assert_eq!(height(), before, "allocating the row changed its height");
+        let view = widgets.body.view();
+        let buffer = view.buffer();
+        let end = view.iter_location(&buffer.end_iter());
+        let bounds = footer.compute_bounds(&view).unwrap();
+        assert!(
+            bounds.y() >= (end.y() + end.height()) as f32,
+            "footer {bounds:?} overlaps the last line {end:?}"
+        );
+        assert_eq!(
+            buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+            text
+        );
+    }
+    widgets.set_body("caption", "Caption", &[]);
+    widgets.media.set_size_request(120, 90);
+    widgets.media.set_visible(true);
+    settle();
+    let bounds = footer.compute_bounds(&widgets.media).unwrap();
+    assert!(bounds.y() >= widgets.media.height() as f32);
+    window.close();
+}
+
+#[test]
+#[ignore = "needs a display"]
 fn wrapped_message_bubbles_fit_their_visible_lines() {
     gtk::init().unwrap();
     adw::init().unwrap();
