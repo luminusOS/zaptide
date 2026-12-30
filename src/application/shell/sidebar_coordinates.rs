@@ -404,6 +404,8 @@ impl SidebarCoordinates {
     pub(super) fn reset_account_geometry(&self) {
         self.cancel_restore();
         self.imp().geometry.take();
+        self.imp().origin.set(0.0);
+        self.publish_ranges(false);
     }
 
     pub(super) fn cancel_restore(&self) {
@@ -529,6 +531,19 @@ impl SidebarCoordinates {
         widget
     }
 
+    fn cancel_scroller_deceleration(&self) {
+        let Some(scroller) = self
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+        else {
+            return;
+        };
+        if scroller.is_kinetic_scrolling() {
+            scroller.set_kinetic_scrolling(false);
+            scroller.set_kinetic_scrolling(true);
+        }
+    }
+
     fn publish_ranges(&self, preserve_proxy: bool) {
         let imp = self.imp();
         if imp.guard.get() {
@@ -546,7 +561,25 @@ impl SidebarCoordinates {
             let (Some(proxy), Some(real)) = (proxy, real) else {
                 return;
             };
-            let origin = imp.origin.get();
+            let mut origin = imp.origin.get();
+            // GTK4's GtkKineticScrolling compares relative overshoot offsets
+            // against [lower - overshoot/2, upper + overshoot/2]. Rebase
+            // out-of-range origins at scroll edges so proxy.lower() <= 0 and
+            // proxy.upper() - page_size >= 0 before overshoot recovery runs.
+            let min_origin = real.lower();
+            let max_origin = (real.upper() - real.page_size()).max(min_origin);
+            if !imp.pending.get()
+                && real.page_size() > 0.0
+                && (real.value() <= min_origin || real.value() >= max_origin)
+            {
+                let clamped = origin.clamp(min_origin, max_origin);
+                if clamped != origin {
+                    self.cancel_scroller_deceleration();
+                    imp.origin.set(clamped);
+                    origin = clamped;
+                    preserve = false;
+                }
+            }
             let target = if preserve {
                 proxy.value()
             } else {
@@ -1178,5 +1211,43 @@ mod tests {
         assert!(weak_child.upgrade().is_none());
         real.set_value(10030.0);
         replacement.set_value(730.0);
+    }
+
+    #[test]
+    #[ignore = "requires a display and a separate GTK process"]
+    fn edge_rebases_out_of_range_origin_for_overshoot_bounds() {
+        let (bridge, _child, proxy, real) = fixture();
+        bridge.imp().origin.set(-180.0);
+        bridge.publish_ranges(false);
+        assert_eq!(proxy.lower(), 180.0);
+
+        proxy.set_value(480.0);
+        assert_eq!(bridge.imp().origin.get(), -180.0);
+        assert_eq!(proxy.lower(), 180.0);
+        assert_eq!(real.value(), 300.0);
+
+        proxy.set_value(proxy.lower());
+        assert_eq!(bridge.imp().origin.get(), 0.0);
+        assert_eq!(proxy.lower(), 0.0);
+        assert_eq!(proxy.value(), 0.0);
+        assert_eq!(real.value(), 0.0);
+
+        proxy.set_value(120.0);
+        assert_eq!(real.value(), 120.0);
+
+        bridge.imp().origin.set(2500.0);
+        bridge.publish_ranges(false);
+        assert_eq!(proxy.upper() - proxy.page_size(), -600.0);
+        proxy.set_value(proxy.upper() - proxy.page_size());
+        assert_eq!(bridge.imp().origin.get(), 1900.0);
+        assert_eq!(proxy.lower(), -1900.0);
+        assert_eq!(proxy.upper() - proxy.page_size(), 0.0);
+        assert_eq!(proxy.value(), 0.0);
+        assert_eq!(real.value(), 1900.0);
+
+        bridge.reset_account_geometry();
+        assert_eq!(bridge.imp().origin.get(), 0.0);
+        assert_eq!(proxy.lower(), 0.0);
+        assert_eq!(proxy.value(), real.value());
     }
 }
