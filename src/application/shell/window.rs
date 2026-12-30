@@ -67,11 +67,11 @@ mod imp {
         #[template_child]
         pub(super) composer_slot: TemplateChild<adw::Bin>,
         #[template_child]
-        pub(super) channel_follow_bar: TemplateChild<gtk::CenterBox>,
+        pub(super) conversation_actions: TemplateChild<gtk::Stack>,
         #[template_child]
         pub(super) channel_follow_button: TemplateChild<gtk::Button>,
         #[template_child]
-        pub(super) selection_bar: TemplateChild<gtk::CenterBox>,
+        pub(super) read_only_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) selection_cancel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -134,6 +134,8 @@ mod imp {
             self.pinned_bar
                 .set_tooltip_text(Some(&gettext("Go to pinned message")));
             self.channel_follow_button.set_label(&gettext("Follow"));
+            self.read_only_label
+                .set_label(&gettext("This conversation is read-only."));
             self.selection_cancel_button.set_label(&gettext("Cancel"));
             self.selection_forward_button
                 .set_tooltip_text(Some(&gettext("Forward selected messages")));
@@ -300,16 +302,12 @@ impl ZapTideWindow {
         self.imp().composer_slot.get()
     }
 
-    pub(super) fn channel_follow_bar(&self) -> gtk::CenterBox {
-        self.imp().channel_follow_bar.get()
+    pub(super) fn conversation_actions(&self) -> gtk::Stack {
+        self.imp().conversation_actions.get()
     }
 
     pub(super) fn channel_follow_button(&self) -> gtk::Button {
         self.imp().channel_follow_button.get()
-    }
-
-    pub(super) fn selection_bar(&self) -> gtk::CenterBox {
-        self.imp().selection_bar.get()
     }
 
     pub(super) fn selection_cancel_button(&self) -> gtk::Button {

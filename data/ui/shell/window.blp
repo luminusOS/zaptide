@@ -209,50 +209,75 @@ template $ZapTideWindow : Adw.ApplicationWindow {
                         };
                       }
 
-                      Adw.Bin composer_slot {}
-
-                      Gtk.CenterBox channel_follow_bar {
-                        margin-start: 6;
-                        margin-end: 6;
-                        margin-top: 6;
-                        margin-bottom: 6;
+                      Gtk.Stack conversation_actions {
+                        hhomogeneous: false;
+                        vhomogeneous: false;
                         visible: false;
 
-                        styles ["toolbar"]
-
-                        [center]
-                        Gtk.Button channel_follow_button {
-                          styles ["pill", "suggested-action"]
-                        }
-                      }
-
-                      Gtk.CenterBox selection_bar {
-                        margin-start: 6;
-                        margin-end: 6;
-                        margin-top: 6;
-                        margin-bottom: 6;
-                        visible: false;
-
-                        styles ["toolbar"]
-
-                        [start]
-                        Gtk.Button selection_cancel_button {
-                          styles ["flat"]
+                        Gtk.StackPage {
+                          name: "compose";
+                          child: Adw.Bin composer_slot {};
                         }
 
-                        [center]
-                        Gtk.Label selection_label {
-                          ellipsize: end;
-                          styles ["heading"]
+                        Gtk.StackPage {
+                          name: "read-only";
+                          child: Gtk.Label read_only_label {
+                            margin-top: 12;
+                            margin-bottom: 12;
+                            margin-start: 12;
+                            margin-end: 12;
+                            wrap: true;
+                            justify: center;
+                          };
                         }
 
-                        [end]
-                        Gtk.Button selection_forward_button {
-                          styles ["suggested-action"]
+                        Gtk.StackPage {
+                          name: "follow";
+                          child: Gtk.CenterBox {
+                            margin-start: 6;
+                            margin-end: 6;
+                            margin-top: 6;
+                            margin-bottom: 6;
 
-                          child: Adw.ButtonContent selection_forward_content {
-                            icon-name: "mail-forward-symbolic";
-                            can-shrink: true;
+                            styles ["toolbar"]
+
+                            [center]
+                            Gtk.Button channel_follow_button {
+                              styles ["pill", "suggested-action"]
+                            }
+                          };
+                        }
+
+                        Gtk.StackPage {
+                          name: "selection";
+                          child: Gtk.CenterBox {
+                            margin-start: 6;
+                            margin-end: 6;
+                            margin-top: 6;
+                            margin-bottom: 6;
+
+                            styles ["toolbar"]
+
+                            [start]
+                            Gtk.Button selection_cancel_button {
+                              styles ["flat"]
+                            }
+
+                            [center]
+                            Gtk.Label selection_label {
+                              ellipsize: end;
+                              styles ["heading"]
+                            }
+
+                            [end]
+                            Gtk.Button selection_forward_button {
+                              styles ["suggested-action"]
+
+                              child: Adw.ButtonContent selection_forward_content {
+                                icon-name: "mail-forward-symbolic";
+                                can-shrink: true;
+                              };
+                            }
                           };
                         }
                       }

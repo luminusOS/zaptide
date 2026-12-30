@@ -93,13 +93,21 @@ impl NativeApplication {
         typing_bubble.set_tooltip_text(Some(&typing_label));
         typing_bubble.update_property(&[gtk::accessible::Property::Label(&typing_label)]);
 
-        shell
-            .channel_follow_bar()
-            .set_visible(self.previewing_channel());
-
-        shell
-            .selection_bar()
-            .set_visible(self.message_selection.is_some());
+        let actions = shell.conversation_actions();
+        let page = if self.message_selection.is_some() {
+            "selection"
+        } else if self.previewing_channel() {
+            "follow"
+        } else if self.selected_chat().is_some_and(|chat| !chat.can_send()) {
+            "read-only"
+        } else {
+            "compose"
+        };
+        if actions.visible_child_name().as_deref() != Some(page) {
+            keep_keyboard_closed(&self.window);
+            actions.set_visible_child_name(page);
+        }
+        actions.set_visible(self.open_chat.active_chat.is_some());
         shell
             .selection_label()
             .set_label(&selection_title(self.selected_rows()));
