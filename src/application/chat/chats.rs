@@ -305,7 +305,7 @@ impl NativeApplication {
             .find(|known| known.id == chat)
             .map_or(0, |known| known.unread as usize);
         self.unread_marker = None;
-        self.recent_messages_pending = false;
+        self.recent_messages_pending = 0;
         self.history_complete = false;
         self.loading_older = false;
         self.open_chat.reset_messages();

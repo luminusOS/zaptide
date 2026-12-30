@@ -108,7 +108,16 @@ statuspage.zaptide-starred-empty image { -gtk-icon-size: 48px; }
 .zaptide-selected-avatar { border-radius: 9999px; box-shadow: 0 0 0 2px var(--popover-bg-color), 0 0 0 4px var(--accent-bg-color); }
 .zaptide-accent-circle { color: var(--accent-fg-color); background-color: var(--accent-bg-color); border: 2px solid var(--accent-bg-color); border-radius: 9999px; transform: translate(5px, 5px); }
 menubutton.zaptide-account-button > button { padding: 5px; min-width: 0; min-height: 0; }
-button.zaptide-jump-button { min-width: 42px; min-height: 42px; padding: 0; }
+button.zaptide-jump-button {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  color: var(--window-fg-color);
+  background-color: var(--window-bg-color);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%), 0 0 0 1px var(--border-color);
+}
+button.zaptide-jump-button:hover { background-color: color-mix(in srgb, var(--window-bg-color), var(--window-fg-color) 8%); }
+button.zaptide-jump-button:active { background-color: color-mix(in srgb, var(--window-bg-color), var(--window-fg-color) 15%); }
 .zaptide-delivery { opacity: 0.6; }
 /* WhatsApp read-receipt blue, theme-independent by design. */
 .zaptide-delivery.read { opacity: 1; color: #53bdeb; }

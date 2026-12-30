@@ -28,7 +28,7 @@ pub(super) fn wait_until(description: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
-pub(super) fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
+pub(in crate::application) fn wait_for_frames(widget: &impl IsA<gtk::Widget>, count: u32) {
     let frames = Rc::new(Cell::new(0));
     let observed = frames.clone();
     widget.add_tick_callback(move |_, _| {

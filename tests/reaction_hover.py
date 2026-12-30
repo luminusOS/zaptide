@@ -51,6 +51,16 @@ def difference(a, b):
                if sum(abs(a[i + j] - b[i + j]) for j in range(3)) > 60)
 
 
+def incoming_bubble(screen):
+    x, y = 500, 330
+    background = screen.getpixel((360, y))
+    if screen.getpixel((x, y)) == background:
+        raise AssertionError('expected an incoming message under the pointer')
+    left = next(i for i in range(x, 360, -1) if screen.getpixel((i, y)) == background)
+    top = next(i for i in range(y, 0, -1) if screen.getpixel((x, i)) == background)
+    return left + 1, top + 1
+
+
 def run_scenario(display, binary, demo_dir, scenario):
     with tempfile.TemporaryDirectory(prefix='reaction-hover-', dir=demo_dir) as output:
         env = os.environ.copy()
@@ -72,32 +82,34 @@ def run_scenario(display, binary, demo_dir, scenario):
                 display.move(500, 735)
                 display.click()
                 time.sleep(.1)
-            original = display.crop(400, 252, 252, 40)
+            left, top = incoming_bubble(display.screenshot())
+            bar = (left, top - 48, 252, 40)
+            original = display.crop(*bar)
             def visible():
-                return difference(original, display.crop(400, 252, 252, 40)) > 1000
-            display.move(500, 330)
+                return difference(original, display.crop(*bar)) > 1000
+            display.move(left + 84, top + 25)
             wait_for(visible, 'reaction bar did not appear')
-            display.move(500, 296)
+            display.move(left + 84, top - 4)
             time.sleep(.7)
             if not visible():
                 raise AssertionError('reaction bar disappeared while parked in the gap')
-            display.move(500, 280)
+            display.move(left + 84, top - 28)
             end = time.monotonic() + .7
             while time.monotonic() < end:
                 if not visible():
                     raise AssertionError('reaction bar disappeared while hovered')
                 time.sleep(.02)
             if scenario == 'hover':
-                display.move(500, 296)
+                display.move(left + 84, top - 4)
                 time.sleep(.08)
-                display.move(500, 280)
+                display.move(left + 84, top - 28)
                 time.sleep(.4)
                 if not visible():
                     raise AssertionError('reaction bar disappeared after re-entry')
                 display.move(500, 735)
                 wait_for(lambda: not visible(), 'reaction bar did not hide after leaving')
             elif scenario == 'quick':
-                display.move(452, 272)
+                display.move(left + 57, top - 28)
                 time.sleep(.08)
                 display.click()
                 wait_for(lambda: not visible(), 'quick reaction did not hide bar')
@@ -111,7 +123,7 @@ def run_scenario(display, binary, demo_dir, scenario):
                 if difference(before, display.crop(470, 718, 200, 30)) <= 100:
                     raise AssertionError('composer did not accept keyboard input after reaction')
             else:
-                display.move(634, 272)
+                display.move(left + 237, top - 28)
                 time.sleep(.08)
                 screen_before = display.screenshot()
                 display.click()

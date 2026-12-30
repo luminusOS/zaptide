@@ -19,7 +19,7 @@ mod row_imp {
         #[template_child]
         pub(super) check: TemplateChild<gtk::CheckButton>,
         #[template_child]
-        pub(super) leading_space: TemplateChild<gtk::Box>,
+        pub(super) leading_space: TemplateChild<gtk::Overlay>,
         #[template_child]
         pub(super) avatar: TemplateChild<adw::Avatar>,
         #[template_child]
@@ -29,7 +29,7 @@ mod row_imp {
         #[template_child]
         pub(super) reply_after: TemplateChild<gtk::Button>,
         #[template_child]
-        pub(super) trailing_space: TemplateChild<gtk::Box>,
+        pub(super) trailing_space: TemplateChild<gtk::Overlay>,
         #[template_child]
         pub(super) bubble: TemplateChild<gtk::Box>,
         #[template_child]
@@ -98,8 +98,8 @@ pub(super) struct MessageRowWidgets {
     separator: gtk::Label,
     unread_divider: gtk::Label,
     avatar: adw::Avatar,
-    leading_space: gtk::Box,
-    trailing_space: gtk::Box,
+    leading_space: gtk::Overlay,
+    trailing_space: gtk::Overlay,
     reply_before: gtk::Button,
     reply_after: gtk::Button,
     reply_target: ReplyTarget,

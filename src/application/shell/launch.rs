@@ -321,14 +321,7 @@ fn build_sidebar(
 fn build_transcript_view(message_view: gtk::ListView, sender: &AppSender) -> TranscriptView {
     TranscriptView::new(
         TranscriptViewInit {
-            state: TranscriptState {
-                request_epoch: 0,
-                active: false,
-                has_messages: false,
-                history_complete: false,
-                loading_older: false,
-                recent_messages_pending: false,
-            },
+            state: TranscriptState::default(),
             message_view,
         },
         {
@@ -804,7 +797,7 @@ impl NativeApplication {
             message_target_selection: None,
             opened_unread: 0,
             unread_marker: None,
-            recent_messages_pending: false,
+            recent_messages_pending: 0,
             message_selection: None,
             message_menu: gtk::PopoverMenu::from_model(None::<&gtk::gio::MenuModel>),
             poll_choice: 0,

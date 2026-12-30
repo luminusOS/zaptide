@@ -16,7 +16,7 @@ pub(super) struct TranscriptState {
     pub(super) has_messages: bool,
     pub(super) history_complete: bool,
     pub(super) loading_older: bool,
-    pub(super) recent_messages_pending: bool,
+    pub(super) recent_messages_pending: usize,
 }
 
 impl TranscriptState {
@@ -34,8 +34,9 @@ pub(super) struct TranscriptViewInit {
     pub(super) message_view: gtk::ListView,
 }
 
-/// How far above the end, in pixels, the way-back button appears.
-const AWAY_FROM_END: f64 = 240.0;
+pub(super) fn at_end(adjustment: &gtk::Adjustment) -> bool {
+    adjustment.upper() - adjustment.value() - adjustment.page_size() <= 48.0
+}
 
 #[derive(Debug)]
 pub(super) enum TranscriptViewOutput {
@@ -83,9 +84,9 @@ mod imp {
         #[template_child]
         pub(super) message_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
-        pub(super) jump_button: TemplateChild<gtk::Button>,
+        pub(super) jump_revealer: TemplateChild<gtk::Revealer>,
         #[template_child]
-        pub(super) recent_messages_button: TemplateChild<gtk::Button>,
+        pub(super) jump_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) recent_messages_label: TemplateChild<gtk::Label>,
 
@@ -118,21 +119,13 @@ mod imp {
                 .set_title(&gettext("No Conversation Selected"));
             self.empty_page
                 .set_description(Some(&empty_description(None)));
-            let latest = gettext("Go to latest message");
-            self.jump_button.set_tooltip_text(Some(&latest));
-            self.jump_button
-                .update_property(&[gtk::accessible::Property::Label(&latest)]);
-            self.recent_messages_button
-                .set_tooltip_text(Some(&gettext("Go to new messages")));
-            self.recent_messages_label
-                .set_label(&gettext("New messages"));
-            self.recent_messages_button
-                .connect_visible_notify(|button| {
-                    if button.is_visible() {
-                        button.announce(
-                            "New messages available",
-                            gtk::AccessibleAnnouncementPriority::Medium,
-                        );
+            let button = self.jump_button.downgrade();
+            self.jump_revealer
+                .connect_child_revealed_notify(move |revealer| {
+                    if !revealer.reveals_child()
+                        && let Some(button) = button.upgrade()
+                    {
+                        button.set_visible(false);
                     }
                 });
         }
@@ -168,10 +161,6 @@ impl TranscriptView {
         imp.message_scroller.set_child(Some(&message_view));
 
         imp.jump_button.connect_clicked({
-            let emit = emit.clone();
-            move |_| emit(TranscriptViewOutput::ScrollToRecentMessages)
-        });
-        imp.recent_messages_button.connect_clicked({
             let emit = emit.clone();
             move |_| emit(TranscriptViewOutput::ScrollToRecentMessages)
         });
@@ -290,28 +279,27 @@ impl TranscriptView {
         super::motion::install_end_following(&imp.message_scroller);
 
         let adjustment = imp.message_scroller.vadjustment();
-        let report_away: Rc<dyn Fn(&gtk::Adjustment)> = Rc::new({
+        let report_position = {
             let weak_view = view.downgrade();
-            move |adjustment: &gtk::Adjustment| {
+            move |adjustment: &gtk::Adjustment, moved: bool| {
                 let Some(view) = weak_view.upgrade() else {
                     return;
                 };
-                let gap = adjustment.upper() - adjustment.value() - adjustment.page_size();
-                let now_away = gap > AWAY_FROM_END;
+                if adjustment.page_size() <= 0.0 {
+                    return;
+                }
+                let now_away = !at_end(adjustment);
                 if view.imp().away_from_end.replace(now_away) != now_away {
-                    view.sync_jump_buttons();
+                    view.sync_jump_button();
+                }
+                if !now_away && (moved || view.imp().state.get().recent_messages_pending > 0) {
+                    emit(TranscriptViewOutput::AtEnd);
                 }
             }
-        });
-        let on_value_changed = report_away.clone();
-        adjustment.connect_value_changed(move |adjustment| {
-            let gap = adjustment.upper() - adjustment.value() - adjustment.page_size();
-            if gap <= 48.0 {
-                emit(TranscriptViewOutput::AtEnd);
-            }
-            on_value_changed(adjustment);
-        });
-        adjustment.connect_changed(move |adjustment| report_away(adjustment));
+        };
+        let on_value_changed = report_position.clone();
+        adjustment.connect_value_changed(move |adjustment| on_value_changed(adjustment, true));
+        adjustment.connect_changed(move |adjustment| report_position(adjustment, false));
 
         view.apply_state(init.state);
         view
@@ -351,13 +339,19 @@ impl TranscriptView {
 
     fn apply_state(&self, state: TranscriptState) {
         let imp = self.imp();
-        imp.state.set(state);
+        let previous = imp.state.replace(state);
         imp.stack.set_visible_child_name(if state.active {
             "conversation"
         } else {
             "empty"
         });
-        self.sync_jump_buttons();
+        self.sync_jump_button();
+        if previous.recent_messages_pending == 0 && state.recent_messages_pending > 0 {
+            imp.jump_button.announce(
+                &gettext("New messages"),
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
         imp.history_headers.borrow_mut().retain(|weak| {
             let Some(header) = weak.upgrade() else {
                 return false;
@@ -367,22 +361,33 @@ impl TranscriptView {
         });
     }
 
-    fn sync_jump_buttons(&self) {
+    fn sync_jump_button(&self) {
         let imp = self.imp();
         let state = imp.state.get();
+        let count = state.recent_messages_pending;
+        let label = if count > 0 {
+            imp.recent_messages_label.set_label(&count.to_string());
+            format!("{} ({count})", gettext("Go to new messages"))
+        } else {
+            gettext("Go to latest message")
+        };
+        imp.recent_messages_label.set_visible(count > 0);
+        imp.jump_button.set_tooltip_text(Some(&label));
         imp.jump_button
-            .set_visible(imp.away_from_end.get() && !state.recent_messages_pending);
-        imp.recent_messages_button
-            .set_visible(state.recent_messages_pending);
+            .update_property(&[gtk::accessible::Property::Label(&label)]);
+        let show = state.active && state.has_messages && imp.away_from_end.get();
+        imp.jump_button
+            .set_visible(show || imp.jump_revealer.is_child_revealed());
+        imp.jump_revealer.set_reveal_child(show);
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::application::list_view::{ListRowItem, TypedListView};
 
-    fn capture_history_fixture(window: &gtk::Window, name: &str) {
+    pub(in crate::application) fn capture_history_fixture(window: &gtk::Window, name: &str) {
         let Ok(directory) = std::env::var("ZAPTIDE_HISTORY_CAPTURE_DIR") else {
             return;
         };
@@ -414,7 +419,7 @@ mod tests {
             has_messages: true,
             history_complete: false,
             loading_older: false,
-            recent_messages_pending: false,
+            recent_messages_pending: 0,
         }
     }
 
@@ -495,7 +500,7 @@ mod tests {
                     has_messages: true,
                     history_complete: true,
                     loading_older: false,
-                    recent_messages_pending: false,
+                    recent_messages_pending: 0,
                 },
                 message_view: list.view.clone(),
             },
@@ -527,12 +532,44 @@ mod tests {
             None
         }
         let button = find(view.upcast_ref()).expect("jump button");
+        assert_eq!(button.icon_name().as_deref(), Some("go-down-symbolic"));
+        assert!(!button.has_css_class("suggested-action"));
+        window.set_default_size(1200, 400);
+        spin();
+        assert_eq!(list.view.width(), view.width());
         let adjustment = list
             .view
             .ancestor(gtk::ScrolledWindow::static_type())
             .and_downcast::<gtk::ScrolledWindow>()
             .expect("scroller")
             .vadjustment();
+        adjustment.set_value(0.0);
+        spin();
+        assert!(button.is_mapped());
+        let state = view.imp().state.get();
+        let badge = &view.imp().recent_messages_label;
+        assert!(!badge.is_mapped());
+        view.sync(TranscriptState {
+            recent_messages_pending: 12,
+            ..state
+        });
+        spin();
+        assert!(button.is_mapped() && badge.is_mapped());
+        assert_eq!(badge.text(), "12");
+        assert!(!badge.can_target());
+        let bounds = badge.compute_bounds(&button).unwrap();
+        assert!(bounds.y() < 0.0 && bounds.y() + bounds.height() > 0.0);
+        button.emit_clicked();
+        assert!(
+            events
+                .borrow()
+                .iter()
+                .any(|event| matches!(event, TranscriptViewOutput::ScrollToRecentMessages))
+        );
+        view.sync(state);
+        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+        spin();
+        assert!(!button.is_mapped() && !badge.is_mapped());
         adjustment.set_value(0.0);
         spin();
         window.set_visible(false);
@@ -665,7 +702,7 @@ mod tests {
             has_messages: true,
             history_complete: false,
             loading_older: false,
-            recent_messages_pending: false,
+            recent_messages_pending: 0,
         };
         let events = Rc::new(RefCell::new(Vec::new()));
         let captured = events.clone();

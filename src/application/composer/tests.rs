@@ -1,6 +1,47 @@
 use super::*;
 
 #[test]
+#[ignore = "needs a display"]
+fn recording_replaces_writing_and_preserves_the_draft() {
+    libadwaita::init().unwrap();
+    let buffer = gtk::TextBuffer::new(None);
+    buffer.set_text("Synthetic draft");
+    let meter = gtk::DrawingArea::new();
+    let state = ComposerState {
+        active: true,
+        editable: true,
+        can_send: true,
+        ..Default::default()
+    };
+    let view = ComposerView::new(
+        ComposerViewInit {
+            state: state.clone(),
+            buffer: buffer.clone(),
+            enter_sends: Default::default(),
+            recording_meter_area: meter.clone(),
+        },
+        |_| {},
+    );
+    let window = gtk::Window::builder().child(&view).build();
+    window.present();
+    let editor = view.text_view();
+    assert!(editor.is_mapped() && !meter.is_mapped());
+    view.sync(ComposerState {
+        recording: true,
+        ..state.clone()
+    });
+    assert!(!editor.is_mapped() && meter.is_mapped());
+    view.sync(state);
+    assert!(editor.is_mapped() && !meter.is_mapped());
+    assert_eq!(editor.buffer(), buffer);
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+        "Synthetic draft"
+    );
+    window.close();
+}
+
+#[test]
 #[ignore = "requires a private Wayland test session"]
 fn native_composer_ime_preedit_and_commit() {
     use std::{
@@ -332,7 +373,7 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
         ComposerViewInit {
             state: ComposerState {
                 active: true,
-                recording: true,
+                recording: false,
                 recording_send_enabled: true,
                 context: Some(("Maya Santos".into(), "Are you coming?".into())),
                 attachment_count: 1,
@@ -369,8 +410,24 @@ fn a_tap_on_any_button_leaves_the_focus_in_the_text() {
     assert_eq!(hd_content.label().as_str(), "HD");
     let mut shown = Vec::new();
     buttons(controller.upcast_ref(), &mut shown);
+    let writing = controller.imp().state.borrow().clone();
+    controller.sync(ComposerState {
+        recording: true,
+        ..writing.clone()
+    });
+    assert!(!text.is_mapped());
+    buttons(
+        &controller.imp().recording_meter_slot.parent().unwrap(),
+        &mut shown,
+    );
+    controller.sync(writing);
+    assert!(text.grab_focus());
     assert_eq!(shown.len(), 11, "{shown:?}");
     for button in shown {
+        assert!(
+            !button.gets_focus_on_click(),
+            "{button:?} accepts click focus"
+        );
         let controllers = button.observe_controllers();
         let tap = (0..controllers.n_items())
             .find_map(|index| controllers.item(index).and_downcast::<gtk::GestureClick>())

@@ -300,6 +300,7 @@ pub(super) fn handle_backend_ready(
                     (&app.backend, app.open_chat.active_chat.clone())
                 {
                     app.open_chat.reset_messages();
+                    app.recent_messages_pending = 0;
                     app.messages.clear();
                     app.open_chat.transcript.clear();
                     app.loading_older = false;
@@ -564,7 +565,7 @@ pub(super) fn handle_backend_ready(
                     // Keep the bubble in view, like a new message, when already at the end.
                     if shown
                         && let Some(adjustment) = app.messages.view.vadjustment()
-                        && adjustment.value() + adjustment.page_size() >= adjustment.upper() - 48.0
+                        && super::super::transcript_view::at_end(&adjustment)
                     {
                         super::super::scroll_to_end(&app.messages.view);
                     }

@@ -9,9 +9,8 @@ use std::{
 #[path = "sidebar_runtime_tests/support.rs"]
 mod support;
 
-use support::{
-    fixture_chats, list_filter_buttons, row_ids, send_event, wait_for_frames, wait_until,
-};
+pub(super) use support::wait_for_frames;
+use support::{fixture_chats, list_filter_buttons, row_ids, send_event, wait_until};
 
 #[path = "sidebar_runtime_tests/archived_chats.rs"]
 mod archived_chats;
@@ -5910,6 +5909,11 @@ fn quick_reply_targets_the_clicked_message_and_preserves_the_draft() {
     });
     let button = find_reply(app.model().messages.view.upcast_ref(), "second").unwrap();
     assert!(button.is_focusable());
+    let overlay = button.parent().unwrap().downcast::<gtk::Overlay>().unwrap();
+    assert!(!overlay.is_measure_overlay(&button));
+    assert_eq!(button.halign(), gtk::Align::Start);
+    let incoming = find_reply(app.model().messages.view.upcast_ref(), "first").unwrap();
+    assert_eq!(incoming.halign(), gtk::Align::End);
     button.emit_clicked();
     wait_until("reply to second", || {
         app.model()

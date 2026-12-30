@@ -721,7 +721,7 @@ impl NativeApplication {
         self.close_chat_info();
         self.history_complete = false;
         self.loading_older = false;
-        self.recent_messages_pending = false;
+        self.recent_messages_pending = 0;
         self.open_chat.transcript.clear();
         self.open_chat.pending_transcript.clear();
         self.message_menu.popdown();

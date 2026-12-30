@@ -111,7 +111,7 @@ mod imp {
     #[template(resource = "/org/luminusos/ZapTide/ui/shell/composer-view.ui")]
     pub struct ComposerView {
         #[template_child]
-        pub(super) recording_bar: TemplateChild<gtk::Box>,
+        pub(super) input_modes: TemplateChild<gtk::Stack>,
         #[template_child]
         pub(super) recording_discard_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -761,7 +761,11 @@ impl ComposerView {
         };
 
         self.set_visible(state.active);
-        imp.recording_bar.set_visible(state.recording);
+        imp.input_modes.set_visible_child_name(if state.recording {
+            "recording"
+        } else {
+            "writing"
+        });
         imp.recording_indicator.set_opacity(state.recording_blink);
         imp.recording_time_label.set_label(&state.recording_time);
         imp.recording_send_button

@@ -188,10 +188,12 @@ fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
     let account = app.model().active_account;
     let chat = "history-fixture@s.whatsapp.net";
     let other = "other-fixture@s.whatsapp.net";
+    let mut notices = crate::model::Chat::new(other.into(), "Synthetic notices".into());
+    notices.read_only = true;
     send(Event::Link(LinkStatus::Connected));
     send(Event::Chats(vec![
         crate::model::Chat::new(chat.into(), "Synthetic history".into()),
-        crate::model::Chat::new(other.into(), "Synthetic other".into()),
+        notices,
     ]));
     app.emit(Input::SelectChat(account, chat.into()));
     settle();
@@ -227,6 +229,8 @@ fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
         complete: true,
         request,
     });
+    // Restoring the reading position can take up to 16 frames on a busy display.
+    sidebar_runtime_tests::wait_for_frames(&window, 16);
     let restored = motion::reading_anchor(&view, std::slice::from_ref(&id))
         .expect("same message visible after final page");
     assert_eq!(restored.0, id);
@@ -243,11 +247,55 @@ fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
         motion::reading_anchor(&view, std::slice::from_ref(&id)).expect("settled message");
     assert!((settled.1 - offset).abs() <= 1.0);
 
+    assert_eq!(app.model().recent_messages_pending, 0);
+    let upload = message(chat, 122);
+    send(Event::UploadStarted {
+        row: Box::new(upload.clone()),
+    });
+    assert_eq!(app.model().recent_messages_pending, 0);
+    for (ids, pending) in [(vec![119, 120, 121, 121, 123], 2), (vec![123, 125], 3)] {
+        send(Event::Messages {
+            chat: chat.into(),
+            messages: ids.into_iter().map(|index| message(chat, index)).collect(),
+            keep_states: Vec::new(),
+            older: false,
+            complete: true,
+            request: None,
+        });
+        assert_eq!(app.model().recent_messages_pending, pending);
+    }
+    send(Event::UploadEnded {
+        chat: chat.into(),
+        id: upload.id,
+    });
+    window.set_default_size(1500, 650);
+    settle();
+    let actions = app.model().shell.conversation_actions();
+    assert_eq!(actions.width(), scroller.width());
+    assert!((view.width() - actions.width()).abs() <= 1);
+    assert_eq!(app.model().recent_messages_pending, 3);
+    transcript_view::tests::capture_history_fixture(window.upcast_ref(), "new-messages");
+    app.emit(Input::ScrollToRecentMessages);
+    settle();
+    let adjustment = scroller.vadjustment();
+    assert!((adjustment.upper() - adjustment.page_size() - adjustment.value()).abs() < 2.0);
+    assert_eq!(app.model().recent_messages_pending, 0);
+    app.emit(Input::StartSelection);
+    settle();
+    assert_eq!(actions.visible_child_name().as_deref(), Some("selection"));
+    assert!(!app.model().composer_view.text_view().is_mapped());
+    app.emit(Input::CancelSelection);
+    settle();
+    assert_eq!(actions.visible_child_name().as_deref(), Some("compose"));
+    assert!(app.model().composer_view.text_view().is_mapped());
+
     let stale_epoch = app.model().transcript_requests.next;
     app.emit(Input::SelectChat(account, other.into()));
     app.emit(Input::LoadOlder(stale_epoch));
     settle();
     assert_eq!(app.model().open_chat.active_chat.as_deref(), Some(other));
+    assert_eq!(actions.visible_child_name().as_deref(), Some("read-only"));
+    assert!(!app.model().composer_view.text_view().is_mapped());
     assert!(app.model().transcript_requests.older.is_none());
     assert!(!app.model().loading_older);
     window.close();
