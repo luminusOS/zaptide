@@ -35,6 +35,10 @@ fn pixels(units: i32) -> i32 {
     (units + gtk::pango::SCALE / 2) / gtk::pango::SCALE
 }
 
+fn marker_width(view: &gtk::TextView, marker: &str) -> i32 {
+    pixels(view.create_pango_layout(Some(marker)).size().0)
+}
+
 fn unescape_attribute(value: &str) -> String {
     value
         .replace("&quot;", "\"")
@@ -501,7 +505,7 @@ impl TextBubble {
             let layout = view.create_pango_layout(Some(paragraph.trim_end_matches('\n')));
             layout.set_attributes(Some(&attributes));
             if let Some((_, marker)) = blocks.next_if(|(range, _)| range.start == offset) {
-                let indent = view.create_pango_layout(Some(marker)).pixel_size().0;
+                let indent = marker_width(&view, marker);
                 layout.set_indent(-indent * gtk::pango::SCALE);
             }
             layout.set_width(
@@ -545,7 +549,7 @@ impl TextBubble {
             table.remove(&tag);
         }
         for (range, marker) in self.imp().blocks.borrow().iter() {
-            let (width, _) = view.create_pango_layout(Some(marker)).pixel_size();
+            let width = marker_width(&view, marker);
             let tag = self
                 .imp()
                 .block_tags
@@ -785,9 +789,7 @@ impl TextBubble {
             else {
                 continue;
             };
-            let (width, _) = view
-                .create_pango_layout(Some(&text[marker.clone()]))
-                .pixel_size();
+            let width = marker_width(&view, &text[marker.clone()]);
             self.imp().blocks.borrow_mut().push((
                 offsets[marker.start]..offsets[content.end],
                 text[marker.clone()].to_owned(),
