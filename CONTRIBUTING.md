@@ -203,16 +203,21 @@ Use the results for local diagnostics, not as regression thresholds.
 
 ## Merge policy
 
-`main` requires a PR, the GitHub Actions checks `fmt` and `check`, and resolved
-review conversations. A branch that is behind `main` can be merged as it is,
-unless it has conflicts. Force-pushes and deletion of `main` are blocked. There
-is no configured administrator bypass. Mandatory approvals are zero to support a
-single maintainer; this is not a reason to skip review. Changes are
+`main` requires a PR, the GitHub Actions checks `fmt` and `check`, resolved
+review conversations, and one approving review from a member of
+`@luminusOS/zaptide-maintainers` other than the PR author. Any maintainer can
+approve and merge PRs without waiting on the project founder. A branch that is
+behind `main` can be merged as it is, unless it has conflicts. Force-pushes and
+deletion of `main` are blocked, and CI checks have no administrator bypass.
+Repository administrators retain a pull-request bypass on the review rule so
+work does not stall when only one maintainer is available. Changes are
 squash-merged, and merged topic branches are deleted automatically.
 
-The versioned rule definition and administrator instructions are in
-[.github/MAINTAINERS.md](.github/MAINTAINERS.md). A file alone does not protect a
-branch: enforcement must also be enabled in GitHub's repository settings.
+Active maintainers and the process for joining the maintainer team are in
+[MAINTAINERS.md](MAINTAINERS.md). The versioned rule definition and
+administrator instructions are in [.github/MAINTAINERS.md](.github/MAINTAINERS.md).
+A file alone does not protect a branch: enforcement must also be enabled in
+GitHub's repository settings.
 
 ## Releases
 

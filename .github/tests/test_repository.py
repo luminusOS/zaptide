@@ -294,7 +294,13 @@ class RepositoryConfiguration(unittest.TestCase):
             self.assertTrue(any(field.get("validations", {}).get("required") for field in form["body"]))
 
     def test_relative_contributor_links_exist(self):
-        for name in ("CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", ".github/MAINTAINERS.md"):
+        for name in (
+            "CONTRIBUTING.md",
+            "MAINTAINERS.md",
+            "SECURITY.md",
+            "CODE_OF_CONDUCT.md",
+            ".github/MAINTAINERS.md",
+        ):
             path = ROOT / name
             for target in re.findall(r"\]\(([^)]+)\)", path.read_text()):
                 if "://" not in target and not target.startswith("#"):

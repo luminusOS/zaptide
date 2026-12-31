@@ -92,7 +92,8 @@ Read the [user guide](https://wiki.luminusos.org/zaptide/guide/) on the Luminus 
 known limitations. For source builds, dependencies and development checks, see
 [CONTRIBUTING.md](CONTRIBUTING.md) and [PACKAGING.md](PACKAGING.md).
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the code; [AGENTS.md](AGENTS.md)
-sets the rules for coding agents. Report vulnerabilities through
+sets the rules for coding agents; [MAINTAINERS.md](MAINTAINERS.md) lists active
+maintainers and how to join them. Report vulnerabilities through
 [SECURITY.md](SECURITY.md).
 
 ZapTide is a [LuminusOS](https://luminusos.org) hard fork of
