@@ -96,8 +96,14 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     archived.archived = true;
     let mut active = Chat::new("15550000101@s.whatsapp.net".into(), "Maya Santos".into());
     active.unread = 2;
+    let mut channel = Chat::new(
+        "120363999000000001@newsletter".into(),
+        "LuminusOS News".into(),
+    );
+    channel.kind = crate::model::ChatKind::Broadcast;
+    channel.unread = 1;
     send(Event::Link(LinkStatus::Connected));
-    send(Event::Chats(vec![active, archived]));
+    send(Event::Chats(vec![active, archived, channel]));
     send(Event::Statuses(vec![StatusThread {
         sender: "15550000101@s.whatsapp.net".into(),
         name: "Maya Santos".into(),
@@ -193,7 +199,7 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
         stack
             .page(&stack.child_by_name("status").unwrap())
             .badge_number(),
-        1
+        2
     );
     assert_eq!(
         stack
@@ -264,6 +270,27 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     assert!(mapped_search_toggle(&sidebar).is_none());
     assert!(mapped_header_new_chat_button(&sidebar).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+
+    let updates_list = app.model().status_ui.list.clone();
+    let label_x = |text: &str| {
+        widgets_of::<gtk::Label>(&updates_list)
+            .into_iter()
+            .find(|label| label.is_mapped() && label.label() == text)
+            .and_then(|label| label.compute_bounds(&updates_list))
+            .map(|bounds| bounds.x())
+            .unwrap_or_else(|| panic!("mapped updates label {text}"))
+    };
+    let status_text_x = label_x("Maya Santos");
+    let my_status_text_x = label_x(&gettext("My status"));
+    let channel_text_x = label_x("LuminusOS News");
+    assert!(
+        (status_text_x - my_status_text_x).abs() <= 1.0,
+        "status rows misaligned: Maya Santos={status_text_x}, My status={my_status_text_x}"
+    );
+    assert!(
+        (status_text_x - channel_text_x).abs() <= 1.0,
+        "channel row misaligned with status rows: status={status_text_x}, channel={channel_text_x}"
+    );
     let status_fab = mapped_mobile_fab(&sidebar, &gettext("New status")).expect("new status fab");
     status_fab.emit_clicked();
     wait_until("status media composer", || {
