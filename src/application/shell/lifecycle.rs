@@ -389,7 +389,7 @@ impl NativeApplication {
     }
 
     pub(super) fn reset_open_chat_state(&mut self) {
-        self.audio.reset_for_chat();
+        self.leave_chat_audio();
         self.open_chat.active_chat = None;
         self.open_chat.pinned = None;
     }

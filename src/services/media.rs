@@ -363,6 +363,12 @@ impl MediaService {
         true
     }
 
+    /// Records from a GStreamer source description instead of a microphone.
+    #[cfg(test)]
+    pub(crate) fn start_test_recording(&mut self, source: &str) {
+        self.recorder = Some(audio::Recorder::with_source(source));
+    }
+
     pub fn cancel_recording(&mut self) -> bool {
         self.recorder.take().is_some()
     }

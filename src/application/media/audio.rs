@@ -610,6 +610,16 @@ impl NativeApplication {
         }
     }
 
+    /// Stops the open chat's audio. A recording belongs to the chat it was
+    /// started in, so leaving that chat discards it instead of letting Send
+    /// deliver it to the next one.
+    pub(super) fn leave_chat_audio(&mut self) {
+        self.audio.reset_for_chat();
+        if self.audio.media.cancel_recording() {
+            self.toast(&gettext("Recording canceled"));
+        }
+    }
+
     pub(super) fn poll_voice(&mut self, sender: &AppSender) {
         if let Err(error) = self.audio.media.poll() {
             self.status = gettext("Audio playback could not continue.");
