@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::calls::CallAction;
 use crate::model::call::{CallDirection, CallPhase, CallSession};
 use crate::model::status::{StatusItem, StatusThread};
 use support::widgets_of;
@@ -27,17 +28,27 @@ fn a_call_that_interrupts_typing_is_not_answered_by_the_next_key() {
     let send = |event| send_event(&events, &notifier, event);
     let account = app.model().active_account;
     send(Event::Link(LinkStatus::Connected));
-    send(Event::Chats(vec![crate::model::Chat::new(
+    // Every chat is a stop for Tab.
+    let mut chats = vec![crate::model::Chat::new(
         CHAT.into(),
         "Synthetic caller".into(),
-    )]));
+    )];
+    chats.extend((0..30).map(|index| {
+        crate::model::Chat::new(
+            format!("155501{index:05}@s.whatsapp.net"),
+            format!("Synthetic chat {index}"),
+        )
+    }));
+    send(Event::Chats(chats));
     wait_until("the chats", || !app.model().chat_snapshots.is_empty());
     app.emit(Input::SelectChat(account, CHAT.into()));
     let text = app.model().composer_view.text_view().clone();
     wait_until("composer", || text.is_mapped() && window.is_active());
     let ring = |id: &str| {
         send(Event::Call(call(id)));
-        wait_until("call screen", || app.model().calls.live_view.is_mapped());
+        wait_until("call screen", || {
+            app.model().calls.live_id() == Some(id) && app.model().calls.live_view.is_mapped()
+        });
         wait_for_frames(&window, 10);
     };
     let focus = || gtk::prelude::GtkWindowExt::focus(&window);
@@ -76,13 +87,62 @@ fn a_call_that_interrupts_typing_is_not_answered_by_the_next_key() {
     ring("composer");
     assert!(!on_call_button(), "{:?}", focus());
     type_on("the composer");
-    let tabbed = (0..40).any(|_| {
+    for key in ["Down", "Right", "KP_Down"] {
+        native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), key);
+        wait_for_frames(&window, 5);
+        assert!(!on_call_button(), "{key} moved on to {:?}", focus());
+    }
+    for action in [CallAction::Decline, CallAction::Answer] {
         native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
-        wait_for_frames(&window, 2);
-        on_call_button()
-    });
-    assert!(tabbed, "the call buttons stay reachable with Tab");
+        wait_for_frames(&window, 5);
+        assert!(
+            app.model()
+                .calls
+                .live_control(action)
+                .is_some_and(|button| button.has_focus()),
+            "Tab must reach {action:?}, not {:?}",
+            focus()
+        );
+    }
     end("composer");
+    native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
+    wait_for_frames(&window, 5);
+    assert!(
+        app.model()
+            .calls
+            .live_control(CallAction::BackToChat)
+            .is_some_and(|button| button.has_focus()),
+        "Tab must reach the chat again, not {:?}",
+        focus()
+    );
+
+    // The next call finds the text field still hidden by the one that ended.
+    app.emit(Input::SelectChat(account, CHAT.into()));
+    wait_until("composer", || text.is_mapped());
+    assert!(text.grab_focus());
+    ring("missed");
+    end("missed");
+    ring("right-after");
+    assert_eq!(app.model().calls.live_id(), Some("right-after"));
+    assert!(!on_call_button(), "{:?}", focus());
+    type_on("a composer hidden by the call before");
+    end("right-after");
+
+    // Even when all three events arrive before the window draws again.
+    app.emit(Input::SelectChat(account, CHAT.into()));
+    wait_until("composer", || text.is_mapped());
+    assert!(text.grab_focus());
+    let mut missed = call("batch-missed");
+    missed.phase = CallPhase::Ended(crate::model::CallOutcome::Missed);
+    for session in [call("batch-missed"), missed, call("batch-next")] {
+        send(Event::Call(session));
+    }
+    wait_until("the next call", || {
+        app.model().calls.live_id() == Some("batch-next")
+    });
+    wait_for_frames(&window, 10);
+    assert!(!on_call_button(), "{:?}", focus());
+    end("batch-next");
 
     // A call that waited behind the one that cut off the text moves up.
     for account in [account, crate::account::AccountId(99)] {
@@ -96,6 +156,18 @@ fn a_call_that_interrupts_typing_is_not_answered_by_the_next_key() {
             .get_mut()
             .model
             .waiting_changed(account, Some(second.clone()));
+        wait_for_frames(&window, 5);
+        assert!(!on_call_button(), "{:?}", focus());
+        native_wayland_input_on(window.upcast_ref(), window.upcast_ref(), "Tab");
+        wait_for_frames(&window, 5);
+        assert!(
+            [CallAction::DeclineWaiting, CallAction::EndAndAnswer]
+                .into_iter()
+                .filter_map(|action| app.model().calls.live_control(action))
+                .any(|button| button.has_focus()),
+            "Tab must reach the waiting call, not {:?}",
+            focus()
+        );
         end("first");
         if account == app.model().active_account {
             send(Event::CallWaiting(None));

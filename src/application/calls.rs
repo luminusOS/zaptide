@@ -62,6 +62,8 @@ struct LiveCall {
     tick: Option<gtk::glib::SourceId>,
     /// The call took the window over while the person was typing in it.
     interrupted_typing: bool,
+    /// Set once the view has been on screen.
+    shown: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl LiveCall {
@@ -229,6 +231,11 @@ impl CallsUi {
     #[cfg(test)]
     pub(super) fn live_id(&self) -> Option<&str> {
         self.live.as_ref().map(|live| live.session.id.as_str())
+    }
+
+    #[cfg(test)]
+    pub(super) fn live_control(&self, action: CallAction) -> Option<gtk::Button> {
+        self.live.as_ref()?.window.control(action)
     }
 
     #[cfg(test)]
@@ -709,6 +716,13 @@ impl NativeApplication {
                 .held_off
                 .take_if(|(owner, id)| *owner == account && *id == session.id)
                 .is_some();
+            // So does a call right after one nobody answered, unless the person
+            // has moved on from there.
+            let follows = self.calls.showing_live
+                && self.calls.live.as_ref().is_some_and(|live| {
+                    // Before the view is shown, it cannot hold the focus yet.
+                    live.keeps_off_typing() && (live.window.holds_focus() || !live.shown.get())
+                });
             self.close_media_viewer();
             self.close_status_viewer();
             let input = sender.clone();
@@ -717,7 +731,14 @@ impl NativeApplication {
             }));
             let view = window.view();
             let input = sender.clone();
-            view.connect_map(move |_| input.input(Input::CallTick));
+            let shown = std::rc::Rc::new(std::cell::Cell::new(false));
+            view.connect_map({
+                let shown = shown.clone();
+                move |_| {
+                    shown.set(true);
+                    input.input(Input::CallTick);
+                }
+            });
             self.calls.live_view.append(&view);
             if let Some(field) = &typing
                 && self.call_covers(field)
@@ -732,7 +753,8 @@ impl NativeApplication {
                 view,
                 avatar: None,
                 tick: None,
-                interrupted_typing: typing.is_some() || held_off,
+                interrupted_typing: typing.is_some() || held_off || follows,
+                shown,
             });
             self.calls.showing_live = true;
             self.sidebar_visible = false;
@@ -764,6 +786,11 @@ impl NativeApplication {
             },
             &screen,
         );
+        // The end of the call removes the button that may have had the focus.
+        self.keep_tab_near_call();
+        let Some(live) = self.calls.live.as_mut() else {
+            return;
+        };
         let connected = matches!(live.session.phase, CallPhase::Connected { .. });
         if connected && live.tick.is_none() {
             let input = sender.clone();
@@ -892,6 +919,20 @@ impl NativeApplication {
                 .is_some_and(|waiting| waiting.interrupted_typing)
     }
 
+    /// Without any focus, Tab would start in the sidebar and pass every chat
+    /// before it reached the call.
+    fn keep_tab_near_call(&self) {
+        if let Some(live) = &self.calls.live
+            && live.keeps_off_typing()
+            && live.view.is_mapped()
+            && (live.window.holds_focus()
+                || gtk::prelude::GtkWindowExt::focus(&self.window)
+                    .is_none_or(|focus| !focus.is_mapped()))
+        {
+            live.window.hold_focus();
+        }
+    }
+
     pub(super) fn call_tick(&mut self) {
         let Some((account, session)) = self
             .calls
@@ -916,6 +957,7 @@ impl NativeApplication {
                 &screen,
             );
         }
+        self.keep_tab_near_call();
     }
 
     pub(super) fn call_action(&mut self, action: CallAction, sender: &AppSender) {
