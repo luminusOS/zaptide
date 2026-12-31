@@ -2269,6 +2269,7 @@ fn attachment_reply_moves_to_first_successful_send_in_requested_order() {
     // A failed first path retains reply metadata for the next path.
     consume_attachment_reply(
         false,
+        true,
         &mut caption,
         &mut context,
         &mut quoted,
@@ -2279,11 +2280,126 @@ fn attachment_reply_moves_to_first_successful_send_in_requested_order() {
     assert_eq!(mentions, ["fixture@s.whatsapp.net"]);
 
     // First accepted send consumes it; later sends cannot inherit it.
-    consume_attachment_reply(true, &mut caption, &mut context, &mut quoted, &mut mentions);
+    consume_attachment_reply(
+        true,
+        true,
+        &mut caption,
+        &mut context,
+        &mut quoted,
+        &mut mentions,
+    );
     assert!(caption.is_none() && context.is_none() && quoted.is_none());
     assert!(mentions.is_empty());
-    consume_attachment_reply(true, &mut caption, &mut context, &mut quoted, &mut mentions);
+    consume_attachment_reply(
+        true,
+        true,
+        &mut caption,
+        &mut context,
+        &mut quoted,
+        &mut mentions,
+    );
     assert!(caption.is_none() && context.is_none() && quoted.is_none());
+}
+
+#[test]
+fn caption_waits_for_an_attachment_that_can_show_it() {
+    let mime = "application/octet-stream".to_owned();
+    let file = || media(Some(&mime), None, None, None);
+    let audio = Content::Audio {
+        media: file(),
+        seconds: None,
+        voice_note: false,
+        waveform: Vec::new(),
+    };
+    let photo = Content::Image {
+        caption: None,
+        media: file(),
+    };
+    assert!(!carries_caption(&audio));
+    assert!(carries_caption(&photo));
+
+    let mut caption = Some("typed text".to_owned());
+    let mut context = Some(wa::ContextInfo::default());
+    let mut quoted = None;
+    let mut mentions = vec!["fixture@s.whatsapp.net".to_owned()];
+    // The audio answers the quoted message but leaves the text behind.
+    consume_attachment_reply(
+        true,
+        carries_caption(&audio),
+        &mut caption,
+        &mut context,
+        &mut quoted,
+        &mut mentions,
+    );
+    assert!(context.is_none());
+    assert_eq!(caption.as_deref(), Some("typed text"));
+    assert_eq!(mentions, ["fixture@s.whatsapp.net"]);
+    consume_attachment_reply(
+        true,
+        carries_caption(&photo),
+        &mut caption,
+        &mut context,
+        &mut quoted,
+        &mut mentions,
+    );
+    assert!(caption.is_none() && mentions.is_empty());
+}
+
+#[tokio::test]
+async fn leftover_caption_is_sent_as_text_and_reports_its_outcome() {
+    let mentions = vec!["fixture@s.whatsapp.net".to_owned()];
+    for delivered in [true, false] {
+        let (row, raw) = outbound::caption_message(
+            "caption-id".to_owned(),
+            "chat@s.whatsapp.net",
+            "me@s.whatsapp.net",
+            "typed @fixture".to_owned(),
+            &mentions,
+            Vec::new(),
+        );
+        let (commands, mut queued) = mpsc::unbounded_channel();
+        let answer = async {
+            let Some(Command::Completed(Completion {
+                done:
+                    Done::OutboundBatch {
+                        chat,
+                        row,
+                        raw,
+                        sent,
+                    },
+                ..
+            })) = queued.recv().await
+            else {
+                panic!("the caption was not queued");
+            };
+            assert_eq!(chat, "chat@s.whatsapp.net");
+            assert_eq!(row.content, Content::text("typed @fixture"));
+            assert!(row.from_me);
+            let message = wa::Message::decode_from_slice(&raw).unwrap();
+            let text = message.extended_text_message.as_option().unwrap();
+            assert_eq!(text.text.as_deref(), Some("typed @fixture"));
+            assert_eq!(
+                text.context_info.as_option().unwrap().mentioned_jid,
+                mentions
+            );
+            sent.send(delivered).unwrap();
+        };
+        let (reported, ()) = tokio::join!(send_caption(&commands, 1, row, raw), answer);
+        assert_eq!(reported, delivered);
+    }
+}
+
+#[test]
+fn a_chat_that_became_read_only_is_not_writable() {
+    let (worker, _events, _inbox, _wa) = worker();
+    let chat = "123-456@g.us";
+    worker.archive.ensure_chat(chat, "Synthetic").unwrap();
+    assert!(worker.writable(chat));
+    worker
+        .archive
+        .set_group_info(chat, None, &[], true)
+        .unwrap();
+    assert!(!worker.writable(chat));
 }
 
 #[test]

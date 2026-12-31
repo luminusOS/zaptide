@@ -222,13 +222,7 @@ impl Worker {
         if let Some(chat) = destination {
             *chat = self.canonical_str(chat);
             let chat = chat.clone();
-            let writable = self.privacy.privacy_ready
-                && match self.archive.chat(&chat) {
-                    Ok(Some(chat)) => chat.can_send(),
-                    Ok(None) => ChatKind::from_id(&chat) != ChatKind::Broadcast,
-                    Err(_) => false,
-                };
-            if !writable {
+            if !self.writable(&chat) {
                 let error = "This conversation is read-only in ZapTide".to_owned();
                 if matches!(&command, Command::CreatePoll { .. }) {
                     self.emit(Event::PollCreated {
@@ -529,6 +523,10 @@ impl Worker {
                     success,
                 });
             }
+            Command::Completed(Completion {
+                generation: _,
+                done: Done::AttachmentCaption { chat, path, sent },
+            }) => self.emit(Event::AttachmentCaption { chat, path, sent }),
             Command::SendFiles {
                 chat,
                 paths,

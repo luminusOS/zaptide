@@ -1034,6 +1034,7 @@ fn attachment_send_waits_for_every_completion() {
         hd: false,
         remaining: 2,
         failed: false,
+        text_sent: false,
     };
 
     assert!(!pending.complete_attachment("sent.png".into(), true));
