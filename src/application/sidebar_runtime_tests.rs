@@ -39,6 +39,9 @@ mod archived_focus;
 #[path = "sidebar_runtime_tests/page_switches.rs"]
 mod page_switches;
 
+#[path = "sidebar_runtime_tests/recording_chat.rs"]
+mod recording_chat;
+
 #[path = "sidebar_runtime_tests/archive_uncertainty.rs"]
 mod archive_uncertainty;
 
