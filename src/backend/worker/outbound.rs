@@ -919,6 +919,11 @@ async fn file_outbound(
         mut context,
         quoted,
     } = request;
+    let mentions = if carries_caption(&prepared.content) {
+        mentions
+    } else {
+        Vec::new()
+    };
     if let Some(caption) = caption.filter(|caption| !caption.trim().is_empty()) {
         match &mut prepared.content {
             Content::Image { caption: slot, .. }
@@ -1031,18 +1036,62 @@ async fn file_outbound(
     Ok((row, prepared.message.encode_to_vec()))
 }
 
+/// Whether an attachment can show a caption. Audio messages cannot.
+pub(super) fn carries_caption(content: &Content) -> bool {
+    matches!(
+        content,
+        Content::Image { .. } | Content::Video { .. } | Content::Document { .. }
+    )
+}
+
+/// The caption as a message of its own, for attachments that cannot show it.
+pub(super) fn caption_message(
+    id: String,
+    chat: &str,
+    me: &str,
+    text: String,
+    mentions: &[String],
+    mention_refs: Vec<MentionRef>,
+) -> (Message, Vec<u8>) {
+    let raw = outgoing_text(text.clone(), None, mentions).encode_to_vec();
+    let row = Message {
+        id,
+        chat: chat.to_owned(),
+        sender: me.to_owned(),
+        sender_name: None,
+        from_me: true,
+        timestamp: crate::util::now(),
+        content: Content::text(text),
+        status: Delivery::Pending,
+        delivered_at: None,
+        read_at: None,
+        quoted: None,
+        reactions: Vec::new(),
+        edited: false,
+        mentions: mention_refs,
+        forwarded: false,
+        thumbnail: None,
+    };
+    (row, raw)
+}
+
+/// Drops what a sent attachment took along, so later ones do not repeat it.
+/// The caption and its mentions wait for an attachment that can show them.
 pub(super) fn consume_attachment_reply(
     success: bool,
+    carried_caption: bool,
     caption: &mut Option<String>,
     context: &mut Option<wa::ContextInfo>,
     quoted: &mut Option<Quoted>,
     mentions: &mut Vec<String>,
 ) {
     if success {
-        *caption = None;
         *context = None;
         *quoted = None;
-        mentions.clear();
+        if carried_caption {
+            *caption = None;
+            mentions.clear();
+        }
     }
 }
 
@@ -1060,7 +1109,39 @@ pub(super) fn attachment_mime(path: &Path) -> String {
         .to_string()
 }
 
+/// Sends a caption no attachment could show and waits for the outcome.
+pub(super) async fn send_caption(
+    commands: &tokio::sync::mpsc::UnboundedSender<Command>,
+    generation: u64,
+    row: Message,
+    raw: Vec<u8>,
+) -> bool {
+    let (sent, mut outcome) = tokio::sync::mpsc::unbounded_channel();
+    Completion {
+        generation,
+        done: Done::OutboundBatch {
+            chat: row.chat.clone(),
+            row: Box::new(row),
+            raw,
+            sent,
+        },
+    }
+    .send(commands)
+    .is_ok()
+        && outcome.recv().await.unwrap_or(false)
+}
+
 impl Worker {
+    /// Whether the archive currently allows sending to `chat`.
+    pub(super) fn writable(&self, chat: &str) -> bool {
+        self.privacy.privacy_ready
+            && match self.archive.chat(chat) {
+                Ok(Some(chat)) => chat.can_send(),
+                Ok(None) => ChatKind::from_id(chat) != ChatKind::Broadcast,
+                Err(_) => false,
+            }
+    }
+
     pub(super) fn send_files(&mut self, chat: ChatId, request: FileSendRequest) {
         let FileSendRequest {
             paths,
@@ -1097,7 +1178,9 @@ impl Worker {
         let dir = self.effective_media_dir();
         let me = self.me();
         let (context, quoted) = self.quote_context(&chat, quoting.as_deref());
+        let mention_refs = self.mentions_of(&mentions);
         tokio::spawn(async move {
+            let mut all_sent = true;
             let mut caption = caption;
             let mut context = context;
             let mut quoted = quoted;
@@ -1254,6 +1337,7 @@ impl Worker {
                 .await;
                 match outcome {
                     Ok((row, raw)) => {
+                        let carried_caption = carries_caption(&row.content);
                         let (sent_tx, mut sent_rx) = tokio::sync::mpsc::unbounded_channel();
                         let queued = Completion {
                             generation: session_generation,
@@ -1277,13 +1361,45 @@ impl Worker {
                         }
                         .send(&commands);
                         let success = queued && sent_rx.recv().await.unwrap_or(false);
+                        all_sent &= success;
+                        let had_caption = caption.is_some();
                         consume_attachment_reply(
                             success,
+                            carried_caption,
                             &mut caption,
                             &mut context,
                             &mut quoted,
                             &mut mentions,
                         );
+                        let mut caption_sent = (had_caption && caption.is_none()).then_some(true);
+                        // After a failure the composer gets the text back instead.
+                        if index + 1 == total
+                            && all_sent
+                            && let Some(text) = caption.take()
+                            && !text.trim().is_empty()
+                        {
+                            let (row, raw) = caption_message(
+                                client.generate_message_id().into_string(),
+                                &chat,
+                                &me,
+                                text,
+                                &mentions,
+                                mention_refs.clone(),
+                            );
+                            caption_sent =
+                                Some(send_caption(&commands, session_generation, row, raw).await);
+                        }
+                        if let Some(sent) = caption_sent {
+                            let _ = Completion {
+                                generation: session_generation,
+                                done: Done::AttachmentCaption {
+                                    chat: chat.clone(),
+                                    path: path.clone(),
+                                    sent,
+                                },
+                            }
+                            .send(&commands);
+                        }
                         let _ = Completion {
                             generation: session_generation,
                             done: Done::AttachmentCompleted {
@@ -1299,6 +1415,7 @@ impl Worker {
                         .send(&commands);
                     }
                     Err(error) => {
+                        all_sent = false;
                         let _ = Completion {
                             generation: session_generation,
                             done: Done::UploadEnded {
@@ -1718,7 +1835,8 @@ impl Worker {
         sent: tokio::sync::mpsc::UnboundedSender<bool>,
     ) {
         let chat = self.canonical_str(&chat);
-        if self.archive_cleanup_failed {
+        // The chat may have become read-only while the file was uploading.
+        if self.archive_cleanup_failed || !self.writable(&chat) {
             let _ = sent.send(false);
             return;
         }

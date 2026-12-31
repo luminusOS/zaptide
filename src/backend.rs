@@ -682,6 +682,12 @@ pub enum Done {
         path: PathBuf,
         success: bool,
     },
+    /// Internal result for the text typed with a batch of attachments.
+    AttachmentCaption {
+        chat: ChatId,
+        path: PathBuf,
+        sent: bool,
+    },
     /// Internal group metadata result.
     GroupInfo {
         /// Whether this account is an admin of the group.
@@ -1373,6 +1379,13 @@ pub enum Event {
         total: usize,
         path: PathBuf,
         success: bool,
+    },
+    /// Whether the text typed with the staged attachments was sent, with one of
+    /// them or on its own. Comes before the completion of the attachment `path`.
+    AttachmentCaption {
+        chat: ChatId,
+        path: PathBuf,
+        sent: bool,
     },
     /// Live incoming message for desktop notification.
     Incoming {

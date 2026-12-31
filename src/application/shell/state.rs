@@ -239,6 +239,8 @@ pub(super) struct PendingSend {
     pub(super) hd: bool,
     pub(super) remaining: usize,
     pub(super) failed: bool,
+    /// The text already went out, so a failed attachment must not bring it back.
+    pub(super) text_sent: bool,
 }
 
 #[derive(Clone)]

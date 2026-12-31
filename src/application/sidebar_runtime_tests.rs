@@ -36,6 +36,9 @@ mod spanish_dialogs;
 #[path = "sidebar_runtime_tests/archived_focus.rs"]
 mod archived_focus;
 
+#[path = "sidebar_runtime_tests/attachment_caption.rs"]
+mod attachment_caption;
+
 #[path = "sidebar_runtime_tests/page_switches.rs"]
 mod page_switches;
 

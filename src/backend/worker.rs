@@ -100,7 +100,10 @@ use history::{HistoryReaction, HistoryReactionBody};
 use media_cache::{StagedDownload, download_staging_path, media_path, stream_session_cache_file};
 use outbound::{FileSendRequest, PastedImageRequest};
 #[cfg(test)]
-use outbound::{THUMBNAIL_SIDE, consume_attachment_reply, encode_jpeg, thumbnail_jpeg};
+use outbound::{
+    THUMBNAIL_SIDE, carries_caption, consume_attachment_reply, encode_jpeg, send_caption,
+    thumbnail_jpeg,
+};
 use protocol::{base_message, classify};
 use status::StatusStore;
 
@@ -1368,6 +1371,7 @@ impl Worker {
             | Event::Edited { chat, .. }
             | Event::Media { chat, .. }
             | Event::AttachmentCompleted { chat, .. }
+            | Event::AttachmentCaption { chat, .. }
             | Event::MessageDeleted { chat, .. }
             | Event::HdCopy { chat, .. }
             | Event::HdArrived { chat, .. }

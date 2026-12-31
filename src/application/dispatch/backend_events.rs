@@ -405,6 +405,9 @@ pub(super) fn handle_backend_ready(
                 success,
                 ..
             } => app.attachment_completed(chat, path, success),
+            Event::AttachmentCaption { chat, path, sent } => {
+                app.attachment_caption(&chat, &path, sent);
+            }
             Event::Media {
                 chat,
                 message,

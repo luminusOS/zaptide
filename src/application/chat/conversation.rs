@@ -306,6 +306,7 @@ impl NativeApplication {
                 clipboard_image: has_clipboard_image,
                 remaining,
                 failed: false,
+                text_sent: false,
             });
             if let Some(pending) = &self.pending_send
                 && !pending.attachments.is_empty()
@@ -596,6 +597,18 @@ impl NativeApplication {
         }
     }
 
+    /// Like a completion, an outcome counts only for the send that holds `path`.
+    pub(super) fn attachment_caption(&mut self, chat: &str, path: &std::path::PathBuf, sent: bool) {
+        if let Some(pending) = self
+            .pending_send
+            .as_mut()
+            .filter(|pending| pending.chat == chat && pending.attachments.contains(path))
+        {
+            pending.text_sent |= sent;
+            pending.failed |= !sent;
+        }
+    }
+
     fn send_completed(&mut self, chat: String, success: bool) {
         let Some(pending) = self.pending_send.as_mut() else {
             return;
@@ -617,7 +630,7 @@ impl NativeApplication {
         if let Some(request) = request {
             let text = request.text().to_owned();
             self.composer.complete_send(&request);
-            if pending.failed && self.composer.draft(&chat).is_empty() {
+            if pending.failed && !pending.text_sent && self.composer.draft(&chat).is_empty() {
                 self.composer.set_draft(&chat, text);
             }
         }
@@ -648,13 +661,18 @@ impl NativeApplication {
         } else {
             // Put the cleared text back; if the user already typed something
             // new, keep the failed text ahead of it instead of dropping it.
-            let merge = |typed: &str| match (pending.text.is_empty(), typed.is_empty()) {
+            let unsent = if pending.text_sent {
+                ""
+            } else {
+                pending.text.as_str()
+            };
+            let merge = |typed: &str| match (unsent.is_empty(), typed.is_empty()) {
                 (true, _) => typed.to_owned(),
-                (false, true) => pending.text.clone(),
-                (false, false) => format!("{}\n{typed}", pending.text),
+                (false, true) => unsent.to_owned(),
+                (false, false) => format!("{unsent}\n{typed}"),
             };
             if self.open_chat.active_chat.as_deref() == Some(&chat) {
-                if !pending.text.is_empty() {
+                if !unsent.is_empty() {
                     let merged = merge(&self.draft);
                     self.composer_buffer.set_text(&merged);
                 }
