@@ -33,7 +33,8 @@ fn mapped_mobile_fab(sidebar: &sidebar::Sidebar, tooltip: &str) -> Option<gtk::B
         .into_iter()
         .find(|button| {
             button.is_mapped()
-                && button.has_css_class("zaptide-mobile-fab")
+                && (button.has_css_class("zaptide-mobile-fab")
+                    || button.has_css_class("zaptide-mobile-fab-secondary"))
                 && button.tooltip_text().as_deref() == Some(tooltip)
         })
 }
@@ -182,8 +183,12 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
             "floating new chat button at {width}px"
         );
         assert!(
+            mapped_mobile_fab(&sidebar, &gettext("Photo or video")).is_none(),
+            "floating photo status button hidden on Chats at {width}px"
+        );
+        assert!(
             mapped_mobile_fab(&sidebar, &gettext("New status")).is_none(),
-            "floating new status button hidden on Chats at {width}px"
+            "floating text status button hidden on Chats at {width}px"
         );
     }
 
@@ -280,9 +285,15 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
             .map(|bounds| bounds.x())
             .unwrap_or_else(|| panic!("mapped updates label {text}"))
     };
+    let status_heading_x = label_x(&crate::i18n::pgettext("updates section", "Status"));
+    let channels_heading_x = label_x(&gettext("Channels"));
     let status_text_x = label_x("Maya Santos");
     let my_status_text_x = label_x(&gettext("My status"));
     let channel_text_x = label_x("LuminusOS News");
+    assert!(
+        (status_heading_x - channels_heading_x).abs() <= 1.0,
+        "section headings misaligned: Status={status_heading_x}, Channels={channels_heading_x}"
+    );
     assert!(
         (status_text_x - my_status_text_x).abs() <= 1.0,
         "status rows misaligned: Maya Santos={status_text_x}, My status={my_status_text_x}"
@@ -291,8 +302,9 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
         (status_text_x - channel_text_x).abs() <= 1.0,
         "channel row misaligned with status rows: status={status_text_x}, channel={channel_text_x}"
     );
-    let status_fab = mapped_mobile_fab(&sidebar, &gettext("New status")).expect("new status fab");
-    status_fab.emit_clicked();
+    let status_media_fab =
+        mapped_mobile_fab(&sidebar, &gettext("Photo or video")).expect("media status fab");
+    status_media_fab.emit_clicked();
     wait_until("status media composer", || {
         window.visible_dialog().is_some()
     });
@@ -310,6 +322,21 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
         window.visible_dialog().is_none()
     });
 
+    let status_text_fab =
+        mapped_mobile_fab(&sidebar, &gettext("New status")).expect("text status fab");
+    status_text_fab.emit_clicked();
+    wait_until("status text composer", || window.visible_dialog().is_some());
+    let status_dialog = window.visible_dialog().unwrap();
+    let composer_stack = widgets_of::<adw::ViewStack>(&status_dialog)
+        .into_iter()
+        .next()
+        .expect("status composer view stack");
+    assert_eq!(composer_stack.visible_child_name().as_deref(), Some("text"));
+    status_dialog.force_close();
+    wait_until("status text composer closed", || {
+        window.visible_dialog().is_none()
+    });
+
     switcher_tab_button(&bottom_bar, &gettext("Calls")).emit_clicked();
     wait_until("calls tab active", || app.model().calls.tab);
     wait_for_frames(&window, 3);
@@ -317,6 +344,7 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     assert!(mapped_search_toggle(&sidebar).is_none());
     assert!(mapped_header_new_chat_button(&sidebar).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("Photo or video")).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
 
     switcher_tab_button(&bottom_bar, &gettext("Chats")).emit_clicked();
@@ -328,6 +356,7 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     assert!(mapped_search_toggle(&sidebar).is_some());
     assert!(mapped_header_new_chat_button(&sidebar).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_some());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("Photo or video")).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
 
     // Archived chats hide the bottom switcher bar and floating actions, keeping collapsible search.
@@ -336,6 +365,7 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     wait_for_frames(&window, 3);
     assert!(!bottom_bar.reveals());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("Photo or video")).is_none());
     assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
     assert!(!search_entry.is_mapped());
     let archived_toggle = mapped_search_toggle(&sidebar).expect("archived search toggle");

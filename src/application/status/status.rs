@@ -11,10 +11,10 @@ use crate::model::{Chat, status::StatusThread};
 use crate::util;
 
 /// Profile picture size inside a status ring.
-const AVATAR_SIZE: i32 = 38;
+const AVATAR_SIZE: i32 = 36;
 /// Outer size of a status ring, picture included.
-const RING_SIZE: i32 = 48;
-const RING_WIDTH: f64 = 2.5;
+const RING_SIZE: i32 = 44;
+const RING_WIDTH: f64 = 2.25;
 const CHANNEL_AVATAR_SIZE: i32 = 40;
 const NEW_ROW: &str = "status-new";
 const THREAD_ROW: &str = "status-thread:";
@@ -258,10 +258,11 @@ impl StatusUi {
             .filter(|thread| has_live(thread, now))
             .collect();
 
-        self.list.append(&section_header(&crate::i18n::pgettext(
-            "updates section",
-            "Status",
-        )));
+        self.list
+            .append(&major_section_header(&crate::i18n::pgettext(
+                "updates section",
+                "Status",
+            )));
         match live.iter().find(|thread| thread.from_me) {
             Some(thread) => {
                 let (time, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
@@ -375,14 +376,32 @@ fn has_live(thread: &StatusThread, now: i64) -> bool {
     thread.items.iter().any(|item| !item.is_expired(now))
 }
 
-/// A quiet caption above a group of rows.
+/// A top-level section title (e.g. Status) matching the Channels heading.
+fn major_section_header(title: &str) -> gtk::ListBoxRow {
+    let label = gtk::Label::new(Some(title));
+    label.set_halign(gtk::Align::Start);
+    label.set_margin_start(14);
+    label.set_margin_end(14);
+    label.set_margin_top(8);
+    label.set_margin_bottom(4);
+    label.add_css_class("heading");
+
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(HEADER_ROW);
+    row.set_activatable(false);
+    row.set_selectable(false);
+    row.set_child(Some(&label));
+    row
+}
+
+/// A quiet caption above a sub-group of status rows.
 fn section_header(title: &str) -> gtk::ListBoxRow {
     let label = gtk::Label::new(Some(title));
     label.set_halign(gtk::Align::Start);
     label.set_margin_start(14);
     label.set_margin_end(14);
-    label.set_margin_top(12);
-    label.set_margin_bottom(4);
+    label.set_margin_top(10);
+    label.set_margin_bottom(2);
     label.add_css_class("caption-heading");
     label.add_css_class("dim-label");
 
@@ -688,6 +707,7 @@ fn row_layout(
     trailing: Option<&gtk::Widget>,
 ) -> (gtk::Box, gtk::Label) {
     let name = gtk::Label::new(Some(title));
+    name.add_css_class("heading");
     name.set_halign(gtk::Align::Start);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let detail = gtk::Label::new(Some(subtitle));
@@ -695,7 +715,7 @@ fn row_layout(
     detail.add_css_class("caption");
     detail.set_halign(gtk::Align::Start);
     detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 3);
     text.set_hexpand(true);
     text.set_valign(gtk::Align::Center);
     text.append(&name);
@@ -704,8 +724,8 @@ fn row_layout(
     let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     row_box.set_margin_start(14);
     row_box.set_margin_end(14);
-    row_box.set_margin_top(6);
-    row_box.set_margin_bottom(6);
+    row_box.set_margin_top(8);
+    row_box.set_margin_bottom(8);
     row_box.append(leading);
     row_box.append(&text);
     if let Some(trailing) = trailing {
@@ -745,7 +765,7 @@ fn new_status_row() -> gtk::ListBoxRow {
     let circle = adw::Bin::new();
     circle.set_valign(gtk::Align::Center);
     circle.set_halign(gtk::Align::Center);
-    circle.set_size_request(RING_SIZE - 8, RING_SIZE - 8);
+    circle.set_size_request(RING_SIZE, RING_SIZE);
     circle.add_css_class("zaptide-status-new");
     circle.set_child(Some(&icon));
     let leading = leading_slot(&circle);

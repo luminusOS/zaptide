@@ -117,6 +117,7 @@ pub(super) enum SidebarOutput {
         y: f64,
     },
     NewChat,
+    NewStatus,
     NewStatusMedia,
     ShowLiveCall,
 }
@@ -326,6 +327,10 @@ mod imp {
         #[template_child]
         pub(super) mobile_new_chat_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub(super) mobile_status_fabs: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) mobile_new_text_status_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub(super) mobile_new_status_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) bottom_switcher_bar: TemplateChild<adw::ViewSwitcherBar>,
@@ -404,10 +409,15 @@ mod imp {
                 button.update_property(&[gtk::accessible::Property::Label(&new_chat)]);
             }
             let new_status = gettext("New status");
-            self.mobile_new_status_button
+            self.mobile_new_text_status_button
                 .set_tooltip_text(Some(&new_status));
-            self.mobile_new_status_button
+            self.mobile_new_text_status_button
                 .update_property(&[gtk::accessible::Property::Label(&new_status)]);
+            let media_status = gettext("Photo or video");
+            self.mobile_new_status_button
+                .set_tooltip_text(Some(&media_status));
+            self.mobile_new_status_button
+                .update_property(&[gtk::accessible::Property::Label(&media_status)]);
             let search_chats = gettext("Search chats");
             for button in [&*self.search_button, &*self.archived_search_button] {
                 button.set_tooltip_text(Some(&search_chats));
@@ -649,6 +659,10 @@ impl Sidebar {
             let emit = emit.clone();
             move |_| emit(SidebarOutput::NewChat)
         });
+        imp.mobile_new_text_status_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(SidebarOutput::NewStatus)
+        });
         imp.mobile_new_status_button.connect_clicked({
             let emit = emit.clone();
             move |_| emit(SidebarOutput::NewStatusMedia)
@@ -842,7 +856,7 @@ impl Sidebar {
         imp.new_chat_button.set_visible(!compact);
         imp.mobile_new_chat_button
             .set_visible(compact && !state.archived && !state.calls && !state.status);
-        imp.mobile_new_status_button
+        imp.mobile_status_fabs
             .set_visible(compact && !state.archived && state.status);
         imp.search_button.set_visible(compact && search_allowed);
         imp.archived_search_button

@@ -125,8 +125,14 @@ button.zaptide-mobile-fab {
   box-shadow: 0 2px 8px rgb(0 0 0 / 28%), 0 1px 2px rgb(0 0 0 / 18%);
 }
 button.zaptide-mobile-fab image { -gtk-icon-size: 22px; }
-.zaptide-mobile-sidebar .zaptide-chat-list,
-.zaptide-mobile-sidebar .zaptide-updates-list { padding-bottom: 76px; }
+button.zaptide-mobile-fab-secondary {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 14%);
+}
+.zaptide-mobile-sidebar .zaptide-chat-list { padding-bottom: 76px; }
+.zaptide-mobile-sidebar .zaptide-updates-list { padding-bottom: 128px; }
 .zaptide-delivery { opacity: 0.6; }
 /* WhatsApp read-receipt blue, theme-independent by design. */
 .zaptide-delivery.read { opacity: 1; color: #53bdeb; }
