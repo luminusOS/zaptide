@@ -448,6 +448,7 @@ impl NativeApplication {
             Input::NextStatusThread => self.next_status_thread(),
             Input::PreviousStatusThread => self.previous_status_thread(),
             Input::NewStatus => self.new_status(),
+            Input::NewStatusMedia => self.new_status_media(),
             Input::OpenChannel(chat) => self.open_channel(chat),
             Input::ShowFollowChannel => self.show_follow_channel(&sender),
             Input::PreviewChannelInvite(invite) => self.preview_channel_invite(invite),

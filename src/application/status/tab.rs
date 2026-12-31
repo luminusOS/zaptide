@@ -26,9 +26,12 @@ impl super::NativeApplication {
     pub(super) fn show_status_tab(&mut self, on: bool) {
         self.close_status_viewer();
         self.close_media_viewer();
-        self.chat_targets
-            .borrow_mut()
-            .switch_tab(&mut self.status_ui.tab, on);
+        let mut targets = self.chat_targets.borrow_mut();
+        targets.switch_tab(&mut self.status_ui.tab, on);
+        if on {
+            targets.switch_tab(&mut self.calls.tab, false);
+        }
+        drop(targets);
         if on {
             self.sidebar_visible = true;
             self.sync_updates_channels();
@@ -224,6 +227,15 @@ impl super::NativeApplication {
 
     /// Opens the dialog for posting a status update.
     pub(super) fn new_status(&mut self) {
+        self.open_status_composer(false);
+    }
+
+    /// Opens the status composer directly on the photo or video page.
+    pub(super) fn new_status_media(&mut self) {
+        self.open_status_composer(true);
+    }
+
+    fn open_status_composer(&mut self, start_with_media: bool) {
         let input = self.pointer_sender.clone();
         // The lists offer address book contacts, plus whoever is already on one so
         // they can be taken off.
@@ -275,6 +287,7 @@ impl super::NativeApplication {
             privacy,
             on_privacy,
             drafts_dir: self.active_dirs.status_drafts_dir(),
+            start_with_media,
             on_closed: Box::new(move || {
                 if let Some(viewer) = held.as_ref().and_then(std::rc::Weak::upgrade) {
                     viewer.set_paused(false);

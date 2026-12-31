@@ -137,6 +137,8 @@ pub enum Input {
     PreviousStatusThread,
     /// Opens the dialog for posting a status update.
     NewStatus,
+    /// Opens the status composer directly on the photo or video page.
+    NewStatusMedia,
     /// Opens a channel from the Updates tab.
     OpenChannel(String),
     ShowFollowChannel,

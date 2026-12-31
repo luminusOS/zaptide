@@ -60,6 +60,9 @@ mod link_recipients;
 #[path = "sidebar_runtime_tests/message_touch.rs"]
 mod message_touch;
 
+#[path = "sidebar_runtime_tests/mobile_sidebar.rs"]
+mod mobile_sidebar;
+
 #[path = "sidebar_runtime_tests/phone_keyboard.rs"]
 mod phone_keyboard;
 

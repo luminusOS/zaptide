@@ -119,6 +119,8 @@ pub(super) fn make_room_for_typing(
                 // Over the content, the headers take no room while they slide away.
                 page.set_extend_content_to_top_edge(typing_only);
                 page.set_reveal_top_bars(!typing_only);
+                page.set_extend_content_to_bottom_edge(typing_only);
+                page.set_reveal_bottom_bars(!typing_only);
             }
             if let Some(section) = section.upgrade() {
                 section.set_visible(!typing_only);

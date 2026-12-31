@@ -11,10 +11,10 @@ use crate::model::{Chat, status::StatusThread};
 use crate::util;
 
 /// Profile picture size inside a status ring.
-const AVATAR_SIZE: i32 = 38;
+const AVATAR_SIZE: i32 = 36;
 /// Outer size of a status ring, picture included.
-const RING_SIZE: i32 = 48;
-const RING_WIDTH: f64 = 2.5;
+const RING_SIZE: i32 = 44;
+const RING_WIDTH: f64 = 2.25;
 const CHANNEL_AVATAR_SIZE: i32 = 40;
 const NEW_ROW: &str = "status-new";
 const THREAD_ROW: &str = "status-thread:";
@@ -258,10 +258,11 @@ impl StatusUi {
             .filter(|thread| has_live(thread, now))
             .collect();
 
-        self.list.append(&section_header(&crate::i18n::pgettext(
-            "updates section",
-            "Status",
-        )));
+        self.list
+            .append(&major_section_header(&crate::i18n::pgettext(
+                "updates section",
+                "Status",
+            )));
         match live.iter().find(|thread| thread.from_me) {
             Some(thread) => {
                 let (time, avatar) = thread_row(thread, now, avatars, &self.on_new_status);
@@ -375,14 +376,32 @@ fn has_live(thread: &StatusThread, now: i64) -> bool {
     thread.items.iter().any(|item| !item.is_expired(now))
 }
 
-/// A quiet caption above a group of rows.
+/// A top-level section title (e.g. Status) matching the Channels heading.
+fn major_section_header(title: &str) -> gtk::ListBoxRow {
+    let label = gtk::Label::new(Some(title));
+    label.set_halign(gtk::Align::Start);
+    label.set_margin_start(14);
+    label.set_margin_end(14);
+    label.set_margin_top(8);
+    label.set_margin_bottom(4);
+    label.add_css_class("heading");
+
+    let row = gtk::ListBoxRow::new();
+    row.set_widget_name(HEADER_ROW);
+    row.set_activatable(false);
+    row.set_selectable(false);
+    row.set_child(Some(&label));
+    row
+}
+
+/// A quiet caption above a sub-group of status rows.
 fn section_header(title: &str) -> gtk::ListBoxRow {
     let label = gtk::Label::new(Some(title));
     label.set_halign(gtk::Align::Start);
-    label.set_margin_start(12);
-    label.set_margin_end(12);
-    label.set_margin_top(12);
-    label.set_margin_bottom(4);
+    label.set_margin_start(14);
+    label.set_margin_end(14);
+    label.set_margin_top(10);
+    label.set_margin_bottom(2);
     label.add_css_class("caption-heading");
     label.add_css_class("dim-label");
 
@@ -440,6 +459,17 @@ fn channels_header(on_follow: &Rc<dyn Fn()>, on_create: &Rc<dyn Fn()>) -> gtk::L
     row
 }
 
+/// Centers a smaller circle inside the same `RING_SIZE` slot used by ringed
+/// status avatars so every row in the Updates list shares one alignment grid.
+fn leading_slot(child: &impl IsA<gtk::Widget>) -> adw::Bin {
+    let slot = adw::Bin::new();
+    slot.set_size_request(RING_SIZE, RING_SIZE);
+    slot.set_halign(gtk::Align::Start);
+    slot.set_valign(gtk::Align::Center);
+    slot.set_child(Some(child));
+    slot
+}
+
 /// Actionable placeholder row shown when no channels are followed yet.
 fn channel_action_row(
     row_name: &str,
@@ -453,12 +483,13 @@ fn channel_action_row(
     icon.set_valign(gtk::Align::Center);
     let circle = adw::Bin::new();
     circle.set_valign(gtk::Align::Center);
-    circle.set_halign(gtk::Align::Start);
+    circle.set_halign(gtk::Align::Center);
     circle.set_size_request(CHANNEL_AVATAR_SIZE, CHANNEL_AVATAR_SIZE);
     circle.add_css_class("zaptide-status-new");
     circle.set_child(Some(&icon));
 
-    let (row_box, _) = row_layout(&circle, title, subtitle, None);
+    let leading = leading_slot(&circle);
+    let (row_box, _) = row_layout(&leading, title, subtitle, None);
     let row = gtk::ListBoxRow::new();
     row.set_widget_name(row_name);
     row.set_child(Some(&row_box));
@@ -475,7 +506,7 @@ fn channel_row(
 ) -> (gtk::ListBoxRow, gtk::Box, adw::Avatar) {
     let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .spacing(10)
+        .spacing(12)
         .css_classes(["zaptide-chat-item"])
         .build();
     if open {
@@ -483,6 +514,9 @@ fn channel_row(
     }
 
     let avatar = adw::Avatar::new(CHANNEL_AVATAR_SIZE, Some(&chat.name), true);
+    let avatar_inset = (RING_SIZE - CHANNEL_AVATAR_SIZE) / 2;
+    avatar.set_margin_start(avatar_inset);
+    avatar.set_margin_end(avatar_inset);
     if let Some(path) = avatars.get(&chat.id)
         && let Some(texture) = super::dialogs::cached_texture(path)
     {
@@ -673,6 +707,7 @@ fn row_layout(
     trailing: Option<&gtk::Widget>,
 ) -> (gtk::Box, gtk::Label) {
     let name = gtk::Label::new(Some(title));
+    name.add_css_class("heading");
     name.set_halign(gtk::Align::Start);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let detail = gtk::Label::new(Some(subtitle));
@@ -680,17 +715,17 @@ fn row_layout(
     detail.add_css_class("caption");
     detail.set_halign(gtk::Align::Start);
     detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 3);
     text.set_hexpand(true);
     text.set_valign(gtk::Align::Center);
     text.append(&name);
     text.append(&detail);
 
     let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row_box.set_margin_start(12);
-    row_box.set_margin_end(12);
-    row_box.set_margin_top(6);
-    row_box.set_margin_bottom(6);
+    row_box.set_margin_start(14);
+    row_box.set_margin_end(14);
+    row_box.set_margin_top(8);
+    row_box.set_margin_bottom(8);
     row_box.append(leading);
     row_box.append(&text);
     if let Some(trailing) = trailing {
@@ -730,14 +765,10 @@ fn new_status_row() -> gtk::ListBoxRow {
     let circle = adw::Bin::new();
     circle.set_valign(gtk::Align::Center);
     circle.set_halign(gtk::Align::Center);
-    circle.set_size_request(RING_SIZE - 8, RING_SIZE - 8);
+    circle.set_size_request(RING_SIZE, RING_SIZE);
     circle.add_css_class("zaptide-status-new");
     circle.set_child(Some(&icon));
-    let leading = adw::Bin::new();
-    leading.set_size_request(RING_SIZE, RING_SIZE);
-    leading.set_halign(gtk::Align::Start);
-    leading.set_valign(gtk::Align::Center);
-    leading.set_child(Some(&circle));
+    let leading = leading_slot(&circle);
 
     let title = gettext("My status");
     let (row_box, _) = row_layout(&leading, &title, &gettext("Add a status update"), None);

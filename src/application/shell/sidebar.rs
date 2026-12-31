@@ -1,6 +1,7 @@
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     rc::Rc,
+    sync::OnceLock,
 };
 
 use adw::subclass::prelude::*;
@@ -116,6 +117,8 @@ pub(super) enum SidebarOutput {
         y: f64,
     },
     NewChat,
+    NewStatus,
+    NewStatusMedia,
     ShowLiveCall,
 }
 
@@ -222,21 +225,27 @@ mod imp {
         #[template_child]
         pub(super) chats_header: TemplateChild<adw::HeaderBar>,
         #[template_child]
+        pub(super) sidebar_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
         pub(super) refreshing_spinner: TemplateChild<adw::Spinner>,
         #[template_child]
         pub(super) primary_menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub(super) new_chat_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub(super) search_button: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
         pub(super) archived_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
         pub(super) archived_back_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) archived_search_button: TemplateChild<gtk::ToggleButton>,
         #[template_child]
         pub(super) live_call_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) live_call_label: TemplateChild<gtk::Label>,
         #[template_child]
-        pub(super) search_bar: TemplateChild<gtk::Box>,
+        pub(super) search_revealer: TemplateChild<gtk::Revealer>,
         #[template_child]
         pub(super) search_entry: TemplateChild<gtk::SearchEntry>,
         #[template_child]
@@ -298,20 +307,43 @@ mod imp {
         #[template_child]
         pub(super) calls_unseen_label: TemplateChild<gtk::Label>,
         #[template_child]
+        pub(super) section_stack: TemplateChild<adw::ViewStack>,
+        #[template_child]
+        pub(super) chats_stack_page: TemplateChild<adw::ViewStackPage>,
+        #[template_child]
         pub(super) chats_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub(super) chats_empty_page: TemplateChild<adw::StatusPage>,
         #[template_child]
+        pub(super) status_stack_page: TemplateChild<adw::ViewStackPage>,
+        #[template_child]
         pub(super) status_scroller: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
+        pub(super) calls_stack_page: TemplateChild<adw::ViewStackPage>,
         #[template_child]
         pub(super) calls_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub(super) calls_empty_page: TemplateChild<adw::StatusPage>,
+        #[template_child]
+        pub(super) mobile_new_chat_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) mobile_status_fabs: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) mobile_new_text_status_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) mobile_new_status_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) bottom_switcher_bar: TemplateChild<adw::ViewSwitcherBar>,
 
         pub(super) state: RefCell<SidebarState>,
+        pub(super) compact: Cell<bool>,
+        pub(super) search_open: Cell<bool>,
         pub(super) list_buttons: RefCell<Vec<(String, gtk::ToggleButton)>>,
         pub(super) on_output: OnceCell<OutputCallback>,
         pub(super) section_handler: OnceCell<glib::SignalHandlerId>,
+        pub(super) stack_handler: OnceCell<glib::SignalHandlerId>,
+        pub(super) search_button_handler: OnceCell<glib::SignalHandlerId>,
+        pub(super) archived_search_button_handler: OnceCell<glib::SignalHandlerId>,
         pub(super) all_handler: OnceCell<glib::SignalHandlerId>,
         pub(super) private_handler: OnceCell<glib::SignalHandlerId>,
         pub(super) groups_handler: OnceCell<glib::SignalHandlerId>,
@@ -337,8 +369,34 @@ mod imp {
     }
 
     impl ObjectImpl for Sidebar {
+        fn properties() -> &'static [glib::ParamSpec] {
+            static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
+            PROPERTIES.get_or_init(|| vec![glib::ParamSpecBoolean::builder("compact").build()])
+        }
+
+        fn set_property(&self, _id: usize, value: &glib::Value, pspec: &glib::ParamSpec) {
+            match pspec.name() {
+                "compact" => {
+                    let compact = value.get().expect("compact property must be bool");
+                    if self.compact.replace(compact) != compact {
+                        self.obj().sync_layout();
+                    }
+                }
+                _ => unimplemented!(),
+            }
+        }
+
+        fn property(&self, _id: usize, pspec: &glib::ParamSpec) -> glib::Value {
+            match pspec.name() {
+                "compact" => self.compact.get().to_value(),
+                _ => unimplemented!(),
+            }
+        }
+
         fn constructed(&self) {
             self.parent_constructed();
+            let chats = gettext("Chats");
+            self.sidebar_title.set_title(&chats);
             self.refreshing_spinner
                 .set_tooltip_text(Some(&gettext("Updating messages")));
             let main_menu = gettext("Main menu");
@@ -346,9 +404,25 @@ mod imp {
             self.primary_menu_button
                 .update_property(&[gtk::accessible::Property::Label(&main_menu)]);
             let new_chat = gettext("New chat");
-            self.new_chat_button.set_tooltip_text(Some(&new_chat));
-            self.new_chat_button
-                .update_property(&[gtk::accessible::Property::Label(&new_chat)]);
+            for button in [&*self.new_chat_button, &*self.mobile_new_chat_button] {
+                button.set_tooltip_text(Some(&new_chat));
+                button.update_property(&[gtk::accessible::Property::Label(&new_chat)]);
+            }
+            let new_status = gettext("New status");
+            self.mobile_new_text_status_button
+                .set_tooltip_text(Some(&new_status));
+            self.mobile_new_text_status_button
+                .update_property(&[gtk::accessible::Property::Label(&new_status)]);
+            let media_status = gettext("Photo or video");
+            self.mobile_new_status_button
+                .set_tooltip_text(Some(&media_status));
+            self.mobile_new_status_button
+                .update_property(&[gtk::accessible::Property::Label(&media_status)]);
+            let search_chats = gettext("Search chats");
+            for button in [&*self.search_button, &*self.archived_search_button] {
+                button.set_tooltip_text(Some(&search_chats));
+                button.update_property(&[gtk::accessible::Property::Label(&search_chats)]);
+            }
             self.archived_title.set_title(&gettext("Archived"));
             self.archived_back_button
                 .update_property(&[gtk::accessible::Property::Label(&gettext("Back to Chats"))]);
@@ -358,8 +432,7 @@ mod imp {
             self.live_call_button
                 .update_property(&[gtk::accessible::Property::Label(&return_to_call)]);
             self.live_call_label.set_label(&return_to_call);
-            self.search_entry
-                .set_placeholder_text(Some(&gettext("Search chats")));
+            self.search_entry.set_placeholder_text(Some(&search_chats));
             self.filters_button
                 .set_tooltip_text(Some(&gettext("Filters")));
             self.filters_button
@@ -401,13 +474,16 @@ mod imp {
                 .set_label(&gettext("Updating lists…"));
             self.lists_unavailable_label
                 .set_label(&gettext("Lists aren’t available yet"));
-            self.chats_toggle.set_tooltip(&gettext("Chats"));
+            self.chats_toggle.set_tooltip(&chats);
+            self.chats_stack_page.set_title(Some(&chats));
             let updates = gettext("Updates");
             self.status_toggle.set_label(Some(&updates));
             self.status_toggle.set_tooltip(&updates);
+            self.status_stack_page.set_title(Some(&updates));
             let calls = gettext("Calls");
             self.calls_toggle.set_label(Some(&calls));
             self.calls_toggle.set_tooltip(&calls);
+            self.calls_stack_page.set_title(Some(&calls));
             self.calls_empty_page.set_title(&gettext("No Calls Yet"));
             self.calls_empty_page
                 .set_description(Some(&gettext("Voice and video calls appear here")));
@@ -579,6 +655,18 @@ impl Sidebar {
             let emit = emit.clone();
             move |_| emit(SidebarOutput::NewChat)
         });
+        imp.mobile_new_chat_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(SidebarOutput::NewChat)
+        });
+        imp.mobile_new_text_status_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(SidebarOutput::NewStatus)
+        });
+        imp.mobile_new_status_button.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(SidebarOutput::NewStatusMedia)
+        });
         imp.archived_back_button.connect_clicked({
             let emit = emit.clone();
             move |_| emit(SidebarOutput::HideArchived)
@@ -591,6 +679,31 @@ impl Sidebar {
             let emit = emit.clone();
             move |entry| emit(SidebarOutput::SearchChats(entry.text().to_string()))
         });
+        imp.search_entry.connect_stop_search({
+            let weak = sidebar.downgrade();
+            move |_| {
+                if let Some(sidebar) = weak.upgrade()
+                    && sidebar.imp().compact.get()
+                {
+                    sidebar.set_search_open(false, false);
+                }
+            }
+        });
+
+        let bind_search_toggle = |button: &gtk::ToggleButton| {
+            let weak = sidebar.downgrade();
+            button.connect_toggled(move |button| {
+                if let Some(sidebar) = weak.upgrade() {
+                    sidebar.set_search_open(button.is_active(), true);
+                }
+            })
+        };
+        let _ = imp
+            .search_button_handler
+            .set(bind_search_toggle(&imp.search_button));
+        let _ = imp
+            .archived_search_button_handler
+            .set(bind_search_toggle(&imp.archived_search_button));
 
         let all_handler = imp.all_filter.connect_toggled({
             let emit = emit.clone();
@@ -656,8 +769,26 @@ impl Sidebar {
         });
         let _ = imp.section_handler.set(section_handler);
 
+        let stack_handler = imp.section_stack.connect_visible_child_name_notify({
+            let emit = emit.clone();
+            move |stack| {
+                let name = stack.visible_child_name();
+                emit(SidebarOutput::ShowCalls(name.as_deref() == Some("calls")));
+                emit(SidebarOutput::ShowStatus(name.as_deref() == Some("status")));
+            }
+        });
+        let _ = imp.stack_handler.set(stack_handler);
+
         sidebar.apply_state(init.state, true);
         sidebar
+    }
+
+    pub(super) fn compact_at(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(self, "compact", Some(&true.to_value()));
+    }
+
+    pub(super) fn focus_search(&self) {
+        self.set_search_open(true, true);
     }
 
     pub(super) fn toolbar_view(&self) -> adw::ToolbarView {
@@ -679,6 +810,7 @@ impl Sidebar {
         self.apply_state(state, false);
     }
 
+    #[cfg(test)]
     pub(super) fn search_entry(&self) -> gtk::SearchEntry {
         self.imp().search_entry.get()
     }
@@ -692,6 +824,81 @@ impl Sidebar {
         self.imp().list_filter.get()
     }
 
+    fn set_search_open(&self, open: bool, focus: bool) {
+        let imp = self.imp();
+        imp.search_open.set(open);
+        if !open && !imp.search_entry.text().is_empty() {
+            imp.search_entry.set_text("");
+        }
+        self.sync_layout();
+        if open && focus {
+            let _ = imp.search_entry.grab_focus();
+        }
+    }
+
+    fn sync_layout(&self) {
+        let imp = self.imp();
+        let compact = imp.compact.get();
+        let state = imp.state.borrow();
+        let search_allowed = !state.calls && !state.status;
+        let has_query = !imp.search_entry.text().is_empty();
+        let search_revealed = search_allowed && (!compact || imp.search_open.get() || has_query);
+
+        set_class_active(self, "zaptide-mobile-sidebar", compact);
+        imp.chats_header.set_show_title(compact);
+        imp.sidebar_title.set_title(&if state.calls {
+            gettext("Calls")
+        } else if state.status {
+            gettext("Updates")
+        } else {
+            gettext("Chats")
+        });
+        imp.new_chat_button.set_visible(!compact);
+        imp.mobile_new_chat_button
+            .set_visible(compact && !state.archived && !state.calls && !state.status);
+        imp.mobile_status_fabs
+            .set_visible(compact && !state.archived && state.status);
+        imp.search_button.set_visible(compact && search_allowed);
+        imp.archived_search_button
+            .set_visible(compact && state.archived);
+
+        let search_active = compact && search_revealed;
+        set_toggle_blocked(
+            &imp.search_button,
+            imp.search_button_handler.get(),
+            search_active && !state.archived,
+        );
+        set_toggle_blocked(
+            &imp.archived_search_button,
+            imp.archived_search_button_handler.get(),
+            search_active && state.archived,
+        );
+
+        let hidden_filters = compact && state.filters_active() && !search_revealed;
+        set_class_active(
+            &*imp.search_button,
+            "zaptide-filters-active",
+            hidden_filters && !state.archived,
+        );
+        set_class_active(
+            &*imp.archived_search_button,
+            "zaptide-filters-active",
+            hidden_filters && state.archived,
+        );
+
+        imp.search_revealer.set_transition_type(if compact {
+            gtk::RevealerTransitionType::SlideDown
+        } else {
+            gtk::RevealerTransitionType::None
+        });
+        imp.search_revealer.set_visible(search_allowed);
+        imp.search_revealer.set_reveal_child(search_revealed);
+
+        imp.section_bar.set_visible(!state.archived && !compact);
+        imp.bottom_switcher_bar
+            .set_reveal(compact && !state.archived);
+    }
+
     fn apply_state(&self, state: SidebarState, initial: bool) {
         let imp = self.imp();
         let prev = imp.state.borrow().clone();
@@ -701,6 +908,10 @@ impl Sidebar {
         // outside reset clears it.
         if !initial && state.search_resets != prev.search_resets {
             imp.search_entry.set_text(&state.search_text);
+            imp.search_open.set(!state.search_text.is_empty());
+        }
+        if (state.calls || state.status) && imp.search_entry.text().is_empty() {
+            imp.search_open.set(false);
         }
 
         let choices_changed = initial
@@ -730,7 +941,6 @@ impl Sidebar {
             .set_visible_child_name(if state.archived { "archived" } else { "chats" });
         imp.refreshing_spinner.set_visible(state.refreshing);
         imp.live_call_button.set_visible(state.live_call);
-        imp.search_bar.set_visible(!state.calls && !state.status);
         set_class_active(
             &*imp.filters_button,
             "zaptide-filters-active",
@@ -782,13 +992,19 @@ impl Sidebar {
         imp.lists_unavailable_label
             .set_visible(state.custom_lists.is_none() && !state.lists_updating);
 
-        imp.section_bar.set_visible(!state.archived);
         imp.status_unseen_label.set_visible(state.status_unseen > 0);
         imp.status_unseen_label
             .set_label(&state.status_unseen.to_string());
         imp.calls_unseen_label.set_visible(state.calls_unseen > 0);
         imp.calls_unseen_label
             .set_label(&state.calls_unseen.to_string());
+
+        let status_badge = state.status_unseen.min(u32::MAX as usize) as u32;
+        imp.status_stack_page.set_badge_number(status_badge);
+        imp.status_stack_page.set_needs_attention(status_badge > 0);
+        let calls_badge = state.calls_unseen.min(u32::MAX as usize) as u32;
+        imp.calls_stack_page.set_badge_number(calls_badge);
+        imp.calls_stack_page.set_needs_attention(calls_badge > 0);
 
         let active_section = if state.calls {
             "calls"
@@ -804,11 +1020,16 @@ impl Sidebar {
         } else {
             imp.chat_section.set_active_name(Some(active_section));
         }
+        if let Some(handler) = imp.stack_handler.get() {
+            glib::signal_handler_block(&*imp.section_stack, handler);
+            imp.section_stack.set_visible_child_name(active_section);
+            glib::signal_handler_unblock(&*imp.section_stack, handler);
+        } else {
+            imp.section_stack.set_visible_child_name(active_section);
+        }
 
-        imp.chats_scroller
-            .set_visible(!state.empty && !state.calls && !state.status);
-        imp.chats_empty_page
-            .set_visible(state.empty && !state.calls && !state.status);
+        imp.chats_scroller.set_visible(!state.empty);
+        imp.chats_empty_page.set_visible(state.empty);
         imp.chats_empty_page.set_icon_name(Some(state.empty_icon));
         if state.selected_list_empty {
             imp.chats_empty_page
@@ -820,13 +1041,11 @@ impl Sidebar {
                 .set_description(Some(state.empty_description.as_str()));
         }
 
-        imp.status_scroller.set_visible(state.status);
-        imp.calls_scroller
-            .set_visible(state.calls && !state.calls_empty);
-        imp.calls_empty_page
-            .set_visible(state.calls && state.calls_empty);
+        imp.calls_scroller.set_visible(!state.calls_empty);
+        imp.calls_empty_page.set_visible(state.calls_empty);
 
         *imp.state.borrow_mut() = state;
+        self.sync_layout();
     }
 
     fn sync_list_filter(&self, state: &SidebarState, choices_changed: bool) {

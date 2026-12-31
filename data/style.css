@@ -3,7 +3,7 @@
 .zaptide-transcript, .zaptide-transcript textview, .zaptide-transcript text { background: none; }
 .zaptide-message-row { padding: 2px 6px; }
 .zaptide-chat-list > row { padding: 0; }
-.zaptide-updates-list > row.zaptide-channel-row { padding: 0; }
+.zaptide-updates-list > row { padding: 0; }
 .zaptide-emoji-grid { background: none; }
 .zaptide-photo { border-radius: 10px; }
 .zaptide-photo-button { padding: 0; border-radius: 10px; }
@@ -118,6 +118,21 @@ button.zaptide-jump-button {
 }
 button.zaptide-jump-button:hover { background-color: color-mix(in srgb, var(--window-bg-color), var(--window-fg-color) 8%); }
 button.zaptide-jump-button:active { background-color: color-mix(in srgb, var(--window-bg-color), var(--window-fg-color) 15%); }
+button.zaptide-mobile-fab {
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 28%), 0 1px 2px rgb(0 0 0 / 18%);
+}
+button.zaptide-mobile-fab image { -gtk-icon-size: 22px; }
+button.zaptide-mobile-fab-secondary {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 14%);
+}
+.zaptide-mobile-sidebar .zaptide-chat-list { padding-bottom: 76px; }
+.zaptide-mobile-sidebar .zaptide-updates-list { padding-bottom: 128px; }
 .zaptide-delivery { opacity: 0.6; }
 /* WhatsApp read-receipt blue, theme-independent by design. */
 .zaptide-delivery.read { opacity: 1; color: #53bdeb; }
