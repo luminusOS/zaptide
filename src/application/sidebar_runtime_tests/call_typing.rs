@@ -243,8 +243,8 @@ fn a_call_that_interrupts_typing_is_not_answered_by_the_next_key() {
     window.set_default_size(360, 600);
     let split = app.model().shell.main_split_view();
     wait_until("a narrow window", || split.is_collapsed());
-    app.emit(Input::SidebarShown(true));
-    wait_until("the chat list", || search.is_mapped());
+    app.emit(Input::FocusChatSearch);
+    wait_until("the chat search", || search.is_mapped());
     wait_for_frames(&window, 10);
     assert!(search.grab_focus());
     ring("narrow-search");
