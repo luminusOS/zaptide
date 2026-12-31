@@ -283,63 +283,91 @@ template $ZapTideSidebar : Adw.Bin {
         }
       }
 
-      Adw.ViewStack section_stack {
+      Gtk.Overlay {
         vexpand: true;
-        hhomogeneous: false;
-        vhomogeneous: false;
 
-        Adw.ViewStackPage chats_stack_page {
-          name: "chats";
-          icon-name: "user-available-symbolic";
+        child: Adw.ViewStack section_stack {
+          vexpand: true;
+          hhomogeneous: false;
+          vhomogeneous: false;
 
-          child: Gtk.Box {
-            orientation: vertical;
+          Adw.ViewStackPage chats_stack_page {
+            name: "chats";
+            icon-name: "user-available-symbolic";
 
-            Gtk.ScrolledWindow chats_scroller {
+            child: Gtk.Box {
+              orientation: vertical;
+
+              Gtk.ScrolledWindow chats_scroller {
+                vexpand: true;
+                hscrollbar-policy: never;
+                visible: false;
+              }
+
+              Adw.StatusPage chats_empty_page {
+                vexpand: true;
+
+                styles ["compact"]
+              }
+            };
+          }
+
+          Adw.ViewStackPage status_stack_page {
+            name: "status";
+            icon-name: "camera-photo-symbolic";
+
+            child: Gtk.ScrolledWindow status_scroller {
               vexpand: true;
               hscrollbar-policy: never;
-              visible: false;
-            }
+            };
+          }
 
-            Adw.StatusPage chats_empty_page {
-              vexpand: true;
+          Adw.ViewStackPage calls_stack_page {
+            name: "calls";
+            icon-name: "call-start-symbolic";
 
-              styles ["compact"]
-            }
-          };
+            child: Gtk.Box {
+              orientation: vertical;
+
+              Gtk.ScrolledWindow calls_scroller {
+                vexpand: true;
+                hscrollbar-policy: never;
+                visible: false;
+              }
+
+              Adw.StatusPage calls_empty_page {
+                vexpand: true;
+                icon-name: "call-start-symbolic";
+                visible: false;
+
+                styles ["compact"]
+              }
+            };
+          }
+        };
+
+        [overlay]
+        Gtk.Button mobile_new_chat_button {
+          icon-name: "chat-message-new-symbolic";
+          halign: end;
+          valign: end;
+          margin-end: 16;
+          margin-bottom: 16;
+          visible: false;
+
+          styles ["circular", "suggested-action", "zaptide-mobile-fab"]
         }
 
-        Adw.ViewStackPage status_stack_page {
-          name: "status";
+        [overlay]
+        Gtk.Button mobile_new_status_button {
           icon-name: "camera-photo-symbolic";
+          halign: end;
+          valign: end;
+          margin-end: 16;
+          margin-bottom: 16;
+          visible: false;
 
-          child: Gtk.ScrolledWindow status_scroller {
-            vexpand: true;
-            hscrollbar-policy: never;
-          };
-        }
-
-        Adw.ViewStackPage calls_stack_page {
-          name: "calls";
-          icon-name: "call-start-symbolic";
-
-          child: Gtk.Box {
-            orientation: vertical;
-
-            Gtk.ScrolledWindow calls_scroller {
-              vexpand: true;
-              hscrollbar-policy: never;
-              visible: false;
-            }
-
-            Adw.StatusPage calls_empty_page {
-              vexpand: true;
-              icon-name: "call-start-symbolic";
-              visible: false;
-
-              styles ["compact"]
-            }
-          };
+          styles ["circular", "suggested-action", "zaptide-mobile-fab"]
         }
       }
     };

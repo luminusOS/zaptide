@@ -311,6 +311,7 @@ fn build_sidebar(
                     }
                     SidebarOutput::ChatMenu { target, x, y } => Input::ChatRowMenu { target, x, y },
                     SidebarOutput::NewChat => Input::ShowNewChat,
+                    SidebarOutput::NewStatusMedia => Input::NewStatusMedia,
                     SidebarOutput::ShowLiveCall => Input::ShowLiveCall,
                 });
             }

@@ -137,6 +137,8 @@ pub(super) struct ComposerContext {
     pub(super) on_privacy: Box<dyn Fn(StatusPrivacy)>,
     /// The account's folder for prepared photos and videos.
     pub(super) drafts_dir: PathBuf,
+    /// Opens directly on the photo or video page when true.
+    pub(super) start_with_media: bool,
     /// Runs when the dialog closes, however it was closed.
     pub(super) on_closed: Box<dyn Fn()>,
 }
@@ -213,6 +215,9 @@ pub(super) fn show_status_composer(
     share.set_label(&gettext("Share"));
     text_stack_page.set_title(Some(&gettext("Text")));
     media_stack_page.set_title(Some(&gettext("Photo or video")));
+    if context.start_with_media {
+        stack.set_visible_child_name("media");
+    }
     let toast = {
         let toasts = toasts.downgrade();
         Rc::new(move |message: String| {

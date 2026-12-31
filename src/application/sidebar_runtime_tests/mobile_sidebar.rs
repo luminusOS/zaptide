@@ -21,11 +21,21 @@ fn mapped_search_toggle(sidebar: &sidebar::Sidebar) -> Option<gtk::ToggleButton>
         .find(|button| button.is_mapped() && button.tooltip_text().as_deref() == Some(&tooltip))
 }
 
-fn mapped_new_chat_button(sidebar: &sidebar::Sidebar) -> Option<gtk::Button> {
+fn mapped_header_new_chat_button(sidebar: &sidebar::Sidebar) -> Option<gtk::Button> {
     let tooltip = gettext("New chat");
-    widgets_of::<gtk::Button>(sidebar)
+    widgets_of::<gtk::Button>(&mapped_header(sidebar))
         .into_iter()
         .find(|button| button.is_mapped() && button.tooltip_text().as_deref() == Some(&tooltip))
+}
+
+fn mapped_mobile_fab(sidebar: &sidebar::Sidebar, tooltip: &str) -> Option<gtk::Button> {
+    widgets_of::<gtk::Button>(sidebar)
+        .into_iter()
+        .find(|button| {
+            button.is_mapped()
+                && button.has_css_class("zaptide-mobile-fab")
+                && button.tooltip_text().as_deref() == Some(tooltip)
+        })
 }
 
 fn bottom_switcher_bar(sidebar: &sidebar::Sidebar) -> adw::ViewSwitcherBar {
@@ -155,9 +165,19 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
             phone,
             "header search button at {width}px"
         );
+        assert_eq!(
+            mapped_header_new_chat_button(&sidebar).is_some(),
+            !phone,
+            "header new chat button at {width}px"
+        );
+        assert_eq!(
+            mapped_mobile_fab(&sidebar, &gettext("New chat")).is_some(),
+            phone,
+            "floating new chat button at {width}px"
+        );
         assert!(
-            mapped_new_chat_button(&sidebar).is_some(),
-            "new chat button on Chats at {width}px"
+            mapped_mobile_fab(&sidebar, &gettext("New status")).is_none(),
+            "floating new status button hidden on Chats at {width}px"
         );
     }
 
@@ -227,20 +247,50 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
         !search_entry.is_mapped() && search_entry.text().is_empty()
     });
 
+    // Floating New chat button on mobile Chats opens the new chat dialog.
+    let new_chat_fab = mapped_mobile_fab(&sidebar, &gettext("New chat")).expect("new chat fab");
+    new_chat_fab.emit_clicked();
+    wait_until("new chat dialog", || window.visible_dialog().is_some());
+    window.visible_dialog().unwrap().force_close();
+    wait_until("new chat dialog closed", || {
+        window.visible_dialog().is_none()
+    });
+
     // Switch sections via the bottom Adw.ViewSwitcherBar tabs.
     switcher_tab_button(&bottom_bar, &gettext("Updates")).emit_clicked();
     wait_until("updates tab active", || app.model().status_ui.tab);
     wait_for_frames(&window, 3);
     assert_eq!(title_text(), gettext("Updates"));
     assert!(mapped_search_toggle(&sidebar).is_none());
-    assert!(mapped_new_chat_button(&sidebar).is_none());
+    assert!(mapped_header_new_chat_button(&sidebar).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+    let status_fab = mapped_mobile_fab(&sidebar, &gettext("New status")).expect("new status fab");
+    status_fab.emit_clicked();
+    wait_until("status media composer", || {
+        window.visible_dialog().is_some()
+    });
+    let status_dialog = window.visible_dialog().unwrap();
+    let composer_stack = widgets_of::<adw::ViewStack>(&status_dialog)
+        .into_iter()
+        .next()
+        .expect("status composer view stack");
+    assert_eq!(
+        composer_stack.visible_child_name().as_deref(),
+        Some("media")
+    );
+    status_dialog.force_close();
+    wait_until("status composer closed", || {
+        window.visible_dialog().is_none()
+    });
 
     switcher_tab_button(&bottom_bar, &gettext("Calls")).emit_clicked();
     wait_until("calls tab active", || app.model().calls.tab);
     wait_for_frames(&window, 3);
     assert_eq!(title_text(), gettext("Calls"));
     assert!(mapped_search_toggle(&sidebar).is_none());
-    assert!(mapped_new_chat_button(&sidebar).is_none());
+    assert!(mapped_header_new_chat_button(&sidebar).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
 
     switcher_tab_button(&bottom_bar, &gettext("Chats")).emit_clicked();
     wait_until("back to chats tab", || {
@@ -249,13 +299,17 @@ fn mobile_sidebar_moves_sections_to_bottom_bar_and_collapses_search() {
     wait_for_frames(&window, 3);
     assert_eq!(title_text(), gettext("Chats"));
     assert!(mapped_search_toggle(&sidebar).is_some());
-    assert!(mapped_new_chat_button(&sidebar).is_some());
+    assert!(mapped_header_new_chat_button(&sidebar).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_some());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
 
-    // Archived chats hide the bottom switcher bar and keep collapsible search in the archived header.
+    // Archived chats hide the bottom switcher bar and floating actions, keeping collapsible search.
     app.emit(Input::ShowArchivedChats);
     wait_until("archived shown", || app.model().showing_archived());
     wait_for_frames(&window, 3);
     assert!(!bottom_bar.reveals());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New chat")).is_none());
+    assert!(mapped_mobile_fab(&sidebar, &gettext("New status")).is_none());
     assert!(!search_entry.is_mapped());
     let archived_toggle = mapped_search_toggle(&sidebar).expect("archived search toggle");
     archived_toggle.set_active(true);
