@@ -115,6 +115,7 @@ jobs:
             application::tests::tray_relaunch_and_links_bring_the_window_back \
             application::sidebar_runtime_tests::window_size::window_size_and_maximized_state_survive_a_restart \
             application::list_members_picker::tests::picker_search_keyboard_apply_and_cancel_preserve_hidden_members \
+            application::composer::tests::tab_and_shift_tab_leave_the_composer \
             application::sidebar_runtime_tests::archived_chats::archived_chats_flow \
             application::sidebar_runtime_tests::archived_focus::archived_keyboard_focus_survives_entering_and_returning \
             application::sidebar_runtime_tests::archive_uncertainty::archive_uncertainty_keyboard_target_and_stale_acknowledgement \
