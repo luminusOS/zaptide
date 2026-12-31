@@ -313,7 +313,7 @@ impl NativeApplication {
             request_epoch: self.transcript_requests.next,
             active: self.open_chat.active_chat.is_some(),
             has_messages: !self.open_chat.message_ids.is_empty(),
-            history_complete: self.history_complete,
+            history_complete: self.older_messages_exhausted(),
             loading_older: self.loading_older,
             recent_messages_pending: self.recent_messages_pending,
         };

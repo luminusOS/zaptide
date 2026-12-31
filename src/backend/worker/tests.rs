@@ -7363,6 +7363,35 @@ fn transcript_correlation_coalesces_older_requests_without_relabeling_inflight()
     assert!(events.try_recv().is_err());
 }
 
+#[test]
+fn an_older_page_archived_meanwhile_is_shown_before_asking_the_phone() {
+    let (mut worker, events, _inbox, _wa) = worker();
+    let chat = "1@s.whatsapp.net";
+    worker.archive.ensure_chat(chat, "Fixture").unwrap();
+    for (id, timestamp) in [("late-answer", 100), ("shown", 200)] {
+        worker
+            .archive
+            .insert_message(
+                &crate::archive::tests::message(chat, id, timestamp, false),
+                None,
+            )
+            .unwrap();
+    }
+    worker.fetch_older(chat.into(), 7, Some((200, "shown".into())));
+    let events = emitted(&events);
+    assert_emitted!(events, Event::Messages { request: Some(7), messages, .. }
+        if messages.len() == 1 && messages[0].id == "late-answer");
+    assert_emitted!(
+        events,
+        Event::OlderFetched {
+            request: 7,
+            more: true,
+            ..
+        }
+    );
+    assert!(worker.older.pending_older.is_empty());
+}
+
 #[tokio::test]
 async fn transcript_correlation_queued_older_retries_after_failure() {
     let (mut worker, events, _inbox, _wa) = worker();

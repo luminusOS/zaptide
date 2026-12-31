@@ -214,6 +214,39 @@ impl NativeApplication {
         }
     }
 
+    /// Whether nothing precedes the open chat's oldest message. An exhausted
+    /// archive is not enough: the phone may hold more, except for channels,
+    /// whose pages already include the server's posts, and broadcast lists,
+    /// whose history is never imported.
+    pub(in crate::application) fn older_messages_exhausted(&self) -> bool {
+        self.history_complete
+            && (self.transcript_requests.phone_exhausted || !self.phone_keeps_history())
+    }
+
+    fn phone_keeps_history(&self) -> bool {
+        self.open_chat.active_chat.as_deref().is_some_and(|chat| {
+            crate::model::ChatKind::from_id(chat) != crate::model::ChatKind::Broadcast
+        })
+    }
+
+    /// Where the next older page ends. The archive pages up from the first row;
+    /// the phone continues from the oldest one, as a message that arrived late
+    /// stands below newer ones. Of one second, the row shown first counts,
+    /// since the archive orders those by arrival and not by id.
+    pub(in crate::application) fn older_boundary(&self, phone: bool) -> Option<(i64, String)> {
+        let mut shown = self
+            .open_chat
+            .message_ids
+            .iter()
+            .filter_map(|id| self.open_chat.message_snapshots.get(id));
+        let boundary = if phone {
+            shown.min_by_key(|message| message.timestamp)
+        } else {
+            shown.next()
+        };
+        boundary.map(|message| (message.timestamp, message.id.clone()))
+    }
+
     pub(super) fn load_older(&mut self) {
         let Some(chat) = self.open_chat.active_chat.clone() else {
             return;
@@ -225,31 +258,20 @@ impl NativeApplication {
             self.status = gettext("Backend unavailable");
             return;
         };
+        let oldest = self.older_boundary(self.history_complete);
         self.loading_older = true;
         if self.history_complete {
             let request = self.transcript_requests.older(true);
             backend.send(crate::backend::Command::FetchOlder {
                 chat: chat.clone(),
                 request,
-                before: self
-                    .open_chat
-                    .message_snapshots
-                    .values()
-                    .filter(|message| message.chat == chat)
-                    .min_by_key(|message| (message.timestamp, message.id.as_str()))
-                    .map(|message| (message.timestamp, message.id.clone())),
+                before: oldest,
             });
-        } else if let Some(oldest) = self
-            .open_chat
-            .message_snapshots
-            .values()
-            .filter(|message| message.chat == chat)
-            .min_by_key(|message| (message.timestamp, message.id.as_str()))
-        {
+        } else if oldest.is_some() {
             let request = self.transcript_requests.older(false);
             backend.send(crate::backend::Command::LoadChat {
                 chat: chat.clone(),
-                before: Some((oldest.timestamp, oldest.id.clone())),
+                before: oldest,
                 request,
             });
         } else {

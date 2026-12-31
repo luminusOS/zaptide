@@ -69,6 +69,7 @@ fn channel_refresh_merges_cached_and_remote_posts_in_order() {
         });
     };
     page(request, vec![message(id, 2)]);
+    assert!(app.model().older_messages_exhausted());
     let mut edited = message(id, 2);
     edited.edited = true;
     edited.content = crate::model::Content::text("Updated".to_owned());
@@ -221,9 +222,14 @@ fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
     settle();
     assert!(app.model().loading_older);
     let request = app.model().transcript_requests.older;
+    // Two messages of one second, whose ids sort against the archive's order.
+    let mut page: Vec<_> = (0..60).map(|index| message(chat, index)).collect();
+    page[0].id = "history-z".into();
+    page[1].timestamp = page[0].timestamp;
+    let first = (page[0].timestamp, page[0].id.clone());
     send(Event::Messages {
         chat: chat.into(),
-        messages: (0..60).map(|index| message(chat, index)).collect(),
+        messages: page,
         keep_states: Vec::new(),
         older: true,
         complete: true,
@@ -288,6 +294,63 @@ fn final_history_page_preserves_reading_position_and_rejects_stale_clicks() {
     settle();
     assert_eq!(actions.visible_child_name().as_deref(), Some("compose"));
     assert!(app.model().composer_view.text_view().is_mapped());
+
+    assert_eq!(app.model().older_boundary(false), Some(first.clone()));
+    assert_eq!(app.model().older_boundary(true), Some(first.clone()));
+    // An entry older than all others arrives last and stands at the end.
+    let late = message(chat, -5);
+    let oldest = (late.timestamp, late.id.clone());
+    send(Event::Messages {
+        chat: chat.into(),
+        messages: vec![late],
+        keep_states: Vec::new(),
+        older: false,
+        complete: true,
+        request: None,
+    });
+    assert_eq!(app.model().older_boundary(false), Some(first));
+    assert_eq!(app.model().older_boundary(true), Some(oldest));
+    // The archive is exhausted, but the phone may still hold older messages.
+    let ask = || {
+        let epoch = app.model().transcript_requests.next;
+        app.emit(Input::LoadOlder(epoch));
+        settle();
+        app.model().transcript_requests.older.expect("request")
+    };
+    let empty_page = |request| {
+        send(Event::Messages {
+            chat: chat.into(),
+            messages: Vec::new(),
+            keep_states: Vec::new(),
+            older: true,
+            complete: true,
+            request: Some(request),
+        });
+    };
+    let answer = |request, more| {
+        send(Event::OlderFetched {
+            chat: chat.into(),
+            more,
+            request,
+        });
+    };
+    let offered = || app.model().transcript_view.offers_older();
+    assert!(offered(), "the phone was not asked yet");
+    let request = ask();
+    assert!(app.model().transcript_requests.older_phone);
+    answer(request, true);
+    assert!(offered());
+    // One click passes an archive page with nothing left on to the phone.
+    let archive_request = ask();
+    assert!(!app.model().transcript_requests.older_phone);
+    empty_page(archive_request);
+    let request = app.model().transcript_requests.older.expect("request");
+    assert_ne!(request, archive_request);
+    assert!(app.model().transcript_requests.older_phone);
+    assert!(app.model().loading_older);
+    answer(request, false);
+    assert!(!offered());
+    assert!(!app.model().loading_older);
 
     let stale_epoch = app.model().transcript_requests.next;
     app.emit(Input::SelectChat(account, other.into()));

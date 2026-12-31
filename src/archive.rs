@@ -996,6 +996,7 @@ impl Archive {
 
     /// Returns up to `limit` messages before an optional timestamp/id boundary,
     /// in ascending order.
+    #[cfg(test)]
     pub fn messages(
         &self,
         chat: &str,
