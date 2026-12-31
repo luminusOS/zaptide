@@ -247,6 +247,11 @@ impl NativeApplication {
         else {
             return;
         };
+        self.save_attachment_copy(&path, sender);
+    }
+
+    /// Asks where to put a copy of a downloaded attachment.
+    pub(super) fn save_attachment_copy(&mut self, path: &std::path::Path, sender: &AppSender) {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())

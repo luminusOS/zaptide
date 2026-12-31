@@ -276,6 +276,7 @@ fn append_photo_sized(
             | NativeMediaAction::AnswerButton { .. }
             | NativeMediaAction::AnswerListRow { .. }
             | NativeMediaAction::CopyContactPhone(_)
+            | NativeMediaAction::Save(_)
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }
@@ -414,6 +415,7 @@ pub(super) fn append_video(
             | NativeMediaAction::AnswerButton { .. }
             | NativeMediaAction::AnswerListRow { .. }
             | NativeMediaAction::CopyContactPhone(_)
+            | NativeMediaAction::Save(_)
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }
@@ -541,6 +543,7 @@ pub(super) fn document_card(
             | NativeMediaAction::AnswerButton { .. }
             | NativeMediaAction::AnswerListRow { .. }
             | NativeMediaAction::CopyContactPhone(_)
+            | NativeMediaAction::Save(_)
             | NativeMediaAction::OpenContact(_)
             | NativeMediaAction::MessageContact { .. }
             | NativeMediaAction::ViewPhotos { .. }

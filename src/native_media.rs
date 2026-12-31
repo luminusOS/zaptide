@@ -532,6 +532,8 @@ pub enum NativeMediaAction {
         name: String,
     },
     Open(PathBuf),
+    /// Copy the file to a place the user picks.
+    Save(PathBuf),
     ViewPhotos {
         chat: String,
         messages: Vec<String>,
@@ -584,6 +586,7 @@ impl fmt::Debug for NativeMediaAction {
             Self::OpenContact(_) => formatter.write_str("OpenContact(..)"),
             Self::MessageContact { .. } => formatter.write_str("MessageContact { .. }"),
             Self::Open(_) => formatter.write_str("Open(..)"),
+            Self::Save(_) => formatter.write_str("Save(..)"),
             Self::ViewPhotos { .. } => formatter.write_str("ViewPhotos { .. }"),
             Self::ViewVideo { .. } => formatter.write_str("ViewVideo { .. }"),
             Self::Download { .. } => formatter.write_str("Download { .. }"),
@@ -1037,6 +1040,7 @@ mod tests {
     fn action_debug_omits_paths_and_protocol_identifiers() {
         let actions = [
             NativeMediaAction::Open(PathBuf::from("/private/user/photo.jpg")),
+            NativeMediaAction::Save(PathBuf::from("/private/user/photo.jpg")),
             NativeMediaAction::Download {
                 chat: "private-chat-id".into(),
                 message: "private-message-id".into(),
@@ -1059,6 +1063,7 @@ mod tests {
 
         let debug = format!("{actions:?}");
         assert!(debug.contains("Open(..)"));
+        assert!(debug.contains("Save(..)"));
         assert!(debug.contains("Download { .. }"));
         assert!(debug.contains("ToggleStickerSound { .. }"));
         assert!(debug.contains("AnswerButton { .. }"));

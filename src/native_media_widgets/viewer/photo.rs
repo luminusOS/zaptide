@@ -1,4 +1,5 @@
 use super::*;
+use gtk::gio;
 
 fn step_button(icon: &str, tooltip: &str, side: gtk::Align) -> gtk::Button {
     let button = gtk::Button::builder()
@@ -55,6 +56,83 @@ pub(super) fn pan_key(key: gdk::Key, state: gdk::ModifierType) -> Option<(f64, f
     }
 }
 
+pub(super) fn menu_key(key: gdk::Key, state: gdk::ModifierType) -> bool {
+    let shift = gdk::ModifierType::SHIFT_MASK;
+    let held = state
+        & (shift
+            | gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK
+            | gdk::ModifierType::META_MASK);
+    match key {
+        gdk::Key::Menu => held.is_empty(),
+        gdk::Key::F10 => held == shift,
+        _ => false,
+    }
+}
+
+fn action_button(icon: &str, label: &str, action: &str) -> gtk::Button {
+    let button = header_button(icon, label);
+    button.set_action_name(Some(action));
+    button
+}
+
+/// The context menu, with the actions of the header under their names.
+struct PhotoMenu {
+    popover: glib::WeakRef<gtk::PopoverMenu>,
+    /// Had the focus when the menu opened.
+    focus: Rc<glib::WeakRef<gtk::Widget>>,
+}
+
+impl PhotoMenu {
+    fn attach(parent: &impl IsA<gtk::Widget>) -> Self {
+        let image = gio::Menu::new();
+        image.append(Some(&gettext("Copy Image")), Some("photo.copy"));
+        image.append(Some(&gettext("Save Attachment…")), Some("photo.save"));
+        let elsewhere = gio::Menu::new();
+        elsewhere.append(Some(&gettext("Show in Folder")), Some("photo.folder"));
+        elsewhere.append(Some(&gettext("Open With Another App")), Some("photo.open"));
+        let model = gio::Menu::new();
+        model.append_section(None, &image);
+        model.append_section(None, &elsewhere);
+        let popover = gtk::PopoverMenu::from_model(Some(&model));
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk::Align::Start);
+        popover.set_parent(parent);
+        let focus = Rc::new(glib::WeakRef::<gtk::Widget>::new());
+        // Left to itself, GTK focuses the caption when the menu closes.
+        popover.connect_closed({
+            let focus = focus.clone();
+            move |_| {
+                if let Some(widget) = focus.upgrade() {
+                    widget.grab_focus();
+                }
+            }
+        });
+        Self {
+            popover: popover.downgrade(),
+            focus,
+        }
+    }
+
+    fn open(&self, x: f64, y: f64) {
+        let Some(popover) = self.popover.upgrade() else {
+            return;
+        };
+        self.focus
+            .set(popover.root().and_then(|root| root.focus()).as_ref());
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        crate::native_popover::fit_menu(&popover);
+        popover.popup();
+    }
+
+    fn unparent(&self) {
+        if let Some(popover) = self.popover.upgrade() {
+            popover.unparent();
+        }
+    }
+}
+
 fn can_scroll(adjustment: &gtk::Adjustment) -> bool {
     adjustment.upper() - adjustment.page_size() > 0.5
 }
@@ -65,11 +143,11 @@ type WaitingCopy = Box<dyn FnOnce(&gdk::Texture)>;
 /// held weakly, so it never keeps the page alive.
 pub(super) struct PhotoState {
     items: Rc<Vec<PhotoItem>>,
-    current: Cell<usize>,
+    pub(super) current: Cell<usize>,
     pub(super) canvas: ZoomCanvas,
     pub(super) scroller: glib::WeakRef<gtk::ScrolledWindow>,
     pill: ZoomPillWeak,
-    copy: glib::WeakRef<gtk::Button>,
+    copy: glib::WeakRef<gio::SimpleAction>,
     previous: glib::WeakRef<gtk::Button>,
     next: glib::WeakRef<gtk::Button>,
     parts: ViewerParts,
@@ -88,7 +166,7 @@ pub(super) struct PhotoState {
 }
 
 impl PhotoState {
-    fn item(&self) -> &PhotoItem {
+    pub(super) fn item(&self) -> &PhotoItem {
         &self.items[self.current.get()]
     }
 
@@ -129,7 +207,7 @@ impl PhotoState {
             ready,
         });
         if let Some(copy) = self.copy.upgrade() {
-            copy.set_sensitive(ready);
+            copy.set_enabled(ready);
         }
         if let Some(scroller) = self.scroller.upgrade() {
             let (across, down) = self.pannable();
@@ -399,13 +477,8 @@ pub(crate) fn build_photo(
         .build();
 
     let pill = ZoomPill::new();
-    let copy = header_button("edit-copy-symbolic", &gettext("Copy Image"));
-    copy.set_sensitive(false);
-    let folder = header_button("folder-open-symbolic", &gettext("Show in Folder"));
-    let open = header_button(
-        "adw-external-link-symbolic",
-        &gettext("Open With Another App"),
-    );
+    let copy = gio::SimpleAction::new("copy", None);
+    copy.set_enabled(false);
     let previous = step_button(
         "go-previous-symbolic",
         &gettext("Previous Photo"),
@@ -413,6 +486,7 @@ pub(crate) fn build_photo(
     );
     let next = step_button("go-next-symbolic", &gettext("Next Photo"), gtk::Align::End);
     let overlay = gtk::Overlay::builder().child(&scroller).build();
+    let menu = Rc::new(PhotoMenu::attach(&overlay));
     if items.len() > 1 {
         overlay.add_overlay(&previous);
         overlay.add_overlay(&next);
@@ -422,9 +496,19 @@ pub(crate) fn build_photo(
         &overlay,
         Some(&pill),
         &[
-            copy.clone().upcast(),
-            folder.clone().upcast(),
-            open.clone().upcast(),
+            action_button("edit-copy-symbolic", &gettext("Copy Image"), "photo.copy").upcast(),
+            action_button(
+                "folder-open-symbolic",
+                &gettext("Show in Folder"),
+                "photo.folder",
+            )
+            .upcast(),
+            action_button(
+                "adw-external-link-symbolic",
+                &gettext("Open With Another App"),
+                "photo.open",
+            )
+            .upcast(),
         ],
         on_close,
     );
@@ -466,8 +550,9 @@ pub(crate) fn build_photo(
         token: DecodeToken::default(),
     });
     lifetime.borrow_mut().on_close({
-        let photo = Rc::downgrade(&photo);
+        let (photo, menu) = (Rc::downgrade(&photo), menu.clone());
         move || {
+            menu.unparent();
             if let Some(photo) = photo.upgrade() {
                 photo.token.cancel();
                 photo.waiting.borrow_mut().clear();
@@ -485,24 +570,50 @@ pub(crate) fn build_photo(
         }
     });
 
-    copy.connect_clicked({
-        let photo = photo.clone();
-        move |button| {
-            let clipboard = button.clipboard();
-            photo.with_real_size(move |texture| clipboard.set_texture(texture));
+    // The canvas reaches this group through its parents, so an action that
+    // owned the photo would keep both alive.
+    copy.connect_activate({
+        let photo = Rc::downgrade(&photo);
+        move |_, _| {
+            if let Some(photo) = photo.upgrade() {
+                let clipboard = photo.canvas.clipboard();
+                photo.with_real_size(move |texture| clipboard.set_texture(texture));
+            }
         }
     });
-    folder.connect_clicked({
-        let photo = photo.clone();
-        move |button| show_in_folder(button, &photo.item().path)
-    });
-    open.connect_clicked({
-        let (photo, on_close) = (photo.clone(), page.on_close.clone());
-        move |_| {
-            on_action(NativeMediaAction::Open(photo.item().path.clone()));
-            on_close();
+    let save = gio::SimpleAction::new("save", None);
+    save.connect_activate({
+        let (photo, on_action) = (Rc::downgrade(&photo), on_action.clone());
+        move |_, _| {
+            if let Some(photo) = photo.upgrade() {
+                on_action(NativeMediaAction::Save(photo.item().path.clone()));
+            }
         }
     });
+    let folder = gio::SimpleAction::new("folder", None);
+    folder.connect_activate({
+        let photo = Rc::downgrade(&photo);
+        move |_, _| {
+            if let Some(photo) = photo.upgrade() {
+                show_in_folder(&photo.canvas, &photo.item().path);
+            }
+        }
+    });
+    let open = gio::SimpleAction::new("open", None);
+    open.connect_activate({
+        let (photo, on_close) = (Rc::downgrade(&photo), page.on_close.clone());
+        move |_, _| {
+            if let Some(photo) = photo.upgrade() {
+                on_action(NativeMediaAction::Open(photo.item().path.clone()));
+                on_close();
+            }
+        }
+    });
+    let actions = gio::SimpleActionGroup::new();
+    for action in [&copy, &save, &folder, &open] {
+        actions.add_action(action);
+    }
+    page.widget.insert_action_group("photo", Some(&actions));
     for (button, delta) in [(&previous, -1), (&next, 1)] {
         let photo = photo.clone();
         button.connect_clicked(move |_| photo.step(delta));
@@ -547,6 +658,29 @@ pub(crate) fn build_photo(
     });
     scroller.add_controller(pinch);
 
+    let secondary_click = gtk::GestureClick::builder()
+        .button(gdk::BUTTON_SECONDARY)
+        .build();
+    secondary_click.connect_pressed({
+        let menu = menu.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            menu.open(x, y);
+        }
+    });
+    scroller.add_controller(secondary_click);
+    let long_press = gtk::GestureLongPress::new();
+    long_press.set_touch_only(true);
+    long_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    long_press.connect_pressed({
+        let menu = menu.clone();
+        move |gesture, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            menu.open(x, y);
+        }
+    });
+    scroller.add_controller(long_press);
+
     let double_click = gtk::GestureClick::new();
     double_click.connect_pressed({
         let photo = photo.clone();
@@ -589,8 +723,18 @@ pub(crate) fn build_photo(
     keys.set_name(Some("photo-keys"));
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.connect_key_pressed({
-        let photo = photo.clone();
+        let (photo, menu) = (photo.clone(), menu);
         move |controller, key, _, modifiers| {
+            let focus = controller
+                .widget()
+                .and_then(|widget| widget.root())
+                .and_then(|root| root.focus());
+            // The caption is a label with a menu of its own.
+            if menu_key(key, modifiers) && !focus.is_some_and(|focus| focus.is::<gtk::Label>()) {
+                let (width, height) = photo.view_size();
+                menu.open(width / 2.0, height / 2.0);
+                return glib::Propagation::Stop;
+            }
             if let Some(command) = zoom_key(key, modifiers) {
                 if !photo.ready.get() {
                     return glib::Propagation::Proceed;

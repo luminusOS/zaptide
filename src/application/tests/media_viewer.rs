@@ -9,6 +9,14 @@ fn settle() {
     }
 }
 
+fn wait_until(failure: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !ready() {
+        assert!(std::time::Instant::now() < deadline, "{failure}");
+        settle();
+    }
+}
+
 fn find_button(widget: &gtk::Widget, tooltip: &str) -> Option<gtk::Button> {
     if let Ok(button) = widget.clone().downcast::<gtk::Button>()
         && button.tooltip_text().as_deref() == Some(tooltip)
@@ -343,6 +351,116 @@ fn media_viewer_uses_the_main_panel_and_releases_files_on_navigation() {
     settle();
     assert!(!clip.is_prepared());
     assert!(!crate::media_retention::is_held(&video));
+    window.close();
+}
+
+#[test]
+#[ignore = "requires a private Wayland test session"]
+fn the_photo_menu_closes_and_saves_without_closing_the_viewer() {
+    use crate::native_media::NativeMediaAction;
+
+    const TITLE: &str = "ZapTide photo menu fixture";
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("fixture.png");
+    image::RgbaImage::from_pixel(64, 48, image::Rgba([20, 120, 200, 255]))
+        .save(&path)
+        .unwrap();
+    let gtk_app = test_app("dev.luminusos.ZapTide.PhotoMenuTest");
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: crate::paths::AppDirs::under(data.path()),
+        },
+    );
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let window = app.widget().clone();
+    window.set_title(Some(TITLE));
+    window.set_default_size(1100, 760);
+    window.present();
+    settle();
+    let mut message = super::tests::grouping_message("photo", "sender", false, 1);
+    message.content = crate::model::Content::Image {
+        caption: None,
+        media: crate::model::Media {
+            mime: "image/png".into(),
+            size: 100,
+            width: Some(64),
+            height: Some(48),
+            path: Some(path),
+            state: crate::model::MediaState::Idle,
+            view_once: false,
+        },
+    };
+    {
+        let mut state = app.state().get_mut();
+        state.model.link = LinkStatus::Connecting;
+        state.model.account_known = true;
+        state.model.open_chat.active_chat = Some("fixture-chat".into());
+        state
+            .model
+            .open_chat
+            .message_snapshots
+            .insert(message.id.clone(), message);
+    }
+    app.emit(Input::MediaAction(NativeMediaAction::ViewPhotos {
+        chat: "fixture-chat".into(),
+        messages: vec!["photo".into()],
+        start: 0,
+    }));
+    settle();
+    let host = app.model().media_viewer_host.clone();
+    let (canvas, _) = background_gesture(host.upcast_ref()).unwrap();
+    let bounds = canvas.compute_bounds(&window).unwrap();
+    let centre = bounds.center();
+    let menu_open = || {
+        fn open(widget: &gtk::Widget) -> bool {
+            if widget.is::<gtk::PopoverMenu>() && widget.is_visible() {
+                return true;
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if open(&current) {
+                    return true;
+                }
+                child = current.next_sibling();
+            }
+            false
+        }
+        open(host.upcast_ref())
+    };
+    crate::wayland_input(&[
+        "right-click",
+        TITLE,
+        &centre.x().to_string(),
+        &centre.y().to_string(),
+    ]);
+    wait_until("the menu did not open", menu_open);
+    settle();
+    crate::wayland_input(&["Escape", TITLE]);
+    wait_until("Escape did not close the menu", || !menu_open());
+    settle();
+    assert!(
+        app.model().media_viewer.is_some(),
+        "Escape closed more than the menu"
+    );
+
+    canvas.activate_action("photo.save", None).unwrap();
+    wait_until("no save dialog was requested", || {
+        app.model().portal_requests.borrow().len() == 1
+    });
+    assert!(
+        app.model().media_viewer.is_some(),
+        "saving closed the viewer"
+    );
+    app.state().get_mut().model.cancel_portal_requests();
+    settle();
+
+    crate::wayland_input(&["Escape", TITLE]);
+    wait_until("Escape did not close the viewer", || {
+        app.model().media_viewer.is_none()
+    });
     window.close();
 }
 

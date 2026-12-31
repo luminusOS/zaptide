@@ -63,6 +63,24 @@ fn arrows_pan_only_when_bare() {
 }
 
 #[test]
+fn the_menu_keys_are_menu_and_shift_f10() {
+    let none = gdk::ModifierType::empty();
+    let shift = gdk::ModifierType::SHIFT_MASK;
+    assert!(menu_key(gdk::Key::Menu, none));
+    assert!(menu_key(gdk::Key::F10, shift));
+    assert!(menu_key(
+        gdk::Key::F10,
+        shift | gdk::ModifierType::LOCK_MASK
+    ));
+    assert!(!menu_key(gdk::Key::F10, none));
+    assert!(!menu_key(
+        gdk::Key::F10,
+        shift | gdk::ModifierType::CONTROL_MASK
+    ));
+    assert!(!menu_key(gdk::Key::Menu, shift));
+}
+
+#[test]
 fn the_zoom_level_has_an_accessible_name() {
     assert_eq!(zoom_level_text(120), "Zoom level 120 percent");
 }
@@ -647,6 +665,301 @@ fn pointer_events_dismiss_only_the_photo_background() {
     wait_until("background click did not close viewer", || {
         !has_button(window_ref, "Back")
     });
+    assert!(window.is_visible());
+    window.close();
+}
+
+fn photo_menu(window: &gtk::Window) -> gtk::PopoverMenu {
+    tree(window)
+        .into_iter()
+        .find_map(|widget| widget.downcast::<gtk::PopoverMenu>().ok())
+        .expect("context menu")
+}
+
+fn menu_items(menu: &gtk::PopoverMenu) -> Vec<(String, gtk::Widget)> {
+    let mut found = Vec::new();
+    descendants(menu.upcast_ref(), &mut found);
+    found
+        .into_iter()
+        .filter(|widget| widget.type_().name() == "GtkModelButton")
+        .map(|item| {
+            let text = item.property::<Option<String>>("text").unwrap_or_default();
+            (text, item)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a display and glycin loaders"]
+fn the_photo_menu_acts_on_the_photo_on_screen() {
+    use super::super::playback_tests::{drain, wait_until};
+    let runtime = init_display();
+    let _guard = runtime.enter();
+    let directory = tempfile::tempdir().unwrap();
+    let first = photo_item(&fixture_message(directory.path(), "one.png", 320, 200));
+    let second = photo_item(&fixture_message(directory.path(), "two.png", 1600, 1000));
+    let window = adw::Window::builder()
+        .default_width(800)
+        .default_height(600)
+        .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+        .build();
+    window.present();
+    drain();
+    let window_ref = window.upcast_ref::<gtk::Window>();
+    let saved = Rc::new(RefCell::new(Vec::new()));
+    show_photo(
+        &window,
+        Rc::new(vec![first.clone(), second.clone()]),
+        0,
+        Rc::new({
+            let saved = saved.clone();
+            move |action| match action {
+                NativeMediaAction::Save(path) => saved.borrow_mut().push(path),
+                action => panic!("unexpected {action:?}"),
+            }
+        }),
+    );
+    let photo = open_photo_state();
+    let menu = photo_menu(window_ref);
+    let copy_enabled = || {
+        let items = menu_items(&menu);
+        let copy = items.iter().find(|(text, _)| text == "Copy Image");
+        copy.expect("Copy Image").1.is_sensitive()
+    };
+    assert_eq!(
+        menu_items(&menu)
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Copy Image",
+            "Save Attachment…",
+            "Show in Folder",
+            "Open With Another App"
+        ]
+    );
+    assert!(!photo.ready.get());
+    assert!(!copy_enabled(), "copy waits for the full photo");
+    wait_until("photo did not load", || photo.ready.get());
+    assert!(copy_enabled());
+
+    let canvas = &photo.canvas;
+    canvas.activate_action("photo.save", None).unwrap();
+    button(window_ref, "Next Photo").emit_clicked();
+    assert!(!copy_enabled(), "copy waits for the next photo");
+    canvas.activate_action("photo.save", None).unwrap();
+    assert_eq!(*saved.borrow(), [first.path.clone(), second.path.clone()]);
+    assert!(
+        has_button(window_ref, "Back"),
+        "saving keeps the photo open"
+    );
+
+    wait_until("second photo did not load", || photo.ready.get());
+    let (width, _) = photo.texture_size();
+    assert!(width < 1600, "the fixture must need a second decode");
+    canvas.activate_action("photo.copy", None).unwrap();
+    wait_until("photo was not offered", || {
+        canvas
+            .clipboard()
+            .formats()
+            .contains_type(gdk::Texture::static_type())
+    });
+    let copied = Rc::new(RefCell::new(None));
+    canvas
+        .clipboard()
+        .read_texture_async(gtk::gio::Cancellable::NONE, {
+            let copied = copied.clone();
+            move |texture| *copied.borrow_mut() = Some(texture.unwrap().expect("a texture"))
+        });
+    wait_until("photo was not copied", || copied.borrow().is_some());
+    let copied = copied.borrow_mut().take().unwrap();
+    assert_eq!((copied.width(), copied.height()), (1600, 1000));
+
+    let gone = menu.downgrade();
+    drop(menu);
+    button(window_ref, "Back").emit_clicked();
+    drain();
+    assert!(!has_button(window_ref, "Back"));
+    OPEN_PHOTO.with(|open| open.take());
+    drop(photo);
+    drain();
+    assert!(gone.upgrade().is_none(), "the menu outlived the viewer");
+    window.close();
+}
+
+#[test]
+#[ignore = "requires a private Wayland test session"]
+fn an_open_photo_menu_keeps_input_from_the_viewer() {
+    use super::super::playback_tests::{drain, wait_until};
+    const TITLE: &str = "ZapTide photo menu test";
+    let runtime = init_display();
+    let _guard = runtime.enter();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let directory = tempfile::tempdir().unwrap();
+    let first = photo_item(&fixture_message(directory.path(), "one.png", 1200, 300));
+    let second = photo_item(&fixture_message(directory.path(), "two.png", 1200, 300));
+    let window = adw::Window::builder()
+        .title(TITLE)
+        .default_width(800)
+        .default_height(600)
+        .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+        .build();
+    window.present();
+    drain();
+    let window_ref = window.upcast_ref::<gtk::Window>();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    show_photo(
+        &window,
+        Rc::new(vec![first, second.clone()]),
+        0,
+        Rc::new({
+            let actions = actions.clone();
+            move |action| {
+                actions.borrow_mut().push(match action {
+                    NativeMediaAction::Save(path) => ("save", path),
+                    NativeMediaAction::Open(path) => ("open", path),
+                    action => panic!("unexpected {action:?}"),
+                });
+            }
+        }),
+    );
+    let photo = open_photo_state();
+    wait_until("photo did not load", || photo.ready.get());
+    drain();
+    let menu = photo_menu(window_ref);
+    let back = button(window_ref, "Back");
+    back.grab_focus();
+    let (width, height) = (photo.canvas.width() as f32, photo.canvas.height() as f32);
+    let (centre, background) = ((width / 2.0, height / 2.0), (width / 2.0, 20.0));
+    let at = |action: &str, (x, y): (f32, f32)| {
+        let point = gtk::graphene::Point::new(x, y);
+        let point = photo.canvas.compute_point(&window, &point).unwrap();
+        crate::wayland_input(&[
+            action,
+            TITLE,
+            &point.x().to_string(),
+            &point.y().to_string(),
+        ]);
+        drain();
+    };
+    let key = |name: &str| {
+        crate::wayland_input(&[name, TITLE]);
+        drain();
+    };
+    let viewing = |name: &str| {
+        assert!(has_button(window_ref, "Back"), "the viewer closed");
+        assert_eq!(photo.item().path.file_name().unwrap(), name);
+    };
+
+    at("right-click", centre);
+    wait_until("right click did not open the menu", || menu.is_visible());
+    if let Some(directory) = std::env::var_os("ZAPTIDE_VIEWER_SHOTS") {
+        let path = std::path::Path::new(&directory).join("photo-menu.png");
+        crate::wayland_input(&["capture", TITLE, path.to_str().unwrap()]);
+    }
+    for arrow in ["Right", "Left"] {
+        key(arrow);
+        assert!(menu.is_visible());
+        viewing("one.png");
+    }
+    key("Escape");
+    wait_until("Escape did not close the menu", || !menu.is_visible());
+    assert!(back.has_focus(), "the focus did not return");
+    viewing("one.png");
+    key("Right");
+    wait_until("the arrow did not step again", || photo.current.get() == 1);
+    wait_until("second photo did not load", || photo.ready.get());
+
+    // A press beside the menu only closes it, even where it would close the viewer.
+    at("right-click", centre);
+    wait_until("menu did not open again", || menu.is_visible());
+    at("click", background);
+    wait_until("click did not close the menu", || !menu.is_visible());
+    viewing("two.png");
+
+    at("touch-down", background);
+    wait_until("holding did not open the menu", || menu.is_visible());
+    at("touch-up", background);
+    assert!(menu.is_visible(), "lifting the finger closed the menu");
+    viewing("two.png");
+    key("Escape");
+    wait_until("menu did not close", || !menu.is_visible());
+
+    photo.zoom_by(true);
+    photo.zoom_by(true);
+    photo.zoom_by(true);
+    drain();
+    let across = photo.scroller.upgrade().unwrap().hadjustment();
+    let before = across.value();
+    key("Menu");
+    wait_until("Menu did not open the menu", || menu.is_visible());
+    key("Right");
+    assert_eq!(across.value(), before, "the photo moved behind the menu");
+    key("Escape");
+    wait_until("menu did not close", || !menu.is_visible());
+    key("Right");
+    wait_until("arrows no longer move a zoomed photo", || {
+        across.value() > before
+    });
+    viewing("two.png");
+
+    key("Shift+F10");
+    wait_until("Shift+F10 did not open the menu", || menu.is_visible());
+    let focused = || {
+        menu_items(&menu)
+            .into_iter()
+            .find_map(|(text, item)| item.has_focus().then_some(text))
+    };
+    for _ in 0..4 {
+        if focused().as_deref() == Some("Save Attachment…") {
+            break;
+        }
+        let before = focused();
+        key("Down");
+        wait_until("Down did not move in the menu", || focused() != before);
+    }
+    assert_eq!(focused().as_deref(), Some("Save Attachment…"));
+    key("Return");
+    wait_until("saving did not close the menu", || !menu.is_visible());
+    assert_eq!(*actions.borrow(), [("save", second.path.clone())]);
+    viewing("two.png");
+
+    let caption = label(window_ref, "zaptide-viewer-caption-preview");
+    caption.grab_focus();
+    let caption_menu_open = || {
+        let mut found = Vec::new();
+        descendants(caption.upcast_ref(), &mut found);
+        found
+            .iter()
+            .any(|widget| widget.is::<gtk::PopoverMenu>() && widget.is_visible())
+    };
+    key("Menu");
+    wait_until("the caption did not open its own menu", &caption_menu_open);
+    assert!(!menu.is_visible());
+    key("Escape");
+    wait_until("the menu of the caption did not close", || {
+        !caption_menu_open()
+    });
+    viewing("two.png");
+
+    at("right-click", centre);
+    wait_until("menu did not open", || {
+        menu.is_visible() && menu.surface().is_some_and(|surface| surface.is_mapped())
+    });
+    drain();
+    let (_, open) = menu_items(&menu).pop().unwrap();
+    let popup = menu.surface().and_downcast::<gdk::Popup>().unwrap();
+    // The popup position leaves out the shadow around the contents.
+    let bounds = open.compute_bounds(&menu.first_child().unwrap()).unwrap();
+    let x = popup.position_x() as f32 + bounds.x() + bounds.width() / 2.0;
+    let y = popup.position_y() as f32 + bounds.y() + bounds.height() / 2.0;
+    crate::wayland_input(&["click", TITLE, &x.to_string(), &y.to_string()]);
+    wait_until("opening the photo did not close the viewer", || {
+        !has_button(window_ref, "Back")
+    });
+    assert_eq!(actions.borrow()[1], ("open", second.path));
     assert!(window.is_visible());
     window.close();
 }
