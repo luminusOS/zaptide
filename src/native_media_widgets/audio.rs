@@ -248,8 +248,8 @@ impl AudioControls {
         self.button.set_tooltip_text(Some(label));
         self.button
             .update_property(&[gtk::accessible::Property::Label(label)]);
-        self.button
-            .set_sensitive(voice.control != VoiceControl::Loading);
+        // The button stays sensitive while loading: disabling it would drop
+        // the keyboard focus. `VoiceMessage::action` ignores presses then.
         // Pressing the slider starts loading. GTK cancels the drag of an
         // insensitive widget, so it stays sensitive once the file is here.
         self.seek.set_sensitive(voice.speed.is_some());
@@ -360,6 +360,30 @@ mod tests {
             &(bounds.x() + bounds.width() * fraction).to_string(),
             &(bounds.y() + bounds.height() / 2.0).to_string(),
         ]);
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_play_button_keeps_focus_while_audio_loads() {
+        adw::init().unwrap();
+        let voice = downloaded_voice(crate::audio::State::Idle);
+        let controls = AudioControls::new(&voice, true, |_| {});
+        let window = gtk::Window::builder().child(&controls.widget).build();
+        window.present();
+        assert!(controls.button.grab_focus());
+        for state in [crate::audio::State::Loading, crate::audio::State::Playing] {
+            let voice = downloaded_voice(state);
+            controls.update(&voice);
+            assert_eq!(
+                gtk::prelude::GtkWindowExt::focus(&window).as_ref(),
+                Some(controls.button.upcast_ref()),
+                "focus was lost in {state:?}"
+            );
+            if state == crate::audio::State::Loading {
+                assert_eq!(voice.action(VoiceIntent::Activate), None);
+            }
+        }
+        window.destroy();
     }
 
     #[test]
