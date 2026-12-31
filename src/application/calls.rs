@@ -60,9 +60,18 @@ struct LiveCall {
     view: adw::BreakpointBin,
     avatar: Option<gtk::gdk::Texture>,
     tick: Option<gtk::glib::SourceId>,
+    /// The call took the window over while the person was typing in it.
+    interrupted_typing: bool,
 }
 
 impl LiveCall {
+    /// Whether a call that cut off a sentence still rings, or ended without the
+    /// person: the next Space or Enter belongs to the sentence, not a button.
+    fn keeps_off_typing(&self) -> bool {
+        self.interrupted_typing
+            && (self.session.phase == CallPhase::Ringing || self.session.phase.is_finished())
+    }
+
     fn is_active(&self) -> bool {
         !self.session.phase.is_finished()
     }
@@ -119,6 +128,9 @@ pub(super) struct CallsUi {
     waiting: Option<Waiting>,
     /// The account whose call was closed here and has not reported its end yet.
     abandoned: Option<(AccountId, String)>,
+    /// A waiting call that must not take the focus if it moves up, because it
+    /// came in on someone who was typing.
+    held_off: Option<(AccountId, String)>,
 }
 
 impl CallsUi {
@@ -179,6 +191,7 @@ impl CallsUi {
             ringer: Ringer::new(),
             waiting: None,
             abandoned: None,
+            held_off: None,
         }
     }
 
@@ -211,6 +224,17 @@ impl CallsUi {
 
     pub(super) fn in_call(&self) -> bool {
         self.live.as_ref().is_some_and(LiveCall::is_active)
+    }
+
+    #[cfg(test)]
+    pub(super) fn live_id(&self) -> Option<&str> {
+        self.live.as_ref().map(|live| live.session.id.as_str())
+    }
+
+    #[cfg(test)]
+    pub(super) fn forget_live(&mut self) {
+        self.live = None;
+        self.showing_live = false;
     }
 
     pub(super) fn has_live(&self) -> bool {
@@ -677,6 +701,14 @@ impl NativeApplication {
             return;
         }
         if !same {
+            // Before the viewers close: one may hold the reply being typed.
+            let typing = self.typing_field();
+            // A waiting call that moves up still meets the same typing.
+            let held_off = self
+                .calls
+                .held_off
+                .take_if(|(owner, id)| *owner == account && *id == session.id)
+                .is_some();
             self.close_media_viewer();
             self.close_status_viewer();
             let input = sender.clone();
@@ -687,6 +719,12 @@ impl NativeApplication {
             let input = sender.clone();
             view.connect_map(move |_| input.input(Input::CallTick));
             self.calls.live_view.append(&view);
+            if let Some(field) = &typing
+                && self.call_covers(field)
+            {
+                // Hiding the focused text field would hand the focus to a button.
+                gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+            }
             self.calls.live = Some(LiveCall {
                 account,
                 session: session.clone(),
@@ -694,17 +732,28 @@ impl NativeApplication {
                 view,
                 avatar: None,
                 tick: None,
+                interrupted_typing: typing.is_some() || held_off,
             });
             self.calls.showing_live = true;
             self.sidebar_visible = false;
         }
         let screen = self.full_screen(&session, &name);
-        let allow_focus = self.window.is_active() && self.calls.showing_live;
         let waiting_avatar = self.calls.waiting.as_ref().and_then(|w| w.avatar.clone());
+        if let Some(live) = self.calls.live.as_mut() {
+            live.session = session;
+            if live.interrupted_typing && !live.keeps_off_typing() {
+                // Answered, so the person has left the text for the call.
+                live.interrupted_typing = false;
+                self.calls.held_off = None;
+                if let Some(waiting) = &mut self.calls.waiting {
+                    waiting.interrupted_typing = false;
+                }
+            }
+        }
+        let allow_focus = self.call_may_take_focus();
         let Some(live) = self.calls.live.as_mut() else {
             return;
         };
-        live.session = session;
         live.avatar = avatar_image(avatar_path.as_deref());
         live.window.render(
             &name,
@@ -804,6 +853,45 @@ impl NativeApplication {
         }
     }
 
+    /// The text field the person is typing in.
+    fn typing_field(&self) -> Option<gtk::Widget> {
+        gtk::prelude::GtkWindowExt::focus(&self.window).filter(|focus| {
+            let editable = focus
+                .downcast_ref::<gtk::TextView>()
+                .is_some_and(|view| view.is_editable())
+                || focus
+                    .downcast_ref::<gtk::Text>()
+                    .is_some_and(|text| text.is_editable());
+            self.window.is_active() && focus.is_mapped() && editable
+        })
+    }
+
+    /// Whether the call screen hides `field`. A dialog stays above it, and so
+    /// does the sidebar beside it unless the window is too narrow for both.
+    fn call_covers(&self, field: &gtk::Widget) -> bool {
+        field.ancestor(adw::Dialog::static_type()).is_none()
+            && (self.shell.main_split_view().is_collapsed()
+                || !field.is_ancestor(&self.shell.main_split_view())
+                || field.is_ancestor(&self.shell.content_stack()))
+    }
+
+    /// Whether a call button may take the keyboard focus now.
+    fn call_may_take_focus(&self) -> bool {
+        self.window.is_active()
+            && self.calls.showing_live
+            && self.typing_field().is_none()
+            && !self
+                .calls
+                .live
+                .as_ref()
+                .is_some_and(LiveCall::keeps_off_typing)
+            && !self
+                .calls
+                .waiting
+                .as_ref()
+                .is_some_and(|waiting| waiting.interrupted_typing)
+    }
+
     pub(super) fn call_tick(&mut self) {
         let Some((account, session)) = self
             .calls
@@ -815,7 +903,7 @@ impl NativeApplication {
         };
         let name = chat_label(self.chats_of(account), &session.chat);
         let screen = self.full_screen(&session, &name);
-        let allow_focus = self.window.is_active() && self.calls.showing_live;
+        let allow_focus = self.call_may_take_focus();
         let waiting_avatar = self.calls.waiting.as_ref().and_then(|w| w.avatar.clone());
         if let Some(live) = self.calls.live.as_mut() {
             live.window.render(

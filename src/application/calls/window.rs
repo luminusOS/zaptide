@@ -18,7 +18,7 @@ pub(super) struct Look<'a> {
     pub(super) avatar: Option<&'a gtk::gdk::Texture>,
     pub(super) waiting_avatar: Option<&'a gtk::gdk::Texture>,
     /// Whether a button may take the keyboard focus. Not while the person is
-    /// typing in another window, where a stray key would answer or hang up.
+    /// typing, where a stray key would answer or hang up.
     pub(super) allow_focus: bool,
 }
 

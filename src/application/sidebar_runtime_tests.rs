@@ -78,6 +78,9 @@ mod search_shortcut;
 #[path = "sidebar_runtime_tests/window_size.rs"]
 mod window_size;
 
+#[path = "sidebar_runtime_tests/call_typing.rs"]
+mod call_typing;
+
 #[cfg(feature = "benchmarks")]
 #[path = "sidebar_runtime_tests/walltime.rs"]
 mod walltime;
