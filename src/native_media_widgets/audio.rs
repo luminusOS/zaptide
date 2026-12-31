@@ -250,8 +250,9 @@ impl AudioControls {
             .update_property(&[gtk::accessible::Property::Label(label)]);
         self.button
             .set_sensitive(voice.control != VoiceControl::Loading);
-        self.seek
-            .set_sensitive(voice.speed.is_some() && voice.control != VoiceControl::Loading);
+        // Pressing the slider starts loading. GTK cancels the drag of an
+        // insensitive widget, so it stays sensitive once the file is here.
+        self.seek.set_sensitive(voice.speed.is_some());
         self.seek.set_value(f64::from(voice.progress));
         self.time.set_label(&voice.time);
         let speed_label = voice.speed.as_deref().unwrap_or("1x");
@@ -288,12 +289,8 @@ mod tests {
         assert!(bars_that_fit(&[], 5).is_empty());
     }
 
-    #[test]
-    #[ignore = "requires a private Wayland test session"]
-    fn the_wheel_scrolls_past_a_voice_message_without_seeking() {
-        const TITLE: &str = "ZapTide Voice Scroll Fixture";
-        adw::init().unwrap();
-        let voice = crate::native_voice::project(crate::native_voice::VoiceMessageInput {
+    fn downloaded_voice(state: crate::audio::State) -> crate::native_voice::VoiceMessage {
+        crate::native_voice::project(crate::native_voice::VoiceMessageInput {
             chat: "chat",
             message: "message",
             media: &crate::model::Media {
@@ -309,14 +306,69 @@ mod tests {
             waveform: &[40; 64],
             generated_waveform: None,
             playback: crate::audio::Status {
-                state: crate::audio::State::Idle,
+                state,
                 position: std::time::Duration::ZERO,
                 total: std::time::Duration::from_secs(30),
+                pending_seek: None,
             },
             speed: 1.0,
+        })
+    }
+
+    fn settle() {
+        let context = gtk::glib::MainContext::default();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {
+            while context.pending() {
+                context.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+            settle();
+        }
+        // The rest of a scroll animation or a second intent.
+        settle();
+    }
+
+    /// Shows `child` in a window titled `title` and waits for the slider in it.
+    fn present(title: &str, child: &impl IsA<gtk::Widget>, seek: &gtk::Scale) -> gtk::Window {
+        let window = gtk::Window::builder()
+            .title(title)
+            .default_width(400)
+            .default_height(300)
+            .child(child)
+            .build();
+        window.present();
+        wait_until("the slider is shown", || {
+            seek.is_mapped() && seek.width() > 0
         });
+        window
+    }
+
+    /// Sends pointer input at `fraction` of the slider's width.
+    fn input_on_slider(action: &str, window: &gtk::Window, seek: &gtk::Scale, fraction: f32) {
+        let bounds = seek.compute_bounds(window).unwrap();
+        crate::wayland_input(&[
+            action,
+            window.title().as_deref().unwrap(),
+            &(bounds.x() + bounds.width() * fraction).to_string(),
+            &(bounds.y() + bounds.height() / 2.0).to_string(),
+        ]);
+    }
+
+    #[test]
+    #[ignore = "requires a private Wayland test session"]
+    fn the_wheel_scrolls_past_a_voice_message_without_seeking() {
+        adw::init().unwrap();
         let intents = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let sent = intents.clone();
+        let voice = downloaded_voice(crate::audio::State::Idle);
         let controls = AudioControls::new(&voice, true, move |intent| {
             sent.borrow_mut().push(intent);
         });
@@ -328,47 +380,10 @@ mod tests {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&content)
             .build();
-        let window = gtk::Window::builder()
-            .title(TITLE)
-            .default_width(400)
-            .default_height(300)
-            .child(&scroller)
-            .build();
-        window.present();
-        let context = gtk::glib::MainContext::default();
-        let settle = || {
-            let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-            while std::time::Instant::now() < until {
-                while context.pending() {
-                    context.iteration(false);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-        };
-        let wait_until = |what: &str, done: &dyn Fn() -> bool| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while !done() {
-                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
-                settle();
-            }
-            // The rest of a scroll animation or a second intent.
-            settle();
-        };
-        let input_on_slider = |action: &str| {
-            let bounds = controls.seek.compute_bounds(&window).unwrap();
-            crate::wayland_input(&[
-                action,
-                TITLE,
-                &(bounds.x() + bounds.width() / 2.0).to_string(),
-                &(bounds.y() + bounds.height() / 2.0).to_string(),
-            ]);
-        };
-        wait_until("the slider is shown", &|| {
-            controls.seek.is_mapped() && controls.seek.width() > 0
-        });
+        let window = present("ZapTide Voice Scroll Fixture", &scroller, &controls.seek);
 
-        input_on_slider("wheel-down");
-        wait_until("the wheel has an effect", &|| {
+        input_on_slider("wheel-down", &window, &controls.seek, 0.5);
+        wait_until("the wheel has an effect", || {
             scroller.vadjustment().value() > 0.0 || !intents.borrow().is_empty()
         });
         assert_eq!(*intents.borrow(), [], "the wheel must not seek");
@@ -377,8 +392,8 @@ mod tests {
             "the wheel must scroll the conversation"
         );
 
-        input_on_slider("click");
-        wait_until("the click arrives", &|| !intents.borrow().is_empty());
+        input_on_slider("click", &window, &controls.seek, 0.5);
+        wait_until("the click arrives", || !intents.borrow().is_empty());
         assert!(
             matches!(intents.borrow().last(), Some(VoiceIntent::Seek(at)) if (at - 0.5).abs() < 0.1),
             "a click must still seek: {:?}",
@@ -388,10 +403,45 @@ mod tests {
         intents.borrow_mut().clear();
         assert!(controls.seek.grab_focus());
         crate::wayland_input(&["Right"]);
-        wait_until("the arrow key arrives", &|| !intents.borrow().is_empty());
+        wait_until("the arrow key arrives", || !intents.borrow().is_empty());
         assert!(
             matches!(intents.borrow().last(), Some(VoiceIntent::Seek(_))),
             "the arrow keys must still seek: {:?}",
+            intents.borrow()
+        );
+        window.destroy();
+    }
+
+    #[test]
+    #[ignore = "requires a private Wayland test session"]
+    fn a_drag_goes_on_while_the_voice_message_it_started_is_loading() {
+        adw::init().unwrap();
+        let intents = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sent = intents.clone();
+        let voice = downloaded_voice(crate::audio::State::Idle);
+        let controls = AudioControls::new(&voice, true, move |intent| {
+            sent.borrow_mut().push(intent);
+        });
+        let window = present(
+            "ZapTide Voice Drag Fixture",
+            &controls.widget,
+            &controls.seek,
+        );
+
+        input_on_slider("press", &window, &controls.seek, 0.2);
+        wait_until("the press arrives", || !intents.borrow().is_empty());
+        controls.update(&downloaded_voice(crate::audio::State::Loading));
+        settle();
+        for fraction in [0.4, 0.6, 0.8] {
+            input_on_slider("move", &window, &controls.seek, fraction);
+            settle();
+        }
+        input_on_slider("release", &window, &controls.seek, 0.8);
+        let ends_at_release = || matches!(intents.borrow().last(), Some(VoiceIntent::Seek(at)) if (at - 0.8).abs() < 0.1);
+        wait_until("the drag arrives", ends_at_release);
+        assert!(
+            ends_at_release(),
+            "the release must not move it again: {:?}",
             intents.borrow()
         );
         window.destroy();

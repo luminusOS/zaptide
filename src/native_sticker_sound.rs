@@ -101,6 +101,7 @@ mod tests {
             state,
             position: Duration::ZERO,
             total: Duration::ZERO,
+            pending_seek: None,
         }
     }
 

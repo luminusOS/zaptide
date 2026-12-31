@@ -126,6 +126,7 @@ jobs:
             application::media_viewer_tests::the_photo_menu_closes_and_saves_without_closing_the_viewer \
             native_media_widgets::viewer::tests::an_open_photo_menu_keeps_input_from_the_viewer \
             native_media_widgets::audio::tests::the_wheel_scrolls_past_a_voice_message_without_seeking \
+            native_media_widgets::audio::tests::a_drag_goes_on_while_the_voice_message_it_started_is_loading \
             native_media_widgets::text_bubble::tests::pointer_tracks_links_with_native_wayland_motion \
             application::motion::tests::wheel_input_stops_an_active_glide \
             application::transcript_view::tests::older_button_follows_the_scroll_position \

@@ -144,7 +144,9 @@ pub fn project(input: VoiceMessageInput<'_>) -> VoiceMessage {
         vec![12; crate::voice::BARS]
     };
     let active = matches!(input.playback.state, State::Playing | State::Paused);
-    let progress = if input.playback.total.is_zero() {
+    let progress = if let Some(target) = input.playback.pending_seek {
+        finite_fraction(target)
+    } else if input.playback.total.is_zero() {
         0.0
     } else {
         finite_fraction(input.playback.position.as_secs_f32() / input.playback.total.as_secs_f32())
@@ -241,7 +243,32 @@ mod tests {
             state,
             position: Duration::from_secs(position),
             total: Duration::from_secs(total),
+            pending_seek: None,
         }
+    }
+
+    #[test]
+    fn a_loading_message_shows_where_it_will_start() {
+        let media = media(Some("voice.ogg"), MediaState::Idle);
+        // The length is not known yet.
+        let playback = Status {
+            pending_seek: Some(0.8),
+            ..status(State::Loading, 0, 0)
+        };
+        let voice = project(VoiceMessageInput {
+            chat: "chat",
+            message: "message",
+            media: &media,
+            seconds: Some(30),
+            waveform: &[1, 100],
+            generated_waveform: None,
+            playback,
+            speed: 1.0,
+        });
+
+        assert_eq!(voice.control, VoiceControl::Loading);
+        assert_eq!(voice.progress, 0.8);
+        assert_eq!(voice.time, "0:30");
     }
 
     #[test]
@@ -335,6 +362,7 @@ mod tests {
                 state: State::Playing,
                 position: Duration::MAX,
                 total: Duration::from_secs(1),
+                pending_seek: None,
             },
             speed: 1.0,
         });
