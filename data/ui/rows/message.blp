@@ -6,6 +6,8 @@ template $ZapTideMessageRow : Gtk.Box {
   margin-start: 12;
   margin-end: 12;
   focusable: true;
+  // GTK ignores accessible labels on boxes with the generic role.
+  accessible-role: article;
 
   styles ["zaptide-message-item"]
 
