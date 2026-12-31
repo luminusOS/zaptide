@@ -970,6 +970,7 @@ impl NativeApplication {
         // Of the breakpoints that match, only the last applies.
         let phone = one_page_at(480.0);
         model.composer_view.compact_at(&phone);
+        model.sidebar.compact_at(&phone);
         root.add_breakpoint(phone);
         let split_sender = sender.clone();
         main_split_view.connect_notify_local(Some("collapsed"), move |split, _| {

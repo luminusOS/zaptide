@@ -371,7 +371,7 @@ impl NativeApplication {
         // next typed letters in the message field.
         self.sync_sidebar();
         self.sync_window();
-        self.sidebar.search_entry().grab_focus();
+        self.sidebar.focus_search();
     }
 
     /// Replaces the main list with the archived chats, keeping the open

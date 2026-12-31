@@ -3,13 +3,16 @@ using Adw 1;
 
 template $ZapTideSidebar : Adw.Bin {
   child: Adw.ToolbarView toolbar_view {
+    bottom-bar-style: raised_border;
+
     [top]
     Gtk.Stack header_stack {
       Gtk.StackPage {
         name: "chats";
 
         child: Adw.HeaderBar chats_header {
-          title-widget: Gtk.Box {};
+          show-title: false;
+          title-widget: Adw.WindowTitle sidebar_title {};
 
           [start]
           Adw.Spinner refreshing_spinner {
@@ -26,6 +29,12 @@ template $ZapTideSidebar : Adw.Bin {
           Gtk.Button new_chat_button {
             icon-name: "chat-message-new-symbolic";
           }
+
+          [end]
+          Gtk.ToggleButton search_button {
+            icon-name: "system-search-symbolic";
+            visible: false;
+          }
         };
       }
 
@@ -38,6 +47,12 @@ template $ZapTideSidebar : Adw.Bin {
           [start]
           Gtk.Button archived_back_button {
             icon-name: "go-previous-symbolic";
+          }
+
+          [end]
+          Gtk.ToggleButton archived_search_button {
+            icon-name: "system-search-symbolic";
+            visible: false;
           }
         };
       }
@@ -66,18 +81,22 @@ template $ZapTideSidebar : Adw.Bin {
     content: Gtk.Box {
       orientation: vertical;
 
-      Gtk.Box search_bar {
-        margin-start: 12;
-        margin-end: 12;
-        margin-bottom: 6;
+      Gtk.Revealer search_revealer {
+        transition-type: none;
+        reveal-child: true;
 
-        styles ["linked"]
+        child: Gtk.Box search_bar {
+          margin-start: 12;
+          margin-end: 12;
+          margin-bottom: 6;
 
-        Gtk.SearchEntry search_entry {
-          hexpand: true;
-        }
+          styles ["linked"]
 
-        Gtk.MenuButton filters_button {
+          Gtk.SearchEntry search_entry {
+            hexpand: true;
+          }
+
+          Gtk.MenuButton filters_button {
           styles ["zaptide-filter-button"]
 
           popover: Gtk.Popover filters_popover {
@@ -202,6 +221,7 @@ template $ZapTideSidebar : Adw.Bin {
             };
           };
         }
+        };
       }
 
       Gtk.Box section_bar {
@@ -263,37 +283,71 @@ template $ZapTideSidebar : Adw.Bin {
         }
       }
 
-      Gtk.ScrolledWindow chats_scroller {
+      Adw.ViewStack section_stack {
         vexpand: true;
-        hscrollbar-policy: never;
-        visible: false;
-      }
+        hhomogeneous: false;
+        vhomogeneous: false;
 
-      Adw.StatusPage chats_empty_page {
-        vexpand: true;
+        Adw.ViewStackPage chats_stack_page {
+          name: "chats";
+          icon-name: "user-available-symbolic";
 
-        styles ["compact"]
-      }
+          child: Gtk.Box {
+            orientation: vertical;
 
-      Gtk.ScrolledWindow status_scroller {
-        vexpand: true;
-        hscrollbar-policy: never;
-        visible: false;
-      }
+            Gtk.ScrolledWindow chats_scroller {
+              vexpand: true;
+              hscrollbar-policy: never;
+              visible: false;
+            }
 
-      Gtk.ScrolledWindow calls_scroller {
-        vexpand: true;
-        hscrollbar-policy: never;
-        visible: false;
-      }
+            Adw.StatusPage chats_empty_page {
+              vexpand: true;
 
-      Adw.StatusPage calls_empty_page {
-        vexpand: true;
-        icon-name: "call-start-symbolic";
-        visible: false;
+              styles ["compact"]
+            }
+          };
+        }
 
-        styles ["compact"]
+        Adw.ViewStackPage status_stack_page {
+          name: "status";
+          icon-name: "camera-photo-symbolic";
+
+          child: Gtk.ScrolledWindow status_scroller {
+            vexpand: true;
+            hscrollbar-policy: never;
+          };
+        }
+
+        Adw.ViewStackPage calls_stack_page {
+          name: "calls";
+          icon-name: "call-start-symbolic";
+
+          child: Gtk.Box {
+            orientation: vertical;
+
+            Gtk.ScrolledWindow calls_scroller {
+              vexpand: true;
+              hscrollbar-policy: never;
+              visible: false;
+            }
+
+            Adw.StatusPage calls_empty_page {
+              vexpand: true;
+              icon-name: "call-start-symbolic";
+              visible: false;
+
+              styles ["compact"]
+            }
+          };
+        }
       }
     };
+
+    [bottom]
+    Adw.ViewSwitcherBar bottom_switcher_bar {
+      stack: section_stack;
+      reveal: false;
+    }
   };
 }

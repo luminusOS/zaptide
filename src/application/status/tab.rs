@@ -26,9 +26,12 @@ impl super::NativeApplication {
     pub(super) fn show_status_tab(&mut self, on: bool) {
         self.close_status_viewer();
         self.close_media_viewer();
-        self.chat_targets
-            .borrow_mut()
-            .switch_tab(&mut self.status_ui.tab, on);
+        let mut targets = self.chat_targets.borrow_mut();
+        targets.switch_tab(&mut self.status_ui.tab, on);
+        if on {
+            targets.switch_tab(&mut self.calls.tab, false);
+        }
+        drop(targets);
         if on {
             self.sidebar_visible = true;
             self.sync_updates_channels();
