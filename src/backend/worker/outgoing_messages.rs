@@ -1,5 +1,67 @@
 use super::*;
 
+/// `message` with the text or caption `row` shows. An edit changes only the
+/// archived content: the raw protobuf keeps the body from before it, together
+/// with the attachment keys and the secret that later events refer to.
+pub(super) fn with_current_text(mut message: wa::Message, row: &Message) -> wa::Message {
+    if !row.edited {
+        return message;
+    }
+    let preview_before = match classify(&message) {
+        Some(Content::Text { preview, .. }) => preview,
+        _ => None,
+    };
+    let base = base_message_mut(&mut message);
+    match &row.content {
+        Content::Text { text, preview } => {
+            let preview = preview.clone();
+            if let Some(extended) = base.extended_text_message.as_option_mut() {
+                if preview.is_none() || preview != preview_before {
+                    // The old card belongs to a link the text may have lost.
+                    let old = std::mem::take(extended);
+                    extended.text_argb = old.text_argb;
+                    extended.background_argb = old.background_argb;
+                    extended.font = old.font;
+                    extended.context_info = old.context_info;
+                    if let Some(preview) = preview {
+                        extended.matched_text = Some(preview.url);
+                        extended.title = preview.title;
+                        extended.description = preview.description;
+                    }
+                }
+                extended.text = Some(text.clone());
+                base.conversation = None;
+            } else {
+                // Plain text, or the answer to a button the edit replaced.
+                let wire = outgoing_text(text.clone(), context_of(base).cloned(), &[]);
+                *base = match preview {
+                    Some(preview) => with_link_preview(wire, text, preview, None, None),
+                    None => wire,
+                };
+            }
+        }
+        Content::Image { caption, .. } => {
+            if let Some(image) = base.image_message.as_option_mut() {
+                image.caption = caption.clone();
+            }
+        }
+        Content::Video { caption, .. } => {
+            if let Some(video) = base.video_message.as_option_mut() {
+                video.caption = caption.clone();
+            } else if let Some(video) = base.ptv_message.as_option_mut() {
+                video.caption = caption.clone();
+            }
+        }
+        Content::Document { caption, .. } => {
+            if let Some(document) = base.document_message.as_option_mut() {
+                document.caption = caption.clone();
+            }
+        }
+        _ => {}
+    }
+    message
+}
+
 impl Worker {
     pub(super) fn forward_message(
         &mut self,
@@ -43,6 +105,7 @@ impl Worker {
             ));
             return;
         };
+        let original = with_current_text(original, &source);
         // whatsapp-rust owns the forwarding rules: unwrap transient wrappers,
         // strip quote chains and secrets, and retain reusable media metadata.
         let (message, expiration) =
@@ -194,6 +257,7 @@ impl Worker {
             let raw = self.archive.raw(chat, id).ok().flatten()?;
             let quoted = wa::Message::decode_from_slice(&raw).ok()?;
             let row = self.archive.message(chat, id).ok().flatten()?;
+            let quoted = with_current_text(quoted, &row);
             let jid = Self::jid_of(chat)?;
             let sender = Self::jid_of(&row.sender).unwrap_or_else(|| jid.clone());
             let context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
