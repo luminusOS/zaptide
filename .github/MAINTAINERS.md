@@ -4,22 +4,34 @@ These are administrative settings, not Actions jobs. Changing a file does not
 change live GitHub enforcement. Apply settings only with repository administrator
 permission and verify the resulting rules through GitHub's API or UI.
 
+For the list of active maintainers, responsibilities, and the process to join
+`@luminusOS/zaptide-maintainers`, see [MAINTAINERS.md](../MAINTAINERS.md).
+
 ## Main branch
 
-`main-ruleset.json` is the desired repository ruleset. It requires PRs, resolved
-review threads, linear history, and the existing GitHub Actions checks `fmt` and
-`check`. GitHub Actions has integration ID `15368`; binding the checks to this
-integration prevents an unrelated status publisher from satisfying them.
+`main` is protected by two repository rulesets:
+
+1. `main: pull requests and passing CI` (`main-ruleset.json`) requires PRs,
+   resolved review threads, linear history, squash merges, and the GitHub
+   Actions checks `fmt` and `check`. GitHub Actions has integration ID `15368`;
+   binding the checks to this integration prevents an unrelated status publisher
+   from satisfying them. This ruleset has no bypass actors, including
+   administrators, and blocks force-pushes and branch deletion.
+2. `main: maintainer review` requires one approving code-owner review from
+   `@luminusOS/zaptide-maintainers` (configured in [CODEOWNERS](CODEOWNERS)),
+   dismisses stale reviews on new pushes, keeps `require_last_push_approval`
+   disabled so a maintainer who resolves a small conflict on a contributor's PR
+   can still approve it, and grants repository administrators (`actor_id: 5`,
+   `RepositoryRole`) a `pull_request` bypass so maintenance does not stall when
+   only one maintainer is available.
 
 A PR does not have to be up to date with `main`. Otherwise each merge would make
 every other open PR wait for an update and another CI run. Two PRs that pass on
 their own can still break `main` together, so look at its CI after merging PRs
 that touch the same code.
 
-There are no bypass actors, including administrators. Approvals are intentionally
-zero because a sole maintainer cannot approve their own PR. Review remains
-encouraged. Force-pushes and branch deletion are blocked. Never add an unrestricted
-`update` rule: it can prevent ordinary PR merges as well as direct pushes.
+Never add an unrestricted `update` rule: it can prevent ordinary PR merges as
+well as direct pushes.
 
 Create the ruleset once with:
 
