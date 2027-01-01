@@ -6580,7 +6580,7 @@ mod stars {
 }
 
 #[tokio::test]
-async fn shutdown_drains_queued_whatsapp_events_up_to_limit() {
+async fn shutdown_drains_every_queued_whatsapp_event() {
     let (mut worker, _, _, _) = worker();
     let group = "123-456@g.us";
     let update = wa_events::GroupUpdate::builder()
@@ -6593,13 +6593,7 @@ async fn shutdown_drains_queued_whatsapp_events_up_to_limit() {
                 .build(),
         ))
         .build();
-    worker
-        .wa_sender
-        .send(RuntimeEvent::WhatsApp(Arc::new(
-            wa_events::Event::GroupUpdate(update),
-        )))
-        .unwrap();
-    for _ in 0..256 {
+    for _ in 0..300 {
         worker
             .wa_sender
             .send(RuntimeEvent::PreferencesRecovered {
@@ -6609,6 +6603,12 @@ async fn shutdown_drains_queued_whatsapp_events_up_to_limit() {
             })
             .unwrap();
     }
+    worker
+        .wa_sender
+        .send(RuntimeEvent::WhatsApp(Arc::new(
+            wa_events::Event::GroupUpdate(update),
+        )))
+        .unwrap();
     worker.drain_shutdown_events().await;
     assert_eq!(
         worker
@@ -6619,7 +6619,92 @@ async fn shutdown_drains_queued_whatsapp_events_up_to_limit() {
             .ephemeral_expiration,
         Some(86_400)
     );
-    assert_eq!(worker.wa_events.len(), 1);
+    assert_eq!(worker.wa_events.len(), 0);
+}
+
+#[tokio::test]
+async fn shutdown_files_messages_the_client_delivers_while_it_stops() {
+    let (mut worker, _, _, _) = worker();
+    let directory = tempfile::tempdir().unwrap();
+    let session = directory.path().join("session.db");
+    let bot = Bot::builder()
+        .with_backend(
+            whatsapp_rust::store::SqliteStore::open(session.to_str().unwrap())
+                .await
+                .unwrap(),
+        )
+        // Given, or the client would ask for the current one.
+        .with_version((2, 3000, 1))
+        // Nothing listens there, so the running client stays off the network.
+        .with_transport_factory(transport::WebSocketTransportFactory::for_test(
+            "wss://127.0.0.1:9/ws".to_owned(),
+            vec!["127.0.0.1:9".parse().unwrap()],
+        ))
+        .build()
+        .await
+        .unwrap();
+    let handle = bot.spawn();
+    let client = handle.client();
+    // Only the client's own store knows whose privacy ID this is.
+    client
+        .add_lid_pn_mapping(
+            "700",
+            "15550002222",
+            whatsapp_rust::lid_pn_cache::LearningSource::Usync,
+        )
+        .await
+        .unwrap();
+    worker.client = Some(client.clone());
+    worker.handle = Some(handle);
+
+    // Stands in for the client, which commits its open offline batch once it
+    // is told to stop.
+    let stopping = whatsapp_rust::wacore::runtime::wait_for_shutdown(&client.shutdown_signal());
+    let sender = worker.wa_sender.clone();
+    let delivery = async move {
+        stopping.await;
+        // Acting on this now would clear the archive and start a new client.
+        let signed_out = wa_events::LoggedOut::builder()
+            .on_connect(false)
+            .reason(wa_events::ConnectFailureReason::LoggedOut)
+            .build();
+        sender
+            .send(RuntimeEvent::WhatsApp(Arc::new(
+                wa_events::Event::LoggedOut(Box::new(signed_out)),
+            )))
+            .unwrap();
+        let info = MessageInfo {
+            id: "LATE".into(),
+            source: MessageSource {
+                chat: "700@lid".parse().unwrap(),
+                sender: "700@lid".parse().unwrap(),
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(20).unwrap(),
+            ..Default::default()
+        };
+        let inbound = wa_events::InboundMessage::builder()
+            .message(Arc::new(wa_text("sent while ZapTide quit")))
+            .info(Arc::new(info))
+            .build();
+        let batch = wa_events::MessageBatch::builder()
+            .messages(Arc::from([inbound]))
+            .origin(wa_events::BatchOrigin::OfflineDrain)
+            .hook_committed(false)
+            .build();
+        sender
+            .send(RuntimeEvent::WhatsApp(Arc::new(
+                wa_events::Event::Messages(batch),
+            )))
+            .unwrap();
+    };
+    // In one task, so the delivery runs the first time the shutdown waits.
+    tokio::join!(worker.finish_shutdown(), delivery);
+    assert_eq!(
+        stored(&worker, "15550002222@s.whatsapp.net", "LATE").content,
+        Content::text("sent while ZapTide quit")
+    );
+    assert!(worker.client.is_none() && worker.handle.is_none());
 }
 
 mod maintenance {

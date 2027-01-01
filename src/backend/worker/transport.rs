@@ -34,7 +34,7 @@ impl WebSocketTransportFactory {
     }
 
     #[cfg(test)]
-    fn for_test(uri: String, addresses: Vec<SocketAddr>) -> Self {
+    pub(super) fn for_test(uri: String, addresses: Vec<SocketAddr>) -> Self {
         Self {
             uri: uri.parse().unwrap(),
             connector: whatsapp_rust::transport::default_tls_connector().unwrap(),

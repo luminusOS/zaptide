@@ -1093,7 +1093,9 @@ impl Worker {
             );
         }
         self.end_call_for_shutdown().await;
+        let client = self.client.clone();
         let _ = self.stop_bot().await;
+        self.file_events_of_stopped_client(client).await;
         self.wait_for_list_recovery().await;
     }
 
@@ -1329,12 +1331,47 @@ impl Worker {
     }
 
     async fn drain_shutdown_events(&mut self) {
-        // whatsapp-rust may acknowledge messages as soon as it queues them here.
-        for _ in 0..super::EVENT_BATCH_LIMIT {
+        // whatsapp-rust acknowledges messages before it queues them here, so
+        // the server never sends again what is left unread. Counting first
+        // keeps a client that is still receiving from prolonging the drain.
+        for _ in 0..self.wa_events.len() {
             let Ok(event) = self.wa_events.try_recv() else {
                 break;
             };
             self.handle_runtime_event(event).await;
+        }
+    }
+
+    /// Stopping the client commits its open offline batch: it acknowledges
+    /// those messages and only then queues them here.
+    async fn file_events_of_stopped_client(&mut self, client: Option<Arc<Client>>) {
+        for _ in 0..self.wa_events.len() {
+            let Ok(event) = self.wa_events.try_recv() else {
+                break;
+            };
+            let RuntimeEvent::WhatsApp(event) = event else {
+                continue;
+            };
+            if !Self::is_filed_after_stop(&event) {
+                continue;
+            }
+            // Its local store still tells which number a privacy ID belongs
+            // to, and with it the chat and that chat's lock. Filing itself
+            // goes without a client, as nothing may be requested any more.
+            self.client.clone_from(&client);
+            match &*event {
+                wa_events::Event::Messages(batch) => {
+                    for inbound in batch.messages.iter() {
+                        let _ = self.learn_cached_identity(&inbound.info.source.chat).await;
+                    }
+                }
+                wa_events::Event::MissedCall(missed) => {
+                    let _ = self.learn_cached_identity(&missed.from).await;
+                }
+                _ => {}
+            }
+            self.client = None;
+            self.handle_wa_event(event).await;
         }
     }
 

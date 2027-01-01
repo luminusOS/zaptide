@@ -27,6 +27,40 @@ impl Worker {
         }
     }
 
+    /// Whether `event` changes what the archive holds. The connection's own
+    /// events must not act once the client is stopped: a sign-out would clear
+    /// the archive and start a new client. The next connection reports it.
+    pub(super) fn is_filed_after_stop(event: &wa_events::Event) -> bool {
+        use wa_events::Event as E;
+        match event {
+            E::Messages(_)
+            | E::UndecryptableMessage(_)
+            | E::Receipt(_)
+            | E::HistorySync(_)
+            | E::GroupUpdate(_)
+            | E::DisappearingModeChanged(_)
+            | E::MissedCall(_)
+            | E::ContactUpdate(_)
+            | E::ContactRemoved(_)
+            | E::ArchiveUpdate(_)
+            | E::PinUpdate(_)
+            | E::MuteUpdate(_)
+            | E::StarUpdate(_)
+            | E::LockChatUpdate(_)
+            | E::MarkChatAsReadUpdate(_)
+            | E::ClearChatUpdate(_)
+            | E::DeleteChatUpdate(_)
+            | E::DeleteMessageForMeUpdate(_)
+            | E::FavoriteStickerUpdate(_)
+            | E::RemoveRecentStickerUpdate(_)
+            | E::UserStatusMuteUpdate(_)
+            | E::StatusPrivacyUpdate(_) => true,
+            // Replayed full-sync calls are filtered with state that is gone.
+            E::CallLogSync(sync) => !sync.from_full_sync,
+            _ => false,
+        }
+    }
+
     pub(super) async fn handle_wa_event(&mut self, event: Arc<wa_events::Event>) {
         use wa_events::Event as E;
         // A full-sync snapshot arrives as a flood of per-chat mutations.
