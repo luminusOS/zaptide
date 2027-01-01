@@ -10,6 +10,8 @@ pub(super) struct Waiting {
     pub(super) account: AccountId,
     pub(super) session: CallSession,
     pub(super) avatar: Option<gtk::gdk::Texture>,
+    /// The person was typing when it came in, so its buttons wait for Tab.
+    pub(super) interrupted_typing: bool,
 }
 
 /// What declining the waiting call asks of its account. When it belongs to
@@ -71,7 +73,11 @@ impl NativeApplication {
 
     /// The worker of the live call's account reports a call that came in
     /// during it, or that it is gone.
-    pub(super) fn waiting_changed(&mut self, account: AccountId, session: Option<CallSession>) {
+    pub(in crate::application) fn waiting_changed(
+        &mut self,
+        account: AccountId,
+        session: Option<CallSession>,
+    ) {
         match session {
             Some(session) if self.calls.waiting.is_none() => self.start_waiting(account, session),
             Some(_) => {}
@@ -114,10 +120,19 @@ impl NativeApplication {
             avatar.as_deref(),
         );
         let avatar = avatar_image(avatar.as_deref());
+        // The first call may already have taken the text field away.
+        let interrupted_typing = self.typing_field().is_some()
+            || self
+                .calls
+                .live
+                .as_ref()
+                .is_some_and(LiveCall::keeps_off_typing);
+        self.calls.held_off = interrupted_typing.then(|| (account, session.id.clone()));
         self.calls.waiting = Some(Waiting {
             account,
             session,
             avatar,
+            interrupted_typing,
         });
         self.call_tick();
     }

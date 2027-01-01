@@ -18,7 +18,7 @@ pub(super) struct Look<'a> {
     pub(super) avatar: Option<&'a gtk::gdk::Texture>,
     pub(super) waiting_avatar: Option<&'a gtk::gdk::Texture>,
     /// Whether a button may take the keyboard focus. Not while the person is
-    /// typing in another window, where a stray key would answer or hang up.
+    /// typing, where a stray key would answer or hang up.
     pub(super) allow_focus: bool,
 }
 
@@ -360,6 +360,10 @@ impl Ui {
             if rebuilt {
                 self.place_waiting();
             }
+        } else {
+            // They name the column for screen readers.
+            self.waiting.title.set_label("");
+            self.waiting.hint.set_label("");
         }
 
         let rebuilt = self
@@ -402,6 +406,8 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
 
 pub(super) struct CallWindow {
     root: adw::BreakpointBin,
+    column: gtk::Box,
+    scroller: gtk::ScrolledWindow,
     pub(super) remote: gtk::Picture,
     pub(super) preview: gtk::Picture,
     ui: Rc<Ui>,
@@ -416,6 +422,36 @@ impl CallWindow {
         let stage: gtk::Overlay = crate::application::runtime::ui_object(&builder, "stage");
         let column: gtk::Box = crate::application::runtime::ui_object(&builder, "column");
         stage.set_measure_overlay(&column, true);
+        let scroller: gtk::ScrolledWindow =
+            crate::application::runtime::ui_object(&builder, "scroller");
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed({
+            let (column, scroller) = (column.downgrade(), scroller.downgrade());
+            move |_, key, _, _| {
+                // An arrow meant for the text must not move on to a button.
+                let held = column.upgrade().is_some_and(|column| column.is_focus())
+                    || scroller
+                        .upgrade()
+                        .is_some_and(|scroller| scroller.is_focus());
+                let arrow = matches!(
+                    key,
+                    gtk::gdk::Key::Up
+                        | gtk::gdk::Key::Down
+                        | gtk::gdk::Key::Left
+                        | gtk::gdk::Key::Right
+                        | gtk::gdk::Key::KP_Up
+                        | gtk::gdk::Key::KP_Down
+                        | gtk::gdk::Key::KP_Left
+                        | gtk::gdk::Key::KP_Right
+                );
+                if held && arrow {
+                    gtk::glib::Propagation::Stop
+                } else {
+                    gtk::glib::Propagation::Proceed
+                }
+            }
+        });
+        column.add_controller(keys);
         let remote: gtk::Picture = crate::application::runtime::ui_object(&builder, "remote");
         let top_scrim: gtk::Box = crate::application::runtime::ui_object(&builder, "top_scrim");
         let bottom_scrim: gtk::Box =
@@ -537,6 +573,8 @@ impl CallWindow {
 
         Self {
             root,
+            column,
+            scroller,
             remote,
             preview,
             ui,
@@ -547,8 +585,27 @@ impl CallWindow {
         self.root.clone()
     }
 
+    /// Focuses the call but none of its buttons, so that Space and Enter do
+    /// nothing and the next Tab reaches the first button. Tab leaves the
+    /// scroller past what is in it, so with a waiting call the focus stays on
+    /// the column around both.
+    pub(super) fn hold_focus(&self) {
+        if self.ui.waiting.root.is_visible() {
+            self.column.set_focusable(true);
+            self.column.grab_focus();
+        } else {
+            self.scroller.grab_focus();
+        }
+    }
+
+    pub(super) fn holds_focus(&self) -> bool {
+        self.scroller.is_focus() || self.column.is_focus()
+    }
+
     pub(super) fn render(&mut self, name: &str, look: &Look, screen: &Screen) {
         self.ui.render(name, look, screen);
+        // Only `hold_focus` makes the column a stop for Tab.
+        self.column.set_focusable(false);
     }
 
     #[cfg(test)]

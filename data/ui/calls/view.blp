@@ -51,8 +51,20 @@ Adw.BreakpointBin root {
       Gtk.Box column {
         orientation: vertical;
         spacing: 12;
+        accessible-role: group;
 
-        Gtk.ScrolledWindow {
+        accessibility {
+          labelled-by: [waiting_title, waiting_hint];
+        }
+
+        Gtk.ScrolledWindow scroller {
+          // Holds the focus of a call that cut off typing.
+          accessible-role: group;
+
+          accessibility {
+            labelled-by: [name, status];
+          }
+
           hscrollbar-policy: never;
           vexpand: true;
 
