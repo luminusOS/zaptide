@@ -309,6 +309,12 @@ impl TranscriptView {
         self.imp().state.get() == *state
     }
 
+    /// Whether the reader is offered older messages.
+    #[cfg(test)]
+    pub(in crate::application) fn offers_older(&self) -> bool {
+        self.imp().state.get().has_older()
+    }
+
     pub(super) fn sync(&self, state: TranscriptState) {
         if self.is_synced(&state) {
             return;

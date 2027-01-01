@@ -340,8 +340,13 @@ pub(super) fn handle_backend_ready(
                     continue;
                 }
                 app.keep_states_loaded(keep_states);
+                let archive_ended = older && complete && request.is_some() && messages.is_empty();
                 app.apply_messages(chat.clone(), messages, older);
                 app.continue_message_jump(&chat);
+                // The archive had nothing left for this click; ask the phone.
+                if archive_ended && !app.older_messages_exhausted() {
+                    app.load_older();
+                }
             }
 
             Event::OlderFetched {

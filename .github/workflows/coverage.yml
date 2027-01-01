@@ -92,6 +92,7 @@ jobs:
             application::calls::render::the_controls_of_a_call_never_leave_a_short_window \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sidebar_runtime_tests::attachment_caption::unsent_text_returns_and_sent_text_does_not \
+            application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks \
             application::sidebar_runtime_tests::page_switches::queued_page_switches_settle_on_the_last_one \
             application::sidebar_runtime_tests::recording_chat::a_recording_never_follows_the_person_into_another_chat \
             application::sidebar_runtime_tests::search_shortcut::search_shortcut_reaches_the_field_from_every_page \

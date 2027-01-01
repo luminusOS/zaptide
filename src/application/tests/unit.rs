@@ -173,6 +173,7 @@ fn transcript_correlation_unsolicited_messages_do_not_settle_pending_pagination(
     assert!(requests.older_fetched(true, phone, false, &mut complete, &mut loading));
     assert!(complete && !loading);
     assert_eq!(requests.older, None);
+    assert!(requests.phone_exhausted);
 
     let archive = requests.older(false);
     loading = true;
@@ -191,6 +192,7 @@ fn transcript_correlation_unsolicited_messages_do_not_settle_pending_pagination(
     assert_eq!(requests.older, None);
 
     let initial = requests.reload();
+    assert!(!requests.phone_exhausted, "a reload asks the phone again");
     complete = true;
     loading = true;
     assert!(requests.messages(true, None, false, false, &mut complete, &mut loading));

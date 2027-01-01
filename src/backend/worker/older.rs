@@ -261,15 +261,7 @@ impl Worker {
         request: u64,
         before: super::PageKey,
     ) {
-        let has_archived = self
-            .archive
-            .messages(&chat, Some((before.0, &before.1)), 1)
-            .is_ok_and(|messages| !messages.is_empty());
-        if has_archived {
-            self.finish_older_request(chat, 1, Some(true), before, request);
-        } else {
-            self.fetch_older(chat, request, Some(before));
-        }
+        self.fetch_older(chat, request, Some(before));
     }
 
     pub(super) fn fetch_older(
@@ -283,6 +275,17 @@ impl Worker {
         }
         if crate::model::is_channel_id(&chat) {
             self.fetch_older_channel_posts(chat, request, before);
+            return;
+        }
+        // An answer the window did not wait for is already archived; asking
+        // the phone for what precedes it would leave a gap in the transcript.
+        if let Some(before) = &before
+            && self
+                .archive
+                .visible_messages(&self.canonical_str(&chat), Some((before.0, &before.1)), 1)
+                .is_ok_and(|messages| !messages.is_empty())
+        {
+            self.finish_older_request(chat, 1, Some(true), before.clone(), request);
             return;
         }
 

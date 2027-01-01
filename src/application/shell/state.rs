@@ -108,6 +108,8 @@ pub(super) struct TranscriptRequests {
     pub(super) initial: Option<u64>,
     pub(super) older: Option<u64>,
     pub(super) older_phone: bool,
+    /// The phone has no messages before the open chat's oldest one.
+    pub(super) phone_exhausted: bool,
 }
 
 #[derive(Default)]
@@ -161,6 +163,7 @@ impl TranscriptRequests {
         let request = self.allocate();
         self.initial = Some(request);
         self.older = None;
+        self.phone_exhausted = false;
         request
     }
 
@@ -223,6 +226,7 @@ impl TranscriptRequests {
         self.older = None;
         *loading_older = false;
         *history_complete = !more;
+        self.phone_exhausted = !more;
         true
     }
 }

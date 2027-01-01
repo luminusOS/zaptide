@@ -273,7 +273,13 @@ fn archive_writes(c: &mut Criterion) {
             Ok(())
         })
         .expect("probe batch insert");
-    assert_eq!(probe.messages(chat_id, None, 100).expect("read").len(), 50);
+    assert_eq!(
+        probe
+            .visible_messages(chat_id, None, 100)
+            .expect("read")
+            .len(),
+        50
+    );
 
     group.bench_function("insert_message_batch_50", |b| {
         b.iter_batched(
