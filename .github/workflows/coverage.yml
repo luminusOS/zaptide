@@ -90,6 +90,7 @@ jobs:
             application::sidebar_runtime_tests::phone_window::every_page_fits_the_narrowest_window \
             application::sidebar_runtime_tests::phone_window::the_text_field_stays_on_screen_while_the_headers_hide \
             application::calls::render::the_controls_of_a_call_never_leave_a_short_window \
+            application::sidebar_runtime_tests::an_account_being_added_never_signs_out_another_one \
             application::sidebar_runtime_tests::logout_and_account_switch_cancel_pending_restore \
             application::sidebar_runtime_tests::attachment_caption::unsent_text_returns_and_sent_text_does_not \
             application::history_runtime_tests::final_history_page_preserves_reading_position_and_rejects_stale_clicks \

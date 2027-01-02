@@ -345,8 +345,9 @@ impl NativeApplication {
                 }
             }
             Input::OpenAccountChat(account, chat) => {
-                if account != self.active_account {
-                    self.switch_account_with_restore(account, &sender, false);
+                // The account may be gone by the time its notification is used.
+                if self.accounts.contains_key(&account) {
+                    self.leave_for_notified_account(account, &sender);
                 }
                 // A stale notification must never open the same ID in another account.
                 if account == self.active_account {

@@ -6952,6 +6952,118 @@ fn backend_reorder_preserves_the_first_snapshot_and_open_chat() {
 
 #[test]
 #[ignore = "requires a display and a dedicated test process"]
+fn an_account_being_added_never_signs_out_another_one() {
+    const PHONE: &str = "+1 555 0100";
+    let data = tempfile::tempdir().expect("private fixture directory");
+    let gtk_app = test_app("org.luminusos.ZapTide.PendingAccountTest");
+    let (backend, _events, mut first_commands) = Backend::detached_with_commands();
+    TEST_BACKEND.with_borrow_mut(|slot| assert!(slot.replace(backend).is_none()));
+    let app = NativeApplication::launch(
+        &gtk_app,
+        Init {
+            dirs: AppDirs::under(data.path()),
+        },
+    );
+    let window = app.widget().clone();
+    window.present();
+    wait_for_frames(&window, 2);
+    let first = app.model().active_account;
+    {
+        let mut state = app.state().get_mut();
+        let entry = state.model.registry.entry_mut(first).unwrap();
+        entry.linked = true;
+        entry.phone = Some(PHONE.into());
+    }
+    // Puts an account on screen that is still waiting to be linked.
+    let add = || {
+        let (backend, events, commands) = Backend::detached_with_commands();
+        let (notifier, drain) = EventNotifier::new();
+        let id = {
+            let mut state = app.state().get_mut();
+            let model = &mut state.model;
+            let id = model.registry.add();
+            let mut session = super::accounts::AccountSession::detached_for_tests(id);
+            session.dirs = AppDirs::under(&data.path().join("pending"));
+            session.dirs.ensure().unwrap();
+            session.backend = Some(backend);
+            session.notifier = notifier.clone();
+            let sender = app.sender().clone();
+            session.drain = Some(GlibEventDrain::install(
+                &notifier,
+                drain,
+                gtk::glib::MainContext::default(),
+                move || {
+                    sender.send(Input::BackendReady(id));
+                },
+            ));
+            model.accounts.insert(id, session);
+            id
+        };
+        app.emit(Input::SwitchAccount(id));
+        wait_until("link page of the new account", || {
+            app.model().active_account == id
+        });
+        app.state().get_mut().model.pending_account = Some((id, first));
+        (id, events, notifier, commands)
+    };
+    let unlinks = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::backend::Command>| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|command| matches!(command, crate::backend::Command::Unlink))
+            .count()
+    };
+
+    // Opening a chat from a notification gives the new account up, unless
+    // the notification is from an account that is gone.
+    let (pending, _pending_events, _notifier, _commands) = add();
+    app.emit(Input::OpenAccountChat(
+        crate::account::AccountId(999),
+        CHAT_ANA.into(),
+    ));
+    wait_for_frames(&window, 2);
+    assert_eq!(app.model().active_account, pending);
+    assert!(app.model().pending_account.is_some());
+    app.emit(Input::OpenAccountChat(first, CHAT_ANA.into()));
+    wait_until("the notified account", || {
+        let model = app.model();
+        model.active_account == first
+            && model.pending_account.is_none()
+            && !model.accounts.contains_key(&pending)
+    });
+    assert_eq!(unlinks(&mut first_commands), 0);
+
+    // One that holds shared text stays. If it links off screen to a number
+    // already here, it signs itself out.
+    let (pending, pending_events, notifier, mut pending_commands) = add();
+    app.state()
+        .get_mut()
+        .model
+        .waiting_shared_links
+        .push_back((pending, "whatsapp://send?text=synthetic".into()));
+    app.emit(Input::OpenAccountChat(first, CHAT_ANA.into()));
+    wait_until("the notified account again", || {
+        app.model().active_account == first
+    });
+    assert!(app.model().pending_account.is_some());
+    send_event(
+        &pending_events,
+        &notifier,
+        Event::Profile {
+            phone: Some(PHONE.into()),
+            name: None,
+        },
+    );
+    wait_until("the duplicate is dropped", || {
+        !app.model().accounts.contains_key(&pending)
+    });
+    assert_eq!(app.model().active_account, first);
+    assert_eq!(unlinks(&mut first_commands), 0);
+    assert_eq!(unlinks(&mut pending_commands), 1);
+    window.destroy();
+    drop(app);
+}
+
+#[test]
+#[ignore = "requires a display and a dedicated test process"]
 fn logout_and_account_switch_cancel_pending_restore() {
     let data = tempfile::tempdir().expect("private fixture directory");
     let gtk_app = test_app("org.luminusos.ZapTide.SidebarLifecycleTest");

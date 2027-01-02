@@ -53,6 +53,7 @@ for name in \
     native_wheel_and_keyboard_survive_backend_reorder \
     animated_native_wheel_survives_backend_reorder \
     opening_a_chat_keeps_the_sidebar_position \
+    an_account_being_added_never_signs_out_another_one \
     logout_and_account_switch_cancel_pending_restore \
     chats_section_new_list_sends_members_and_color_and_reports_success \
     chats_section_rename_sends_rename_before_member_differences \

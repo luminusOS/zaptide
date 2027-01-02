@@ -163,7 +163,16 @@ impl NativeApplication {
             && pending == id
         {
             if let Some(existing) = duplicate_of(&self.registry, id, phone) {
-                if let Some(backend) = &self.backend {
+                // The new link may have finished off screen, where the
+                // window's own backend belongs to another account.
+                let backend = if id == self.active_account {
+                    self.backend.as_ref()
+                } else {
+                    self.accounts
+                        .get(&id)
+                        .and_then(|session| session.backend.as_ref())
+                };
+                if let Some(backend) = backend {
                     backend.send(crate::backend::Command::Unlink);
                 }
                 self.toast("This account is already added");
@@ -432,8 +441,37 @@ impl NativeApplication {
         self.switch_account(id, sender);
     }
 
-    /// Drops the account being added and returns to `to`.
+    /// Drops the account being added. While it is on screen, `to` takes its
+    /// place; otherwise the account on screen stays.
     pub(super) fn cancel_add_account(&mut self, to: AccountId, sender: &AppSender) {
+        self.cancel_add_account_with_restore(to, sender, true);
+    }
+
+    /// Shows the account a notification belongs to. An account still being
+    /// added is given up, as off screen it would offer no link page and keep
+    /// others from being added. It stays if it holds shared text.
+    pub(super) fn leave_for_notified_account(&mut self, id: AccountId, sender: &AppSender) {
+        let given_up = self.pending_account.is_some_and(|(pending, _)| {
+            pending == self.active_account
+                && !self
+                    .waiting_shared_links
+                    .iter()
+                    .chain(&self.waiting_unsaved_shared_links)
+                    .any(|(account, _)| *account == pending)
+        });
+        if given_up {
+            self.cancel_add_account_with_restore(id, sender, false);
+        } else {
+            self.switch_account_with_restore(id, sender, false);
+        }
+    }
+
+    fn cancel_add_account_with_restore(
+        &mut self,
+        to: AccountId,
+        sender: &AppSender,
+        restore_chat: bool,
+    ) {
         let Some((pending, previous)) = self.pending_account.take() else {
             return;
         };
@@ -447,12 +485,14 @@ impl NativeApplication {
             // The phone already lists this device.
             backend.send(crate::backend::Command::Unlink);
         }
-        let to = if self.accounts.contains_key(&to) {
-            to
-        } else {
-            previous
-        };
-        self.switch_account(to, sender);
+        if pending == self.active_account {
+            let to = if self.accounts.contains_key(&to) {
+                to
+            } else {
+                previous
+            };
+            self.switch_account_with_restore(to, sender, restore_chat);
+        }
         self.forget_account(pending);
     }
 
