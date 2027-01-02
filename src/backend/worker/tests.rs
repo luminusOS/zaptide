@@ -5057,6 +5057,181 @@ pub(super) mod receipt_tests {
         assert_eq!(quoted.map(|quoted| quoted.id), Some("quoted".to_owned()));
     }
 
+    fn received(id: &str) -> MessageInfo {
+        MessageInfo {
+            id: id.into(),
+            source: MessageSource {
+                chat: PEER.parse().unwrap(),
+                sender: PEER.parse().unwrap(),
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(20).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    fn edit_of(id: &str, edited: wa::Message) -> Arc<wa::Message> {
+        Arc::new(from_default!(wa::Message {
+            protocol_message: MessageField::some(from_default!(wa::message::ProtocolMessage {
+                key: MessageField::some(from_default!(wa::MessageKey {
+                    id: Some(id.into()),
+                })),
+                r#type: Some(wa::message::protocol_message::Type::MESSAGE_EDIT),
+                edited_message: MessageField::some(edited),
+            })),
+        }))
+    }
+
+    fn captioned(caption: &str, direct_path: Option<&str>) -> wa::Message {
+        wa_image(from_default!(wa::message::ImageMessage {
+            mimetype: Some("image/jpeg".into()),
+            caption: Some(caption.into()),
+            direct_path: direct_path.map(str::to_owned),
+            media_key: direct_path.map(|_| vec![7; 32]),
+        }))
+    }
+
+    #[tokio::test]
+    async fn an_edited_message_is_forwarded_and_quoted_with_its_current_text() {
+        const TARGET: &str = "15550007777@s.whatsapp.net";
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let directory = tempfile::tempdir().unwrap();
+        let session = directory.path().join("session.db");
+        // Building a client opens its store; this one never connects.
+        worker.client = Some(
+            Bot::builder()
+                .with_backend(
+                    whatsapp_rust::store::SqliteStore::open(session.to_str().unwrap())
+                        .await
+                        .unwrap(),
+                )
+                .build()
+                .await
+                .unwrap()
+                .client(),
+        );
+        worker.ingest(&Arc::new(wa_text("code 1234")), &received("TEXT"));
+        worker.ingest(&edit_of("TEXT", wa_text("code 9999")), &received("EDIT1"));
+        worker.ingest(
+            &Arc::new(captioned("before", Some("/media/path"))),
+            &received("IMAGE"),
+        );
+        worker.ingest(
+            &edit_of("IMAGE", captioned("after", None)),
+            &received("EDIT2"),
+        );
+
+        let quoted = |id: &str| {
+            let (context, _) = worker.quote_context(&PEER.to_owned(), Some(id));
+            context
+                .unwrap()
+                .quoted_message
+                .as_option()
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(quoted("TEXT").text_content(), Some("code 9999"));
+        let image = quoted("IMAGE").image_message.as_option().cloned().unwrap();
+        assert_eq!(image.caption.as_deref(), Some("after"));
+
+        for id in ["TEXT", "IMAGE"] {
+            worker.forward_message(PEER.into(), id.into(), TARGET.into());
+        }
+        let sent: Vec<wa::Message> = worker
+            .archive
+            .messages(TARGET, None, 10)
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let raw = worker.archive.raw(TARGET, &row.id).unwrap().unwrap();
+                wa::Message::decode_from_slice(&raw).unwrap()
+            })
+            .collect();
+        assert_eq!(sent.len(), 2);
+        let text = sent.iter().find_map(|message| message.text_content());
+        assert_eq!(text, Some("code 9999"));
+        let image = sent
+            .iter()
+            .find_map(|message| message.image_message.as_option())
+            .unwrap();
+        assert_eq!(image.caption.as_deref(), Some("after"));
+        // The attachment keys exist only in the original message.
+        assert_eq!(image.direct_path.as_deref(), Some("/media/path"));
+        assert_eq!(image.media_key.as_deref(), Some(&[7; 32][..]));
+    }
+
+    #[test]
+    fn current_text_keeps_the_wrapper_and_an_unchanged_link_card() {
+        let wrapped = |inner: wa::Message| {
+            from_default!(wa::Message {
+                ephemeral_message: MessageField::some(from_default!(
+                    wa::message::FutureProofMessage {
+                        message: MessageField::some(from_default!(wa::Message {
+                            view_once_message_v2: MessageField::some(from_default!(
+                                wa::message::FutureProofMessage {
+                                    message: MessageField::some(inner),
+                                }
+                            )),
+                        })),
+                    }
+                )),
+            })
+        };
+        let card = |text: &str| {
+            from_default!(wa::Message {
+                extended_text_message: MessageField::some(from_default!(
+                    wa::message::ExtendedTextMessage {
+                        text: Some(text.into()),
+                        matched_text: Some("https://example.org/".into()),
+                        title: Some("Example".into()),
+                        jpeg_thumbnail: Some(vec![1, 2, 3]),
+                        background_argb: Some(7),
+                    }
+                )),
+            })
+        };
+        let mut row = own_message("M", 1);
+        row.content = classify(&captioned("after", None)).unwrap();
+        let photo = wrapped(captioned("before", Some("/media/path")));
+        assert_eq!(
+            outgoing_messages::with_current_text(photo.clone(), &row),
+            photo,
+            "only an edited message changes"
+        );
+        row.edited = true;
+        assert_eq!(
+            outgoing_messages::with_current_text(photo, &row),
+            wrapped(captioned("after", Some("/media/path")))
+        );
+
+        let link = card("before https://example.org/");
+        let after = card("after https://example.org/");
+        row.content = classify(&after).unwrap();
+        assert_eq!(
+            outgoing_messages::with_current_text(link.clone(), &row),
+            after
+        );
+        row.content = Content::text("no link");
+        let plain = from_default!(wa::Message {
+            extended_text_message: MessageField::some(from_default!(
+                wa::message::ExtendedTextMessage {
+                    text: Some("no link".into()),
+                    background_argb: Some(7),
+                }
+            )),
+        });
+        assert_eq!(
+            outgoing_messages::with_current_text(link, &row),
+            plain,
+            "neither the address nor the picture of the old link is sent"
+        );
+        let answer = buttons_response("id", "old answer", None);
+        assert_eq!(
+            outgoing_messages::with_current_text(answer, &row),
+            wa::Message::text("no link")
+        );
+    }
+
     fn own_message(id: &str, timestamp: i64) -> Message {
         Message {
             id: id.into(),

@@ -104,7 +104,7 @@ use outbound::{
     THUMBNAIL_SIDE, carries_caption, consume_attachment_reply, encode_jpeg, send_caption,
     thumbnail_jpeg,
 };
-use protocol::{base_message, classify};
+use protocol::{base_message, base_message_mut, classify};
 use status::StatusStore;
 
 use super::{

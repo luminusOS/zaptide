@@ -20,6 +20,46 @@ pub(super) fn base_message(message: &wa::Message) -> &wa::Message {
     peel_wrappers(message).0
 }
 
+/// The same body as [`base_message`], to change it inside its wrappers.
+pub(super) fn base_message_mut(message: &mut wa::Message) -> &mut wa::Message {
+    fn inner(message: &mut wa::Message, depth: usize) -> &mut wa::Message {
+        macro_rules! peel {
+            ($($field:ident),+ $(,)?) => {
+                $(
+                    if message
+                        .$field
+                        .as_option()
+                        .is_some_and(|wrapper| wrapper.message.is_set())
+                    {
+                        let wrapper = message.$field.as_option_mut();
+                        let wrapped = wrapper.and_then(|wrapper| wrapper.message.as_option_mut());
+                        return inner(wrapped.expect("checked above"), depth - 1);
+                    }
+                )+
+            };
+        }
+        if depth > 0 {
+            peel!(
+                device_sent_message,
+                ephemeral_message,
+                view_once_message,
+                view_once_message_v2,
+                view_once_message_v2_extension,
+                document_with_caption_message,
+                edited_message,
+                group_mentioned_message,
+                associated_child_message,
+                spoiler_message,
+                lottie_sticker_message,
+                audio_sticker_message,
+            );
+        }
+        message
+    }
+    // `peel_wrappers` takes several steps per pass, so allow for each of them.
+    inner(message, MAX_WRAPPER_DEPTH * 8)
+}
+
 pub(super) fn hd_image_parent(message: &wa::Message) -> Option<&wa::MessageKey> {
     if message.associated_child_message.is_unset() || base_message(message).image_message.is_unset()
     {
