@@ -149,6 +149,13 @@ impl Archive {
         Ok(())
     }
 
+    /// Drops the name a contact was saved under; `upsert_contact` keeps it.
+    pub fn forget_contact_name(&self, id: &str) -> Result<()> {
+        self.connection
+            .execute("UPDATE contacts SET full_name = NULL WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     /// Records whether the account's address book holds `id`. A contact name
     /// alone does not say so: history also names chats with strangers.
     pub fn set_in_address_book(&self, id: &str, saved: bool) -> Result<()> {

@@ -115,6 +115,29 @@ impl Worker {
         self.refresh_chat_name(&id);
         self.refresh_status_names();
     }
+
+    /// The phone deletes a contact with its own event, not an empty update.
+    pub(super) async fn on_contact_removed(&mut self, removed: &wa_events::ContactRemoved) {
+        // The entry may be stored under the person's other address.
+        let _ = self.learn_cached_identity(&removed.jid).await;
+        let id = self.canonical(&removed.jid);
+        self.forget_saved_contact(&id);
+    }
+
+    fn forget_saved_contact(&mut self, id: &str) {
+        self.set_in_address_book(id, false);
+        if let Err(error) = self.archive.forget_contact_name(id) {
+            log::warn!("could not forget a contact's name: {error}");
+        }
+        if let Some(contact) = self.identity.contacts.get_mut(id) {
+            contact.full_name = None;
+        }
+        if let Ok(Some(contact)) = self.archive.contact(id) {
+            self.emit(Event::Contacts(vec![contact]));
+        }
+        self.refresh_chat_name(id);
+        self.refresh_status_names();
+    }
 }
 
 /// Set once the address book has been read from the account.
@@ -122,18 +145,39 @@ const ADDRESS_BOOK_META: &str = "address_book_synced_v1";
 
 impl Worker {
     pub(super) fn set_in_address_book(&mut self, id: &str, saved: bool) {
-        let changed = if saved {
-            self.identity.address_book.insert(id.to_owned())
+        let mut changes = vec![(id.to_owned(), saved)];
+        if saved {
+            if !self.identity.address_book.insert(id.to_owned()) {
+                return;
+            }
+            self.store_address_book_entry(id, true);
         } else {
-            self.identity.address_book.remove(id)
-        };
-        if !changed {
-            return;
+            // The entry may date from before the phone number was known.
+            let stored: Vec<String> = self
+                .identity
+                .address_book
+                .iter()
+                .filter(|entry| *entry == id || self.canonical_str(entry) == id)
+                .cloned()
+                .collect();
+            if stored.is_empty() {
+                return;
+            }
+            for entry in stored {
+                self.identity.address_book.remove(&entry);
+                self.store_address_book_entry(&entry, false);
+                if entry != id {
+                    changes.push((entry, false));
+                }
+            }
         }
+        self.emit(Event::AddressBook(changes));
+    }
+
+    fn store_address_book_entry(&self, id: &str, saved: bool) {
         if let Err(error) = self.archive.set_in_address_book(id, saved) {
             log::warn!("could not store an address book entry: {error}");
         }
-        self.emit(Event::AddressBook(vec![(id.to_owned(), saved)]));
     }
 
     /// Asks once for the whole contact collection. A device linked before the
@@ -204,5 +248,67 @@ mod tests {
         let context = &decoded.contact_message.as_option().unwrap().context_info;
         assert_eq!(context.stanza_id.as_deref(), Some("QUOTED"));
         assert_eq!(context.expiration, Some(3600));
+    }
+
+    const ANN: &str = "15550002222@s.whatsapp.net";
+    const BOB: &str = "15550003333@s.whatsapp.net";
+
+    fn saved(jid: &str, name: &str) -> Arc<wa_events::Event> {
+        Arc::new(wa_events::Event::ContactUpdate(
+            wa_events::ContactUpdate::builder()
+                .jid(jid.parse().unwrap())
+                .timestamp(whatsapp_rust::wacore::time::from_secs(1).unwrap())
+                .action(Box::new(from_default!(
+                    wa::sync_action_value::ContactAction {
+                        full_name: Some(name.to_owned()),
+                    }
+                )))
+                .from_full_sync(false)
+                .build(),
+        ))
+    }
+
+    fn removed(jid: &str) -> Arc<wa_events::Event> {
+        Arc::new(wa_events::Event::ContactRemoved(
+            wa_events::ContactRemoved::builder()
+                .jid(jid.parse().unwrap())
+                .timestamp(whatsapp_rust::wacore::time::from_secs(2).unwrap())
+                .from_full_sync(false)
+                .build(),
+        ))
+    }
+
+    fn audience(worker: &Worker) -> Vec<String> {
+        worker
+            .status_recipients(&crate::model::status::StatusAudience::Contacts)
+            .0
+    }
+
+    #[tokio::test]
+    async fn a_contact_deleted_on_the_phone_gets_no_more_statuses() {
+        let (mut worker, _events, _inbox, _wa) = super::super::tests::worker();
+        // Saved before its phone number was known, and again afterwards.
+        worker.handle_wa_event(saved("700@lid", "Ann")).await;
+        worker.learn_lid("700", "15550002222");
+        worker.handle_wa_event(saved(ANN, "Ann")).await;
+        worker.handle_wa_event(saved(BOB, "Bob")).await;
+        worker.archive.ensure_chat(ANN, "Ann").unwrap();
+        assert_eq!(audience(&worker), [ANN, BOB]);
+
+        worker.handle_wa_event(removed("700@lid")).await;
+
+        assert_eq!(audience(&worker), [BOB]);
+        assert_eq!(worker.archive.address_book().unwrap(), [BOB]);
+        assert_eq!(worker.saved_name(ANN), None);
+        assert_ne!(worker.archive.chat(ANN).unwrap().unwrap().name, "Ann");
+    }
+
+    #[tokio::test]
+    async fn a_contact_saved_here_and_deleted_on_the_phone_loses_its_name() {
+        let (mut worker, _events, _inbox, _wa) = super::super::tests::worker();
+        worker.contact_saved(ANN.to_owned(), "Ann".to_owned(), None);
+        worker.handle_wa_event(removed(ANN)).await;
+        assert!(audience(&worker).is_empty());
+        assert_eq!(worker.saved_name(ANN), None);
     }
 }

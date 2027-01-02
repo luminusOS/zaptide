@@ -350,6 +350,7 @@ impl Worker {
                 });
             }
             E::ContactUpdate(update) => self.on_contact_update(update),
+            E::ContactRemoved(removed) => self.on_contact_removed(removed).await,
             E::GroupUpdate(update) => {
                 let chat = self.canonical(&update.group_jid);
                 if let whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Ephemeral {
